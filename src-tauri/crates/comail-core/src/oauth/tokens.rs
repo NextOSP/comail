@@ -250,12 +250,21 @@ async fn post_form_inner(url: &str, form: &[(String, String)]) -> Result<String>
             }
         }
     }
-    let resp = String::from_utf8_lossy(&resp);
-    let status_line = resp.lines().next().unwrap_or("");
-    tracing::debug!(%host, status = %status_line, total_bytes = resp.len(), "oauth: token POST: response received");
-    // Split headers/body; handle chunked transfer crudely by taking the largest
-    // {...} JSON span (token endpoints return small JSON bodies).
-    let body_part = resp.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or(&resp);
+    let total_bytes = resp.len();
+    // Split headers/body and undo `Transfer-Encoding: chunked` (HTTP/1.1 token
+    // endpoints often use it), falling back to the raw bytes if it's garbled.
+    let (status_line, body_part) = match crate::ai::parse_head(&resp) {
+        Some((status, framing, start)) => {
+            let body = crate::ai::decode_body(framing, &resp[start..])
+                .map_or_else(|_| resp[start..].to_vec(), |(b, _)| b);
+            (status, String::from_utf8_lossy(&body).into_owned())
+        }
+        None => (String::new(), String::from_utf8_lossy(&resp).into_owned()),
+    };
+    tracing::debug!(%host, status = %status_line, total_bytes, "oauth: token POST: response received");
+    // Take the largest {...} JSON span (token endpoints return small JSON
+    // bodies) to tolerate any stray bytes around it.
+    let body_part = body_part.as_str();
     let json_start = body_part.find('{');
     let json_end = body_part.rfind('}');
     match (json_start, json_end) {
