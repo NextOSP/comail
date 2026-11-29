@@ -1,7 +1,8 @@
 //! AI features over any OpenAI-compatible chat-completions API (OpenRouter
 //! by default). The API key lives in the OS keyring; base URL and model are
-//! user settings. Requests use HTTP/1.0 over rustls so responses are never
-//! chunk-encoded (keeps the tiny built-in client simple).
+//! user settings. Requests use a tiny built-in HTTP/1.1 client over rustls
+//! (`Connection: close`); responses may be `Content-Length`-framed,
+//! chunk-encoded or run to EOF.
 //!
 //! The base URL [`apple::BASE_URL`] instead routes every call to Apple's
 //! on-device model (see [`apple`]).
@@ -284,7 +285,7 @@ async fn read_all<S>(mut stream: S, req: &str, timeout_secs: u64) -> Result<Vec<
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::AsyncWriteExt;
     stream
         .write_all(req.as_bytes())
         .await
@@ -292,7 +293,7 @@ where
     let mut resp = Vec::new();
     let read = tokio::time::timeout(
         std::time::Duration::from_secs(timeout_secs),
-        stream.read_to_end(&mut resp),
+        read_response(&mut stream, &mut resp),
     )
     .await
     .map_err(|_| CoreError::Other("ai request timed out".into()))?;
@@ -308,7 +309,193 @@ where
     Ok(resp)
 }
 
-/// Minimal HTTP/1.0 request. `https://` uses rustls; plain `http://` is
+/// Read a response into `resp` until EOF or until the framed body (by
+/// `Content-Length` or the terminating chunk) has fully arrived, so a server
+/// that keeps the socket open anyway doesn't stall us until the timeout.
+async fn read_response<S>(stream: &mut S, resp: &mut Vec<u8>) -> std::io::Result<()>
+where
+    S: tokio::io::AsyncRead + Unpin,
+{
+    use tokio::io::AsyncReadExt;
+    let mut chunk = [0u8; 8192];
+    loop {
+        let n = stream.read(&mut chunk).await?;
+        if n == 0 {
+            return Ok(());
+        }
+        resp.extend_from_slice(&chunk[..n]);
+        if response_complete(resp) {
+            return Ok(());
+        }
+    }
+}
+
+/// How an HTTP/1.1 response body is delimited.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BodyFraming {
+    Chunked,
+    Length(usize),
+    /// No framing header: the body runs until the server closes.
+    Eof,
+}
+
+/// Parse the response head once `\r\n\r\n` has arrived: (status code, body
+/// framing, offset of the body in `raw`). `None` while headers are incomplete.
+pub(crate) fn parse_head(raw: &[u8]) -> Option<(String, BodyFraming, usize)> {
+    let pos = find_subslice(raw, b"\r\n\r\n")?;
+    let head = String::from_utf8_lossy(&raw[..pos]);
+    let mut lines = head.lines();
+    let status = lines
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .unwrap_or("0")
+        .to_string();
+    let mut framing = BodyFraming::Eof;
+    for line in lines {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let (name, value) = (name.trim(), value.trim());
+        // Transfer-Encoding wins over Content-Length (RFC 9112 6.3).
+        if name.eq_ignore_ascii_case("transfer-encoding")
+            && value.to_ascii_lowercase().contains("chunked")
+        {
+            framing = BodyFraming::Chunked;
+        } else if name.eq_ignore_ascii_case("content-length")
+            && framing == BodyFraming::Eof
+            && let Ok(n) = value.parse()
+        {
+            framing = BodyFraming::Length(n);
+        }
+    }
+    Some((status, framing, pos + 4))
+}
+
+/// Decode a body per its framing. Returns the payload and whether the whole
+/// message has arrived (never known up front for EOF-delimited bodies). A
+/// truncated body yields what arrived; only a garbled chunk size errors.
+pub(crate) fn decode_body(framing: BodyFraming, body: &[u8]) -> Result<(Vec<u8>, bool)> {
+    match framing {
+        BodyFraming::Eof => Ok((body.to_vec(), false)),
+        BodyFraming::Length(n) => Ok((body[..n.min(body.len())].to_vec(), body.len() >= n)),
+        BodyFraming::Chunked => {
+            let mut decoder = ChunkedDecoder::default();
+            let mut out = Vec::new();
+            decoder.feed(body, &mut out)?;
+            Ok((out, decoder.is_done()))
+        }
+    }
+}
+
+fn response_complete(raw: &[u8]) -> bool {
+    parse_head(raw).is_some_and(|(_, framing, start)| {
+        decode_body(framing, &raw[start..]).is_ok_and(|(_, complete)| complete)
+    })
+}
+
+fn api_error(status: &str, body: &[u8]) -> CoreError {
+    CoreError::Other(format!(
+        "ai api error {status}: {}",
+        String::from_utf8_lossy(body)
+            .chars()
+            .take(400)
+            .collect::<String>()
+    ))
+}
+
+/// Split a raw HTTP response into its decoded body, mapping a non-2xx status
+/// to an `ai api error` carrying the start of the body.
+fn parse_response(raw: &[u8]) -> Result<String> {
+    let (status, framing, start) =
+        parse_head(raw).ok_or_else(|| CoreError::Other("malformed ai response".into()))?;
+    let decoded = decode_body(framing, &raw[start..]);
+    if !status.starts_with('2') {
+        // Show the error body even if its framing is off.
+        let body = decoded.map_or_else(|_| raw[start..].to_vec(), |(b, _)| b);
+        return Err(api_error(&status, &body));
+    }
+    let (body, _) = decoded?;
+    Ok(String::from_utf8_lossy(&body).into_owned())
+}
+
+/// Incremental decoder for `Transfer-Encoding: chunked` bodies, so the SSE
+/// stream can decode as bytes arrive (chunk boundaries fall anywhere).
+#[derive(Default)]
+struct ChunkedDecoder {
+    pending: Vec<u8>,
+    state: ChunkState,
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum ChunkState {
+    /// Expecting a `<hex size>[;ext]\r\n` line.
+    #[default]
+    Size,
+    /// Inside a chunk with this many bytes left.
+    Data(usize),
+    /// Expecting the CRLF that ends a chunk's data.
+    DataEnd,
+    /// Saw the terminating zero-size chunk; anything after (trailers) is ignored.
+    Done,
+}
+
+impl ChunkedDecoder {
+    fn feed(&mut self, input: &[u8], out: &mut Vec<u8>) -> Result<()> {
+        self.pending.extend_from_slice(input);
+        let mut pos = 0;
+        loop {
+            match self.state {
+                ChunkState::Done => {
+                    pos = self.pending.len();
+                    break;
+                }
+                ChunkState::Data(left) => {
+                    let take = left.min(self.pending.len() - pos);
+                    if take == 0 {
+                        break;
+                    }
+                    out.extend_from_slice(&self.pending[pos..pos + take]);
+                    pos += take;
+                    self.state = if take == left {
+                        ChunkState::DataEnd
+                    } else {
+                        ChunkState::Data(left - take)
+                    };
+                }
+                ChunkState::Size | ChunkState::DataEnd => {
+                    let Some(nl) = self.pending[pos..].iter().position(|&b| b == b'\n') else {
+                        break;
+                    };
+                    let line = String::from_utf8_lossy(&self.pending[pos..pos + nl]).into_owned();
+                    pos += nl + 1;
+                    if self.state == ChunkState::DataEnd {
+                        self.state = ChunkState::Size;
+                        continue;
+                    }
+                    let size_str = line.split(';').next().unwrap_or("").trim();
+                    let size = usize::from_str_radix(size_str, 16).map_err(|_| {
+                        CoreError::Other(format!(
+                            "malformed chunked ai response: bad chunk size {size_str:?}"
+                        ))
+                    })?;
+                    self.state = if size == 0 {
+                        ChunkState::Done
+                    } else {
+                        ChunkState::Data(size)
+                    };
+                }
+            }
+        }
+        self.pending.drain(..pos);
+        Ok(())
+    }
+
+    fn is_done(&self) -> bool {
+        self.state == ChunkState::Done
+    }
+}
+
+/// Minimal HTTP/1.1 request. `https://` uses rustls; plain `http://` is
 /// supported for local endpoints (LM Studio, Ollama). Empty bearer sends
 /// no Authorization header (local servers need no key).
 /// Parse an endpoint URL into (host, port, https, path).
@@ -336,7 +523,18 @@ async fn connect_endpoint(host: &str, port: u16) -> Result<tokio::net::TcpStream
         .map_err(|e| CoreError::Network(format!("couldn't reach AI endpoint {host}:{port}: {e}")))
 }
 
-/// Build a bare HTTP/1.0 request line + headers (+ optional JSON body).
+/// `Host` header value: the port is included only when it isn't the scheme default.
+fn host_header(host: &str, port: u16, https: bool) -> String {
+    if port == if https { 443 } else { 80 } {
+        host.to_string()
+    } else {
+        format!("{host}:{port}")
+    }
+}
+
+/// Build a bare HTTP/1.1 request line + headers (+ optional JSON body).
+/// `Connection: close` keeps one request per connection, so the response
+/// ends at EOF or at its framed length.
 fn format_request(method: &str, path: &str, host: &str, bearer: &str, payload: &str) -> String {
     let auth = if bearer.is_empty() {
         String::new()
@@ -352,7 +550,7 @@ fn format_request(method: &str, path: &str, host: &str, bearer: &str, payload: &
         )
     };
     format!(
-        "{method} {path} HTTP/1.0\r\nHost: {host}\r\n{auth}{content}\
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{auth}{content}\
          Accept: application/json\r\nConnection: close\r\n\r\n{payload}"
     )
 }
@@ -368,7 +566,7 @@ pub(crate) async fn http_request(
     let req = format_request(
         method,
         &path,
-        &host,
+        &host_header(&host, port, https),
         bearer,
         payload.as_deref().unwrap_or(""),
     );
@@ -387,22 +585,7 @@ pub(crate) async fn http_request(
         read_all(tcp, &req, timeout_secs).await?
     };
 
-    let resp = String::from_utf8_lossy(&raw);
-    let (head, body) = resp
-        .split_once("\r\n\r\n")
-        .ok_or_else(|| CoreError::Other("malformed ai response".into()))?;
-    let status = head
-        .lines()
-        .next()
-        .and_then(|l| l.split_whitespace().nth(1))
-        .unwrap_or("0");
-    if !status.starts_with('2') {
-        return Err(CoreError::Other(format!(
-            "ai api error {status}: {}",
-            body.chars().take(400).collect::<String>()
-        )));
-    }
-    Ok(body.to_string())
+    parse_response(&raw)
 }
 
 async fn http_post_json(url: &str, bearer: &str, body: &serde_json::Value) -> Result<String> {
@@ -918,7 +1101,13 @@ async fn http_post_sse(
 ) -> Result<()> {
     let (host, port, https, path) = parse_endpoint(url)?;
     let payload = serde_json::to_string(body)?;
-    let req = format_request("POST", &path, &host, bearer, &payload);
+    let req = format_request(
+        "POST",
+        &path,
+        &host_header(&host, port, https),
+        bearer,
+        &payload,
+    );
     let tcp = connect_endpoint(&host, port).await?;
     if https {
         let connector = crate::imap::tls_connector();
@@ -935,8 +1124,8 @@ async fn http_post_sse(
 }
 
 /// Read a Server-Sent-Events chat stream, invoking `on_chunk` with each parsed
-/// `data:` JSON chunk. Assumes an unchunked HTTP/1.0 body (the client always
-/// sends `Connection: close`), so the body runs to EOF.
+/// `data:` JSON chunk. The body is decoded on the fly when chunk-encoded and
+/// otherwise runs to EOF (the client always sends `Connection: close`).
 async fn stream_sse<S>(
     mut stream: S,
     req: &str,
@@ -952,9 +1141,11 @@ where
         .map_err(|e| CoreError::Network(format!("ai request write failed: {e}")))?;
 
     let idle = std::time::Duration::from_secs(120);
+    // Raw bytes until the headers are in; afterwards the decoded body.
     let mut buf: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 4096];
     let mut header_done = false;
+    let mut dechunk: Option<ChunkedDecoder> = None;
 
     loop {
         let n = match tokio::time::timeout(idle, stream.read(&mut chunk)).await {
@@ -975,26 +1166,39 @@ where
         if n == 0 {
             break;
         }
-        buf.extend_from_slice(&chunk[..n]);
 
-        if !header_done {
-            let Some(pos) = find_subslice(&buf, b"\r\n\r\n") else {
+        if header_done {
+            match dechunk.as_mut() {
+                Some(d) => d.feed(&chunk[..n], &mut buf)?,
+                None => buf.extend_from_slice(&chunk[..n]),
+            }
+        } else {
+            buf.extend_from_slice(&chunk[..n]);
+            let Some((status, framing, start)) = parse_head(&buf) else {
                 continue;
             };
-            let head = String::from_utf8_lossy(&buf[..pos]);
-            let status = head
-                .lines()
-                .next()
-                .and_then(|l| l.split_whitespace().nth(1))
-                .unwrap_or("0");
             if !status.starts_with('2') {
-                let body_txt = String::from_utf8_lossy(&buf[pos + 4..]);
-                return Err(CoreError::Other(format!(
-                    "ai api error {status}: {}",
-                    body_txt.chars().take(400).collect::<String>()
-                )));
+                // Error bodies are short; read the rest (best effort) so the
+                // message is decoded and complete rather than a first packet.
+                let _ = tokio::time::timeout(
+                    std::time::Duration::from_secs(10),
+                    read_response(&mut stream, &mut buf),
+                )
+                .await;
+                // `parse_response` always errors on a non-2xx status.
+                return Err(parse_response(&buf)
+                    .err()
+                    .unwrap_or_else(|| api_error(&status, b"")));
             }
-            buf.drain(..pos + 4);
+            let body = buf.split_off(start);
+            buf.clear();
+            if framing == BodyFraming::Chunked {
+                let mut d = ChunkedDecoder::default();
+                d.feed(&body, &mut buf)?;
+                dechunk = Some(d);
+            } else {
+                buf = body;
+            }
             header_done = true;
         }
 
@@ -1019,6 +1223,9 @@ where
                 return Err(CoreError::Other(format!("ai api: {err}")));
             }
             on_chunk(&v);
+        }
+        if dechunk.as_ref().is_some_and(ChunkedDecoder::is_done) {
+            break;
         }
     }
     Ok(())
@@ -2392,5 +2599,180 @@ mod intent_tests {
         let s = parse_local_iso("2026-07-12T20:00").unwrap();
         let e = parse_local_iso("2026-07-12T21:00").unwrap();
         assert_eq!(e - s, 60 * 60 * 1000);
+    }
+}
+
+#[cfg(test)]
+mod http_tests {
+    use super::*;
+
+    #[test]
+    fn requests_are_http11_with_connection_close() {
+        let req = format_request(
+            "POST",
+            "/v1/chat/completions",
+            &host_header("ai.example.com", 8443, true),
+            "sk-1",
+            "{}",
+        );
+        assert!(req.starts_with("POST /v1/chat/completions HTTP/1.1\r\n"));
+        assert!(req.contains("\r\nHost: ai.example.com:8443\r\n"));
+        assert!(req.contains("\r\nConnection: close\r\n"));
+        assert!(req.contains("\r\nAuthorization: Bearer sk-1\r\n"));
+        assert!(req.ends_with("\r\n\r\n{}"));
+        assert_eq!(host_header("ai.example.com", 443, true), "ai.example.com");
+        assert_eq!(host_header("localhost", 80, false), "localhost");
+        assert_eq!(host_header("localhost", 1234, false), "localhost:1234");
+    }
+
+    #[test]
+    fn parses_content_length_response() {
+        let raw = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\ncontent-length: 11\r\n\r\n{\"ok\":true}trailing-junk";
+        assert_eq!(parse_response(raw).unwrap(), "{\"ok\":true}");
+        assert!(response_complete(raw));
+        assert!(!response_complete(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n{\"ok\""
+        ));
+    }
+
+    #[test]
+    fn parses_chunked_response() {
+        // Chunk extension, a chunk boundary inside a multi-byte character,
+        // and a trailer after the last chunk.
+        let mut raw =
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 999\r\n\r\n"
+                .to_vec();
+        let body = "{\"text\":\"caf\u{e9}\"}".as_bytes();
+        let split = body.len() - 3; // falls inside the two-byte "é"
+        raw.extend_from_slice(format!("{:x};ext=1\r\n", split).as_bytes());
+        raw.extend_from_slice(&body[..split]);
+        raw.extend_from_slice(format!("\r\n{:X}\r\n", body.len() - split).as_bytes());
+        raw.extend_from_slice(&body[split..]);
+        raw.extend_from_slice(b"\r\n0\r\nX-Trailer: 1\r\n\r\n");
+        assert_eq!(parse_response(&raw).unwrap(), "{\"text\":\"caf\u{e9}\"}");
+        assert!(response_complete(&raw));
+        // Missing the terminating chunk: not complete, but what arrived decodes.
+        let cut = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n";
+        assert!(!response_complete(cut));
+        assert_eq!(parse_response(cut).unwrap(), "hello");
+    }
+
+    #[test]
+    fn chunked_decoder_handles_byte_at_a_time_input() {
+        let wire = b"4\r\nWiki\r\n6\r\npedia \r\nE\r\nin \r\n\r\nchunks.\r\n0\r\n\r\n";
+        let mut d = ChunkedDecoder::default();
+        let mut out = Vec::new();
+        for b in wire {
+            d.feed(std::slice::from_ref(b), &mut out).unwrap();
+        }
+        assert!(d.is_done());
+        assert_eq!(out, b"Wikipedia in \r\n\r\nchunks.");
+    }
+
+    #[test]
+    fn bad_chunk_size_is_an_error() {
+        let raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nhello\r\n0\r\n\r\n";
+        assert!(parse_response(raw).is_err());
+    }
+
+    #[test]
+    fn parses_eof_delimited_and_http10_responses() {
+        let raw = b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"a\":1}";
+        assert_eq!(parse_response(raw).unwrap(), "{\"a\":1}");
+        assert!(!response_complete(raw));
+        assert!(parse_response(b"HTTP/1.1 200 OK\r\nContent-Length: 3").is_err());
+    }
+
+    #[test]
+    fn non_2xx_status_is_an_api_error() {
+        let raw = b"HTTP/1.1 426 Upgrade Required\r\nUpgrade: HTTP/2.0\r\nContent-Length: 16\r\n\r\nUpgrade Required";
+        let err = parse_response(raw).unwrap_err().to_string();
+        assert!(err.contains("ai api error 426: Upgrade Required"), "{err}");
+
+        let raw = b"HTTP/1.1 401 Unauthorized\r\nTransfer-Encoding: chunked\r\n\r\n7\r\nno key!\r\n0\r\n\r\n";
+        let err = parse_response(raw).unwrap_err().to_string();
+        assert!(err.contains("ai api error 401: no key!"), "{err}");
+    }
+
+    /// Serve `response` on an in-memory socket: read the request, write the
+    /// reply in small pieces, then either close or hold the socket open.
+    fn mock_server(response: Vec<u8>, hold_open: bool) -> tokio::io::DuplexStream {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (client, mut server) = tokio::io::duplex(1 << 16);
+        tokio::spawn(async move {
+            let mut req = vec![0u8; 4096];
+            let _ = server.read(&mut req).await;
+            for piece in response.chunks(7) {
+                let _ = server.write_all(piece).await;
+                tokio::task::yield_now().await;
+            }
+            if hold_open {
+                std::future::pending::<()>().await;
+            }
+        });
+        client
+    }
+
+    #[tokio::test]
+    async fn read_all_stops_at_framed_end_without_eof() {
+        let resp =
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n".to_vec();
+        let raw = read_all(mock_server(resp, true), "GET / HTTP/1.1\r\n\r\n", 5)
+            .await
+            .unwrap();
+        assert_eq!(parse_response(&raw).unwrap(), "ok");
+    }
+
+    #[tokio::test]
+    async fn stream_sse_decodes_chunked_events() {
+        let events = "data: {\"n\":1}\n\ndata: {\"n\":2}\n\ndata: [DONE]\n\n";
+        let mut resp =
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n"
+                .to_vec();
+        // Chunk boundaries deliberately split the `data:` lines.
+        for piece in events.as_bytes().chunks(5) {
+            resp.extend_from_slice(format!("{:x}\r\n", piece.len()).as_bytes());
+            resp.extend_from_slice(piece);
+            resp.extend_from_slice(b"\r\n");
+        }
+        resp.extend_from_slice(b"0\r\n\r\n");
+        let mut seen = Vec::new();
+        stream_sse(
+            mock_server(resp, false),
+            "POST / HTTP/1.1\r\n\r\n",
+            &mut |v| seen.push(v["n"].as_i64().unwrap()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(seen, vec![1, 2]);
+    }
+
+    #[tokio::test]
+    async fn stream_sse_without_done_ends_at_last_chunk() {
+        let resp = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nd\r\ndata: {\"n\":7}\r\n1\r\n\n\r\n0\r\n\r\n".to_vec();
+        let mut seen = Vec::new();
+        // Held open: must stop at the terminating chunk, not wait for EOF.
+        stream_sse(
+            mock_server(resp, true),
+            "POST / HTTP/1.1\r\n\r\n",
+            &mut |v| seen.push(v["n"].as_i64().unwrap()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(seen, vec![7]);
+    }
+
+    #[tokio::test]
+    async fn stream_sse_reports_error_status_with_body() {
+        let resp = b"HTTP/1.1 426 Upgrade Required\r\nTransfer-Encoding: chunked\r\n\r\n8\r\nUpgrade \r\n8\r\nRequired\r\n0\r\n\r\n".to_vec();
+        let err = stream_sse(
+            mock_server(resp, false),
+            "POST / HTTP/1.1\r\n\r\n",
+            &mut |_| {},
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("ai api error 426: Upgrade Required"), "{err}");
     }
 }

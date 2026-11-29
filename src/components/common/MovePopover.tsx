@@ -23,7 +23,7 @@ const VIEW_ROLE: Partial<Record<View, string>> = {
 };
 
 function folderLabel(f: FolderInfo): string {
-  return f.imapName.replace(/^\[Gmail\]\//, "");
+  return f.displayName.replace(/^\[Gmail\]\//, "");
 }
 
 /** Global move-to-folder popover, opened by V (targets stored in the ui store). */
