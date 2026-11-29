@@ -760,6 +760,31 @@
     "sending": "发送",
     "calendarView": "日历视图"
   },
+  "customColors": {
+    "title": "自定义颜色",
+    "lightHint": "微调浅色模式。更改即时生效并保存在此设备上。自定义颜色优先于预设。",
+    "darkHint": "微调深色模式。更改即时生效并保存在此设备上。自定义颜色优先于预设。",
+    "resetAll": "重置颜色",
+    "reset": "重置",
+    "pick": "选择{{color}}颜色",
+    "resetOne": "重置{{color}}颜色",
+    "roles": {
+      "accent": "强调色",
+      "base": "应用背景",
+      "surface": "面板和卡片",
+      "hover": "浮层和悬停背景",
+      "selected": "选中行",
+      "text": "主要文字",
+      "muted": "次要文字",
+      "faint": "弱化文字",
+      "border": "边框",
+      "strong-border": "强调边框",
+      "info": "未读和信息",
+      "star": "星标",
+      "danger": "警告和错误",
+      "ok": "成功"
+    }
+  },
   "appearanceTabs": {
     "layout": "布局"
   },
@@ -771,7 +796,7 @@
     "ai_automation": "整理收到的邮件，并用规则对其执行操作。",
     "rag": "使用在你的 Mac 上运行的模型，按含义查找邮件。",
     "accounts": "邮件账户和登录应用。",
-    "appearance": "打造适合你的 Comail。选择收件箱显示的内容，或切换到主题调整字体、缩放和颜色。",
+    "appearance": "选择收件箱显示的内容。展开主题以调整字体、缩放和颜色。",
     "notifications": "桌面提醒、声音和程序坞标记。",
     "reading": "邮件如何打开，以及操作后接下来发生什么。",
     "compose": "发送行为和你的签名。",

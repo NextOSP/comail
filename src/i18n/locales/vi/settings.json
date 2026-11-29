@@ -760,6 +760,31 @@
     "sending": "Gửi thư",
     "calendarView": "Chế độ xem lịch"
   },
+  "customColors": {
+    "title": "Màu tùy chỉnh",
+    "lightHint": "Tinh chỉnh chế độ sáng. Thay đổi áp dụng ngay và được lưu trên thiết bị này. Màu tùy chỉnh thay thế màu có sẵn.",
+    "darkHint": "Tinh chỉnh chế độ tối. Thay đổi áp dụng ngay và được lưu trên thiết bị này. Màu tùy chỉnh thay thế màu có sẵn.",
+    "resetAll": "Đặt lại màu",
+    "reset": "Đặt lại",
+    "pick": "Chọn màu cho {{color}}",
+    "resetOne": "Đặt lại màu cho {{color}}",
+    "roles": {
+      "accent": "Màu nhấn",
+      "base": "Nền ứng dụng",
+      "surface": "Bảng và thẻ",
+      "hover": "Bề mặt nổi và khi di chuột",
+      "selected": "Dòng được chọn",
+      "text": "Chữ chính",
+      "muted": "Chữ phụ",
+      "faint": "Chữ mờ",
+      "border": "Đường viền",
+      "strong-border": "Đường viền đậm",
+      "info": "Chưa đọc và thông tin",
+      "star": "Dấu sao",
+      "danger": "Cảnh báo và lỗi",
+      "ok": "Thành công"
+    }
+  },
   "appearanceTabs": {
     "layout": "Bố cục"
   },
@@ -771,7 +796,7 @@
     "ai_automation": "Phân loại thư đến và xử lý thư bằng quy tắc.",
     "rag": "Tìm thư theo ý nghĩa bằng một mô hình chạy trên máy Mac của bạn.",
     "accounts": "Tài khoản thư và ứng dụng đăng nhập.",
-    "appearance": "Cá nhân hóa Comail. Chọn nội dung hiển thị trong hộp thư đến hoặc mở Chủ đề để đổi phông chữ, mức thu phóng và màu sắc.",
+    "appearance": "Chọn nội dung hiển thị trong hộp thư đến. Mở Chủ đề để đổi phông chữ, mức thu phóng và màu sắc.",
     "notifications": "Cảnh báo trên màn hình, âm thanh và huy hiệu Dock.",
     "reading": "Cách thư được mở và điều xảy ra sau khi bạn thao tác.",
     "compose": "Cách gửi thư và chữ ký của bạn.",

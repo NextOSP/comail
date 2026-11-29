@@ -762,6 +762,31 @@
     "sending": "Sending",
     "calendarView": "Calendar view"
   },
+  "customColors": {
+    "title": "Custom colors",
+    "lightHint": "Fine-tune light mode. Changes apply as you edit and stay on this device. Custom colors override presets.",
+    "darkHint": "Fine-tune dark mode. Changes apply as you edit and stay on this device. Custom colors override presets.",
+    "resetAll": "Reset colors",
+    "reset": "Reset",
+    "pick": "Choose color for {{color}}",
+    "resetOne": "Reset color for {{color}}",
+    "roles": {
+      "accent": "Accent",
+      "base": "App background",
+      "surface": "Panels and cards",
+      "hover": "Raised and hover surfaces",
+      "selected": "Selected rows",
+      "text": "Main text",
+      "muted": "Secondary text",
+      "faint": "Faint text",
+      "border": "Borders",
+      "strong-border": "Strong borders",
+      "info": "Unread and info",
+      "star": "Star",
+      "danger": "Warnings and errors",
+      "ok": "Success"
+    }
+  },
   "appearanceTabs": {
     "layout": "Layout"
   },
@@ -773,7 +798,7 @@
     "ai_automation": "Sort incoming mail and act on it with rules.",
     "rag": "Find mail by meaning with a model that runs on your Mac.",
     "accounts": "Mail accounts and sign-in apps.",
-    "appearance": "Make Comail yours. Choose what your inbox shows, or switch to Theme for fonts, zoom, and colors.",
+    "appearance": "Choose what your inbox shows. Expand Theme for fonts, zoom, and colors.",
     "notifications": "Desktop alerts, sounds and the dock badge.",
     "reading": "How messages open and what happens after you act on one.",
     "compose": "Sending behavior and your signatures.",

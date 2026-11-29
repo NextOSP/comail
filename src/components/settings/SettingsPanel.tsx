@@ -45,6 +45,7 @@ import { CalendarSettings } from "./CalendarSettings";
 import { ContactsSettings } from "./ContactsSettings";
 import { SignaturesSection } from "./SignaturesSettings";
 import { InboxUiPicker } from "./InboxUiPicker";
+import { ThemeColorEditor } from "./ThemeColorEditor";
 import { TransferSettings } from "./TransferSettings";
 import {
   setBetaFullWidth,
@@ -75,7 +76,6 @@ import { CategoriesEditor } from "./CategoriesEditor";
 import { DecisionSettings } from "./DecisionSettings";
 import { RulesEditor } from "./RulesEditor";
 import { AiBadge } from "../ui/Ai";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "../kit/tabs/tabs";
 import { Icon } from "../ui/Icon";
 import {
   Button,
@@ -473,6 +473,11 @@ export function SettingsPanel() {
     },
     {
       tab: "theme",
+      label: t("settings:customColors.title"),
+      keywords: "colors accent background base palette variables borders",
+    },
+    {
+      tab: "theme",
       label: t("settings:accent.label"),
       keywords: "accent color colour highlight brand tint",
     },
@@ -819,125 +824,19 @@ export function SettingsPanel() {
       />
       <div>
         {appearanceOpen && (
-          <Tabs value={tab} onValueChange={(value) => goTab(value === "theme" ? "theme" : "appearance")}>
-            <TabsList aria-label={TAB_LABELS.appearance}>
-              <TabsTrigger value="appearance">{t("settings:appearanceTabs.layout")}</TabsTrigger>
-              <TabsTrigger value="theme">{TAB_LABELS.theme}</TabsTrigger>
-            </TabsList>
-            <TabsContent value="appearance">
-              <SettingsGroup title={t("settings:groups.appLayout")}>
-                <BetaUiRow />
-                {!beta && (
-                  <SettingRow label={t("settings:pinSidebar.label")} hint={t("settings:pinSidebar.hint")}>
-                    <Toggle
-                      label={t("settings:pinSidebar.label")}
-                      checked={sidebarPinned}
-                      onChange={(sidebarPinned) => set({ sidebarPinned })}
-                    />
-                  </SettingRow>
-                )}
-              </SettingsGroup>
-              <SettingsGroup title={t("settings:groups.inboxLayout")}>
-              <InboxUiPicker
-                value={s.inboxUi}
-                onChange={(inboxUi) => void updateSettings({ inboxUi })}
-              />
-              {s.inboxUi === "avatar" && (
-                <SettingRow
-                  label={t("settings:showSenderPhotos.label")}
-                  hint={t("settings:showSenderPhotos.hint")}
-                >
-                  <Toggle
-                    label={t("settings:showSenderPhotos.label")}
-                    checked={s.showSenderPhotos}
-                    onChange={(showSenderPhotos) =>
-                      void updateSettings({ showSenderPhotos })
-                    }
-                  />
-                </SettingRow>
-              )}
-              {s.inboxUi === "avatar" && (
-                <SettingRow
-                  label={t("settings:showBundles.label")}
-                  hint={t("settings:showBundles.hint")}
-                >
-                  <Toggle
-                    label={t("settings:showBundles.label")}
-                    checked={s.showBundles}
-                    onChange={(showBundles) => void updateSettings({ showBundles })}
-                  />
-                </SettingRow>
-              )}
-              {s.inboxUi === "avatar" && s.showBundles && (
-                <SettingRow
-                  label={t("settings:inlineBundles.label")}
-                  hint={t("settings:inlineBundles.hint")}
-                >
-                  <Toggle
-                    label={t("settings:inlineBundles.label")}
-                    checked={s.inlineBundles}
-                    onChange={(inlineBundles) => void updateSettings({ inlineBundles })}
-                  />
-                </SettingRow>
-              )}
-              <SettingRow label={t("settings:messagePreviews.label")} hint={t("settings:messagePreviews.hint")}>
-                <Toggle
-                  label={t("settings:messagePreviews.label")}
-                  checked={s.showMessagePreviews}
-                  onChange={(showMessagePreviews) => void updateSettings({ showMessagePreviews })}
-                />
-              </SettingRow>
-              <SettingRow
-                label={t("settings:tabCounts.label")}
-                hint={t("settings:tabCounts.hint")}
+          <>
+            <details className="group mb-5 overflow-hidden rounded-card border border-hairline bg-bg1" open={tab === "theme"}>
+              <summary
+                className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-base font-medium text-ink hover:bg-bg2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden"
+                onClick={(event) => {
+                  event.preventDefault();
+                  goTab(tab === "theme" ? "appearance" : "theme");
+                }}
               >
-                <Segmented
-                  value={s.tabCounts ?? "unread"}
-                  options={[
-                    { value: "unread", label: t("settings:tabCounts.unread") },
-                    { value: "all", label: t("settings:tabCounts.all") },
-                    { value: "off", label: t("settings:tabCounts.off") },
-                  ]}
-                  onChange={(tabCounts) => void updateSettings({ tabCounts })}
-                />
-              </SettingRow>
-              <SettingRow
-                label={t("settings:groupByDate.label")}
-                hint={t("settings:groupByDate.hint")}
-              >
-                <Toggle
-                  label={t("settings:groupByDate.label")}
-                  checked={s.groupByDate}
-                  onChange={(groupByDate) => void updateSettings({ groupByDate })}
-                />
-              </SettingRow>
-              </SettingsGroup>
-              <SettingsGroup title={t("settings:groups.language")}>
-              <SettingRow
-                label={t("settings:language.label")}
-                hint={t("settings:language.hint")}
-              >
-                <Select
-                  value={s.language}
-                  onChange={(e) => {
-                    setLanguage(e.target.value);
-                    void updateSettings({ language: e.target.value });
-                  }}
-                  className="!w-[200px]"
-                >
-                  <option value={SYSTEM_LANGUAGE}>
-                    {t("settings:language.system")}
-                  </option>
-                  {SUPPORTED_LANGUAGES.map((code) => (
-                    <option key={code} value={code}>
-                      {LANGUAGE_NAMES[code] ?? code}
-                    </option>
-                  ))}
-                </Select>
-              </SettingRow>
-              </SettingsGroup>
-            </TabsContent>
-            <TabsContent value="theme">
+                {TAB_LABELS.theme}
+                <Icon name="chevronDown" size={16} className="shrink-0 text-ink-muted group-open:rotate-180" />
+              </summary>
+              <div className="border-t border-hairline px-3 pt-4">
               <SettingsGroup title={t("settings:groups.font")}>
                 <SettingRow
                   label={t("settings:zoom.label")}
@@ -997,8 +896,121 @@ export function SettingsPanel() {
                   />
                 </SettingRow>
               </SettingsGroup>
-            </TabsContent>
-          </Tabs>
+              <ThemeColorEditor />
+              </div>
+            </details>
+            <SettingsGroup title={t("settings:groups.appLayout")}>
+              <BetaUiRow />
+              {!beta && (
+                <SettingRow label={t("settings:pinSidebar.label")} hint={t("settings:pinSidebar.hint")}>
+                  <Toggle
+                    label={t("settings:pinSidebar.label")}
+                    checked={sidebarPinned}
+                    onChange={(sidebarPinned) => set({ sidebarPinned })}
+                  />
+                </SettingRow>
+              )}
+            </SettingsGroup>
+            <SettingsGroup title={t("settings:groups.inboxLayout")}>
+            <InboxUiPicker
+              value={s.inboxUi}
+              onChange={(inboxUi) => void updateSettings({ inboxUi })}
+            />
+            {s.inboxUi === "avatar" && (
+              <SettingRow
+                label={t("settings:showSenderPhotos.label")}
+                hint={t("settings:showSenderPhotos.hint")}
+              >
+                <Toggle
+                  label={t("settings:showSenderPhotos.label")}
+                  checked={s.showSenderPhotos}
+                  onChange={(showSenderPhotos) =>
+                    void updateSettings({ showSenderPhotos })
+                  }
+                />
+              </SettingRow>
+            )}
+            {s.inboxUi === "avatar" && (
+              <SettingRow
+                label={t("settings:showBundles.label")}
+                hint={t("settings:showBundles.hint")}
+              >
+                <Toggle
+                  label={t("settings:showBundles.label")}
+                  checked={s.showBundles}
+                  onChange={(showBundles) => void updateSettings({ showBundles })}
+                />
+              </SettingRow>
+            )}
+            {s.inboxUi === "avatar" && s.showBundles && (
+              <SettingRow
+                label={t("settings:inlineBundles.label")}
+                hint={t("settings:inlineBundles.hint")}
+              >
+                <Toggle
+                  label={t("settings:inlineBundles.label")}
+                  checked={s.inlineBundles}
+                  onChange={(inlineBundles) => void updateSettings({ inlineBundles })}
+                />
+              </SettingRow>
+            )}
+            <SettingRow label={t("settings:messagePreviews.label")} hint={t("settings:messagePreviews.hint")}>
+              <Toggle
+                label={t("settings:messagePreviews.label")}
+                checked={s.showMessagePreviews}
+                onChange={(showMessagePreviews) => void updateSettings({ showMessagePreviews })}
+              />
+            </SettingRow>
+            <SettingRow
+              label={t("settings:tabCounts.label")}
+              hint={t("settings:tabCounts.hint")}
+            >
+              <Segmented
+                value={s.tabCounts ?? "unread"}
+                options={[
+                  { value: "unread", label: t("settings:tabCounts.unread") },
+                  { value: "all", label: t("settings:tabCounts.all") },
+                  { value: "off", label: t("settings:tabCounts.off") },
+                ]}
+                onChange={(tabCounts) => void updateSettings({ tabCounts })}
+              />
+            </SettingRow>
+            <SettingRow
+              label={t("settings:groupByDate.label")}
+              hint={t("settings:groupByDate.hint")}
+            >
+              <Toggle
+                label={t("settings:groupByDate.label")}
+                checked={s.groupByDate}
+                onChange={(groupByDate) => void updateSettings({ groupByDate })}
+              />
+            </SettingRow>
+            </SettingsGroup>
+            <SettingsGroup title={t("settings:groups.language")}>
+            <SettingRow
+              label={t("settings:language.label")}
+              hint={t("settings:language.hint")}
+            >
+              <Select
+                value={s.language}
+                onChange={(e) => {
+                  setLanguage(e.target.value);
+                  void updateSettings({ language: e.target.value });
+                }}
+                className="!w-[200px]"
+              >
+                <option value={SYSTEM_LANGUAGE}>
+                  {t("settings:language.system")}
+                </option>
+                {SUPPORTED_LANGUAGES.map((code) => (
+                  <option key={code} value={code}>
+                    {LANGUAGE_NAMES[code] ?? code}
+                  </option>
+                ))}
+              </Select>
+            </SettingRow>
+            </SettingsGroup>
+          </>
         )}
 
         {tab === "notifications" && (

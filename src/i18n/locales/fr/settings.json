@@ -760,6 +760,31 @@
     "sending": "Envoi",
     "calendarView": "Vue du calendrier"
   },
+  "customColors": {
+    "title": "Couleurs personnalisées",
+    "lightHint": "Ajustez le mode clair. Les changements s’appliquent aussitôt et restent sur cet appareil. Les couleurs personnalisées priment sur les préréglages.",
+    "darkHint": "Ajustez le mode sombre. Les changements s’appliquent aussitôt et restent sur cet appareil. Les couleurs personnalisées priment sur les préréglages.",
+    "resetAll": "Réinitialiser les couleurs",
+    "reset": "Réinitialiser",
+    "pick": "Choisir la couleur pour {{color}}",
+    "resetOne": "Réinitialiser la couleur de {{color}}",
+    "roles": {
+      "accent": "Accent",
+      "base": "Arrière-plan de l’application",
+      "surface": "Panneaux et cartes",
+      "hover": "Surfaces en relief et survolées",
+      "selected": "Lignes sélectionnées",
+      "text": "Texte principal",
+      "muted": "Texte secondaire",
+      "faint": "Texte atténué",
+      "border": "Bordures",
+      "strong-border": "Bordures marquées",
+      "info": "Non lus et informations",
+      "star": "Étoile",
+      "danger": "Avertissements et erreurs",
+      "ok": "Réussite"
+    }
+  },
   "appearanceTabs": {
     "layout": "Disposition"
   },
@@ -771,7 +796,7 @@
     "ai_automation": "Triez le courrier entrant et agissez dessus avec des règles.",
     "rag": "Trouvez des e-mails par leur sens grâce à un modèle exécuté sur votre Mac.",
     "accounts": "Comptes de messagerie et applications de connexion.",
-    "appearance": "Personnalisez Comail. Choisissez ce que la boîte de réception affiche ou ouvrez Thème pour la police, le zoom et les couleurs.",
+    "appearance": "Choisissez ce que votre boîte de réception affiche. Développez Thème pour la police, le zoom et les couleurs.",
     "notifications": "Alertes de bureau, sons et pastille du Dock.",
     "reading": "Ouverture des messages et ce qui se passe après une action.",
     "compose": "Comportement d'envoi et vos signatures.",

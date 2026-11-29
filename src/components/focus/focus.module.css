@@ -87,6 +87,8 @@
   color: var(--text-muted);
 }
 .tabs {
+  --segmented-selection-surface: color-mix(in oklab, var(--accent) 24%, var(--surface));
+  --segmented-selection-border: color-mix(in oklab, var(--accent) 58%, var(--border));
   border-color: var(--bar-border);
   border-radius: var(--radius-pill);
 }
@@ -97,6 +99,10 @@
   border-radius: var(--radius-pill);
   padding: 0 12px;
   font-size: 14px;
+}
+.tabs button:focus-visible {
+  --focus-outline: var(--accent);
+  --focus-outline-offset: -2px;
 }
 .topCenter {
   display: flex;

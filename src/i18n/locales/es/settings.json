@@ -760,6 +760,31 @@
     "sending": "Envío",
     "calendarView": "Vista de calendario"
   },
+  "customColors": {
+    "title": "Colores personalizados",
+    "lightHint": "Ajusta el modo claro. Los cambios se aplican al editar y se guardan en este dispositivo. Los colores personalizados prevalecen sobre los preajustes.",
+    "darkHint": "Ajusta el modo oscuro. Los cambios se aplican al editar y se guardan en este dispositivo. Los colores personalizados prevalecen sobre los preajustes.",
+    "resetAll": "Restablecer colores",
+    "reset": "Restablecer",
+    "pick": "Elegir color para {{color}}",
+    "resetOne": "Restablecer color de {{color}}",
+    "roles": {
+      "accent": "Acento",
+      "base": "Fondo de la aplicación",
+      "surface": "Paneles y tarjetas",
+      "hover": "Superficies elevadas y al pasar el puntero",
+      "selected": "Filas seleccionadas",
+      "text": "Texto principal",
+      "muted": "Texto secundario",
+      "faint": "Texto tenue",
+      "border": "Bordes",
+      "strong-border": "Bordes fuertes",
+      "info": "No leídos e información",
+      "star": "Estrella",
+      "danger": "Avisos y errores",
+      "ok": "Éxito"
+    }
+  },
   "appearanceTabs": {
     "layout": "Diseño"
   },
@@ -771,7 +796,7 @@
     "ai_automation": "Ordena el correo entrante y actúa sobre él con reglas.",
     "rag": "Encuentra correo por su significado con un modelo que se ejecuta en tu Mac.",
     "accounts": "Cuentas de correo y apps de inicio de sesión.",
-    "appearance": "Personaliza Comail. Elige qué muestra tu bandeja de entrada o ve a Tema para cambiar la fuente, el zoom y los colores.",
+    "appearance": "Elige qué muestra tu bandeja de entrada. Abre Tema para cambiar la fuente, el zoom y los colores.",
     "notifications": "Alertas de escritorio, sonidos e indicador del Dock.",
     "reading": "Cómo se abren los mensajes y qué pasa después de actuar sobre uno.",
     "compose": "Comportamiento al enviar y tus firmas.",
