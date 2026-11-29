@@ -9,6 +9,57 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.46] - 2026-11-30
+
+### Added
+
+- **Focus layout (beta).** A new, calmer layout you can turn on in Settings >
+  Appearance. One column with no sidebar: inbox tabs with unread counts sit
+  in the top bar (hold Cmd/Ctrl to see their 1-9 keys), and a floating
+  command bar shows the shortcuts that matter where you are. Opening an email
+  gives it the whole window, J/K steps through conversations and Esc returns
+  to the same place in the list. The calendar, compose, search, settings,
+  onboarding and dialogs all take the new look while it's on, and you can
+  switch back to the classic layout at any time. Classic users get a one-time
+  invite to try it.
+- **Width options for the Focus layout.** Choose separately whether the mail
+  list and an open email use the whole window or a comfortable column.
+- **Expand all messages.** Press `;` in a conversation to expand or collapse
+  every message, or turn on Settings > Reading > Expand all messages to open
+  conversations fully expanded.
+- **Richer PDF previews.** Links in a PDF open in your browser, links to
+  other pages jump there, comments and highlights show their notes, and text
+  can be selected and copied.
+- **Indexing indicator.** While semantic search is building its index, a
+  small indicator in the top bar shows its progress, and Settings > RAG Search
+  explains that indexing can use a lot of CPU until it finishes.
+- **Settings export and import.** Save your AI settings or all settings to a
+  file, optionally with API keys and protected by a password, and load them
+  on another computer.
+- **More for AI apps over MCP.** Connected AI apps can manage settings,
+  labels, inbox tabs, snippets, rules and calendar events, each behind a new
+  permission that is off until you turn it on.
+- **Proton Mail Bridge.** Connect Proton Mail through Bridge's local STARTTLS
+  servers and its account certificate. See
+  [Connect Proton Mail Bridge](docs/proton-bridge.md).
+
+### Fixed
+
+- Folder names with non-Latin characters (for example on Yandex) show
+  properly instead of encoded text, and Mark done finds Russian archive
+  folders (#115).
+- AI providers and gateways that require HTTP/1.1 no longer reject requests
+  with "426 Upgrade Required" (#116).
+- Certificate trust for custom servers is explicit, and only the
+  certificate itself is stored.
+
+### Changed
+
+- Unread badges and inbox tab counts read an index instead of scanning every
+  message, so large mailboxes stay responsive while syncing (#117).
+- Scrolling the mail list is smoother.
+- The README shows the new layout with fresh screenshots.
+
 ## [0.2.45] - 2026-11-24
 
 ### Added
