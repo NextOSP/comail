@@ -192,6 +192,12 @@ function SettingsNavIcon({ tab }: { tab: SettingsTab }) {
         <path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" stroke="none" />
       </>
     ),
+    theme: (
+      <>
+        <path d="M12 3a9 9 0 1 0 0 18h1.5a2 2 0 0 0 1.5-3.3 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3.2A9 9 0 0 0 12 3Z" />
+        <path d="M7.5 12h.01M9.5 7.5h.01M14 7h.01M17.5 10h.01" strokeWidth="2.5" />
+      </>
+    ),
     notifications: (
       <>
         <path d="M6 9a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9" />
@@ -318,10 +324,19 @@ export function SettingsPanel() {
   const { data: labels } = useLabels();
   const [tab, setTab] = useState<SettingsTab>("appearance");
   const [query, setQuery] = useState("");
+  const pageTitle = useRef<HTMLHeadingElement>(null);
+  const focusPageTitle = useRef(false);
+  useEffect(() => {
+    if (focusPageTitle.current) {
+      pageTitle.current?.focus();
+      focusPageTitle.current = false;
+    }
+  }, [tab]);
   const beta = useBetaUi();
 
   const TAB_KEYS: SettingsTab[] = [
     "appearance",
+    "theme",
     "notifications",
     "reading",
     "compose",
@@ -385,8 +400,14 @@ export function SettingsPanel() {
     setQuery("");
   };
 
+  const goRelatedTab = (next: "appearance" | "theme") => {
+    focusPageTitle.current = true;
+    goTab(next);
+  };
+
   const TAB_LABELS: Record<SettingsTab, string> = {
     appearance: t("settings:section.appearance"),
+    theme: t("settings:section.theme"),
     notifications: t("settings:section.notifications"),
     reading: t("settings:section.reading"),
     compose: t("settings:section.compose"),
@@ -408,7 +429,7 @@ export function SettingsPanel() {
   const TAB_GROUPS: { label: string; tabs: SettingsTab[] }[] = [
     {
       label: t("settings:navigation.general"),
-      tabs: ["appearance", "notifications", "reading", "compose", "calendar", "shortcuts"],
+      tabs: ["appearance", "theme", "notifications", "reading", "compose", "calendar", "shortcuts"],
     },
     {
       label: t("settings:navigation.organization"),
@@ -445,8 +466,8 @@ export function SettingsPanel() {
       keywords: "beta ui focus new layout redesign command bar experimental",
     },
     {
-      tab: "appearance",
-      label: t("settings:theme.label"),
+      tab: "theme",
+      label: t("settings:section.theme"),
       keywords: "appearance dark light snow carbon color",
     },
     {
@@ -455,12 +476,12 @@ export function SettingsPanel() {
       keywords: "text size font scale enlarge magnify accessibility",
     },
     {
-      tab: "appearance",
+      tab: "theme",
       label: t("settings:darkContrast.label"),
       keywords: "dark mode text brightness readability accessibility",
     },
     {
-      tab: "appearance",
+      tab: "theme",
       label: t("settings:accent.label"),
       keywords: "accent color colour highlight brand tint",
     },
@@ -723,8 +744,8 @@ export function SettingsPanel() {
 
   const search = (
     <FxSearch
-      className={`${inputCls} !w-[280px] !py-1.5`}
-      fxClassName="w-[280px]"
+      className={`${inputCls} !w-[280px] max-w-[60%] !py-1.5`}
+      fxClassName="w-[280px] max-w-[60%]"
       label={t("settings:search.placeholder")}
       placeholder={t("settings:search.placeholder")}
       value={query}
@@ -784,6 +805,14 @@ export function SettingsPanel() {
     >
       <PageHeader
         title={TAB_LABELS[tab]}
+        headingRef={tab === "appearance" || tab === "theme" ? pageTitle : undefined}
+        actions={
+          tab === "appearance" ? (
+            <Button onClick={() => goRelatedTab("theme")}>{t("settings:related.openTheme")}</Button>
+          ) : tab === "theme" ? (
+            <Button onClick={() => goRelatedTab("appearance")}>{t("settings:related.openAppearance")}</Button>
+          ) : undefined
+        }
         description={
           tab === "stats"
             ? t("settings:stats.intro")
@@ -794,19 +823,18 @@ export function SettingsPanel() {
         badge={tab === "ai" || tab === "ai_automation" || tab === "rag" ? <AiBadge /> : undefined}
       />
       <div>
-        {tab === "appearance" && (
-          <>
-            <SettingsGroup title={t("settings:groups.theme")}>
-            <BetaUiRow />
+        {tab === "theme" && (
+          <SettingsGroup title={t("settings:groups.colors")}>
             <SettingRow
-              label={t("settings:theme.label")}
-              hint={t("settings:theme.hint")}
+              stacked
+              label={t("settings:theme.mode")}
+              hint={t("settings:theme.modeHint")}
             >
               <Segmented
                 value={s.theme}
                 options={[
-                  { value: "snow", label: t("settings:theme.snow") },
-                  { value: "carbon", label: t("settings:theme.carbon") },
+                  { value: "snow", label: t("settings:theme.light") },
+                  { value: "carbon", label: t("settings:theme.dark") },
                   { value: "system", label: t("settings:theme.system") },
                 ]}
                 onChange={(theme) => void updateSettings({ theme })}
@@ -832,7 +860,10 @@ export function SettingsPanel() {
                 onChange={(higherDarkContrast) => void updateSettings({ higherDarkContrast })}
               />
             </SettingRow>
-            </SettingsGroup>
+          </SettingsGroup>
+        )}
+        {tab === "appearance" && (
+          <>
             <SettingsGroup title={t("settings:groups.font")}>
               <SettingRow
                 label={t("settings:zoom.label")}
@@ -856,6 +887,7 @@ export function SettingsPanel() {
               />
             </SettingsGroup>
             <SettingsGroup title={t("settings:groups.inboxLayout")}>
+            <BetaUiRow />
             <InboxUiPicker
               value={s.inboxUi}
               onChange={(inboxUi) => void updateSettings({ inboxUi })}

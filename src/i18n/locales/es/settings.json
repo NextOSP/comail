@@ -12,6 +12,7 @@
     "snippets": "Fragmentos",
     "labels": "Etiquetas",
     "sync": "Sincronización",
+    "theme": "Tema",
     "appearance": "Apariencia",
     "notifications": "Notificaciones",
     "reading": "Lectura",
@@ -34,6 +35,10 @@
   "theme": {
     "label": "Tema",
     "hint": "Snow es claro, Carbon es oscuro.",
+    "mode": "Modo de color",
+    "modeHint": "Elige un tema claro u oscuro, o sigue los ajustes de tu dispositivo.",
+    "light": "Claro",
+    "dark": "Oscuro",
     "snow": "Snow",
     "carbon": "Carbon",
     "system": "Sistema"
@@ -735,8 +740,9 @@
     "mail": "Lectura y envío",
     "models": "Modelos y proveedor",
     "advanced": "Avanzado",
+    "colors": "Colores",
     "theme": "Tema",
-    "font": "Fuente",
+    "font": "Texto y zoom",
     "inboxLayout": "Diseño de la bandeja",
     "language": "Idioma",
     "alerts": "Alertas",
@@ -744,6 +750,10 @@
     "reading": "Lectura",
     "sending": "Envío",
     "calendarView": "Vista de calendario"
+  },
+  "related": {
+    "openTheme": "Ajustes de tema",
+    "openAppearance": "Ajustes de apariencia"
   },
   "page": {
     "splits": "Divide tu bandeja de entrada en pestañas por remitente, asunto o etiqueta.",
@@ -753,7 +763,8 @@
     "ai_automation": "Ordena el correo entrante y actúa sobre él con reglas.",
     "rag": "Encuentra correo por su significado con un modelo que se ejecuta en tu Mac.",
     "accounts": "Cuentas de correo y apps de inicio de sesión.",
-    "appearance": "Tema, color de acento, fuente y diseño de la bandeja.",
+    "theme": "Elige el modo claro u oscuro, el color de acento y el contraste del texto.",
+    "appearance": "Cambia el tamaño del texto, la fuente y el diseño de la bandeja de entrada.",
     "notifications": "Alertas de escritorio, sonidos e indicador del Dock.",
     "reading": "Cómo se abren los mensajes y qué pasa después de actuar sobre uno.",
     "compose": "Comportamiento al enviar y tus firmas.",
@@ -797,7 +808,7 @@
   },
   "accent": {
     "label": "Color de acento",
-    "hint": "Se usa en selecciones, enlaces y resaltados.",
+    "hint": "Cambia el color de los enlaces, las selecciones y los resaltados.",
     "colors": {
       "violet": "Violeta",
       "indigo": "Índigo",
@@ -818,16 +829,16 @@
   },
   "zoom": {
     "label": "Zoom",
-    "hint": "Ajusta el tamaño de la interfaz y del texto de los mensajes.",
+    "hint": "Amplía o reduce el tamaño de la aplicación y los mensajes.",
     "failed": "No se pudo aplicar el zoom: {{detail}}"
   },
   "darkContrast": {
-    "label": "Mayor contraste del texto en modo oscuro",
+    "label": "Aumentar el contraste en modo oscuro",
     "hint": "Aclara el texto sobre fondos oscuros."
   },
   "font": {
-    "label": "Tipografía",
-    "hint": "La tipografía de Comail. El cuerpo de los mensajes conserva sus propias fuentes.",
+    "label": "Fuente",
+    "hint": "Cambia la fuente de la aplicación. Los correos conservan sus propias fuentes.",
     "system": "Sistema",
     "custom": "Fuente de Google personalizada",
     "customPlaceholder": "Cualquier fuente de Google, p. ej. Poppins",

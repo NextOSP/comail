@@ -12,6 +12,7 @@
     "snippets": "片段",
     "labels": "标签",
     "sync": "同步",
+    "theme": "主题",
     "appearance": "外观",
     "notifications": "通知",
     "reading": "阅读",
@@ -34,6 +35,10 @@
   "theme": {
     "label": "主题",
     "hint": "雪白为浅色，碳黑为深色。",
+    "mode": "颜色模式",
+    "modeHint": "选择浅色、深色主题，或跟随设备设置。",
+    "light": "浅色",
+    "dark": "深色",
     "snow": "雪白",
     "carbon": "碳黑",
     "system": "跟随系统"
@@ -735,8 +740,9 @@
     "mail": "阅读与发送",
     "models": "模型与服务商",
     "advanced": "高级",
+    "colors": "颜色",
     "theme": "主题",
-    "font": "字体",
+    "font": "文字与缩放",
     "inboxLayout": "收件箱布局",
     "language": "语言",
     "alerts": "提醒",
@@ -744,6 +750,10 @@
     "reading": "阅读",
     "sending": "发送",
     "calendarView": "日历视图"
+  },
+  "related": {
+    "openTheme": "主题设置",
+    "openAppearance": "外观设置"
   },
   "page": {
     "splits": "按发件人、主题或标签将收件箱拆分为多个标签页。",
@@ -753,7 +763,8 @@
     "ai_automation": "整理收到的邮件，并用规则对其执行操作。",
     "rag": "使用在你的 Mac 上运行的模型，按含义查找邮件。",
     "accounts": "邮件账户和登录应用。",
-    "appearance": "主题、强调色、字体和收件箱布局。",
+    "theme": "选择浅色或深色模式、强调色和文字对比度。",
+    "appearance": "调整文字大小、字体和收件箱布局。",
     "notifications": "桌面提醒、声音和程序坞标记。",
     "reading": "邮件如何打开，以及操作后接下来发生什么。",
     "compose": "发送行为和你的签名。",
@@ -797,7 +808,7 @@
   },
   "accent": {
     "label": "强调色",
-    "hint": "用于选中项、链接和高亮。",
+    "hint": "更改链接、选中内容和高亮的颜色。",
     "colors": {
       "violet": "紫罗兰",
       "indigo": "靛蓝",
@@ -818,16 +829,16 @@
   },
   "zoom": {
     "label": "缩放",
-    "hint": "调整界面和邮件文字的大小。",
+    "hint": "放大或缩小应用界面和邮件内容。",
     "failed": "无法应用缩放：{{detail}}"
   },
   "darkContrast": {
-    "label": "提高深色模式下的文字对比度",
+    "label": "提高深色模式下的对比度",
     "hint": "让深色背景上的文字更明亮。"
   },
   "font": {
     "label": "字体",
-    "hint": "Comail 界面使用的字体。邮件正文保留其自身字体。",
+    "hint": "更改应用字体。邮件保留原有字体。",
     "system": "系统",
     "custom": "自定义 Google 字体",
     "customPlaceholder": "任意 Google 字体，例如 Poppins",

@@ -12,6 +12,7 @@
     "snippets": "Mẫu văn bản",
     "labels": "Nhãn",
     "sync": "Đồng bộ",
+    "theme": "Giao diện",
     "appearance": "Giao diện",
     "notifications": "Thông báo",
     "reading": "Đọc thư",
@@ -34,6 +35,10 @@
   "theme": {
     "label": "Giao diện",
     "hint": "Snow là sáng, Carbon là tối.",
+    "mode": "Chế độ màu",
+    "modeHint": "Chọn giao diện sáng, tối hoặc theo cài đặt của thiết bị.",
+    "light": "Sáng",
+    "dark": "Tối",
     "snow": "Snow",
     "carbon": "Carbon",
     "system": "Hệ thống"
@@ -735,8 +740,9 @@
     "mail": "Đọc và gửi",
     "models": "Mô hình và nhà cung cấp",
     "advanced": "Nâng cao",
+    "colors": "Màu sắc",
     "theme": "Chủ đề",
-    "font": "Phông chữ",
+    "font": "Văn bản và thu phóng",
     "inboxLayout": "Bố cục hộp thư",
     "language": "Ngôn ngữ",
     "alerts": "Cảnh báo",
@@ -744,6 +750,10 @@
     "reading": "Đọc thư",
     "sending": "Gửi thư",
     "calendarView": "Chế độ xem lịch"
+  },
+  "related": {
+    "openTheme": "Cài đặt chủ đề",
+    "openAppearance": "Cài đặt giao diện"
   },
   "page": {
     "splits": "Chia hộp thư đến thành các tab theo người gửi, tiêu đề hoặc nhãn.",
@@ -753,7 +763,8 @@
     "ai_automation": "Phân loại thư đến và xử lý thư bằng quy tắc.",
     "rag": "Tìm thư theo ý nghĩa bằng một mô hình chạy trên máy Mac của bạn.",
     "accounts": "Tài khoản thư và ứng dụng đăng nhập.",
-    "appearance": "Chủ đề, màu nhấn, phông chữ và bố cục hộp thư.",
+    "theme": "Chọn chế độ sáng hoặc tối, màu nhấn và độ tương phản của chữ.",
+    "appearance": "Đổi cỡ chữ, phông chữ và bố cục hộp thư đến.",
     "notifications": "Cảnh báo trên màn hình, âm thanh và huy hiệu Dock.",
     "reading": "Cách thư được mở và điều xảy ra sau khi bạn thao tác.",
     "compose": "Cách gửi thư và chữ ký của bạn.",
@@ -797,7 +808,7 @@
   },
   "accent": {
     "label": "Màu nhấn",
-    "hint": "Dùng cho vùng chọn, liên kết và điểm nhấn.",
+    "hint": "Đổi màu liên kết, vùng được chọn và phần tô sáng.",
     "colors": {
       "violet": "Tím",
       "indigo": "Chàm",
@@ -818,16 +829,16 @@
   },
   "zoom": {
     "label": "Thu phóng",
-    "hint": "Thay đổi kích thước giao diện và chữ trong thư.",
+    "hint": "Phóng to hoặc thu nhỏ ứng dụng và thư.",
     "failed": "Không thể áp dụng mức thu phóng: {{detail}}"
   },
   "darkContrast": {
-    "label": "Tăng độ tương phản chữ trong chế độ tối",
+    "label": "Tăng độ tương phản ở chế độ tối",
     "hint": "Làm sáng chữ trên nền tối."
   },
   "font": {
     "label": "Phông chữ",
-    "hint": "Phông chữ dùng trong Comail. Nội dung thư giữ phông chữ riêng.",
+    "hint": "Đổi phông chữ của ứng dụng. Thư giữ nguyên phông chữ gốc.",
     "system": "Hệ thống",
     "custom": "Phông Google tùy chỉnh",
     "customPlaceholder": "Bất kỳ phông Google nào, vd. Poppins",

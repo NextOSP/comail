@@ -13,6 +13,7 @@
     "labels": "Labels",
     "sync": "Sync",
     "appearance": "Appearance",
+    "theme": "Theme",
     "notifications": "Notifications",
     "reading": "Reading",
     "compose": "Composing",
@@ -34,6 +35,10 @@
   "theme": {
     "label": "Theme",
     "hint": "Snow is light, Carbon is dark.",
+    "mode": "Color mode",
+    "modeHint": "Use a light or dark theme, or follow your device settings.",
+    "light": "Light",
+    "dark": "Dark",
     "snow": "Snow",
     "carbon": "Carbon",
     "system": "System"
@@ -738,7 +743,8 @@
     "models": "Models & provider",
     "advanced": "Advanced",
     "theme": "Theme",
-    "font": "Font",
+    "colors": "Colors",
+    "font": "Text and zoom",
     "inboxLayout": "Inbox layout",
     "language": "Language",
     "alerts": "Alerts",
@@ -746,6 +752,10 @@
     "reading": "Reading",
     "sending": "Sending",
     "calendarView": "Calendar view"
+  },
+  "related": {
+    "openTheme": "Theme settings",
+    "openAppearance": "Appearance settings"
   },
   "page": {
     "splits": "Split your inbox into tabs by sender, subject or label.",
@@ -755,7 +765,8 @@
     "ai_automation": "Sort incoming mail and act on it with rules.",
     "rag": "Find mail by meaning with a model that runs on your Mac.",
     "accounts": "Mail accounts and sign-in apps.",
-    "appearance": "Theme, accent color, font and inbox layout.",
+    "appearance": "Change the size of text, the font and your inbox layout.",
+    "theme": "Choose light or dark mode, accent colors and text contrast.",
     "notifications": "Desktop alerts, sounds and the dock badge.",
     "reading": "How messages open and what happens after you act on one.",
     "compose": "Sending behavior and your signatures.",
@@ -799,7 +810,7 @@
   },
   "accent": {
     "label": "Accent color",
-    "hint": "Used for selection, links and highlights.",
+    "hint": "Changes the color of links, selections and highlights.",
     "colors": {
       "violet": "Violet",
       "indigo": "Indigo",
@@ -820,16 +831,16 @@
   },
   "zoom": {
     "label": "Zoom",
-    "hint": "Scale the interface and message text.",
+    "hint": "Make the app and messages bigger or smaller.",
     "failed": "Couldn’t apply zoom: {{detail}}"
   },
   "darkContrast": {
-    "label": "Higher text contrast in dark mode",
+    "label": "Increase contrast in dark mode",
     "hint": "Brighten text on dark backgrounds."
   },
   "font": {
-    "label": "Typeface",
-    "hint": "The typeface used across Comail. Message bodies keep their own fonts.",
+    "label": "Font",
+    "hint": "Change the app font. Emails keep their original fonts.",
     "system": "System",
     "custom": "Custom Google Font",
     "customPlaceholder": "Any Google Font, e.g. Poppins",

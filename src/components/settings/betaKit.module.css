@@ -46,7 +46,7 @@
   border-bottom: 1px solid var(--border);
 }
 .shellAside {
-  width: 232px;
+  width: min(232px, 33%);
   min-height: 0;
   flex-shrink: 0;
   overflow-y: auto;
@@ -61,7 +61,7 @@
   min-height: 0;
   flex: 1;
   overflow-y: auto;
-  padding: var(--space-8) var(--space-10);
+  padding: var(--space-8) min(var(--space-10), 5%);
   background: var(--surface);
   scrollbar-gutter: stable;
 }
@@ -136,9 +136,10 @@
 /* ---- Page header, groups and rows --------------------------------------- */
 .pageHeader {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-6);
+  gap: var(--space-3) var(--space-6);
   margin-bottom: var(--space-8);
 }
 .pageTitle {

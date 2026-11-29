@@ -12,6 +12,7 @@
     "snippets": "Extraits",
     "labels": "Libellés",
     "sync": "Synchronisation",
+    "theme": "Thème",
     "appearance": "Apparence",
     "notifications": "Notifications",
     "reading": "Lecture",
@@ -34,6 +35,10 @@
   "theme": {
     "label": "Thème",
     "hint": "Snow est clair, Carbon est sombre.",
+    "mode": "Mode de couleur",
+    "modeHint": "Choisissez un thème clair ou sombre, ou suivez les réglages de votre appareil.",
+    "light": "Clair",
+    "dark": "Sombre",
     "snow": "Snow",
     "carbon": "Carbon",
     "system": "Système"
@@ -735,8 +740,9 @@
     "mail": "Lecture et envoi",
     "models": "Modèles et fournisseur",
     "advanced": "Avancé",
+    "colors": "Couleurs",
     "theme": "Thème",
-    "font": "Police",
+    "font": "Texte et zoom",
     "inboxLayout": "Disposition de la boîte",
     "language": "Langue",
     "alerts": "Alertes",
@@ -744,6 +750,10 @@
     "reading": "Lecture",
     "sending": "Envoi",
     "calendarView": "Vue du calendrier"
+  },
+  "related": {
+    "openTheme": "Réglages du thème",
+    "openAppearance": "Réglages de l’apparence"
   },
   "page": {
     "splits": "Répartissez votre boîte de réception en onglets par expéditeur, objet ou libellé.",
@@ -753,7 +763,8 @@
     "ai_automation": "Triez le courrier entrant et agissez dessus avec des règles.",
     "rag": "Trouvez des e-mails par leur sens grâce à un modèle exécuté sur votre Mac.",
     "accounts": "Comptes de messagerie et applications de connexion.",
-    "appearance": "Thème, couleur d'accent, police et disposition de la boîte.",
+    "theme": "Choisissez le mode clair ou sombre, la couleur d’accentuation et le contraste du texte.",
+    "appearance": "Ajustez la taille du texte, la police et la disposition de la boîte de réception.",
     "notifications": "Alertes de bureau, sons et pastille du Dock.",
     "reading": "Ouverture des messages et ce qui se passe après une action.",
     "compose": "Comportement d'envoi et vos signatures.",
@@ -797,7 +808,7 @@
   },
   "accent": {
     "label": "Couleur d'accent",
-    "hint": "Utilisée pour la sélection, les liens et les surlignages.",
+    "hint": "Change la couleur des liens, des sélections et de la mise en évidence.",
     "colors": {
       "violet": "Violet",
       "indigo": "Indigo",
@@ -818,16 +829,16 @@
   },
   "zoom": {
     "label": "Zoom",
-    "hint": "Ajuste la taille de l’interface et du texte des messages.",
+    "hint": "Agrandissez ou réduisez l’application et les messages.",
     "failed": "Impossible d’appliquer le zoom : {{detail}}"
   },
   "darkContrast": {
-    "label": "Contraste du texte renforcé en mode sombre",
+    "label": "Augmenter le contraste en mode sombre",
     "hint": "Éclaircit le texte sur les fonds sombres."
   },
   "font": {
     "label": "Police",
-    "hint": "La police utilisée dans Comail. Le corps des messages garde ses propres polices.",
+    "hint": "Changez la police de l’application. Les e-mails conservent leurs polices d’origine.",
     "system": "Système",
     "custom": "Police Google personnalisée",
     "customPlaceholder": "N'importe quelle police Google, ex. Poppins",
