@@ -760,9 +760,8 @@
     "sending": "Envoi",
     "calendarView": "Vue du calendrier"
   },
-  "related": {
-    "openTheme": "Réglages du thème",
-    "openAppearance": "Réglages de l’apparence"
+  "appearanceTabs": {
+    "layout": "Disposition"
   },
   "page": {
     "splits": "Répartissez votre boîte de réception en onglets par expéditeur, objet ou libellé.",
@@ -772,8 +771,7 @@
     "ai_automation": "Triez le courrier entrant et agissez dessus avec des règles.",
     "rag": "Trouvez des e-mails par leur sens grâce à un modèle exécuté sur votre Mac.",
     "accounts": "Comptes de messagerie et applications de connexion.",
-    "theme": "Réglez le texte et le zoom, choisissez le mode clair ou sombre et ajustez les couleurs et le contraste.",
-    "appearance": "Choisissez ce que votre boîte de réception affiche et comment elle s’organise. Vous cherchez la police ou le zoom ? Ouvrez les réglages du thème.",
+    "appearance": "Personnalisez Comail. Choisissez ce que la boîte de réception affiche ou ouvrez Thème pour la police, le zoom et les couleurs.",
     "notifications": "Alertes de bureau, sons et pastille du Dock.",
     "reading": "Ouverture des messages et ce qui se passe après une action.",
     "compose": "Comportement d'envoi et vos signatures.",

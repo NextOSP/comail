@@ -760,9 +760,8 @@
     "sending": "Gửi thư",
     "calendarView": "Chế độ xem lịch"
   },
-  "related": {
-    "openTheme": "Cài đặt chủ đề",
-    "openAppearance": "Cài đặt giao diện"
+  "appearanceTabs": {
+    "layout": "Bố cục"
   },
   "page": {
     "splits": "Chia hộp thư đến thành các tab theo người gửi, tiêu đề hoặc nhãn.",
@@ -772,8 +771,7 @@
     "ai_automation": "Phân loại thư đến và xử lý thư bằng quy tắc.",
     "rag": "Tìm thư theo ý nghĩa bằng một mô hình chạy trên máy Mac của bạn.",
     "accounts": "Tài khoản thư và ứng dụng đăng nhập.",
-    "theme": "Đổi chữ và mức thu phóng, chọn chế độ sáng hoặc tối, rồi chỉnh màu sắc và độ tương phản.",
-    "appearance": "Chọn nội dung hiển thị và bố cục hộp thư đến. Muốn đổi phông chữ hay mức thu phóng? Mở Cài đặt chủ đề.",
+    "appearance": "Cá nhân hóa Comail. Chọn nội dung hiển thị trong hộp thư đến hoặc mở Chủ đề để đổi phông chữ, mức thu phóng và màu sắc.",
     "notifications": "Cảnh báo trên màn hình, âm thanh và huy hiệu Dock.",
     "reading": "Cách thư được mở và điều xảy ra sau khi bạn thao tác.",
     "compose": "Cách gửi thư và chữ ký của bạn.",

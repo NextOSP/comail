@@ -760,9 +760,8 @@
     "sending": "发送",
     "calendarView": "日历视图"
   },
-  "related": {
-    "openTheme": "主题设置",
-    "openAppearance": "外观设置"
+  "appearanceTabs": {
+    "layout": "布局"
   },
   "page": {
     "splits": "按发件人、主题或标签将收件箱拆分为多个标签页。",
@@ -772,8 +771,7 @@
     "ai_automation": "整理收到的邮件，并用规则对其执行操作。",
     "rag": "使用在你的 Mac 上运行的模型，按含义查找邮件。",
     "accounts": "邮件账户和登录应用。",
-    "theme": "设置文字与缩放，选择浅色或深色模式，并调整颜色与对比度。",
-    "appearance": "选择收件箱显示的内容和布局。想调整字体或缩放？请打开主题设置。",
+    "appearance": "打造适合你的 Comail。选择收件箱显示的内容，或切换到主题调整字体、缩放和颜色。",
     "notifications": "桌面提醒、声音和程序坞标记。",
     "reading": "邮件如何打开，以及操作后接下来发生什么。",
     "compose": "发送行为和你的签名。",

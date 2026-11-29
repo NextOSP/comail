@@ -760,9 +760,8 @@
     "sending": "Envío",
     "calendarView": "Vista de calendario"
   },
-  "related": {
-    "openTheme": "Ajustes de tema",
-    "openAppearance": "Ajustes de apariencia"
+  "appearanceTabs": {
+    "layout": "Diseño"
   },
   "page": {
     "splits": "Divide tu bandeja de entrada en pestañas por remitente, asunto o etiqueta.",
@@ -772,8 +771,7 @@
     "ai_automation": "Ordena el correo entrante y actúa sobre él con reglas.",
     "rag": "Encuentra correo por su significado con un modelo que se ejecuta en tu Mac.",
     "accounts": "Cuentas de correo y apps de inicio de sesión.",
-    "theme": "Ajusta el texto y el zoom, elige el modo claro u oscuro y cambia los colores y el contraste.",
-    "appearance": "Elige qué muestra tu bandeja de entrada y cómo se organiza. ¿Buscas la fuente o el zoom? Abre los ajustes de tema.",
+    "appearance": "Personaliza Comail. Elige qué muestra tu bandeja de entrada o ve a Tema para cambiar la fuente, el zoom y los colores.",
     "notifications": "Alertas de escritorio, sonidos e indicador del Dock.",
     "reading": "Cómo se abren los mensajes y qué pasa después de actuar sobre uno.",
     "compose": "Comportamiento al enviar y tus firmas.",

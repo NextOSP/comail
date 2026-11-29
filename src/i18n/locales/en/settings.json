@@ -762,9 +762,8 @@
     "sending": "Sending",
     "calendarView": "Calendar view"
   },
-  "related": {
-    "openTheme": "Theme settings",
-    "openAppearance": "Appearance settings"
+  "appearanceTabs": {
+    "layout": "Layout"
   },
   "page": {
     "splits": "Split your inbox into tabs by sender, subject or label.",
@@ -774,8 +773,7 @@
     "ai_automation": "Sort incoming mail and act on it with rules.",
     "rag": "Find mail by meaning with a model that runs on your Mac.",
     "accounts": "Mail accounts and sign-in apps.",
-    "appearance": "Choose what your inbox shows and how it’s laid out. Looking for fonts or zoom? Open Theme settings.",
-    "theme": "Set text and zoom, choose light or dark mode, and adjust colors and contrast.",
+    "appearance": "Make Comail yours. Choose what your inbox shows, or switch to Theme for fonts, zoom, and colors.",
     "notifications": "Desktop alerts, sounds and the dock badge.",
     "reading": "How messages open and what happens after you act on one.",
     "compose": "Sending behavior and your signatures.",

@@ -149,21 +149,19 @@ export function PageHeader({
   description,
   badge,
   actions,
-  headingRef,
 }: {
   title: ReactNode;
   description?: ReactNode;
   /** e.g. <AiBadge /> on AI pages */
   badge?: ReactNode;
   actions?: ReactNode;
-  headingRef?: React.Ref<HTMLHeadingElement>;
 }) {
   const beta = useBetaUi();
   if (beta) {
     return (
       <div className={fx.pageHeader}>
         <div className="min-w-0">
-          <h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined} className={fx.pageTitle}>
+          <h2 className={fx.pageTitle}>
             {title}
             {badge}
           </h2>
@@ -176,7 +174,7 @@ export function PageHeader({
   return (
     <div className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
-        <h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined} className="flex items-center gap-2 text-lg font-semibold tracking-tight text-ink">
+        <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight text-ink">
           {title}
           {badge}
         </h2>
