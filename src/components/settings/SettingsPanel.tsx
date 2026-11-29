@@ -145,6 +145,7 @@ const DEFAULT_SETTINGS: Settings = {
   selectAdvance: true,
   expandAllMessages: false,
   autoLabelsEnabled: true,
+  showGmailLabelTabs: false,
   aiCategorize: false,
   aiCategoryPrompt: "",
   aiAutomationRules: [],
@@ -560,6 +561,11 @@ export function SettingsPanel() {
       label: t("settings:contactSuggestAllAccounts.label"),
       keywords:
         "contacts autocomplete suggestions recipients to account domain all",
+    },
+    {
+      tab: "splits",
+      label: t("settings:gmailLabelTabs.label"),
+      keywords: "gmail labels google categories replace folders inbox tabs",
     },
     {
       tab: "splits",
@@ -1215,6 +1221,20 @@ export function SettingsPanel() {
         {tab === "splits" && (
           <>
             <SettingsGroup>
+              <SettingRow
+                label={t("settings:gmailLabelTabs.label")}
+                hint={t("settings:gmailLabelTabs.hint")}
+              >
+                <Toggle
+                  label={t("settings:gmailLabelTabs.label")}
+                  checked={s.showGmailLabelTabs}
+                  onChange={(showGmailLabelTabs) => {
+                    const ui = useUi.getState();
+                    if (!showGmailLabelTabs && ui.view === "inbox" && ui.folderFilter != null) ui.selectInboxTab({});
+                    void updateSettings({ showGmailLabelTabs });
+                  }}
+                />
+              </SettingRow>
               <SettingRow
                 label={t("settings:autoLabels.label")}
                 hint={t("settings:autoLabels.hint")}

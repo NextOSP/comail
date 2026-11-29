@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { displayShortcut, useShortcutHint } from "../../keyboard/registry";
-import { activeInboxTabKey, inboxTabOrder } from "../../lib/splitOrder";
+import { activeInboxTabKey, inboxNavTab, inboxTabOrder } from "../../lib/splitOrder";
 import { useModHeld } from "../../lib/useModHeld";
 import {
   formatTabCount,
   splitCount,
   tabCount,
+  useGmailLabelFolders,
   useLabels,
   useSettings,
   useSplits,
@@ -14,12 +15,13 @@ import {
   useUnreadCounts,
 } from "../../queries/hooks";
 import { hasNewMail, useTabSeen } from "../../stores/tabSeen";
-import { SPLIT_IMPORTANT, SPLIT_OTHER, useUi } from "../../stores/ui";
+import { useUi } from "../../stores/ui";
 
 export function SplitTabs() {
   const { t } = useTranslation();
   const splitId = useUi((s) => s.splitId);
   const labelFilter = useUi((s) => s.labelFilter);
+  const folderFilter = useUi((s) => s.folderFilter);
   const accountFilter = useUi((s) => s.accountFilter);
   const selectInboxTab = useUi((s) => s.selectInboxTab);
   const { data: splits } = useSplits();
@@ -36,22 +38,16 @@ export function SplitTabs() {
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
 
   const autoLabels = settings?.autoLabelsEnabled !== false;
-  const tabs = useMemo<{ key: string; name: string; splitId?: number; labelId?: number }[]>(
-    () =>
-      inboxTabOrder(splits, labels, autoLabels).map((item) => {
-        if (item.kind === "important")
-          return { key: "important", name: t("inbox:split.important"), splitId: SPLIT_IMPORTANT };
-        if (item.kind === "other")
-          return { key: "other", name: t("inbox:split.other"), splitId: SPLIT_OTHER };
-        if (item.kind === "split")
-          return { key: `s${item.id}`, name: item.name, splitId: item.id };
-        return { key: `l${item.id}`, name: item.name, labelId: item.id };
-      }),
-    [splits, labels, autoLabels, t],
+  const gmailFolders = useGmailLabelFolders(accountFilter);
+  const tabs = useMemo(
+    () => inboxTabOrder(splits, labels, autoLabels, gmailFolders).map((item) => inboxNavTab(item, {
+      important: t("inbox:split.important"),
+      other: t("inbox:split.other"),
+    })),
+    [splits, labels, autoLabels, gmailFolders, t],
   );
-
   // null = the sidebar's unsplit "Inbox": no tab is highlighted (see activeInboxTabKey).
-  const activeKey = activeInboxTabKey(splitId, labelFilter);
+  const activeKey = activeInboxTabKey(splitId, labelFilter, folderFilter);
   // Roving tabindex: the active tab, or the first one while none is active.
   const focusKey = activeKey != null && tabs.some((tab) => tab.key === activeKey) ? activeKey : tabs[0]?.key;
 
@@ -60,6 +56,7 @@ export function SplitTabs() {
   const tabCounts = useMemo(() => {
     const out: Record<string, number> = {};
     for (const tab of tabs) {
+      if (tab.folderId != null) continue;
       const n =
         tab.labelId != null
           ? counts?.labels[String(tab.labelId)]

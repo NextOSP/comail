@@ -660,6 +660,10 @@
     "defaultsTitle": "Mặc định",
     "listTitle": "Chữ ký · {{email}}"
   },
+  "gmailLabelTabs": {
+    "label": "Dùng nhãn Gmail làm thẻ",
+    "hint": "Thay các thẻ phân loại tự động của Comail trong Gmail. Chỉ hiện nhãn được hiển thị qua IMAP. Thư và quy tắc không thay đổi."
+  },
   "autoLabels": {
     "label": "Nhãn tự động",
     "hint": "Tự động phân loại thư đến thành Marketing, Tin tức, Mạng xã hội hoặc Chào hàng."

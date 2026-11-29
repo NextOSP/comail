@@ -5,7 +5,9 @@ import i18n from "../i18n";
 import { call } from "../ipc/commands";
 import { errorMessage } from "../ipc/errors";
 import type {
+  Account,
   ActionKind,
+  FolderInfo,
   ComposeMode,
   Label,
   MessageDetail,
@@ -13,7 +15,8 @@ import type {
   SplitRule,
   View,
 } from "../ipc/types";
-import { inboxTabOrder } from "../lib/splitOrder";
+import { gmailLabelFolders } from "../lib/gmailLabelTabs";
+import { activeInboxTabKey, inboxNavTab, inboxTabOrder } from "../lib/splitOrder";
 import {
   deleteThreadDrafts,
   findCachedSummary,
@@ -23,7 +26,7 @@ import {
 import { queryClient } from "../queries/client";
 import { updateSettings } from "../queries/settings";
 import type { ThreadDetail } from "../ipc/types";
-import { SPLIT_IMPORTANT, SPLIT_OTHER, useUi } from "../stores/ui";
+import { useUi } from "../stores/ui";
 import { withUndoHint } from "./registry";
 
 /** Maps an action kind to its i18n key for the undo-toast label. */
@@ -126,33 +129,21 @@ export function advanceAfter(removed: number[]) {
 
 /** Inbox tabs in the same arranged order used by the visible tab bar. Shared
  * by tab cycling, direct jumps, and the command palette. */
-export function inboxTabs(): {
-  splitId: number | null;
-  labelId: number | null;
-  name: string;
-}[] {
+export function inboxTabs() {
+  const accountId = useUi.getState().accountFilter;
   const splits = queryClient.getQueryData<SplitRule[]>(["splits"]);
   const labels = queryClient.getQueryData<Label[]>(["labels"]);
-  const autoOn =
-    queryClient.getQueryData<Settings>(["settings"])?.autoLabelsEnabled !==
-    false;
-  return inboxTabOrder(splits, labels, autoOn).map((item) => {
-    if (item.kind === "important")
-      return {
-        splitId: SPLIT_IMPORTANT,
-        labelId: null,
-        name: i18n.t("inbox:split.important"),
-      };
-    if (item.kind === "other")
-      return {
-        splitId: SPLIT_OTHER,
-        labelId: null,
-        name: i18n.t("inbox:split.other"),
-      };
-    if (item.kind === "split")
-      return { splitId: item.id, labelId: null, name: item.name };
-    return { splitId: null, labelId: item.id, name: item.name };
-  });
+  const settings = queryClient.getQueryData<Settings>(["settings"]);
+  const folders = gmailLabelFolders(
+    settings?.showGmailLabelTabs === true,
+    accountId,
+    queryClient.getQueryData<Account[]>(["accounts"]),
+    queryClient.getQueryData<FolderInfo[]>(["folders", accountId]),
+  );
+  return inboxTabOrder(splits, labels, settings?.autoLabelsEnabled !== false, folders).map((item) => inboxNavTab(item, {
+    important: i18n.t("inbox:split.important"),
+    other: i18n.t("inbox:split.other"),
+  }));
 }
 
 export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
@@ -356,24 +347,11 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     const state = useUi.getState();
     if (state.view !== "inbox") return;
     const tabs = inboxTabs();
-    const cur = tabs.findIndex((tab) =>
-      state.labelFilter != null
-        ? tab.labelId === state.labelFilter
-        : tab.labelId == null && tab.splitId === state.splitId,
-    );
-    // From the unsplit whole inbox (splitId null, no tab highlighted; see
-    // activeInboxTabKey) Tab enters at the first tab and Shift+Tab at the last.
-    const nextIndex =
-      cur < 0 ? (delta > 0 ? 0 : tabs.length - 1) : cur + delta;
-    const next = tabs[(nextIndex + tabs.length) % tabs.length];
-    state.set({
-      splitId: next.splitId,
-      labelFilter: next.labelId,
-      folderFilter: null,
-      selectedIndex: 0,
-      selectedThreadId: null,
-      selection: [],
-    });
+    const active = activeInboxTabKey(state.splitId, state.labelFilter, state.folderFilter);
+    const cur = tabs.findIndex((tab) => tab.key === active);
+    // From the unsplit inbox, enter at the first tab or last tab.
+    const nextIndex = cur < 0 ? (delta > 0 ? 0 : tabs.length - 1) : cur + delta;
+    state.selectInboxTab(tabs[(nextIndex + tabs.length) % tabs.length]);
   };
 
   const gotoSplitTab = (index: number) => {
@@ -381,9 +359,9 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     if (!tab) return;
     useUi.getState().set({
       view: "inbox",
-      splitId: tab.splitId,
-      labelFilter: tab.labelId,
-      folderFilter: null,
+      splitId: tab.splitId ?? null,
+      labelFilter: tab.labelId ?? null,
+      folderFilter: tab.folderId ?? null,
       searchOpen: false,
       openThreadId: null,
       focusedMessageId: null,

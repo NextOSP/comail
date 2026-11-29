@@ -660,6 +660,10 @@
     "defaultsTitle": "Par défaut",
     "listTitle": "Signatures · {{email}}"
   },
+  "gmailLabelTabs": {
+    "label": "Utiliser les libellés Gmail comme onglets",
+    "hint": "Remplace les onglets de catégories automatiques de Comail dans Gmail. Seuls les libellés visibles en IMAP s’affichent. Les messages et les règles ne changent pas."
+  },
   "autoLabels": {
     "label": "Libellés automatiques",
     "hint": "Catégorise automatiquement le courrier entrant en Marketing, Actualités, Réseaux sociaux ou Prospection."

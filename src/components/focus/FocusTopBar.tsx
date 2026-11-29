@@ -8,20 +8,21 @@ import { useModHeld } from "../../lib/useModHeld";
 import { FOCUS_VIEW_MENU_EVENT, setBetaUi } from "../../lib/betaUi";
 import { folderLeafName } from "../../lib/folders";
 import { accountLabel, accountShortName } from "../../lib/format";
-import { activeInboxTabKey, inboxTabOrder } from "../../lib/splitOrder";
+import { activeInboxTabKey, inboxNavTab, inboxTabOrder } from "../../lib/splitOrder";
 import { aggregateSyncStatuses } from "../../lib/syncStatus";
 import {
   formatTabCount,
   tabCount,
   useAccounts,
   useFolders,
+  useGmailLabelFolders,
   useLabels,
   useSettings,
   useSplits,
   useTabTotals,
   useUnreadCounts,
 } from "../../queries/hooks";
-import { SPLIT_IMPORTANT, SPLIT_OTHER, useUi, type Screen } from "../../stores/ui";
+import { SPLIT_IMPORTANT, useUi, type Screen } from "../../stores/ui";
 import { Avatar } from "../kit/avatar/avatar";
 import { Button } from "../kit/button/button";
 import { DropdownMenu, type DropdownItem } from "../kit/dropdown-menu/dropdown-menu";
@@ -59,6 +60,7 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
   const syncStatuses = useUi((st) => st.syncStatuses);
   const set = useUi((st) => st.set);
   const setView = useUi((st) => st.setView);
+  const setAccountFilter = useUi((st) => st.setAccountFilter);
   const selectInboxTab = useUi((st) => st.selectInboxTab);
   const openThread = useUi((st) => st.openThread);
 
@@ -116,18 +118,15 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
 
   // Inbox tabs: the same order as the classic tab bar.
   const autoLabels = settings?.autoLabelsEnabled !== false;
+  const gmailFolders = useGmailLabelFolders(accountFilter);
   const tabs = useMemo(
-    () =>
-      inboxTabOrder(splits, labels, autoLabels).map((item) => {
-        if (item.kind === "important")
-          return { key: "important", name: t("inbox:split.important"), splitId: SPLIT_IMPORTANT };
-        if (item.kind === "other") return { key: "other", name: t("inbox:split.other"), splitId: SPLIT_OTHER };
-        if (item.kind === "split") return { key: `s${item.id}`, name: item.name, splitId: item.id };
-        return { key: `l${item.id}`, name: item.name, labelId: item.id };
-      }),
-    [splits, labels, autoLabels, t],
+    () => inboxTabOrder(splits, labels, autoLabels, gmailFolders).map((item) => inboxNavTab(item, {
+      important: t("inbox:split.important"),
+      other: t("inbox:split.other"),
+    })),
+    [splits, labels, autoLabels, gmailFolders, t],
   );
-  const activeKey = activeInboxTabKey(splitId, labelFilter) ?? tabs[0]?.key ?? "";
+  const activeKey = activeInboxTabKey(splitId, labelFilter, folderFilter) ?? tabs[0]?.key ?? "";
 
   // Same counts as the classic tab bar (unread, or totals when set to "all"),
   // and holding ⌘/Ctrl swaps each count for its ⌘1–9 jump key.
@@ -144,7 +143,7 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
     const n = tabCount(countMode, tab, counts, totals);
     return n ? <span className={s.tabCount}>{formatTabCount(n)}</span> : undefined;
   };
-  const showTabs = view === "inbox" && folderFilter == null && screen === "inbox" && !searchOpen && tabs.length > 1;
+  const showTabs = view === "inbox" && screen === "inbox" && !searchOpen && tabs.length > 1;
 
   // Sync state, said in words.
   const sync = aggregateSyncStatuses(syncStatuses, accountFilter);
@@ -155,8 +154,8 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
   const accountItems: DropdownItem[] = [
     ...((accounts ?? []).length > 1
       ? [
-          { label: t("common:focus.allAccounts"), onSelect: () => set({ accountFilter: null }) },
-          ...(accounts ?? []).map((a) => ({ label: accountLabel(a), onSelect: () => set({ accountFilter: a.id }) })),
+          { label: t("common:focus.allAccounts"), onSelect: () => setAccountFilter(null) },
+          ...(accounts ?? []).map((a) => ({ label: accountLabel(a), onSelect: () => setAccountFilter(a.id) })),
         ]
       : []),
     { label: t("common:focus.settings"), separatorBefore: (accounts ?? []).length > 1, onSelect: () => set({ panel: "settings" }) },

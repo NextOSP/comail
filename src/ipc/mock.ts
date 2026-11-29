@@ -1907,6 +1907,7 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   selectAdvance: true,
   expandAllMessages: false,
   autoLabelsEnabled: true,
+  showGmailLabelTabs: false,
   aiCategorize: false,
   aiCategoryPrompt: "",
   aiAutomationRules: [],

@@ -1,4 +1,4 @@
-import type { Label, SplitRule } from "../ipc/types";
+import type { FolderInfo, Label, SplitRule } from "../ipc/types";
 
 /** One reorderable inbox tab: a custom split or an auto-label tab. */
 export type OrderedTab =
@@ -8,6 +8,7 @@ export type OrderedTab =
 export type InboxTabOrderItem =
   | { kind: "important" }
   | OrderedTab
+  | { kind: "folder"; id: number; name: string }
   | { kind: "other" };
 
 /**
@@ -66,12 +67,14 @@ export function inboxTabOrder(
   splits: SplitRule[] | undefined,
   labels: Label[] | undefined,
   autoLabelsEnabled: boolean,
+  gmailFolders: FolderInfo[] = [],
 ): InboxTabOrderItem[] {
   return [
     { kind: "important" },
-    ...mergeTabOrder(splits, autoLabelsEnabled ? labels : []).filter(
+    ...mergeTabOrder(splits, autoLabelsEnabled && gmailFolders.length === 0 ? labels : []).filter(
       (item) => item.kind !== "split" || item.rule.target == null,
     ),
+    ...gmailFolders.map((folder) => ({ kind: "folder" as const, id: folder.id, name: folder.displayName })),
     { kind: "other" },
   ];
 }
@@ -87,11 +90,32 @@ export function inboxTabOrder(
 export function activeInboxTabKey(
   splitId: number | null,
   labelFilter: number | null,
+  folderFilter: number | null = null,
 ): string | null {
+  if (folderFilter != null) return `f${folderFilter}`;
   if (labelFilter != null) return `l${labelFilter}`;
   if (splitId == null) return null;
   // SPLIT_IMPORTANT / SPLIT_OTHER (stores/ui); literals keep this module store-free.
   if (splitId === -1) return "important";
   if (splitId === -2) return "other";
   return `s${splitId}`;
+}
+
+export type InboxNavTab = {
+  key: string;
+  name: string;
+  splitId?: number;
+  labelId?: number;
+  folderId?: number;
+};
+
+/** Shared by both layouts and keyboard commands, so shortcuts follow the visible order. */
+export function inboxNavTab(item: InboxTabOrderItem, names: { important: string; other: string }): InboxNavTab {
+  switch (item.kind) {
+    case "important": return { key: item.kind, name: names.important, splitId: -1 };
+    case "other": return { key: item.kind, name: names.other, splitId: -2 };
+    case "split": return { key: `s${item.id}`, name: item.name, splitId: item.id };
+    case "label": return { key: `l${item.id}`, name: item.name, labelId: item.id };
+    case "folder": return { key: `f${item.id}`, name: item.name, folderId: item.id };
+  }
 }

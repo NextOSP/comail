@@ -660,6 +660,10 @@
     "defaultsTitle": "默认",
     "listTitle": "签名 · {{email}}"
   },
+  "gmailLabelTabs": {
+    "label": "将 Gmail 标签用作选项卡",
+    "hint": "用 Gmail 标签替换 Comail 的自动分类选项卡。仅显示通过 IMAP 可见的标签。邮件和规则保持不变。"
+  },
   "autoLabels": {
     "label": "自动标签",
     "hint": "自动将收到的邮件分类为营销、新闻、社交或推广。"

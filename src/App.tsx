@@ -54,7 +54,7 @@ import { inlineThreadOrder } from "./lib/listItems";
 import { useBundles } from "./lib/useBundles";
 import { useDockBadge } from "./queries/dockBadge";
 import { useBackendEvents } from "./queries/events";
-import { flattenThreads, useAccounts, useSearch, useSettings, useThreads } from "./queries/hooks";
+import { flattenThreads, useAccounts, useGmailLabelFolders, useLabels, useSearch, useSettings, useThreads } from "./queries/hooks";
 import { useUi, type Screen } from "./stores/ui";
 
 registerCommands(ALL_COMMANDS);
@@ -89,6 +89,16 @@ export default function App() {
   const composer = useUi((s) => s.composer);
   const calendarScreen = useUi((s) => s.calendarScreen);
   const inboxEmpty = useInboxEmpty();
+  const accountId = useUi((s) => s.accountFilter);
+  const labelId = useUi((s) => s.labelFilter);
+  const { data: labels } = useLabels();
+  const gmailFolders = useGmailLabelFolders(accountId);
+  useEffect(() => {
+    if (gmailFolders.length && labels?.some((label) => label.id === labelId && label.isAuto)) {
+      useUi.getState().selectInboxTab({});
+    }
+  }, [gmailFolders, labels, labelId]);
+
 
   // The guided setup runs from first sight of an empty account list until
   // its last step hands off, so it outlives the moment the first account is

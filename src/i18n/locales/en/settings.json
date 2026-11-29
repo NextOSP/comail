@@ -662,6 +662,10 @@
     "defaultsTitle": "Defaults",
     "listTitle": "Signatures · {{email}}"
   },
+  "gmailLabelTabs": {
+    "label": "Use Gmail labels as tabs",
+    "hint": "Replace Comail’s automatic category tabs in Gmail inboxes. Only labels shown in IMAP appear. Mail and rules stay the same."
+  },
   "autoLabels": {
     "label": "Auto Labels",
     "hint": "Automatically categorize incoming mail as Marketing, News, Social, or Pitch."

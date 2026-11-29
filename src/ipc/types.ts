@@ -546,6 +546,7 @@ export interface Settings {
   expandAllMessages: boolean;
   /** Automatic Marketing/News/Social/Pitch categorization at sync time. */
   autoLabelsEnabled: boolean;
+  showGmailLabelTabs: boolean;
   /** Sort mail that no rule catches into a category with the AI classifier. */
   aiCategorize: boolean;
   /** Natural-language description of the categories for the AI classifier. */

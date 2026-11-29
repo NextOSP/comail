@@ -10,6 +10,7 @@ import { call } from "../ipc/commands";
 import { errorMessage } from "../ipc/errors";
 import { onEvent } from "../ipc/events";
 import type { AskCitation, AttachmentPreview, ThreadPage, ThreadSummary, View } from "../ipc/types";
+import { gmailLabelFolders } from "../lib/gmailLabelTabs";
 import type { BundleTab } from "../lib/listItems";
 import { HIDDEN_LOCAL_CALENDAR, useUi } from "../stores/ui";
 import { queryClient } from "./client";
@@ -32,12 +33,16 @@ export function useThreads(
   labelId: number | null = null,
   folderId: number | null = null,
 ) {
+  // Gmail label tabs use the existing full folder query, not an inbox-only
+  // intersection. Share both the request and cache with the sidebar.
+  const folderView = folderId == null ? view : "all";
+  const effectiveSplit = folderView === "inbox" ? splitId : null;
   return useInfiniteQuery({
-    queryKey: threadsKey(view, splitId, accountId, labelId, folderId),
+    queryKey: threadsKey(folderView, effectiveSplit, accountId, labelId, folderId),
     queryFn: ({ pageParam }) =>
       call("list_threads", {
-        view,
-        splitId: view === "inbox" ? splitId : null,
+        view: folderView,
+        splitId: effectiveSplit,
         accountId,
         labelId,
         folderId,
@@ -209,13 +214,22 @@ export function useSplits() {
   });
 }
 
-export function useFolders(accountId: number | null) {
+export function useFolders(accountId: number | null, enabled = true) {
   return useQuery({
     queryKey: ["folders", accountId],
     // accountId null lists folders across every account (backend handles null).
     queryFn: () => call("list_folders", { accountId }),
+    enabled,
     staleTime: 60_000,
   });
+}
+
+export function useGmailLabelFolders(accountId: number | null) {
+  const { data: settings } = useSettings();
+  const { data: accounts } = useAccounts();
+  const enabled = settings?.showGmailLabelTabs === true;
+  const { data: folders } = useFolders(accountId, enabled);
+  return useMemo(() => gmailLabelFolders(enabled, accountId, accounts, folders), [enabled, accountId, accounts, folders]);
 }
 
 export function useCalendars(accountId: number | null = null) {
@@ -580,11 +594,11 @@ export function useTabTotals(accountId: number | null, enabled = true) {
  *  conversation it holds, or nothing ("off", or totals still loading). */
 export function tabCount(
   mode: "unread" | "all" | "off",
-  tab: { splitId?: number; labelId?: number },
+  tab: { splitId?: number; labelId?: number; folderId?: number },
   counts: import("../ipc/types").UnreadCounts | undefined,
   totals: import("../ipc/types").TabTotals | undefined,
 ): number | undefined {
-  if (mode === "off") return undefined;
+  if (mode === "off" || tab.folderId != null) return undefined;
   if (mode === "unread") {
     return tab.labelId != null ? counts?.labels[String(tab.labelId)] : splitCount(counts, tab.splitId ?? null);
   }

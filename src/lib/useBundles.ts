@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import {
   tabCount,
+  useGmailLabelFolders,
   useInboxBundles,
   useLabels,
   useSettings,
@@ -31,7 +32,9 @@ export function useBundles(): { bundles: Bundle[]; show: boolean; inline: boolea
   const { data: splits } = useSplits();
   const { data: labels } = useLabels();
 
+  const gmailFolders = useGmailLabelFolders(accountFilter);
   const show =
+    gmailFolders.length === 0 &&
     settings?.inboxUi === "avatar" &&
     settings?.showBundles !== false &&
     view === "inbox" &&
@@ -43,7 +46,7 @@ export function useBundles(): { bundles: Bundle[]; show: boolean; inline: boolea
     if (!show) return [];
     const labelColor = (id: number) => labels?.find((l) => l.id === id)?.color;
     return inboxTabOrder(splits, labels, autoLabelsEnabled).flatMap((item): BundleTab[] => {
-      if (item.kind === "important") return [];
+      if (item.kind === "important" || item.kind === "folder") return [];
       if (item.kind === "other") return [{ key: "other", name: t("inbox:split.other"), splitId: SPLIT_OTHER }];
       if (item.kind === "split") {
         // A split filed by one label (e.g. an AI-applied topic) takes that label's color.
