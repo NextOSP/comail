@@ -71,7 +71,7 @@ export function CommandPalette() {
         titleKey: "commands:title.goToFolder",
         title: () => i18n.t("commands:title.goToFolder", { name: leaf }),
         // Match on the leaf name, the full path, and natural "go to …" phrasings.
-        aliases: [leaf, f.imapName, `folder ${leaf}`, `go to ${leaf}`, `go to folder ${leaf}`],
+        aliases: [leaf, f.displayName, `folder ${leaf}`, `go to ${leaf}`, `go to folder ${leaf}`],
         keys: [],
         section: "Go to",
         run: () => useUi.getState().selectFolder(f.id),

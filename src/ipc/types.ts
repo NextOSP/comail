@@ -356,7 +356,10 @@ export interface ConditionPreview {
 export interface FolderInfo {
   id: number;
   accountId: number;
+  /** Raw wire name (modified UTF-7); never shown, identifies the folder on the server. */
   imapName: string;
+  /** Human-readable name decoded from `imapName` ("&BBAEQARFBDgEMg-" -> "Архив"). */
+  displayName: string;
   /** IMAP hierarchy delimiter (e.g. "/" or "."), for nesting user folders. */
   delimiter: string | null;
   role: string | null;

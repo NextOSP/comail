@@ -158,6 +158,7 @@ pub fn list_info(conn: &Connection, account_id: Option<i64>) -> Result<Vec<Folde
         .map(|f| FolderInfo {
             id: f.id,
             account_id: f.account_id,
+            display_name: crate::imap::utf7::decode(&f.imap_name).into_owned(),
             imap_name: f.imap_name,
             delimiter: f.delimiter,
             role: f.role,

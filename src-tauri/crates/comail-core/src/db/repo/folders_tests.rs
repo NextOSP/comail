@@ -383,3 +383,31 @@ fn done_view_survives_an_inbox_row_without_a_thread() {
         vec![archived]
     );
 }
+
+#[test]
+fn utf7_archive_rediscovery_updates_existing_row_and_decodes_display_name() {
+    let c = seed(false);
+    // Pre-fix discovery stored the raw wire name without a role.
+    let existing = upsert(&c, 1, "&BBAEQARFBDgEMg-", Some("/"), None).unwrap();
+    assert!(by_role(&c, 1, roles::ARCHIVE).unwrap().is_none());
+
+    let rediscovered = discover(&c, "&BBAEQARFBDgEMg-", &[]);
+    assert_eq!(rediscovered, existing);
+    let archive = by_role(&c, 1, roles::ARCHIVE).unwrap().unwrap();
+    assert_eq!(archive.id, existing);
+    assert_eq!(archive.imap_name, "&BBAEQARFBDgEMg-");
+    assert_eq!(archive.role_source, RoleSource::Name);
+
+    let infos = list_info(&c, Some(1)).unwrap();
+    let archives: Vec<_> = infos
+        .iter()
+        .filter(|f| f.role.as_deref() == Some(roles::ARCHIVE))
+        .collect();
+    assert_eq!(archives.len(), 1, "no duplicate row");
+    assert_eq!(archives[0].id, existing);
+    assert_eq!(archives[0].imap_name, "&BBAEQARFBDgEMg-");
+    assert_eq!(archives[0].display_name, "Архив");
+    let inbox = infos.iter().find(|f| f.imap_name == "INBOX").unwrap();
+    assert_eq!(inbox.display_name, "INBOX");
+    assert_eq!(infos.len(), 2);
+}
