@@ -49,6 +49,15 @@ fn certificates() -> &'static Certificates {
             } else {
                 IsCa::NoCa
             };
+            // The CA and the leaf need different subjects. With rcgen's shared
+            // default name, OpenSSL and Windows see the leaf's issuer equal to
+            // its own subject, treat it as self-signed, and reject the chain.
+            p.distinguished_name = rcgen::DistinguishedName::new();
+            p.distinguished_name.push(
+                rcgen::DnType::CommonName,
+                if ca { "Comail test CA" } else { "localhost" },
+            );
+            p.use_authority_key_identifier_extension = !ca;
             p.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
             p
         }
@@ -135,13 +144,26 @@ fn acceptor(kind: CertificateKind) -> TlsAcceptor {
     ))
 }
 
+/// An empty line means the client closed the connection. Windows reports a
+/// client that drops the socket after rejecting the certificate as an aborted
+/// or reset connection rather than EOF, so treat those as closed too.
 async fn read_line<T: AsyncRead + Unpin>(stream: &mut BufReader<T>) -> String {
     let mut line = String::new();
-    tokio::time::timeout(DEADLINE, stream.read_line(&mut line))
+    match tokio::time::timeout(DEADLINE, stream.read_line(&mut line))
         .await
         .expect("protocol step timed out")
-        .expect("protocol read failed");
-    line
+    {
+        Ok(_) => line,
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::ConnectionAborted | std::io::ErrorKind::ConnectionReset
+            ) =>
+        {
+            String::new()
+        }
+        Err(e) => panic!("protocol read failed: {e:?}"),
+    }
 }
 
 async fn write<T: AsyncWrite + Unpin>(stream: &mut T, text: &str) {
