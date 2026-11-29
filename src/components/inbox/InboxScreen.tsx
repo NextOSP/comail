@@ -122,6 +122,7 @@ export function InboxScreen() {
           isFetchingMore={query.isFetchingNextPage}
           groupByDate={settings?.groupByDate ?? true}
           layout={settings?.inboxUi}
+          showPreviews={settings?.showMessagePreviews}
           photos={avatarUi && (settings?.showSenderPhotos ?? true)}
           bundles={showBundles ? bundles : undefined}
           inlineBundles={inline ? expandedBundles : undefined}

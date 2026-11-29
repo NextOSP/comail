@@ -615,6 +615,7 @@ export interface Settings {
   accountThemes: Record<string, "snow" | "carbon" | "system">;
   /** Show which account each unified-inbox row belongs to (dot + short name). */
   showAccountBadges: boolean;
+  showMessagePreviews: boolean;
   /** Per-account marker color (hex), keyed by stringified account id. Missing =
    * a stable hue derived from the address. */
   accountColors: Record<string, string>;

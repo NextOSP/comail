@@ -597,6 +597,14 @@
     "classic": "Classique",
     "avatar": "Avatar"
   },
+  "pinSidebar": {
+    "label": "Garder la barre latérale ouverte",
+    "hint": "Gardez vos dossiers et libellés visibles dans les fenêtres larges."
+  },
+  "messagePreviews": {
+    "label": "Afficher un aperçu des messages",
+    "hint": "Affiche une ligne du message à côté de l’objet dans la liste des e-mails."
+  },
   "showSenderPhotos": {
     "label": "Afficher les photos et logos des expéditeurs",
     "hint": "Affiche une photo ou le logo de l'entreprise à côté de chaque expéditeur. Chaque expéditeur est recherché une seule fois (Gravatar, le logo officiel de l'entreprise, puis l'icône de son site) et conservé sur cet appareil. Sinon, les initiales sont affichées."
@@ -743,6 +751,7 @@
     "colors": "Couleurs",
     "theme": "Thème",
     "font": "Texte et zoom",
+    "appLayout": "Disposition de l’application",
     "inboxLayout": "Disposition de la boîte",
     "language": "Langue",
     "alerts": "Alertes",
@@ -763,8 +772,8 @@
     "ai_automation": "Triez le courrier entrant et agissez dessus avec des règles.",
     "rag": "Trouvez des e-mails par leur sens grâce à un modèle exécuté sur votre Mac.",
     "accounts": "Comptes de messagerie et applications de connexion.",
-    "theme": "Choisissez le mode clair ou sombre, la couleur d’accentuation et le contraste du texte.",
-    "appearance": "Ajustez la taille du texte, la police et la disposition de la boîte de réception.",
+    "theme": "Réglez le texte et le zoom, choisissez le mode clair ou sombre et ajustez les couleurs et le contraste.",
+    "appearance": "Choisissez ce que votre boîte de réception affiche et comment elle s’organise. Vous cherchez la police ou le zoom ? Ouvrez les réglages du thème.",
     "notifications": "Alertes de bureau, sons et pastille du Dock.",
     "reading": "Ouverture des messages et ce qui se passe après une action.",
     "compose": "Comportement d'envoi et vos signatures.",

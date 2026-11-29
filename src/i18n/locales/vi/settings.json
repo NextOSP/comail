@@ -597,6 +597,14 @@
     "classic": "Cổ điển",
     "avatar": "Ảnh đại diện"
   },
+  "pinSidebar": {
+    "label": "Giữ thanh bên luôn mở",
+    "hint": "Luôn thấy thư mục và nhãn khi cửa sổ đủ rộng."
+  },
+  "messagePreviews": {
+    "label": "Hiện nội dung xem trước",
+    "hint": "Hiện một dòng nội dung thư bên cạnh tiêu đề trong danh sách thư."
+  },
   "showSenderPhotos": {
     "label": "Hiện ảnh và logo người gửi",
     "hint": "Hiện ảnh hoặc logo công ty bên cạnh mỗi người gửi. Mỗi người gửi chỉ được tra cứu một lần (Gravatar, logo chính thức của công ty, rồi biểu tượng trang web) và lưu trên máy này. Nếu không, hiển thị chữ cái đầu."
@@ -743,6 +751,7 @@
     "colors": "Màu sắc",
     "theme": "Chủ đề",
     "font": "Văn bản và thu phóng",
+    "appLayout": "Bố cục ứng dụng",
     "inboxLayout": "Bố cục hộp thư",
     "language": "Ngôn ngữ",
     "alerts": "Cảnh báo",
@@ -763,8 +772,8 @@
     "ai_automation": "Phân loại thư đến và xử lý thư bằng quy tắc.",
     "rag": "Tìm thư theo ý nghĩa bằng một mô hình chạy trên máy Mac của bạn.",
     "accounts": "Tài khoản thư và ứng dụng đăng nhập.",
-    "theme": "Chọn chế độ sáng hoặc tối, màu nhấn và độ tương phản của chữ.",
-    "appearance": "Đổi cỡ chữ, phông chữ và bố cục hộp thư đến.",
+    "theme": "Đổi chữ và mức thu phóng, chọn chế độ sáng hoặc tối, rồi chỉnh màu sắc và độ tương phản.",
+    "appearance": "Chọn nội dung hiển thị và bố cục hộp thư đến. Muốn đổi phông chữ hay mức thu phóng? Mở Cài đặt chủ đề.",
     "notifications": "Cảnh báo trên màn hình, âm thanh và huy hiệu Dock.",
     "reading": "Cách thư được mở và điều xảy ra sau khi bạn thao tác.",
     "compose": "Cách gửi thư và chữ ký của bạn.",

@@ -178,6 +178,7 @@ const DEFAULT_SETTINGS: Settings = {
   signatureDefaults: {},
   accountThemes: {},
   showAccountBadges: true,
+  showMessagePreviews: true,
   accountColors: {},
   accountShortNames: {},
   keyboardShortcuts: {},
@@ -319,6 +320,7 @@ export function SettingsPanel() {
   const open = useUi((s) => s.panel === "settings");
   const requestedTab = useUi((s) => s.settingsTab);
   const set = useUi((s) => s.set);
+  const sidebarPinned = useUi((s) => s.sidebarPinned);
   const { data: settings } = useSettings();
   const { data: splits } = useSplits();
   const { data: labels } = useLabels();
@@ -471,9 +473,14 @@ export function SettingsPanel() {
       keywords: "appearance dark light snow carbon color",
     },
     {
-      tab: "appearance",
+      tab: "theme",
       label: t("settings:zoom.label"),
       keywords: "text size font scale enlarge magnify accessibility",
+    },
+    {
+      tab: "theme",
+      label: t("settings:font.label"),
+      keywords: "font text typeface typography",
     },
     {
       tab: "theme",
@@ -566,6 +573,16 @@ export function SettingsPanel() {
       label: t("settings:inboxUi.label"),
       keywords: "inbox ui layout style avatar classic list rows look design view",
     },
+    {
+      tab: "appearance",
+      label: t("settings:messagePreviews.label"),
+      keywords: "message email snippet subject preview hide",
+    },
+    ...(!beta ? [{
+      tab: "appearance" as const,
+      label: t("settings:pinSidebar.label"),
+      keywords: "pin dock open keep sidebar folders navigation",
+    }] : []),
     {
       tab: "appearance",
       label: t("settings:showSenderPhotos.label"),
@@ -824,45 +841,6 @@ export function SettingsPanel() {
       />
       <div>
         {tab === "theme" && (
-          <SettingsGroup title={t("settings:groups.colors")}>
-            <SettingRow
-              stacked
-              label={t("settings:theme.mode")}
-              hint={t("settings:theme.modeHint")}
-            >
-              <Segmented
-                value={s.theme}
-                options={[
-                  { value: "snow", label: t("settings:theme.light") },
-                  { value: "carbon", label: t("settings:theme.dark") },
-                  { value: "system", label: t("settings:theme.system") },
-                ]}
-                onChange={(theme) => void updateSettings({ theme })}
-              />
-            </SettingRow>
-            <SettingRow
-              stacked
-              label={t("settings:accent.label")}
-              hint={t("settings:accent.hint")}
-            >
-              <AccentPicker
-                value={s.accentColor ?? DEFAULT_ACCENT}
-                onChange={(accentColor) => void updateSettings({ accentColor })}
-              />
-            </SettingRow>
-            <SettingRow
-              label={t("settings:darkContrast.label")}
-              hint={t("settings:darkContrast.hint")}
-            >
-              <Toggle
-                label={t("settings:darkContrast.label")}
-                checked={s.higherDarkContrast}
-                onChange={(higherDarkContrast) => void updateSettings({ higherDarkContrast })}
-              />
-            </SettingRow>
-          </SettingsGroup>
-        )}
-        {tab === "appearance" && (
           <>
             <SettingsGroup title={t("settings:groups.font")}>
               <SettingRow
@@ -886,8 +864,60 @@ export function SettingsPanel() {
                 onChange={(fontFamily) => void updateSettings({ fontFamily })}
               />
             </SettingsGroup>
+            <SettingsGroup title={t("settings:groups.colors")}>
+              <SettingRow
+                stacked
+                label={t("settings:theme.mode")}
+                hint={t("settings:theme.modeHint")}
+              >
+                <Segmented
+                  value={s.theme}
+                  options={[
+                    { value: "snow", label: t("settings:theme.light") },
+                    { value: "carbon", label: t("settings:theme.dark") },
+                    { value: "system", label: t("settings:theme.system") },
+                  ]}
+                  onChange={(theme) => void updateSettings({ theme })}
+                />
+              </SettingRow>
+              <SettingRow
+                stacked
+                label={t("settings:accent.label")}
+                hint={t("settings:accent.hint")}
+              >
+                <AccentPicker
+                  value={s.accentColor ?? DEFAULT_ACCENT}
+                  onChange={(accentColor) => void updateSettings({ accentColor })}
+                />
+              </SettingRow>
+              <SettingRow
+                label={t("settings:darkContrast.label")}
+                hint={t("settings:darkContrast.hint")}
+              >
+                <Toggle
+                  label={t("settings:darkContrast.label")}
+                  checked={s.higherDarkContrast}
+                  onChange={(higherDarkContrast) => void updateSettings({ higherDarkContrast })}
+                />
+              </SettingRow>
+            </SettingsGroup>
+          </>
+        )}
+        {tab === "appearance" && (
+          <>
+            <SettingsGroup title={t("settings:groups.appLayout")}>
+              <BetaUiRow />
+              {!beta && (
+                <SettingRow label={t("settings:pinSidebar.label")} hint={t("settings:pinSidebar.hint")}>
+                  <Toggle
+                    label={t("settings:pinSidebar.label")}
+                    checked={sidebarPinned}
+                    onChange={(sidebarPinned) => set({ sidebarPinned })}
+                  />
+                </SettingRow>
+              )}
+            </SettingsGroup>
             <SettingsGroup title={t("settings:groups.inboxLayout")}>
-            <BetaUiRow />
             <InboxUiPicker
               value={s.inboxUi}
               onChange={(inboxUi) => void updateSettings({ inboxUi })}
@@ -930,6 +960,13 @@ export function SettingsPanel() {
                 />
               </SettingRow>
             )}
+            <SettingRow label={t("settings:messagePreviews.label")} hint={t("settings:messagePreviews.hint")}>
+              <Toggle
+                label={t("settings:messagePreviews.label")}
+                checked={s.showMessagePreviews}
+                onChange={(showMessagePreviews) => void updateSettings({ showMessagePreviews })}
+              />
+            </SettingRow>
             <SettingRow
               label={t("settings:tabCounts.label")}
               hint={t("settings:tabCounts.hint")}

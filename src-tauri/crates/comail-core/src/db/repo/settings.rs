@@ -44,6 +44,7 @@ mod tests {
         assert_eq!(d.calendar_week_start, "monday");
         assert_eq!(d.inbox_ui, "classic");
         assert!(d.show_sender_photos);
+        assert!(d.show_message_previews);
         assert_eq!(d.accent_color, "violet");
         assert_eq!(d.font_family, "");
         assert_eq!(d.zoom_percent, 100);
@@ -56,6 +57,7 @@ mod tests {
         s.calendar_week_start = "sunday".into();
         s.inbox_ui = "avatar".into();
         s.show_sender_photos = false;
+        s.show_message_previews = false;
         s.notifications_enabled = false;
         s.signature_list.push(crate::models::Signature {
             id: "a".into(),
@@ -92,6 +94,7 @@ mod tests {
         assert_eq!(back.calendar_week_start, "sunday");
         assert_eq!(back.inbox_ui, "avatar");
         assert!(!back.show_sender_photos);
+        assert!(!back.show_message_previews);
         assert!(!back.notifications_enabled);
         assert_eq!(back.signature_list.len(), 1);
         assert_eq!(back.signature_list[0].html, "<b>Dean</b>");
@@ -165,6 +168,7 @@ mod tests {
         assert_eq!(s.calendar_week_start, "monday");
         assert_eq!(s.inbox_ui, "classic");
         assert!(s.show_sender_photos);
+        assert!(s.show_message_previews);
         // serde defaults for everything added since
         assert!(s.notifications_enabled);
         assert!(s.auto_advance);

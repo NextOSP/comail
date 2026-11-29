@@ -599,6 +599,14 @@
     "classic": "Classic",
     "avatar": "Avatar"
   },
+  "pinSidebar": {
+    "label": "Keep the sidebar open",
+    "hint": "Keep your folders and labels in view on wider windows."
+  },
+  "messagePreviews": {
+    "label": "Show message previews",
+    "hint": "Show a line of message text next to the subject in the mail list."
+  },
   "showSenderPhotos": {
     "label": "Show sender photos and logos",
     "hint": "Show a photo or company logo next to each sender. Looks each sender up once (Gravatar, the company's official logo, then its site icon) and keeps it on this Mac. Initials are shown otherwise."
@@ -745,6 +753,7 @@
     "theme": "Theme",
     "colors": "Colors",
     "font": "Text and zoom",
+    "appLayout": "App layout",
     "inboxLayout": "Inbox layout",
     "language": "Language",
     "alerts": "Alerts",
@@ -765,8 +774,8 @@
     "ai_automation": "Sort incoming mail and act on it with rules.",
     "rag": "Find mail by meaning with a model that runs on your Mac.",
     "accounts": "Mail accounts and sign-in apps.",
-    "appearance": "Change the size of text, the font and your inbox layout.",
-    "theme": "Choose light or dark mode, accent colors and text contrast.",
+    "appearance": "Choose what your inbox shows and how it’s laid out. Looking for fonts or zoom? Open Theme settings.",
+    "theme": "Set text and zoom, choose light or dark mode, and adjust colors and contrast.",
     "notifications": "Desktop alerts, sounds and the dock badge.",
     "reading": "How messages open and what happens after you act on one.",
     "compose": "Sending behavior and your signatures.",

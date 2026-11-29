@@ -45,6 +45,7 @@ type ThreadListProps = {
   layout?: "classic" | "avatar";
   /** Avatar UI only: load Gravatar photos into avatars. */
   photos?: boolean;
+  showPreviews?: boolean;
   /** Avatar inbox: other tabs collapsed into rows inside the list. */
   bundles?: Bundle[];
   /** Inline bundles: bundles sit among the threads by their newest mail and
@@ -75,6 +76,7 @@ export function ThreadList({
   jumpHints = false,
   layout = "classic",
   photos = false,
+  showPreviews = true,
   bundles,
   inlineBundles,
   onOpenBundle,
@@ -484,6 +486,7 @@ export function ThreadList({
                   jumpHint={jumpNumbers?.get(th.id)}
                   avatarUi={avatarUi}
                   photos={photos}
+                  showPreview={showPreviews}
                 />
               </div>
             );
