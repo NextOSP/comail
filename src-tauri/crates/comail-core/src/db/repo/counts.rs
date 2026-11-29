@@ -46,7 +46,7 @@ impl Q {
         self
     }
 
-    fn run(mut self, conn: &Connection) -> Result<i64> {
+    fn sql(&mut self) -> String {
         if self.unread_only {
             self.clauses.push("t.id IN (SELECT m.thread_id FROM visible_messages m LEFT JOIN folders f ON f.id=m.folder_id WHERE m.is_read=0 AND COALESCE(f.role,'') NOT IN ('trash','spam'))".into());
         }
@@ -55,9 +55,13 @@ impl Q {
         } else {
             format!("WHERE {}", self.clauses.join(" AND "))
         };
-        let sql = format!(
+        format!(
             "SELECT COUNT(*) FROM threads t LEFT JOIN snoozes s ON s.thread_id = t.id {where_sql}"
-        );
+        )
+    }
+
+    fn run(mut self, conn: &Connection) -> Result<i64> {
+        let sql = self.sql();
         let params: Vec<&dyn rusqlite::types::ToSql> =
             self.bind.iter().map(|b| b.as_ref()).collect();
         Ok(conn.query_row(&sql, params.as_slice(), |r| r.get(0))?)
@@ -605,5 +609,84 @@ mod tests {
         assert_eq!(all.inbox, 3);
         assert_eq!(all.labels["5"], 2);
         assert_eq!(all.labels["9"], 1);
+    }
+
+    #[test]
+    fn inbox_badge_needs_an_unread_message_in_the_inbox_itself() {
+        let conn = test_db();
+        conn.execute(
+            "INSERT INTO folders (id, account_id, imap_name, role) VALUES (2,1,'Archive','archive')",
+            [],
+        )
+        .unwrap();
+        seed_thread(&conn, 1, 1, false); // unread in the inbox
+        seed_thread(&conn, 2, 0, false); // read in the inbox...
+        append_incoming(&conn, 2, 2000, false); // ...with an unread reply
+        conn.execute(
+            "UPDATE messages SET folder_id = 2 WHERE thread_id = 2 AND date = 2000",
+            [],
+        )
+        .unwrap(); // ...filed in the archive
+        seed_thread(&conn, 3, 1, false); // unread, archived
+        conn.execute("UPDATE messages SET folder_id = 2 WHERE thread_id = 3", [])
+            .unwrap();
+        seed_thread(&conn, 4, 1, false); // unread in the inbox, snoozed
+        conn.execute(
+            "INSERT INTO snoozes (thread_id, account_id, wake_at) VALUES (4, 1, 9999999999999)",
+            [],
+        )
+        .unwrap();
+
+        let c = unread_counts(&conn, None, &[], &[]).unwrap();
+        assert_eq!(c.inbox, 1);
+        assert_eq!(c.important, 1);
+        assert_eq!(c.other, 0);
+        assert_eq!(c.views["snoozed"], 1);
+        let t = tab_totals(&conn, None, &[], &[]).unwrap();
+        assert_eq!(t.inbox, 2, "read inbox mail still counts toward the total");
+    }
+
+    /// The badges are recounted after every mail update, so a sync saving
+    /// batches of mail recounts them several times a second. The view badges'
+    /// unread filter must read the unread-only index, never every saved
+    /// message (#117: minutes of high CPU while a large mailbox synced).
+    #[test]
+    fn unread_view_badges_do_not_scan_every_message() {
+        let conn = test_db();
+        let plan = |mut q: Q| -> Vec<String> {
+            let sql = q.sql();
+            let params: Vec<&dyn rusqlite::types::ToSql> =
+                q.bind.iter().map(|b| b.as_ref()).collect();
+            let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+            stmt.query_map(params.as_slice(), |r| r.get::<_, String>(3))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect()
+        };
+        let cases = [
+            (
+                "starred",
+                Q::unread(None)
+                    .clause(super::super::threads::HAS_VISIBLE_STAR)
+                    .clause(super::super::threads::HAS_VISIBLE_MAIL),
+            ),
+            (
+                "snoozed for an account",
+                Q::unread(Some(1))
+                    .clause("s.thread_id IS NOT NULL")
+                    .clause(super::super::threads::HAS_VISIBLE_MAIL),
+            ),
+        ];
+        for (name, q) in cases {
+            let plan = plan(q);
+            assert!(
+                plan.iter().any(|d| d.contains("idx_messages_unread")),
+                "{name}: unread filter should use the unread index: {plan:#?}"
+            );
+            assert!(
+                !plan.iter().any(|d| d == "SCAN m" || d == "SCAN vm"),
+                "{name}: full scan of messages: {plan:#?}"
+            );
+        }
     }
 }

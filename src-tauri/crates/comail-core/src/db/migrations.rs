@@ -41,6 +41,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/037_tab_override.sql"),
     include_str!("migrations/038_carddav.sql"),
     include_str!("migrations/039_account_tls.sql"),
+    include_str!("migrations/040_unread_messages_index.sql"),
 ];
 
 pub fn run(conn: &mut Connection) -> Result<()> {
