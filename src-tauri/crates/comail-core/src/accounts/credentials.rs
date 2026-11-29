@@ -24,11 +24,13 @@ pub enum Slot {
     DecisionOpenAiKey,
     /// Key for a custom decision endpoint (account id 0).
     DecisionCustomKey,
+    /// Bearer token one rule's webhook sends, by rule id (account id 0).
+    WebhookToken(String),
 }
 
 impl Slot {
-    fn as_str(&self) -> &'static str {
-        match self {
+    fn name(&self) -> std::borrow::Cow<'static, str> {
+        let fixed = match self {
             Slot::Password => "password",
             Slot::RefreshToken => "refresh_token",
             Slot::AccessToken => "access_token",
@@ -39,12 +41,14 @@ impl Slot {
             Slot::DecisionApiKey => "decision_api_key",
             Slot::DecisionOpenAiKey => "decision_api_key_openai",
             Slot::DecisionCustomKey => "decision_api_key_custom",
-        }
+            Slot::WebhookToken(rule_id) => return format!("webhook_token:{rule_id}").into(),
+        };
+        fixed.into()
     }
 }
 
 fn entry(account_id: i64, slot: &Slot) -> Result<keyring::Entry> {
-    let user = format!("{account_id}:{}", slot.as_str());
+    let user = format!("{account_id}:{}", slot.name());
     keyring::Entry::new(SERVICE, &user).map_err(Into::into)
 }
 
@@ -67,7 +71,7 @@ const CHUNK_MARKER: &str = "\u{0}comail-chunks:";
 const MAX_CHUNKS: usize = 256;
 
 fn chunk_entry(account_id: i64, slot: &Slot, index: usize) -> Result<keyring::Entry> {
-    let user = format!("{account_id}:{}:c{index}", slot.as_str());
+    let user = format!("{account_id}:{}:c{index}", slot.name());
     keyring::Entry::new(SERVICE, &user).map_err(Into::into)
 }
 
@@ -133,7 +137,7 @@ fn file_save(
 }
 
 fn slot_key(account_id: i64, slot: &Slot) -> String {
-    format!("{account_id}:{}", slot.as_str())
+    format!("{account_id}:{}", slot.name())
 }
 
 /// Keyring calls are blocking (D-Bus on Linux); call from spawn_blocking in async paths.
@@ -245,6 +249,19 @@ pub async fn load_async(account_id: i64, slot: Slot) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn webhook_tokens_get_one_entry_per_rule() {
+        assert_eq!(slot_key(0, &Slot::McpToken), "0:mcp_token");
+        assert_eq!(
+            slot_key(0, &Slot::WebhookToken("automation-a1".into())),
+            "0:webhook_token:automation-a1"
+        );
+        assert_ne!(
+            slot_key(0, &Slot::WebhookToken("a".into())),
+            slot_key(0, &Slot::WebhookToken("b".into()))
+        );
+    }
 
     #[test]
     fn short_secret_is_one_chunk() {

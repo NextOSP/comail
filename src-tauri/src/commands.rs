@@ -679,6 +679,31 @@ pub async fn email_stats(state: State<'_, AppState>) -> CmdResult<EmailStats> {
 }
 
 #[tauri::command]
+pub async fn set_rule_webhook_token(
+    state: State<'_, AppState>,
+    rule_id: String,
+    token: String,
+) -> CmdResult<()> {
+    state
+        .core
+        .set_rule_webhook_token(rule_id, token)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn has_rule_webhook_token(
+    state: State<'_, AppState>,
+    rule_id: String,
+) -> CmdResult<bool> {
+    state
+        .core
+        .has_rule_webhook_token(rule_id)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
 pub async fn ai_plan_automation(
     state: State<'_, AppState>,
     prompt: String,

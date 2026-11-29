@@ -1666,6 +1666,10 @@ function applyMockAutomations() {
   }
 }
 
+/** Rule ids whose webhook has a token. The demo keeps no token and never
+ *  posts anywhere. */
+const mockWebhookTokens = new Set<string>();
+
 /** Browser-demo planner for the prompt-first automation editor. The desktop
  * app uses the configured AI model and validates the same structured result. */
 function mockPlanAutomation(prompt: string): AiAutomationPlan {
@@ -4392,6 +4396,16 @@ export async function mockInvoke(
 
     case "ai_plan_automation":
       return delay(mockPlanAutomation(String(a.prompt ?? "")), 450);
+
+    case "set_rule_webhook_token": {
+      const ruleId = String(a.ruleId ?? "");
+      if (String(a.token ?? "").trim()) mockWebhookTokens.add(ruleId);
+      else mockWebhookTokens.delete(ruleId);
+      return delay(undefined, 150);
+    }
+
+    case "has_rule_webhook_token":
+      return delay(mockWebhookTokens.has(String(a.ruleId ?? "")), 40);
 
     case "ai_search_filter": {
       // Offline stand-in: "from <name>" asks which person once, quoted text

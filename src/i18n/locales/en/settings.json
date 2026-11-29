@@ -198,7 +198,8 @@
       "archive": "Archive",
       "trash": "Move to trash",
       "subject_prefix": "Add prefix to subject",
-      "body_note": "Append note to body"
+      "body_note": "Append note to body",
+      "webhook": "Send to webhook"
     },
     "automation": {
       "newTitle": "New automation",
@@ -985,7 +986,16 @@
     "aiCheckHint_splits": "Optional. Add a yes/no question for the AI. With no condition, the AI alone decides what lands in this tab.",
     "answeredByDecisionThenChat": "Answered by {{model}}, or {{chat}} if it's unavailable.",
     "ownConfidence": "Own confidence bar (default {{pct}}%)",
-    "ownConfidenceLabel": "Minimum confidence for this check"
+    "ownConfidenceLabel": "Minimum confidence for this check",
+    "webhookUrl": "Webhook URL",
+    "webhookToken": "Bearer token",
+    "webhookTokenPlaceholder": "Bearer token (optional)",
+    "webhookTokenSaved": "Token saved. Type to replace",
+    "webhookTokenForget": "Remove token",
+    "webhookHint": "Posts the sender, recipients, subject and text of each new matching email to this URL as JSON. Attachments are not sent. Mail already in your inbox is not sent, even with Run automations. A token is sent as an Authorization: Bearer header and kept in the system keychain.",
+    "needWebhookUrl": "Enter the full webhook URL, starting with https:// or http://.",
+    "oneWebhook": "A rule can send to one webhook. Add another rule for a second one.",
+    "badWebhookToken": "A token cannot contain spaces or non-ASCII characters."
   },
   "decision": {
     "section": "Decision model",

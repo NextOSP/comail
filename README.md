@@ -237,6 +237,11 @@ Describe a workflow the way you'd say it and let it run on every new email:
 - **Local-only overlays.** An automation can add a subject prefix or a note to
   the body that only you see. The original message on the server is never
   touched, so nothing you do here can corrupt the real email.
+- **Webhooks.** A rule can POST the sender, subject and text of each new
+  matching email to a URL you enter, as JSON, to start a script, a bot or an
+  automation service. You type the URL yourself, attachments are never sent,
+  and mail already in your inbox is never replayed. See
+  [docs/webhooks.md](docs/webhooks.md).
 - **Sort the rest into categories.** Mail that no deterministic rule catches can
   be read once by the model and filed into Marketing, News, Social, Pitch, or
   categories you define yourself. Decisions are cached by sender, so it only

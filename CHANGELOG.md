@@ -9,6 +9,14 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+### Added
+
+- **Webhook rule action.** A rule can send the sender, recipients, subject and
+  text of each new matching email to a URL as JSON, with an optional bearer
+  token kept in the system keychain. It fires for new mail only, never for
+  **Run automations**, and the AI rule drafting cannot propose one. See
+  [docs/webhooks.md](docs/webhooks.md).
+
 ## [0.2.47] - 2026-11-30
 
 ### Added

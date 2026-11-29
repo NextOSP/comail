@@ -198,7 +198,8 @@
       "archive": "归档",
       "trash": "移动到垃圾箱",
       "subject_prefix": "为主题添加前缀",
-      "body_note": "在正文后附加备注"
+      "body_note": "在正文后附加备注",
+      "webhook": "发送到 Webhook"
     },
     "automation": {
       "newTitle": "新建自动化",
@@ -983,7 +984,16 @@
     "aiCheckHint_splits": "可选。为 AI 添加一个是/否问题。如果没有条件，则完全由 AI 决定哪些邮件进入此分栏。",
     "answeredByDecisionThenChat": "由 {{model}} 作答，不可用时由 {{chat}} 作答。",
     "ownConfidence": "单独设置置信度阈值（默认 {{pct}}%）",
-    "ownConfidenceLabel": "此检查的最低置信度"
+    "ownConfidenceLabel": "此检查的最低置信度",
+    "webhookUrl": "Webhook URL",
+    "webhookToken": "Bearer 令牌",
+    "webhookTokenPlaceholder": "Bearer 令牌（可选）",
+    "webhookTokenSaved": "令牌已保存。输入新令牌即可替换",
+    "webhookTokenForget": "移除令牌",
+    "webhookHint": "将每封匹配的新邮件的发件人、收件人、主题和正文文本以 JSON 形式发送到此 URL。附件不会发送。收件箱中已有的邮件不会发送，即使使用“运行自动化”也不会。令牌通过 Authorization: Bearer 请求头发送，并存储在系统密钥链中。",
+    "needWebhookUrl": "请输入完整的 Webhook URL，以 https:// 或 http:// 开头。",
+    "oneWebhook": "一条规则只能发送到一个 Webhook。如需第二个，请再添加一条规则。",
+    "badWebhookToken": "令牌不能包含空格或非 ASCII 字符。"
   },
   "decision": {
     "section": "决策模型",

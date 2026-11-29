@@ -35,6 +35,7 @@ pub mod smtp;
 pub mod sync;
 pub mod trash;
 pub mod unsubscribe;
+pub mod webhook;
 
 use crate::accounts::credentials::{self, Slot};
 use crate::config::Paths;
@@ -4986,7 +4987,8 @@ impl Core {
     /// message. A rule matches when its condition (the rule decision API) holds
     /// and, if it has an AI instruction, the decision model (or the chat
     /// classifier as fallback) says yes. Only the rule's own action allow-list
-    /// runs. Returns the number of threads processed.
+    /// runs. This is the only pass that fires `webhook` actions. Returns the
+    /// number of threads processed.
     pub async fn run_automations(&self, limit: i64) -> Result<i64> {
         self.run_automations_on(AutomationScope::New(limit)).await
     }
@@ -4994,7 +4996,8 @@ impl Core {
     /// Run the automation rules over every conversation already in the inbox,
     /// whatever its age and whether they ran on it before: the explicit "Run
     /// automations" action, so a rule also files the mail that arrived before
-    /// it was made. In chunks, so sync and the background router interleave.
+    /// it was made. Webhooks stay quiet here: they announce new mail, once.
+    /// In chunks, so sync and the background router interleave.
     async fn run_automations_on_inbox(&self) -> Result<i64> {
         let ids = self
             .db
@@ -5036,6 +5039,7 @@ impl Core {
         if no_rules && matches!(scope, AutomationScope::Threads(_)) {
             return Ok(0);
         }
+        let new_mail = matches!(scope, AutomationScope::New(_));
 
         // (thread id, newest inbound message id, rule facts, AI facts)
         let jobs = self
@@ -5108,6 +5112,7 @@ impl Core {
 
         // (thread id, newest message id, actions to run in rule order)
         let mut plans: Vec<(i64, i64, Vec<AiAutomationAction>)> = Vec::new();
+        let mut hooks: Vec<PendingWebhook> = Vec::new();
         let mut failures = 0usize;
         for (tid, mid, subject, facts) in jobs {
             // Deterministic gate first; only survivors with an AI check cost a
@@ -5146,6 +5151,9 @@ impl Core {
             }
             let ai_yes: HashSet<&str> = yes.iter().map(String::as_str).collect();
             plans.push((tid, mid, actions_for(&gated, &ai_yes)));
+            if new_mail {
+                hooks.extend(webhooks_for(&gated, &ai_yes, tid, mid));
+            }
         }
 
         fn actions_for(
@@ -5157,6 +5165,27 @@ impl Core {
                 .iter()
                 .filter(|r| r.instruction.trim().is_empty() || ai_yes.contains(r.id.as_str()))
                 .flat_map(|r| r.actions.iter().cloned())
+                .collect()
+        }
+
+        fn webhooks_for(
+            gated: &[&AiAutomationRule],
+            ai_yes: &std::collections::HashSet<&str>,
+            thread_id: i64,
+            message_id: i64,
+        ) -> Vec<PendingWebhook> {
+            gated
+                .iter()
+                .filter(|r| r.instruction.trim().is_empty() || ai_yes.contains(r.id.as_str()))
+                .filter_map(|r| {
+                    Some(PendingWebhook {
+                        thread_id,
+                        message_id,
+                        rule_id: r.id.clone(),
+                        rule_name: r.name.clone(),
+                        url: webhook::rule_target(r)?,
+                    })
+                })
                 .collect()
         }
 
@@ -5215,6 +5244,11 @@ impl Core {
                 Ok(out)
             })
             .await?;
+
+        // Only now that the messages are settled, so each is announced once.
+        if !hooks.is_empty() {
+            self.send_webhooks(hooks);
+        }
 
         // Threads that just gained a label may now satisfy a label-based split
         // rule, so re-check their split routing once the labels are written.
@@ -5285,6 +5319,142 @@ impl Core {
             self.bus.emit(CoreEvent::MailUpdated { thread_ids: vec![] });
         }
         Ok(processed)
+    }
+
+    /// Hand the matched rules' webhooks to a background task, oldest message
+    /// first, so neither a body still downloading nor a slow endpoint holds up
+    /// routing. Best effort: a delivery that still fails after its retries is
+    /// logged (rule id and status only) and dropped.
+    fn send_webhooks(&self, hooks: Vec<PendingWebhook>) {
+        let core = self.clone();
+        tokio::spawn(async move {
+            let mut tokens: HashMap<String, Option<String>> = HashMap::new();
+            for hook in hooks.into_iter().rev() {
+                let rule = hook.rule_id.clone();
+                if let Err(e) = core.send_webhook(hook, &mut tokens).await {
+                    tracing::warn!("webhook for rule {rule} failed: {e}");
+                }
+            }
+        });
+    }
+
+    /// POST one message to its rule's webhook. The receiver acts on the text,
+    /// so the body gets a moment to download first; if it doesn't arrive the
+    /// message is still announced, with a null body.
+    async fn send_webhook(
+        &self,
+        hook: PendingWebhook,
+        tokens: &mut HashMap<String, Option<String>>,
+    ) -> Result<()> {
+        let (thread_id, message_id) = (hook.thread_id, hook.message_id);
+        self.await_body(message_id, webhook::BODY_WAIT).await;
+        let message = self
+            .db
+            .read(move |conn| webhook::load_message(conn, thread_id, message_id))
+            .await?;
+        // Deleted while it waited: nothing left to announce.
+        let Some(message) = message else {
+            return Ok(());
+        };
+        let token = match tokens.get(&hook.rule_id) {
+            Some(token) => token.clone(),
+            None => {
+                let token = Self::rule_webhook_token(&hook.rule_id).await;
+                tokens.insert(hook.rule_id.clone(), token.clone());
+                token
+            }
+        };
+        let delivery = webhook::Delivery {
+            url: hook.url,
+            token,
+            payload: webhook::Payload {
+                event: webhook::EVENT,
+                rule: webhook::RuleRef {
+                    id: hook.rule_id,
+                    name: hook.rule_name,
+                },
+                message,
+            },
+        };
+        webhook::deliver(&delivery).await
+    }
+
+    /// Ask for a message's body unless it is already downloaded, and wait for
+    /// it for at most `limit`. Returns whether it is there.
+    async fn await_body(&self, message_id: i64, limit: std::time::Duration) -> bool {
+        let deadline = tokio::time::Instant::now() + limit;
+        let mut asked = false;
+        loop {
+            let state = self
+                .db
+                .read(move |conn| {
+                    let row = conn
+                        .query_row(
+                            "SELECT account_id, body_state FROM messages WHERE id = ?1",
+                            rusqlite::params![message_id],
+                            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+                        )
+                        .optional()?;
+                    Ok(row)
+                })
+                .await;
+            let Ok(Some((account_id, state))) = state else {
+                return false;
+            };
+            if state == "cached" {
+                return true;
+            }
+            // A fetch that didn't land rolls the state back to "none": ask
+            // again. "fetching" is asked for once too, as a stale fetch may
+            // never report back.
+            if state == "none" || !asked {
+                self.request_body(account_id, message_id).await;
+                asked = true;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+    }
+
+    /// Store (or, when empty, forget) the bearer token a rule's webhook sends
+    /// as `Authorization: Bearer <token>`. It lives in the OS keyring like
+    /// every other secret, never in the settings blob that holds the rule.
+    pub async fn set_rule_webhook_token(&self, rule_id: String, token: String) -> Result<()> {
+        if !webhook::valid_token_owner(&rule_id) {
+            return Err(CoreError::Other(
+                "this rule cannot store a webhook token".into(),
+            ));
+        }
+        let token = token.trim().to_string();
+        if token.is_empty() {
+            let forget = move || credentials::delete(0, Slot::WebhookToken(rule_id));
+            return tokio::task::spawn_blocking(forget)
+                .await
+                .map_err(|e| CoreError::Other(e.to_string()));
+        }
+        if !webhook::valid_token(&token) {
+            return Err(CoreError::Other(
+                "a webhook token cannot contain spaces or non-ASCII characters".into(),
+            ));
+        }
+        credentials::store_async(0, Slot::WebhookToken(rule_id), token).await
+    }
+
+    /// Whether a rule's webhook has a stored bearer token. The token itself
+    /// never travels back to the UI.
+    pub async fn has_rule_webhook_token(&self, rule_id: String) -> Result<bool> {
+        Ok(Self::rule_webhook_token(&rule_id).await.is_some())
+    }
+
+    /// The bearer token stored for a rule's webhook, if any.
+    async fn rule_webhook_token(rule_id: &str) -> Option<String> {
+        if !webhook::valid_token_owner(rule_id) {
+            return None;
+        }
+        let slot = Slot::WebhookToken(rule_id.to_string());
+        credentials::load_async(0, slot).await.ok()
     }
 
     /// Send one tiny question to every configured decision provider, in chain
@@ -5478,7 +5648,8 @@ impl Core {
     /// future recursive (and not provably `Send`).
     pub(crate) async fn store_settings(&self, settings: Settings) -> Result<()> {
         apply_oauth_settings(&settings);
-        self.db
+        let orphaned = self
+            .db
             .write(move |conn| {
                 // New category guidance invalidates cached sender verdicts.
                 let before = repo::settings::get(conn)?;
@@ -5487,9 +5658,27 @@ impl Core {
                 {
                     route::clear_cache(conn)?;
                 }
-                repo::settings::set(conn, &settings)
+                repo::settings::set(conn, &settings)?;
+                Ok(webhook::orphaned_tokens(
+                    &before.ai_automation_rules,
+                    &settings.ai_automation_rules,
+                ))
             })
-            .await
+            .await?;
+        // A deleted rule, or one that no longer posts anywhere, keeps no token.
+        if !orphaned.is_empty() {
+            let forget = move || {
+                for rule_id in orphaned {
+                    if webhook::valid_token_owner(&rule_id) {
+                        credentials::delete(0, Slot::WebhookToken(rule_id));
+                    }
+                }
+            };
+            if let Err(e) = tokio::task::spawn_blocking(forget).await {
+                tracing::warn!("webhooks: forgetting unused tokens failed: {e}");
+            }
+        }
+        Ok(())
     }
 
     /// Write a settings export file (`kind` "ai" | "all"). With
@@ -5887,6 +6076,15 @@ enum AutomationScope {
     /// These threads as of their newest incoming message, however old and
     /// whether or not the rules ran on them before.
     Threads(Vec<i64>),
+}
+
+/// A webhook a matched rule asked for, before the message facts are loaded.
+struct PendingWebhook {
+    thread_id: i64,
+    message_id: i64,
+    rule_id: String,
+    rule_name: String,
+    url: url::Url,
 }
 
 /// Validate a model-selected route against current local rows. The model only

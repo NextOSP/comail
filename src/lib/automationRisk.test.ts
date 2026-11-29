@@ -37,6 +37,11 @@ describe("Run automations confirmation", () => {
     });
   });
 
+  it("does not ask about webhooks, which only fire for new mail", () => {
+    expect(automationRisk([rule(["route_to", "webhook"])])).toBeNull();
+    expect(automationRisk([rule(["webhook", "archive"])])?.actions).toEqual(["archive"]);
+  });
+
   it("ignores rules the core would not run", () => {
     const off = [
       rule(["trash"], { enabled: false }),
@@ -66,6 +71,7 @@ describe("Run automations confirmation", () => {
         ai.resortConfirmEvery,
       );
       expect(ai.resortConfirmRun.trim()).not.toBe("");
+      expect(ai.actions.webhook.trim()).not.toBe("");
     });
   }
 });

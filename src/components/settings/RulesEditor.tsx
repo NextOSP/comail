@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { call } from "../../ipc/commands";
@@ -11,6 +12,7 @@ import type {
   Settings,
 } from "../../ipc/types";
 import { conditionProblems, simplify } from "../../lib/ruleCondition";
+import { isWebhookToken, isWebhookUrl, webhookHost } from "../../lib/webhook";
 import { useAiStatus, useLabels, useSplits } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
 import { AiBadge } from "../ui/Ai";
@@ -43,6 +45,7 @@ const ACTION_KINDS: readonly AiAutomationActionKind[] = [
   "trash",
   "subject_prefix",
   "body_note",
+  "webhook",
 ];
 
 const TEXT_ACTIONS = new Set<string>(["subject_prefix", "body_note"]);
@@ -92,6 +95,11 @@ export function useDescribeAction() {
       return `${base}: ${name}`;
     }
     if (TEXT_ACTIONS.has(action.kind)) return `${base}: ${action.value}`;
+    if (action.kind === "webhook") {
+      // The host only: the rest of the URL is often a secret.
+      const host = webhookHost(action.value);
+      return host ? `${base}: ${host}` : base;
+    }
     return base;
   };
 }
@@ -237,8 +245,23 @@ export function RuleForm({
   const [tree, setTree] = useState(() => asGroup(initial.condition ?? null));
   const [plan, setPlan] = useState<AiAutomationPlan | null>(null);
   const [trying, setTrying] = useState(false);
+  // A webhook's bearer token lives in the OS keyring, not in the rule. The
+  // form only learns whether one is stored, and sends a new one on save.
+  const [token, setToken] = useState("");
+  const [forgetToken, setForgetToken] = useState(false);
+  const [saving, setSaving] = useState(false);
   const patch = (p: Partial<AiAutomationRule>) =>
     setRule((r) => ({ ...r, ...p }));
+  const hooks = rule.actions.filter((a) => a.kind === "webhook");
+  const { data: storedToken } = useQuery({
+    queryKey: ["ruleWebhookToken", rule.id],
+    queryFn: () => call("has_rule_webhook_token", { ruleId: rule.id }),
+    enabled: hooks.length > 0,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const hasToken = storedToken === true && !forgetToken;
+  const newToken = token.trim();
 
   const condition: RuleCondition | null = useCondition ? simplify(tree) : null;
   const problems = condition ? conditionProblems(condition) : [];
@@ -246,8 +269,19 @@ export function RuleForm({
     condition && problems.length === 0 ? condition : null,
   );
   const hasInstruction = rule.instruction.trim() !== "";
+  // What is wrong with the webhook action, as a settings:rules key. One per
+  // rule: the rule's token must never reach a second host.
+  const hookProblem =
+    hooks.length > 1
+      ? "oneWebhook"
+      : hooks.some((a) => !isWebhookUrl(a.value))
+        ? "needWebhookUrl"
+        : hooks.length === 1 && newToken !== "" && !isWebhookToken(newToken)
+          ? "badWebhookToken"
+          : null;
   const actionsValid =
     rule.actions.length > 0 &&
+    hookProblem == null &&
     rule.actions.every(
       (a) =>
         !(
@@ -287,14 +321,30 @@ export function RuleForm({
     }
   };
 
-  const save = () => {
-    if (!valid) return;
+  const save = async () => {
+    if (!valid || saving) return;
     const saved: AiAutomationRule = {
       ...rule,
       name: rule.name.trim(),
       instruction: rule.instruction.trim(),
       condition,
     };
+    if (hooks.length === 1 && (newToken !== "" || forgetToken)) {
+      // Before the rule itself, so it never runs without its token. An
+      // empty token forgets the stored one.
+      setSaving(true);
+      try {
+        await call("set_rule_webhook_token", {
+          ruleId: saved.id,
+          token: newToken,
+        });
+      } catch (err) {
+        pushToast({ kind: "error", message: errorMessage(err) });
+        return;
+      } finally {
+        setSaving(false);
+      }
+    }
     commit(
       exists
         ? rules.map((r) => (r.id === saved.id ? saved : r))
@@ -525,6 +575,21 @@ export function RuleForm({
                   }
                 />
               )}
+              {action.kind === "webhook" && (
+                <FxInput
+                  fxClassName="min-w-0 flex-1"
+                  aria-label={t("settings:rules.webhookUrl")}
+                  type="url"
+                  className={`${inputCls} !w-auto min-w-0 flex-1`}
+                  value={action.value}
+                  onChange={(e) =>
+                    setAction(i, { ...action, value: e.target.value })
+                  }
+                  placeholder="https://example.com/hooks/mail"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              )}
               <IconButton
                 icon="close"
                 size="xs"
@@ -535,8 +600,44 @@ export function RuleForm({
                   patch({ actions: rule.actions.filter((_, j) => j !== i) })
                 }
               />
+              {action.kind === "webhook" && (
+                <div className="flex basis-full items-center gap-2 pl-7">
+                  <FxInput
+                    fxClassName="w-[260px]"
+                    aria-label={t("settings:rules.webhookToken")}
+                    type="password"
+                    className={`${inputCls} !w-[260px]`}
+                    value={token}
+                    onChange={(e) => {
+                      setToken(e.target.value);
+                      setForgetToken(false);
+                    }}
+                    placeholder={
+                      hasToken
+                        ? t("settings:rules.webhookTokenSaved")
+                        : t("settings:rules.webhookTokenPlaceholder")
+                    }
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                  {hasToken && token === "" && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setForgetToken(true)}
+                    >
+                      {t("settings:rules.webhookTokenForget")}
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
           ))}
+          {hooks.length > 0 && (
+            <p className="text-xs leading-relaxed text-ink-faint">
+              {t("settings:rules.webhookHint")}
+            </p>
+          )}
           <Button
             size="sm"
             icon="plus"
@@ -558,7 +659,12 @@ export function RuleForm({
         </section>
 
         <div className="mt-1 flex items-center gap-2 border-t border-hairline pt-3">
-          <Button variant="primary" disabled={!valid} onClick={save}>
+          <Button
+            variant="primary"
+            disabled={!valid}
+            busy={saving}
+            onClick={() => void save()}
+          >
             {t("settings:rules.save")}
           </Button>
           <Button variant="ghost" onClick={onDone}>
@@ -572,7 +678,7 @@ export function RuleForm({
                   ? t("settings:rules.needMatch")
                   : problems.length > 0
                     ? t("settings:rules.fixCondition")
-                    : t("settings:rules.needActions")}
+                    : t(`settings:rules.${hookProblem ?? "needActions"}`)}
             </span>
           )}
         </div>
