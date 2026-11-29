@@ -1,0 +1,376 @@
+/* BETA (kit) styling for the shared overlays in components/common: the
+   Snooze / Move / Label / Split pickers, the permanent delete confirm, the
+   shortcut sheet, the toasts and the crash card. kit tokens only (see
+   components/kit/foundation.css). The classic UI never uses these classes. */
+
+/* ---- pickers (bare kit dialog) ---------------------------------------- */
+
+.picker {
+  padding: var(--space-3);
+}
+.pickerTitle {
+  margin: 0;
+  padding: var(--space-1) 11px var(--space-2);
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: var(--leading-body);
+}
+.pickerNote {
+  margin: 0;
+  padding: 0 11px var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+}
+.divider {
+  height: 1px;
+  margin: 0 calc(var(--space-3) * -1) var(--space-2);
+  background: var(--border-subtle);
+}
+.parseHint {
+  min-height: 26px;
+  padding: 6px var(--space-1) 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.parseHint[data-ok] {
+  color: var(--accent);
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pickNote {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.pickNote[data-ok] {
+  color: var(--accent);
+}
+.list {
+  display: flex;
+  max-height: 16rem;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: var(--space-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.item {
+  display: flex;
+  width: 100%;
+  min-height: 34px;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: calc(var(--radius-panel) - 6px);
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: start;
+  cursor: default;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+.item:hover {
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+}
+/* The keyboard cursor: kit menu highlight. */
+.item[data-active] {
+  background: var(--surface-muted);
+}
+.item:disabled {
+  opacity: 0.5;
+}
+.itemLabel {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.itemMeta {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.itemIcon {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-muted);
+}
+.itemCheck {
+  display: inline-flex;
+  flex: none;
+  color: transparent;
+}
+.itemCheck[data-on] {
+  color: var(--accent);
+}
+.dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: var(--radius-pill);
+}
+.empty {
+  padding: var(--space-4) var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+/* Custom date and time (snooze / send later). */
+.custom {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+}
+.customFoot {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+.customFoot > :first-child {
+  min-width: 0;
+  flex: 1;
+}
+
+/* ---- confirm dialog --------------------------------------------------- */
+
+.confirmText {
+  margin: 0;
+  color: var(--text-secondary);
+}
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-6);
+}
+
+/* ---- shortcut sheet --------------------------------------------------- */
+
+.help {
+  max-height: 80vh;
+}
+.helpBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: calc(var(--space-2) * -1) 0 var(--space-5);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.helpGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6) var(--space-10);
+}
+@media (max-width: 640px) {
+  .helpGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.helpSection {
+  margin: 0 0 var(--space-2);
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.helpList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.helpRow {
+  display: flex;
+  min-height: 28px;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.helpName {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  color: var(--text-secondary);
+}
+.helpHint {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.helpKeys {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+.helpThen {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+/* ---- toasts ----------------------------------------------------------- */
+
+/* Clears the floating command bar (48px tall, 20px from the bottom). */
+.toastRegion {
+  position: fixed;
+  right: 0;
+  bottom: 84px;
+  left: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-4);
+  pointer-events: none;
+}
+.toast {
+  position: relative;
+  display: flex;
+  width: fit-content;
+  min-width: min(20rem, 100%);
+  max-width: min(30rem, 100%);
+  align-items: flex-start;
+  gap: var(--space-3);
+  overflow: hidden;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-floating);
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  letter-spacing: var(--tracking-body);
+  line-height: 20px;
+  pointer-events: auto;
+  animation: toast-in var(--duration-standard) var(--ease-enter) both;
+}
+.toast[data-kind="error"] {
+  border-color: color-mix(in oklab, var(--danger) 35%, var(--border));
+  background: color-mix(in oklab, var(--danger) 6%, var(--surface-raised));
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+.toastIcon {
+  display: grid;
+  width: 18px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  color: var(--info, var(--accent));
+}
+.toast[data-kind="error"] .toastIcon {
+  color: var(--danger);
+}
+.toastText {
+  min-width: 0;
+  flex: 1;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+.toastActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.toastAction {
+  color: var(--accent);
+  font-weight: 500;
+}
+.toastClose {
+  width: 32px;
+  padding: 0;
+  color: var(--text-muted);
+}
+.toastBar {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: color-mix(in oklab, var(--accent) 60%, transparent);
+}
+.toastTrack {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  overflow: hidden;
+  background: color-mix(in oklab, var(--accent) 10%, transparent);
+}
+.toastTrack > .toastFill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: var(--accent);
+}
+
+/* ---- crash card ------------------------------------------------------- */
+
+.crash {
+  display: flex;
+  width: min(28rem, 100%);
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-floating);
+  color: var(--foreground);
+  font-size: var(--text-sm);
+}
+.crashTitle {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 500;
+  line-height: var(--leading-body);
+}
+.crashBody {
+  margin: var(--space-1) 0 0;
+  color: var(--text-secondary);
+  line-height: var(--leading-body);
+}
+.crashDetails {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  font-size: var(--text-xs);
+}
+.crashDetails summary {
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+  .item {
+    transition: none;
+  }
+}

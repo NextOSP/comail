@@ -7,6 +7,7 @@ import {
   type LeafKind,
 } from "../../lib/ruleCondition";
 import { Button, IconButton, inputCls, Segmented, Select } from "./panelKit";
+import { fx, FxButton, FxInput } from "./betaKit";
 
 type Group = Extract<RuleCondition, { kind: "all" | "any" }>;
 
@@ -157,11 +158,12 @@ function ChildEditor({
     onChange(negated ? inner : { kind: "not", cond: inner });
 
   const notButton = (
-    <button
+    <FxButton
       type="button"
       aria-pressed={negated}
       title={t("settings:splits.cond.notHint")}
       onClick={toggleNot}
+      fx={fx.notToggle}
       className={`h-7 shrink-0 rounded-control border px-2 text-xs font-semibold tracking-wide uppercase transition-colors ${
         negated
           ? "border-transparent bg-danger/15 text-danger"
@@ -169,7 +171,7 @@ function ChildEditor({
       }`}
     >
       {t("settings:splits.cond.not")}
-    </button>
+    </FxButton>
   );
 
   if (isGroup(inner)) {
@@ -254,7 +256,8 @@ function LeafValue({
               </option>
             ))}
           </Select>
-          <input
+          <FxInput
+            fxClassName="min-w-32 flex-1"
             className={`${inputCls} min-w-32 flex-1`}
             aria-label={t("settings:splits.cond.value")}
             value={leaf.value}

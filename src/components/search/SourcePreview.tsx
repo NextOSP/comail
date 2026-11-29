@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useBetaUi } from "../../lib/betaUi";
 import { useThread } from "../../queries/hooks";
 import { MessageCard } from "../thread/MessageCard";
 import { Button, IconButton } from "../ui/Button";
 import { Modal } from "../ui/Modal";
+import css from "./search.module.css";
 
 // A lightweight, read-only thread preview shown as a modal over the search/Ask
 // screen. Opening a source this way keeps SearchScreen (and the in-flight Ask)
@@ -19,6 +21,8 @@ export function SourcePreview({
   onOpenFull: () => void;
 }) {
   const { t } = useTranslation();
+  const beta = useBetaUi();
+  const titleId = useId();
   const { data, isLoading, isError } = useThread(threadId);
   // Expand/collapse overrides; messages default to expanded for a quick read.
   const [collapsed, setCollapsed] = useState<Record<number, boolean>>({});
@@ -46,9 +50,10 @@ export function SourcePreview({
       width={760}
       className="flex max-h-[82vh] flex-col overflow-hidden"
       style={{ background: "var(--bg0)" }}
+      labelledBy={titleId}
     >
-        <div className="co-hairline-b flex shrink-0 items-center gap-2 py-2.5 pr-2.5 pl-4">
-          <span className="min-w-0 flex-1 truncate text-md font-medium text-ink">
+        <div className={beta ? css.previewHead : "co-hairline-b flex shrink-0 items-center gap-2 py-2.5 pr-2.5 pl-4"}>
+          <span id={titleId} className={beta ? css.previewTitle : "min-w-0 flex-1 truncate text-md font-medium text-ink"}>
             {data?.thread.subject || t("common:search.previewFallbackTitle")}
           </span>
           <Button size="sm" onClick={onOpenFull}>

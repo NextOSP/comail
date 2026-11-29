@@ -8,6 +8,7 @@ import { fileKind, type FileKind } from "../../lib/fileKind";
 import { addressName, formatSize, longTime } from "../../lib/format";
 import { prefetchAttachmentPreview, useAttachmentPreview } from "../../queries/hooks";
 import { useUi, type AttachmentViewerState } from "../../stores/ui";
+import { useBetaUi } from "../../lib/betaUi";
 import { Avatar } from "../inbox/Avatar";
 import { AttachmentThumb } from "./viewer/AttachmentThumb";
 import {
@@ -26,6 +27,7 @@ import { PdfViewer } from "./viewer/PdfViewer";
 import { SheetViewer } from "./viewer/SheetViewer";
 import { SlidesViewer } from "./viewer/SlidesViewer";
 import { TextViewer } from "./viewer/TextViewer";
+import s from "./thread.module.css";
 
 const INFO_KEY = "comail.viewer.info";
 
@@ -61,6 +63,7 @@ function Viewer({ state }: { state: AttachmentViewerState }) {
     }
   });
   const rootRef = useRef<HTMLDivElement>(null);
+  const beta = useBetaUi();
 
   const close = () => useUi.getState().set({ attachmentPreview: null });
   const goTo = (i: number) => {
@@ -164,7 +167,7 @@ function Viewer({ state }: { state: AttachmentViewerState }) {
         <header className="co-hairline-b flex h-14 shrink-0 items-center gap-3 pr-3 pl-4">
           <FileBadge kind={kind} size={32} />
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[13.5px] font-semibold text-ink" title={name}>
+            <div className={`truncate text-[13.5px] text-ink ${beta ? "font-medium" : "font-semibold"}`} title={name}>
               {name}
             </div>
             <div className="truncate text-[11.5px] text-ink-faint">{meta}</div>
@@ -291,9 +294,11 @@ function Viewer({ state }: { state: AttachmentViewerState }) {
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  // BETA: sentence-case section titles at a regular weight (no eyebrow labels).
+  const beta = useBetaUi();
   return (
     <section className="co-hairline-b mb-4 pb-4 last:mb-0 last:border-0 last:pb-0">
-      <h3 className="mb-2 text-[10.5px] font-semibold tracking-wide text-ink-faint uppercase">{title}</h3>
+      <h3 className={beta ? s.viewerSectionTitle : "mb-2 text-[10.5px] font-semibold tracking-wide text-ink-faint uppercase"}>{title}</h3>
       {children}
     </section>
   );

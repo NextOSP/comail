@@ -14,6 +14,7 @@ import {
   inputCls,
   SettingsGroup,
 } from "./panelKit";
+import { fx, FxFormField, FxInput, FxTextarea, useBetaUi } from "./betaKit";
 
 /** Compat shim: snippet management moved into Settings → Snippets.
  *  Anything that still opens panel:"snippets" is redirected there. */
@@ -110,6 +111,7 @@ function SnippetForm({ snippet, onDone }: { snippet: Snippet | null; onDone: () 
   const pushToast = useUi((s) => s.pushToast);
   const [name, setName] = useState(snippet?.name ?? "");
   const [shortcut, setShortcut] = useState(snippet?.shortcut ?? "");
+  const beta = useBetaUi();
   const [subject, setSubject] = useState(snippet?.subject ?? "");
   const [body, setBody] = useState(snippet?.bodyText ?? "");
   const [busy, setBusy] = useState(false);
@@ -155,16 +157,34 @@ function SnippetForm({ snippet, onDone }: { snippet: Snippet | null; onDone: () 
       }}
     >
       <div className="grid grid-cols-[1fr_160px] gap-2">
-        <FormField label={t("settings:snippets.nameLabel")}>
-          <input
-            className={inputCls}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={t("settings:snippets.namePlaceholder")}
-            autoFocus
-            spellCheck={false}
-          />
-        </FormField>
+        <FxFormField
+          label={t("settings:snippets.nameLabel")}
+          className={inputCls}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={t("settings:snippets.namePlaceholder")}
+          autoFocus
+          spellCheck={false}
+        />
+        {beta ? (
+          <div className="flex min-w-0 flex-col">
+            <span className={fx.fieldLabel} aria-hidden>
+              {t("settings:snippets.shortcutLabel")}
+            </span>
+            <div className="flex items-center gap-1.5">
+              <span className={fx.prefix}>;</span>
+              <FxInput
+                mono
+                fxClassName="min-w-0 flex-1"
+                label={t("settings:snippets.shortcutLabel")}
+                value={shortcut}
+                onChange={(e) => setShortcut(e.target.value.replace(/\s/g, ""))}
+                placeholder={t("settings:snippets.shortcutPlaceholder")}
+                spellCheck={false}
+              />
+            </div>
+          </div>
+        ) : (
         <FormField label={t("settings:snippets.shortcutLabel")}>
           <div className="flex items-center gap-1">
             <span className="font-mono text-base text-ink-faint">;</span>
@@ -177,16 +197,27 @@ function SnippetForm({ snippet, onDone }: { snippet: Snippet | null; onDone: () 
             />
           </div>
         </FormField>
+        )}
       </div>
-      <FormField label={t("settings:snippets.subjectLabel")}>
-        <input
-          className={inputCls}
-          value={subject}
-          onChange={(e) => setSubject(e.target.value)}
-          placeholder={t("settings:snippets.subjectPlaceholder")}
-          spellCheck={false}
+      <FxFormField
+        label={t("settings:snippets.subjectLabel")}
+        className={inputCls}
+        value={subject}
+        onChange={(e) => setSubject(e.target.value)}
+        placeholder={t("settings:snippets.subjectPlaceholder")}
+        spellCheck={false}
+      />
+      {beta ? (
+        <FxTextarea
+          showLabel
+          mono
+          fxClassName={fx.tallArea}
+          label={t("settings:snippets.bodyLabel")}
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          placeholder={t("settings:snippets.bodyPlaceholder")}
         />
-      </FormField>
+      ) : (
       <FormField label={t("settings:snippets.bodyLabel")}>
         <textarea
           className={`${inputCls} min-h-[140px] resize-y font-mono leading-relaxed`}
@@ -195,6 +226,7 @@ function SnippetForm({ snippet, onDone }: { snippet: Snippet | null; onDone: () 
           placeholder={t("settings:snippets.bodyPlaceholder")}
         />
       </FormField>
+      )}
       <div className="mt-1 flex items-center gap-2">
         <Button type="submit" variant="primary" busy={busy} disabled={!name.trim() || !body.trim()}>
           {busy

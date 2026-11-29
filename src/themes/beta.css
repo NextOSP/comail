@@ -1,0 +1,160 @@
+/* ---------------------------------------------------------------------------
+   BETA UI (Focus) on kit.
+
+   the kit's foundation.css is vendored in components/kit and scoped to
+   <html data-ui="beta">. This file maps comail's own palette onto kit's
+   semantic tokens, so every screen that still uses comail utilities
+   (calendar, settings, composer, message cards, onboarding) takes the same
+   neutral surfaces, borders-not-shadows cards, and type while BETA is on.
+   Classic UI never sees any of it.
+--------------------------------------------------------------------------- */
+
+:root[data-ui="beta"] {
+  /* kit type: Inter for text, Geist for large headings (bundled, offline).
+     A font chosen in Preferences overrides --font-inter inline. */
+  --font-inter: "Inter Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-geist: "Geist Variable", var(--font-inter);
+
+  /* Colour and depth: a tinted canvas, white sheets that float a little,
+     and comail's violet accent (a custom accent replaces it inline). */
+  --background: #ffffff; /* white page in light mode; cards keep their border */
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-muted: #eef0f4;
+  --border: #e4e6eb;
+  --border-subtle: #eceef2;
+  --accent: #6e4fd6;
+  --accent-foreground: #ffffff;
+  --control-on: var(--accent);
+  --info: #3b82f6;
+  --fx-sheet-shadow: 0 1px 2px rgb(16 24 40 / 0.04), 0 10px 30px -6px rgb(16 24 40 / 0.08);
+
+  --bg0: var(--background);
+  --bg1: var(--surface-raised);
+  --bg2: var(--surface-muted);
+  --bg3: color-mix(in oklab, var(--foreground) 9%, var(--background));
+  --bg4: color-mix(in oklab, var(--foreground) 15%, var(--background));
+  --ink: 17 17 17;
+  --text: var(--foreground);
+  --text-faint: color-mix(in oklab, var(--text-muted) 78%, var(--background));
+  --hairline: var(--border);
+  --hairline-strong: var(--border-strong);
+  /* Cards rest on a border; only floating layers cast a shadow. */
+  --elev-1: var(--shadow-resting);
+  --elev-2: var(--shadow-floating);
+  --elev-card: 0 0 0 1px var(--border);
+  --row-hover: color-mix(in oklab, var(--foreground) 4%, transparent);
+  --selected-bg: var(--surface-muted);
+  --checked-bg: color-mix(in oklab, var(--accent) 8%, transparent);
+  --on-accent: var(--accent-foreground);
+  /* comail lets people pick any accent; keep the kit's derived accents in step. */
+  --accent-subtle: color-mix(in oklab, var(--accent) 12%, transparent);
+  --accent-strong: color-mix(in oklab, var(--accent) 86%, var(--foreground));
+}
+:root[data-ui="beta"][data-theme="carbon"] {
+  --ink: 241 241 241;
+  --background: #111112;
+  --surface: #1a1a1c;
+  --surface-raised: #202023;
+  --surface-muted: #26262a;
+  --border: #2c2c31;
+  --border-subtle: #242428;
+  --accent: #a08af0;
+  --accent-foreground: #141416;
+  --info: #6ea8ff;
+  --fx-sheet-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 16px 40px -8px rgb(0 0 0 / 0.5);
+}
+
+/* Sidebar sits on the canvas (no panel, no border) when pinned. */
+:root[data-ui="beta"] .co-sidebar:not(.shadow-elev-2) {
+  background: transparent;
+  border-right-color: transparent;
+}
+:root[data-ui="beta"] .co-sidebar [data-nav][data-active="true"] {
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgb(16 24 40 / 0.05);
+  color: var(--foreground);
+}
+
+:root[data-ui="beta"] body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-body);
+  letter-spacing: var(--tracking-body);
+}
+
+/* Old chrome pieces that still render inside BETA screens: flat, no glass. */
+:root[data-ui="beta"] .co-glass {
+  background: var(--background);
+  border-bottom-color: var(--border-subtle);
+  box-shadow: none;
+}
+/* kit: no uppercase labels, no wide tracking on small text. */
+:root[data-ui="beta"] .uppercase {
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+/* Reader: the command bar already shows the shortcuts. */
+:root[data-ui="beta"] [data-reader-hints] {
+  display: none;
+}
+/* ONE card style for every email surface in BETA (list rows, collapsed and
+   open messages): 1px border, 12px corners, a soft lift; the selected /
+   reply-target one only turns its border violet. */
+:root[data-ui="beta"] {
+  --fx-card-border: 1px solid var(--border);
+  --fx-card-radius: 12px;
+  --fx-card-shadow: 0 1px 2px rgb(16 24 40 / 0.04), 0 2px 8px -2px rgb(16 24 40 / 0.06);
+  --fx-card-active: color-mix(in oklab, var(--accent) 55%, var(--border));
+}
+:root[data-ui="beta"][data-theme="carbon"] {
+  --fx-card-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+}
+/* Message cards in the thread are styled only by thread/thread.module.css,
+   which uses the --fx-card-* tokens above, so list rows and messages match. */
+
+
+/* kit adapters (src/components/ui/*): hooks the old kit's markup into kit's
+   look while screens move over to kit components directly. */
+:root[data-ui="beta"] .fx-icon-btn {
+  min-height: 0;
+  padding: 0;
+}
+:root[data-ui="beta"] .fx-select {
+  display: inline-flex;
+  min-width: 0;
+}
+:root[data-ui="beta"] .fx-select > div {
+  width: 100%;
+}
+/* The adapter only ever gets an aria-label, never a visible one: keep the
+   name for screen readers, hide the caption kit would draw above the field. */
+:root[data-ui="beta"] .fx-select label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+:root[data-ui="beta"] .fx-select > div {
+  gap: 0;
+}
+/* Plain text fields that still use `inputCls`: kit input metrics. */
+:root[data-ui="beta"] .co-input {
+  min-height: var(--control-height-md);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+}
+:root[data-ui="beta"] .co-input:hover {
+  border-color: var(--border-strong);
+}
+:root[data-ui="beta"] .co-input:focus {
+  border-color: color-mix(in oklab, var(--accent) 60%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 14%, transparent);
+}

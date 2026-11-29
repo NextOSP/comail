@@ -5,9 +5,13 @@ import i18n from "../../i18n";
 import { errorMessage } from "../../ipc/errors";
 import type { CalendarEvent, RsvpResponse } from "../../ipc/types";
 import { hasConflict } from "../../lib/availability";
+import { useBetaUi } from "../../lib/betaUi";
 import { useCalendarEvents, useMessageEvents, useRsvpEvent } from "../../queries/hooks";
 import { DAY_MS } from "../../lib/calendarGrid";
 import { useUi } from "../../stores/ui";
+import { Badge } from "../kit/badge/badge";
+import { Button } from "../ui/Button";
+import bs from "./calendar-beta.module.css";
 import { recurrenceKey } from "./eventUtils";
 
 function startOfDay(ms: number): number {
@@ -52,6 +56,7 @@ function InviteEvent({ event }: { event: CalendarEvent }) {
   const pushToast = useUi((s) => s.pushToast);
   const rsvp = useRsvpEvent();
   const [expanded, setExpanded] = useState(false);
+  const beta = useBetaUi();
 
   const recurrence = recurrenceKey(event.rrule);
   const description = event.description?.trim() || null;
@@ -97,6 +102,124 @@ function InviteEvent({ event }: { event: CalendarEvent }) {
     { response: "tentative", status: "TENTATIVE", labelKey: "calendar:rsvp.maybe" },
     { response: "declined", status: "DECLINED", labelKey: "calendar:rsvp.no" },
   ];
+
+  if (beta) {
+    const start = new Date(event.startsAt);
+    return (
+      <div data-testid="invite-card" className={bs.invite} data-cancelled={cancelled ? "" : undefined}>
+        <div className={bs.inviteMain}>
+          <div className={bs.dateBlock} aria-hidden>
+            <span className={bs.dateMonth}>
+              {start.toLocaleDateString(i18n.language, { month: "short" })}
+            </span>
+            <span className={bs.dateDay}>{start.getDate()}</span>
+          </div>
+          <div className={bs.inviteBody}>
+            <div className={bs.inviteTitle}>
+              <span>{event.summary ?? t("calendar:noTitle")}</span>
+              {cancelled && (
+                <Badge tone="danger" size="sm">
+                  {t("calendar:cancelled")}
+                </Badge>
+              )}
+            </div>
+            <div className={bs.inviteMeta}>{whenLabel(event)}</div>
+            {event.location && !event.location.startsWith("http") && (
+              <div className={bs.inviteMeta}>{event.location}</div>
+            )}
+            {event.organizer && (
+              <div className={bs.inviteMeta}>
+                {t("calendar:byOrganizer", { organizer: event.organizer })}
+              </div>
+            )}
+            {recurrence && <div className={bs.inviteMeta}>{t(recurrence)}</div>}
+            {event.attendees.length > 0 && (
+              <div className={bs.chips}>
+                {shownAttendees.map((a) => (
+                  <Badge
+                    key={a.email}
+                    size="sm"
+                    tone={a.partstat === "ACCEPTED" ? "success" : a.partstat === "DECLINED" ? "danger" : "neutral"}
+                    title={a.email}
+                  >
+                    {a.name ?? a.email}
+                  </Badge>
+                ))}
+                {!expanded && hasMoreAttendees && (
+                  <Badge size="sm">+{event.attendees.length - 6}</Badge>
+                )}
+              </div>
+            )}
+            {expanded && description && (
+              <>
+                <div className={bs.detailsLabel}>{t("calendar:descriptionLabel")}</div>
+                <p className={bs.detailsText}>{description}</p>
+              </>
+            )}
+            {hasDetails && (
+              <button
+                type="button"
+                className={bs.inlineLink}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setExpanded((v) => !v);
+                }}
+              >
+                {t(expanded ? "calendar:hideDetails" : "calendar:showDetails")}
+              </button>
+            )}
+            {conflict && !cancelled && <div className={bs.conflict}>{t("calendar:conflict")}</div>}
+          </div>
+          {event.joinUrl && !cancelled ? (
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={(e) => {
+                e.stopPropagation();
+                void openUrl(event.joinUrl!);
+              }}
+            >
+              {t("calendar:join")}
+            </Button>
+          ) : (
+            <span />
+          )}
+        </div>
+
+        {!cancelled && !isReply && (
+          <div className={bs.inviteActions}>
+            <span className={bs.going}>{t("calendar:going")}</span>
+            {options.map((o) => (
+              <Button
+                key={o.response}
+                size="sm"
+                variant={current === o.status ? "primary" : "secondary"}
+                aria-pressed={current === o.status}
+                disabled={rsvp.isPending}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  answer(o.response);
+                }}
+              >
+                {t(o.labelKey)}
+              </Button>
+            ))}
+            <span className={bs.spacer} />
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={(e) => {
+                e.stopPropagation();
+                set({ calendarDrawer: "day", calendarFocusDay: startOfDay(event.startsAt) });
+              }}
+            >
+              {t("calendar:viewDay")}
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div

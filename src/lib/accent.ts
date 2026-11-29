@@ -5,12 +5,19 @@
 
 export const ACCENT_PRESETS = [
   { key: "violet", light: "#714cb6", dark: "#9d7fd8" },
+  // Indigo: a cool blue-violet that sits on the beta UI's blue-gray neutrals.
+  { key: "indigo", light: "#4f5bd5", dark: "#8f97f7" },
   { key: "blue", light: "#2f6bd0", dark: "#6c9ff0" },
+  { key: "sky", light: "#0b72b5", dark: "#5ab4ec" },
   { key: "teal", light: "#0f7f86", dark: "#4cbcc0" },
+  { key: "jade", light: "#127a63", dark: "#4cc2a3" },
   { key: "green", light: "#3c8650", dark: "#74b381" },
   { key: "amber", light: "#a8690e", dark: "#e3a64a" },
   { key: "orange", light: "#c4561c", dark: "#ec8a55" },
+  { key: "crimson", light: "#c43838", dark: "#f07c7c" },
   { key: "rose", light: "#c03b69", dark: "#e57399" },
+  { key: "fuchsia", light: "#a3369f", dark: "#e07ddc" },
+  { key: "slate", light: "#3f5f86", dark: "#8fb0d6" },
   { key: "graphite", light: "#4a5260", dark: "#aab1bd" },
 ] as const;
 

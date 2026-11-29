@@ -20,6 +20,7 @@ import {
   Toggle,
 } from "./panelKit";
 import { CLIENT_LOGOS } from "./mcpLogos";
+import { FxInput, FxTextarea } from "./betaKit";
 import { updateSettings } from "../../queries/settings";
 
 function useMcpStatus() {
@@ -129,7 +130,10 @@ export function McpSection({ settings }: { settings: Settings }) {
               </div>
             </SettingRow>
             <SettingRow label={t("settings:mcp.port")} hint={t("settings:mcp.portHint")}>
-              <input
+              <FxInput
+                mono
+                fxSize="sm"
+                fxClassName="w-24"
                 className={`${inputCls} w-24 text-right font-mono`}
                 inputMode="numeric"
                 aria-label={t("settings:mcp.port")}
@@ -200,6 +204,20 @@ export function McpSection({ settings }: { settings: Settings }) {
                 onChange={(mcpAllowPermanentDelete) => void save({ mcpAllowPermanentDelete })}
               />
             </SettingRow>
+            <SettingRow label={t("settings:mcp.allowCalendar")} hint={t("settings:mcp.allowCalendarHint")}>
+              <Toggle
+                label={t("settings:mcp.allowCalendar")}
+                checked={settings.mcpAllowCalendar}
+                onChange={(mcpAllowCalendar) => void save({ mcpAllowCalendar })}
+              />
+            </SettingRow>
+            <SettingRow label={t("settings:mcp.allowSettings")} hint={t("settings:mcp.allowSettingsHint")}>
+              <Toggle
+                label={t("settings:mcp.allowSettings")}
+                checked={settings.mcpAllowSettings}
+                onChange={(mcpAllowSettings) => void save({ mcpAllowSettings })}
+              />
+            </SettingRow>
             <SettingRow label={t("settings:mcp.allowSend")} hint={t("settings:mcp.allowSendHint")}>
               <Toggle
                 label={t("settings:mcp.allowSend")}
@@ -230,7 +248,7 @@ function RulesGroup({ settings }: { settings: Settings }) {
   return (
     <SettingsGroup title={t("settings:mcp.rulesGroup")} description={t("settings:mcp.rulesIntro")}>
       <div className="flex flex-col gap-2">
-        <textarea
+        <FxTextarea
           className={`${inputCls} min-h-28 w-full resize-y py-2 leading-relaxed`}
           aria-label={t("settings:mcp.rulesGroup")}
           placeholder={t("settings:mcp.rulesPlaceholder")}

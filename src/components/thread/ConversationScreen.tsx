@@ -4,7 +4,8 @@ import { calendarPrefill } from "../../lib/calendarSuggestion";
 import { call } from "../../ipc/commands";
 import { errorMessage } from "../../ipc/errors";
 import { deleteDrafts, performThreadAction } from "../../queries/actions";
-import { useThread } from "../../queries/hooks";
+import { useSettings, useThread } from "../../queries/hooks";
+import { useBetaUi } from "../../lib/betaUi";
 import { useUi } from "../../stores/ui";
 
 import { relativeTime } from "../../lib/format";
@@ -15,7 +16,11 @@ import { AiBadge, AiSurface } from "../ui/Ai";
 import { Button, IconButton } from "../ui/Button";
 import { SectionLabel } from "../ui/Field";
 import { Spinner } from "../ui/Spinner";
+import { Icon } from "../ui/Icon";
+import { Badge } from "../kit/badge/badge";
+import { Kbd } from "../kit/kbd/kbd";
 import { MessageCard } from "./MessageCard";
+import st from "./thread.module.css";
 
 /** Any of these means the user took over scrolling, ending the on-open
  *  auto-align (wheel/trackpad, touch, keyboard nav, scrollbar drag). */
@@ -31,6 +36,12 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
   const openComposer = useUi((s) => s.openComposer);
   const set = useUi((s) => s.set);
   const hasSummary = useUi((s) => s.aiSummaries[threadId] != null);
+  // Settings > Reading > Expand all messages.
+  const expandAll = useSettings().data?.expandAllMessages ?? false;
+  // BETA: the reply target is picked by clicking a message, not by hovering.
+  // Hover re-targeted whatever the pointer crossed on its way to the command
+  // bar's Reply button, so the reply went to the wrong message.
+  const beta = useBetaUi();
   // Pointer selection (hover / click) makes a message the reply target without
   // scrolling the view - only keyboard nav (N/P) scrolls the cursor into view.
   const selectMessage = (id: number) => {
@@ -165,6 +176,23 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
     [data, hiddenDraftId],
   );
 
+  // ";" (toggle-expand-all): expand every message, or, when all are already
+  // open, fold back to the usual view (unread + latest, or all with the
+  // Expand-all setting on).
+  const messageIdsRef = useRef<{ id: number; isRead: boolean }[]>([]);
+  messageIdsRef.current = messages.map((m) => ({ id: m.id, isRead: m.isRead }));
+  const isExpandedRef = useRef<(id: number, isRead: boolean) => boolean>(() => false);
+  useEffect(() => {
+    const onToggle = () => {
+      const msgs = messageIdsRef.current;
+      const allOpen = msgs.every((m) => isExpandedRef.current(m.id, m.isRead));
+      if (allOpen) setOverrides(expandAll ? Object.fromEntries(msgs.map((m) => [m.id, m.id === msgs[msgs.length - 1]?.id])) : {});
+      else setOverrides(Object.fromEntries(msgs.map((m) => [m.id, true])));
+    };
+    window.addEventListener("comail:toggle-expand-all", onToggle);
+    return () => window.removeEventListener("comail:toggle-expand-all", onToggle);
+  }, [expandAll]);
+
   // Auto mark read shortly after opening.
   useEffect(() => {
     if (!data || data.thread.unreadCount === 0) return;
@@ -178,6 +206,16 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
 
   if (isLoading) {
     return <div className="flex flex-1 items-center justify-center text-[13px] text-ink-faint">{t("common:loading")}</div>;
+  }
+  if ((isError || !data) && beta) {
+    return (
+      <div className={st.failed}>
+        {t("thread:couldntLoad")}
+        <Button size="sm" variant="secondary" onClick={() => openThread(null)}>
+          {t("thread:backToList")}
+        </Button>
+      </div>
+    );
   }
   if (isError || !data) {
     return (
@@ -285,18 +323,69 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
   // below ("expand next/previous").
   const isExpanded = (id: number, isRead: boolean) => {
     if (overrides[id] !== undefined) return overrides[id];
+    if (expandAll) return true;
     if (id === lastId) return true;
     return !isRead;
   };
+  isExpandedRef.current = isExpanded;
 
   return (
-    <div className="co-fade-in flex min-h-0 flex-1 overflow-hidden">
+    <div className={`co-fade-in flex min-h-0 flex-1 overflow-hidden ${beta ? st.screen : ""}`}>
       {/* Keyed by thread so switching conversations (auto-advance after
           archive/delete included) replaces the scroll container outright -
           a fresh node is born at scrollTop 0, independent of how the engine
           times scroll clamping while async iframe bodies grow in. */}
       <div key={threadId} ref={scrollerRef} className="min-w-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex max-w-[860px] flex-col gap-4 px-6 py-6 pb-24">
+      <div
+        data-reader-column
+        className={`mx-auto flex max-w-[860px] flex-col gap-4 px-6 py-6 pb-24 ${beta ? st.column : ""}`}
+      >
+        {beta ? (
+          <header className={st.header}>
+            <div className={st.headerMain}>
+              <Button size="sm" variant="ghost" icon="chevronLeft" className={st.back} onClick={() => openThread(null)}>
+                {t("thread:back")}
+                <Kbd size="sm">Esc</Kbd>
+              </Button>
+              <h1 className={st.subject}>
+                {data.thread.subject || t("thread:noSubject")}
+                {data.thread.isStarred && <span className={st.star}>★</span>}
+              </h1>
+              <p className={st.meta}>
+                <button type="button" className={st.metaLink} title={t("thread:jumpToLatest")} onClick={scrollToLatest}>
+                  {t("thread:messages", { count: messages.length })}
+                </button>
+                <span aria-hidden="true">·</span>
+                <span>{data.thread.accountEmail}</span>
+                <span aria-hidden="true">·</span>
+                <span>{relativeTime(data.thread.lastMessageAt)}</span>
+                {unsubMsg && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      className={st.metaLink}
+                      title={t("thread:unsubscribeTitle")}
+                      onClick={() => void unsubscribeFromMessage(unsubMsg)}
+                    >
+                      {t("thread:unsubscribe")}
+                    </button>
+                  </>
+                )}
+                {data.thread.snoozedUntil && data.thread.snoozedUntil > Date.now() && (
+                  <Badge size="sm" tone="info" icon={<Icon name="clock" size={12} />}>
+                    {t("thread:snoozedBadge")}
+                  </Badge>
+                )}
+              </p>
+            </div>
+            {position >= 0 && (
+              <span className={st.position}>
+                {t("thread:positionOf", { pos: position + 1, total: visibleThreadIds.length })}
+              </span>
+            )}
+          </header>
+        ) : (
         <header className="flex items-start justify-between gap-4">
           <div>
             <button
@@ -344,10 +433,11 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
             </span>
           )}
         </header>
+        )}
 
         {hasSummary && <AiThreadSummary key={threadId} threadId={threadId} onUseReply={useProposedReply} />}
 
-        <div className="flex flex-col gap-1.5">
+        <div className={beta ? st.messages : "flex flex-col gap-1.5"}>
           {messages.map((m) => (
             <div
               key={m.id}
@@ -355,7 +445,8 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
                 if (m.id === lastId) lastMsgRef.current = el;
                 if (m.id === anchorId) anchorRef.current = el;
               }}
-              onMouseEnter={() => selectMessage(m.id)}
+              onMouseEnter={beta ? undefined : () => selectMessage(m.id)}
+              onMouseDown={beta ? () => selectMessage(m.id) : undefined}
             >
               <MessageCard
                 message={m}
@@ -382,7 +473,9 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
           </InlineComposerAnchor>
         )}
 
-        <footer className="mt-2 flex items-center gap-2 text-[12px] text-ink-faint">
+        {/* BETA: the command bar already shows the shortcuts. */}
+        {!beta && (
+        <footer data-reader-hints className="mt-2 flex items-center gap-2 text-[12px] text-ink-faint">
           {[
             { keys: [hint("reply-all")], label: t("thread:footer.replyAll") },
             { keys: [hint("reply")], label: t("thread:footer.reply") },
@@ -410,6 +503,7 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
               </Fragment>
             ))}
         </footer>
+        )}
       </div>
       </div>
     </div>
@@ -452,6 +546,7 @@ function AiThreadSummary({
   const set = useUi((s) => s.set);
   const [collapsed, setCollapsed] = useState(false);
   const summaryKey = useShortcutHint()("ai-summarize");
+  const beta = useBetaUi();
   if (!entry) return null;
 
   const dismiss = () => {
@@ -461,10 +556,130 @@ function AiThreadSummary({
   };
 
   const s = entry.summary;
+  const s_ = s;
   const suggestedEvent = s?.calendarSuggestion ?? null;
   const eventPrefill = suggestedEvent ? calendarPrefill(suggestedEvent) : null;
 
   const toggleLabel = collapsed ? t("thread:aiSummary.expand") : t("thread:aiSummary.collapse");
+
+  if (beta) {
+    // BETA: a plain kit surface (no gradient ring), sentence-case section titles.
+    const section = (title: string, children: React.ReactNode) => (
+      <section className={st.section}>
+        <h3 className={st.sectionTitle}>{title}</h3>
+        {children}
+      </section>
+    );
+    return (
+      <div data-testid="ai-summary" className="co-fade-in">
+        <section className={st.summary}>
+          <div className={st.summaryHead}>
+            <button
+              type="button"
+              className={st.summaryToggle}
+              onClick={() => setCollapsed((c) => !c)}
+              aria-expanded={!collapsed}
+              title={summaryKey ? t("thread:aiSummary.shortcutHint", { kbd: summaryKey }) : undefined}
+            >
+              <span className={st.summaryIcon}>
+                <Icon name="sparkle" size={13} />
+              </span>
+              {t("thread:aiSummary.title")}
+              {entry.pending && <Spinner />}
+            </button>
+            <IconButton
+              icon={collapsed ? "chevronDown" : "chevronUp"}
+              label={toggleLabel}
+              size="xs"
+              onClick={() => setCollapsed((c) => !c)}
+            />
+            <IconButton icon="close" label={t("thread:aiSummary.dismiss")} size="xs" onClick={dismiss} />
+          </div>
+
+          {collapsed ? null : entry.pending && !s_ ? (
+            <div className={st.summaryNote}>{t("thread:aiSummary.pending")}</div>
+          ) : !s_ ? (
+            <div className={st.summaryNote}>{t("thread:aiSummary.empty")}</div>
+          ) : (
+            <div className={st.summaryBody}>
+              {s_.keyPoints.length > 0 && (
+                <ul className={st.points}>
+                  {s_.keyPoints.map((p, i) => (
+                    <li key={i} className={st.point}>
+                      <span className={st.bullet} />
+                      <span>{p}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {s_.nextAction &&
+                section(t("thread:aiSummary.nextAction"), <p className={st.callout}>{s_.nextAction}</p>)}
+
+              {s_.timeline.length > 0 &&
+                section(
+                  t("thread:aiSummary.timeline"),
+                  <ol className={st.timeline}>
+                    {s_.timeline.map((e, i) => (
+                      <li key={i} className={st.event}>
+                        <span className={st.rail}>
+                          <span className={st.railDot} />
+                          {i < s_.timeline.length - 1 && <span className={st.railLine} />}
+                        </span>
+                        <p className={st.eventText}>
+                          <span className={st.actor}>{e.actor}</span> {e.event}
+                        </p>
+                      </li>
+                    ))}
+                  </ol>,
+                )}
+
+              {suggestedEvent &&
+                eventPrefill &&
+                section(
+                  t("thread:aiSummary.calendarSuggestion"),
+                  <div className={st.box}>
+                    <p className={st.boxTitle}>{suggestedEvent.title}</p>
+                    <p className={st.boxMeta}>
+                      {new Date(eventPrefill.startsAt).toLocaleString(i18n.language, {
+                        dateStyle: "medium",
+                        ...(suggestedEvent.allDay ? {} : { timeStyle: "short" as const }),
+                      })}
+                    </p>
+                    {suggestedEvent.location && <p className={st.boxMuted}>{suggestedEvent.location}</p>}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon="plus"
+                      className={st.actionRow}
+                      onClick={() => set({ eventCreate: { prefill: eventPrefill } })}
+                    >
+                      {t("thread:aiSummary.createEvent")}
+                    </Button>
+                  </div>,
+                )}
+
+              {s_.proposedReply &&
+                section(
+                  t("thread:aiSummary.proposedReply"),
+                  <>
+                    <p className={st.reply}>{s_.proposedReply}</p>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      className={st.actionRow}
+                      onClick={() => onUseReply(s_.proposedReply!)}
+                    >
+                      {t("thread:aiSummary.useReply")}
+                    </Button>
+                  </>,
+                )}
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div data-testid="ai-summary" className="co-fade-in">

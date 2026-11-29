@@ -4,10 +4,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
 import { errorMessage } from "../../ipc/errors";
+import { isBetaUi, useBetaUi } from "../../lib/betaUi";
 import type { CalendarEvent, EventAttendee, RsvpResponse } from "../../ipc/types";
 import { placePopover } from "../../lib/calendarGrid";
 import { useAccounts, useCalendars, useDeleteEvent, useRsvpEvent } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
+import { Badge } from "../kit/badge/badge";
+import SegmentedControl from "../kit/segmented-control/segmented-control";
+import { Button, IconButton as KitIconButton } from "../ui/Button";
+import bs from "./calendar-beta.module.css";
 import { tint, useEventHex } from "./calendarColor";
 import { eventEnd, isCancelled, recurrenceKey, rsvpKind, timeRange } from "./eventUtils";
 import { CalIcon, type CalIconName } from "./icons";
@@ -40,6 +45,17 @@ function initials(a: EventAttendee): string {
 
 /** One icon-led detail row: icon in a fixed 20px column, content beside it. */
 function Row({ icon, children }: { icon: CalIconName; children: ReactNode }) {
+  const beta = useBetaUi();
+  if (beta) {
+    return (
+      <div className={bs.row}>
+        <span className={bs.rowIcon}>
+          <CalIcon name={icon} size={15} />
+        </span>
+        <div className={bs.rowMain}>{children}</div>
+      </div>
+    );
+  }
   return (
     <div className="flex gap-2.5 py-1.5 text-[12.5px] text-ink-muted">
       <span className="flex h-[18px] w-5 shrink-0 items-center justify-center text-ink-faint">
@@ -61,6 +77,39 @@ function LocationLine({ location }: { location: string }) {
     .replace(/[;,\s]+$/, "")
     .trim();
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
+  const beta = useBetaUi();
+  if (beta) {
+    return (
+      <div>
+        {address && (
+          <button
+            type="button"
+            className={bs.textButton}
+            onClick={(e) => {
+              e.stopPropagation();
+              void openUrl(mapsUrl);
+            }}
+          >
+            {address}
+          </button>
+        )}
+        {urls.map((u, i) => (
+          <div key={i}>
+            <button
+              type="button"
+              className={`${bs.textButton} ${bs.link}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                void openUrl(u);
+              }}
+            >
+              {u}
+            </button>
+          </div>
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="break-words">
       {address && (
@@ -101,6 +150,14 @@ function CalendarLine({ event }: { event: CalendarEvent }) {
   const cal = event.calendarId != null ? calendars?.find((c) => c.id === event.calendarId) : null;
   const account = accounts?.find((a) => a.id === event.accountId);
   const name = cal ? (cal.displayName ?? cal.url) : t("calendar:localCalendar");
+  if (isBetaUi()) {
+    return (
+      <div className={bs.strong}>
+        {name}
+        {account && <span className={bs.muted}> · {account.email}</span>}
+      </div>
+    );
+  }
   return (
     <div className="truncate">
       {name}
@@ -127,6 +184,33 @@ function AttendeeList({ attendees, hex }: { attendees: EventAttendee[]; hex: str
   const [showAll, setShowAll] = useState(false);
   const shown = showAll ? attendees : attendees.slice(0, ATTENDEE_CAP);
   const hidden = attendees.length - shown.length;
+  const beta = useBetaUi();
+  const toggle = (hidden > 0 || (showAll && attendees.length > ATTENDEE_CAP)) && (
+    <button type="button" className={bs.more} onClick={() => setShowAll((v) => !v)}>
+      {hidden > 0 ? t("calendar:moreEvents", { count: hidden }) : t("calendar:showLess")}
+    </button>
+  );
+  if (beta) {
+    return (
+      <div className={bs.people}>
+        {shown.map((a) => (
+          <div key={a.email} className={bs.person} title={a.email}>
+            <span className={bs.face} style={{ backgroundColor: tint(hex, 22) }}>
+              {initials(a)}
+              <span
+                className={bs.faceStatus}
+                data-status={a.partstat?.toUpperCase() ?? undefined}
+                title={a.partstat ?? undefined}
+              />
+            </span>
+            <span className={bs.strong}>{a.name ?? a.email}</span>
+            {a.name && <span className={bs.muted}>{a.email}</span>}
+          </div>
+        ))}
+        {toggle}
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-1.5">
       {shown.map((a) => (
@@ -169,6 +253,20 @@ function Description({ text }: { text: string }) {
     const el = ref.current;
     if (el && !expanded) setOverflows(el.scrollHeight > el.clientHeight + 1);
   }, [text, expanded]);
+  if (isBetaUi()) {
+    return (
+      <div>
+        <p ref={ref} className={`${bs.description} ${bs.strong}`} data-clamped={expanded ? undefined : ""}>
+          {text}
+        </p>
+        {(overflows || expanded) && (
+          <button type="button" className={bs.more} onClick={() => setExpanded((v) => !v)}>
+            {expanded ? t("calendar:showLess") : t("calendar:showMore")}
+          </button>
+        )}
+      </div>
+    );
+  }
   return (
     <div>
       <p
@@ -237,6 +335,7 @@ function DetailCard({ event, anchor }: { event: CalendarEvent; anchor?: Anchor }
   const hexFor = useEventHex();
   const [confirming, setConfirming] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const beta = useBetaUi();
 
   const cardRef = useRef<HTMLDivElement>(null);
 
@@ -355,15 +454,179 @@ function DetailCard({ event, anchor }: { event: CalendarEvent; anchor?: Anchor }
   const end = eventEnd(event);
   const multiDay = dayLabel(event.startsAt) !== dayLabel(end - (event.allDay ? 1 : 0));
 
+  const body = (
+    <>
+      <Row icon="clock">
+        <div className={beta ? bs.strong : "text-ink"}>
+          {dayLabel(event.startsAt)}
+          {multiDay && ` – ${dayLabel(end - (event.allDay ? 1 : 0))}`}
+        </div>
+        <div>{event.allDay ? t("calendar:allDay") : timeRange(event.startsAt, end)}</div>
+        {recurrence && <div className={beta ? bs.muted : "text-ink-faint"}>{t(recurrence)}</div>}
+      </Row>
+      {event.location && !event.location.startsWith("http") && (
+        <Row icon="pin">
+          <LocationLine location={event.location} />
+        </Row>
+      )}
+      {event.joinUrl &&
+        (beta ? (
+          <Row icon="video">
+            <div className={bs.joinLine}>
+              {!cancelled && (
+                <Button size="sm" variant="primary" onClick={() => void openUrl(event.joinUrl!)}>
+                  {t("calendar:join")}
+                </Button>
+              )}
+              <button
+                type="button"
+                className={`${bs.textButton} ${bs.joinHost}`}
+                title={event.joinUrl}
+                onClick={() => void openUrl(event.joinUrl!)}
+              >
+                {urlHost(event.joinUrl)}
+              </button>
+            </div>
+          </Row>
+        ) : (
+          <Row icon="video">
+            <div className="flex items-center gap-2.5">
+              {!cancelled && (
+                <button
+                  type="button"
+                  className="shrink-0 rounded-md bg-accent px-3 py-1 text-[12.5px] font-semibold text-white hover:brightness-110"
+                  onClick={() => void openUrl(event.joinUrl!)}
+                >
+                  {t("calendar:join")}
+                </button>
+              )}
+              <button
+                type="button"
+                className="min-w-0 cursor-pointer truncate text-ink-faint hover:text-accent hover:underline"
+                title={event.joinUrl}
+                onClick={() => void openUrl(event.joinUrl!)}
+              >
+                {urlHost(event.joinUrl)}
+              </button>
+            </div>
+          </Row>
+        ))}
+      <Row icon="calendar">
+        <CalendarLine event={event} />
+      </Row>
+      {(event.attendees.length > 0 || (event.organizer && !event.isLocal)) && (
+        <Row icon="users">
+          {event.organizer && !event.isLocal && (
+            <div
+              className={beta ? bs.muted : `text-ink-faint ${event.attendees.length > 0 ? "mb-1.5" : ""}`}
+              style={beta && event.attendees.length > 0 ? { marginBottom: 6 } : undefined}
+            >
+              {t("calendar:byOrganizer", { organizer: event.organizer })}
+            </div>
+          )}
+          {event.attendees.length > 0 && <AttendeeList attendees={event.attendees} hex={hex} />}
+        </Row>
+      )}
+      {event.description && (
+        <Row icon="notes">
+          <Description text={event.description} />
+        </Row>
+      )}
+    </>
+  );
+
+  const confirmText = event.isLocal
+    ? event.attendees.length > 0
+      ? t("calendar:detail.confirmCancel", { count: event.attendees.length })
+      : t("calendar:detail.confirmDelete")
+    : t("calendar:detail.confirmRemove");
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      close();
+    }
+  };
+
+  if (beta) {
+    return (
+      <div onKeyDown={onKeyDown}>
+        {/* Transparent click-catcher: any press outside the card dismisses. */}
+        <div className="co-no-drag fixed inset-0 z-40" onMouseDown={close} />
+        <div
+          ref={cardRef}
+          data-testid="event-detail"
+          tabIndex={-1}
+          role="dialog"
+          aria-label={event.summary ?? t("calendar:noTitle")}
+          className={`${bs.card} ${pos ? "co-pop-in" : ""}`}
+          style={{
+            width: CARD_W,
+            maxWidth: "calc(100vw - 16px)",
+            maxHeight: "calc(100vh - 16px)",
+            left: pos?.left ?? 0,
+            top: pos?.top ?? 0,
+            visibility: pos ? "visible" : "hidden",
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <div className={bs.cardHead}>
+            <span className={bs.cardMark} style={{ backgroundColor: tint(hex) }} />
+            <h2 className={bs.cardTitle} data-cancelled={cancelled ? "" : undefined}>
+              <span>{event.summary ?? t("calendar:noTitle")}</span>
+              {cancelled && (
+                <Badge tone="danger" size="sm" className={bs.badge}>
+                  {t("calendar:cancelled")}
+                </Badge>
+              )}
+            </h2>
+            <div className={bs.cardActions}>
+              {event.isLocal && (
+                <KitIconButton icon="edit" label={t("calendar:detail.edit")} onClick={edit} />
+              )}
+              <KitIconButton
+                icon="trash"
+                label={t("calendar:detail.delete")}
+                onClick={() => setConfirming(true)}
+              />
+              <KitIconButton icon="close" label={t("calendar:closeAria")} onClick={close} />
+            </div>
+          </div>
+
+          <div className={bs.cardBody}>{body}</div>
+
+          {confirming ? (
+            <div className={bs.cardFoot}>
+              <p className={bs.cardFootText}>{confirmText}</p>
+              <div className={bs.cardFootActions}>
+                <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
+                  {t("common:action.cancel")}
+                </Button>
+                <Button size="sm" variant="danger" busy={del.isPending} onClick={confirmDelete}>
+                  {t("calendar:detail.delete")}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            canRsvp && (
+              <div className={bs.cardFoot} data-inline="">
+                <span className={bs.going}>{t("calendar:going")}</span>
+                <SegmentedControl
+                  label={t("calendar:going")}
+                  value={current ?? ""}
+                  onValueChange={(v) => answer(v as RsvpResponse)}
+                  options={options.map((o) => ({ value: o.response, label: t(o.labelKey) }))}
+                />
+              </div>
+            )
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.stopPropagation();
-          close();
-        }
-      }}
-    >
+    <div onKeyDown={onKeyDown}>
       {/* Transparent click-catcher: any press outside the card dismisses. */}
       <div className="co-no-drag fixed inset-0 z-40" onMouseDown={close} />
       <div
@@ -413,73 +676,12 @@ function DetailCard({ event, anchor }: { event: CalendarEvent; anchor?: Anchor }
         </div>
 
         {/* Body (scrolls when the event is long, so nothing gets clipped) */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3">
-          <Row icon="clock">
-            <div className="text-ink">
-              {dayLabel(event.startsAt)}
-              {multiDay && ` – ${dayLabel(end - (event.allDay ? 1 : 0))}`}
-            </div>
-            <div>{event.allDay ? t("calendar:allDay") : timeRange(event.startsAt, end)}</div>
-            {recurrence && <div className="text-ink-faint">{t(recurrence)}</div>}
-          </Row>
-          {event.location && !event.location.startsWith("http") && (
-            <Row icon="pin">
-              <LocationLine location={event.location} />
-            </Row>
-          )}
-          {event.joinUrl && (
-            <Row icon="video">
-              <div className="flex items-center gap-2.5">
-                {!cancelled && (
-                  <button
-                    type="button"
-                    className="shrink-0 rounded-md bg-accent px-3 py-1 text-[12.5px] font-semibold text-white hover:brightness-110"
-                    onClick={() => void openUrl(event.joinUrl!)}
-                  >
-                    {t("calendar:join")}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="min-w-0 cursor-pointer truncate text-ink-faint hover:text-accent hover:underline"
-                  title={event.joinUrl}
-                  onClick={() => void openUrl(event.joinUrl!)}
-                >
-                  {urlHost(event.joinUrl)}
-                </button>
-              </div>
-            </Row>
-          )}
-          <Row icon="calendar">
-            <CalendarLine event={event} />
-          </Row>
-          {(event.attendees.length > 0 || (event.organizer && !event.isLocal)) && (
-            <Row icon="users">
-              {event.organizer && !event.isLocal && (
-                <div className={`text-ink-faint ${event.attendees.length > 0 ? "mb-1.5" : ""}`}>
-                  {t("calendar:byOrganizer", { organizer: event.organizer })}
-                </div>
-              )}
-              {event.attendees.length > 0 && <AttendeeList attendees={event.attendees} hex={hex} />}
-            </Row>
-          )}
-          {event.description && (
-            <Row icon="notes">
-              <Description text={event.description} />
-            </Row>
-          )}
-        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3">{body}</div>
 
         {/* Footer: RSVP for invites, or the inline delete confirm step */}
         {confirming ? (
           <div className="border-t border-hairline px-4 py-3">
-            <p className="text-[12.5px] text-ink">
-              {event.isLocal
-                ? event.attendees.length > 0
-                  ? t("calendar:detail.confirmCancel", { count: event.attendees.length })
-                  : t("calendar:detail.confirmDelete")
-                : t("calendar:detail.confirmRemove")}
-            </p>
+            <p className="text-[12.5px] text-ink">{confirmText}</p>
             <div className="mt-2 flex justify-end gap-2">
               <button
                 type="button"

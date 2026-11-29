@@ -40,6 +40,7 @@ export function applyFont(family: string, onError?: () => void) {
   if (!clean) {
     existing?.remove();
     root.style.removeProperty("--font-sans");
+    root.style.removeProperty("--font-inter");
   } else {
     const href = googleFontUrl(clean);
     if (existing?.getAttribute("href") !== href) {
@@ -52,6 +53,8 @@ export function applyFont(family: string, onError?: () => void) {
       document.head.appendChild(link);
     }
     root.style.setProperty("--font-sans", fontStack(clean));
+    // BETA UI types with the kit's --font-inter; a chosen font replaces it there too.
+    root.style.setProperty("--font-inter", fontStack(clean));
   }
   try {
     localStorage.setItem("comail:font", clean);

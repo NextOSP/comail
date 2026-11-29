@@ -1,4 +1,6 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useBetaUi } from "../../lib/betaUi";
+import { Dialog, DialogContent } from "../kit/dialog/dialog";
 
 /**
  * The one modal shell: tinted overlay + centered card. Esc is handled by the
@@ -19,6 +21,8 @@ export function Modal({
   style,
   labelledBy,
   closeOnEsc = false,
+  title,
+  description,
 }: {
   onClose: () => void;
   children: ReactNode;
@@ -32,7 +36,13 @@ export function Modal({
   style?: CSSProperties;
   labelledBy?: string;
   closeOnEsc?: boolean;
+  /** BETA (kit dialog): shown in the kit's dialog header. Without it the
+   *  children bring their own header and the title is read to screen readers
+   *  only (taken from `labelledBy`'s text when possible). */
+  title?: string;
+  description?: string;
 }) {
+  const beta = useBetaUi();
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
@@ -46,6 +56,50 @@ export function Modal({
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [closeOnEsc]);
+
+  if (beta) {
+    const w = typeof width === "number" ? `${width}px` : width;
+    const srTitle =
+      title ??
+      (labelledBy ? document.getElementById(labelledBy)?.textContent ?? undefined : undefined) ??
+      "Dialog";
+    return (
+      <Dialog open onOpenChange={(open) => !open && onClose()}>
+        <DialogContent
+          title={srTitle}
+          description={title ? description : undefined}
+          bare={!title}
+          aria-labelledby={title ? undefined : labelledBy}
+          aria-describedby={undefined}
+          // Esc belongs to the global esc-stack (keyboard/context.ts), which
+          // closes nested overlays in order; `closeOnEsc` dialogs close
+          // themselves in the capture listener above.
+          onEscapeKeyDown={(e) => e.preventDefault()}
+          // Bare: the caller's className (Tailwind layout like `flex flex-col
+          // overflow-hidden`) goes on an inner box, because the kit's unlayered
+          // module CSS (overflow:auto, height:fit-content) would beat those
+          // utilities on the dialog itself and scroll the whole panel as one.
+          className={title ? className : undefined}
+          style={{
+            width: `min(calc(100vw - 32px), ${w})`,
+            ...(title
+              ? null
+              : { display: "flex", flexDirection: "column", overflow: "hidden", maxHeight: "calc(100dvh - 8vh)" }),
+            ...style,
+          }}
+        >
+          {title ? (
+            children
+          ) : (
+            // `max-h-*` in old call sites was relative to the full-screen
+            // overlay; on this inner box it would cut the panel short (a
+            // blank band at the bottom). The dialog already caps its height.
+            <div className={`flex min-h-0 flex-1 flex-col ${className.replace(/(^|\s)max-h-\S+/g, " ")}`}>{children}</div>
+          )}
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   return (
     <div

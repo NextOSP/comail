@@ -37,6 +37,14 @@ import { AiBadge, AiSparkle, AiSurface } from "../ui/Ai";
 import { Icon } from "../ui/Icon";
 import { MenuDivider, MenuItem, Popover } from "../ui/Menu";
 import { Spinner } from "../ui/Spinner";
+import { useBetaUi } from "../../lib/betaUi";
+import { Input as KitInput } from "../kit/input/input";
+import { Kbd } from "../kit/kbd/kbd";
+import { SearchField } from "../kit/search-field/search-field";
+import { Select as KitSelect } from "../kit/select/select";
+import { Switch as KitSwitch } from "../kit/switch/switch";
+import { Textarea as KitTextarea } from "../kit/textarea/textarea";
+import c from "./compose.module.css";
 
 function quote(m: MessageDetail): string {
   const body = (m.textBody ?? m.snippet)
@@ -199,6 +207,8 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
   const closeComposer = useUi((s) => s.closeComposer);
   const pushToast = useUi((s) => s.pushToast);
   const availabilityOpen = useUi((s) => s.availabilityOpen);
+  const beta = useBetaUi();
+  const accountMenuOpenRef = useRef(false);
 
   const selfEmails = useMemo(
     () => new Set((accounts ?? []).map((a) => a.email.toLowerCase())),
@@ -915,6 +925,515 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
     </select>
   );
 
+  if (beta) {
+    const bodyEmpty = isHtmlEmpty(stripSignature(body));
+    // kit Select: Esc closes the open list. Radix doesn't stop the key, so
+    // keep it from also reaching the global esc-stack (which would close the
+    // composer).
+    const betaAccountSelect = (
+      <div
+        className={`${c.account} ${c.hideLabel}`}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && accountMenuOpenRef.current) e.stopPropagation();
+        }}
+      >
+        <KitSelect
+          label={t("compose:fromAccount")}
+          value={String(accountId)}
+          options={(accounts ?? []).map((a) => ({ value: String(a.id), label: a.email }))}
+          onOpenChange={(open) => {
+            // Radix reports the Esc close from a capture listener, before the
+            // key bubbles to the wrapper above, so the "open" flag lingers a tick.
+            if (open) accountMenuOpenRef.current = true;
+            else window.setTimeout(() => (accountMenuOpenRef.current = false), 0);
+          }}
+          onValueChange={(v) => {
+            setAccountId(Number(v));
+            markDirty();
+          }}
+        />
+      </div>
+    );
+    return (
+      <div className={inline ? `co-composer co-fade-in ${c.inline}` : `co-composer co-fade-in ${c.page}`}>
+        <div className={inline ? c.inlineInner : c.sheet}>
+          {!inline && (
+            <header className={c.top}>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="chevronLeft"
+                className={c.close}
+                onClick={() => buildCommandContext().escape()}
+              >
+                {t("compose:close")}
+                <Kbd size="sm">Esc</Kbd>
+              </Button>
+              {betaAccountSelect}
+            </header>
+          )}
+
+          <div className="flex min-w-0 flex-col">
+            {inline && (
+              <div className={c.draftHead}>
+                <span className={c.draftLabel}>{t("compose:draftLabel")}</span>
+                {to.length > 0 && (
+                  <span className={c.draftTo}>{t("compose:draftTo", { names: to.map(addressName).join(", ") })}</span>
+                )}
+                <div className={c.grow} />
+                {betaAccountSelect}
+              </div>
+            )}
+            <div className={c.recipients}>
+              <div className={c.recipientsMain}>
+                <RecipientRow
+                  to={to}
+                  setTo={(v) => {
+                    setTo(v);
+                    markDirty();
+                  }}
+                  cc={cc}
+                  setCc={(v) => {
+                    setCc(v);
+                    markDirty();
+                  }}
+                  bcc={bcc}
+                  setBcc={(v) => {
+                    setBcc(v);
+                    markDirty();
+                  }}
+                  showCc={showCc}
+                  autoFocusTo={state.mode === "new" || state.mode === "forward"}
+                  suggestAccountId={aiSettings?.contactSuggestAllAccounts ? undefined : accountId}
+                />
+              </div>
+              {!showCc && (
+                <Button variant="ghost" size="sm" className={c.ccToggle} tabIndex={-1} onClick={() => setShowCc(true)}>
+                  {t("compose:ccBcc")}
+                </Button>
+              )}
+            </div>
+
+            {/* Replies keep the derived "Re:" subject out of sight. */}
+            {!inline && (
+              <div className={`${c.subject} ${c.hideLabel}`}>
+                <KitInput
+                  label={t("compose:subject")}
+                  value={subject}
+                  onChange={(e) => {
+                    setSubject(e.target.value);
+                    markDirty();
+                  }}
+                  placeholder={t("compose:subject")}
+                  spellCheck={false}
+                />
+              </div>
+            )}
+
+            {aiOpen && (
+              <div data-testid="ai-bar" className={`co-fade-in ${c.ai}`}>
+                <div className={c.aiHead}>
+                  <span className={c.aiTitle}>
+                    <span className={c.accentIcon}>
+                      <Icon name="sparkle" size={13} />
+                    </span>
+                    {bodyEmpty ? t("compose:ai.write") : t("compose:ai.edit")}
+                  </span>
+                  <label className={c.voice} title={t("compose:ai.voiceTip")}>
+                    {t("compose:aiVoice")}
+                    <KitSwitch
+                      checked={voiceOn}
+                      onCheckedChange={(v) => setAiVoice(v)}
+                      aria-label={t("compose:aiVoice")}
+                    />
+                  </label>
+                </div>
+                <div className={`${c.aiText} ${c.hideLabel}`}>
+                  <KitTextarea
+                    ref={aiInputRef}
+                    label={bodyEmpty ? t("compose:ai.write") : t("compose:ai.edit")}
+                    rows={2}
+                    value={aiInstruction}
+                    onChange={(e) => {
+                      setAiInstruction(e.target.value);
+                      // Auto-grow up to ~6 lines, then scroll.
+                      const el = e.currentTarget;
+                      el.style.height = "auto";
+                      el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        void runAiDraft(aiInstruction);
+                      } else if (e.key === "Escape") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setAiOpen(false);
+                        requestAnimationFrame(() => bodyRef.current?.focus());
+                      }
+                    }}
+                    disabled={aiPending}
+                    placeholder={t("compose:aiPlaceholder")}
+                  />
+                </div>
+                <div className={c.aiFoot}>
+                  <span className={c.hint}>{t("compose:ai.hint")}</span>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon="sparkle"
+                    busy={aiPending}
+                    disabled={!aiInstruction.trim()}
+                    onClick={() => void runAiDraft(aiInstruction)}
+                  >
+                    {aiPending ? t("compose:drafting") : t("compose:ai.generate")}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {aiPrevBody != null && !aiOpen && (
+              <div data-testid="ai-result" className={`co-fade-in ${c.aiResult}`}>
+                <span className={c.accentIcon}>
+                  <Icon name="sparkle" size={12} />
+                </span>
+                <span className={c.aiResultText}>{t("compose:aiDraftInserted")}</span>
+                {aiPending ? (
+                  <span className={c.busy}>
+                    <Spinner />
+                    <span>{t("compose:drafting")}</span>
+                  </span>
+                ) : (
+                  <>
+                    <Button size="sm" variant="secondary" icon="check" onClick={acceptAiResult}>
+                      {t("compose:ai.accept")}
+                    </Button>
+                    {aiLastRun && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon="repeat"
+                        onClick={() => void runAiDraft(aiLastRun.instruction, aiLastRun.base)}
+                      >
+                        {t("compose:ai.retry")}
+                      </Button>
+                    )}
+                    <Button size="sm" variant="ghost" onClick={() => void runAiDraft(AI_REFINE.shorten)}>
+                      {t("compose:ai.shorten")}
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => void runAiDraft(AI_REFINE.lengthen)}>
+                      {t("compose:ai.lengthen")}
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => void runAiDraft(AI_REFINE.improve)}>
+                      {t("compose:ai.improve")}
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={restorePreviousBody}>
+                      {t("compose:restorePrevious")}
+                    </Button>
+                  </>
+                )}
+              </div>
+            )}
+
+            {aiActions.length > 0 && !aiPending && (
+              <div data-testid="ai-actions" className={`co-fade-in ${c.suggestions}`}>
+                {aiActions.map((action, i) => {
+                  switch (action.kind) {
+                    case "create_event": {
+                      const prefill = calendarPrefill(action);
+                      if (!prefill) return null;
+                      const when = new Date(prefill.startsAt).toLocaleString(i18n.language, {
+                        weekday: "short",
+                        month: "short",
+                        day: "numeric",
+                        ...(action.allDay ? {} : { hour: "numeric", minute: "2-digit" }),
+                      });
+                      return (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => createSuggestedEvent(action)}
+                          title={t("compose:ai.addToCalendarTip")}
+                          className={c.suggestion}
+                        >
+                          <Icon name="calendar" size={12} />
+                          <span>{t("compose:ai.addToCalendar")}</span>
+                          <span className={c.suggestionMeta}>
+                            {action.title} · {when}
+                          </span>
+                        </button>
+                      );
+                    }
+                  }
+                })}
+                <Button size="sm" variant="ghost" onClick={() => setAiActions([])}>
+                  {t("compose:ai.dismiss")}
+                </Button>
+              </div>
+            )}
+
+            {(attachments.length > 0 || offerForwardFiles) && (
+              <div data-testid="attachment-chips" className={c.files}>
+                {offerForwardFiles && (
+                  <Checkbox
+                    checked={includeForwardFiles}
+                    onChange={toggleForwardFiles}
+                    label={t("compose:forwardIncludeFiles", { count: forwardFileCount })}
+                  />
+                )}
+                {includeForwardFiles && forwardPending > 0 && (
+                  <span className={`${c.file} ${c.filePending}`}>
+                    <Spinner />
+                    {t("compose:forwardAttachingCount", { count: forwardPending })}
+                  </span>
+                )}
+                {attachments.map((a) => (
+                  <span key={a.filePath} className={c.file} title={a.filePath}>
+                    <span className={c.fileIcon}>
+                      <Icon name="paperclip" size={12} />
+                    </span>
+                    <span className={c.fileName}>{a.filename}</span>
+                    <button
+                      type="button"
+                      className={c.remove}
+                      onClick={() => removeAttachment(a.filePath)}
+                      aria-label={t("compose:removeNamed", { name: a.filename })}
+                    >
+                      <Icon name="close" size={12} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <RichBody
+              ref={bodyRef}
+              value={body}
+              onChange={(html) => {
+                setBody(html);
+                markDirty();
+              }}
+              placeholder={t("compose:bodyPlaceholder", { mod: MOD_LABEL })}
+              minHeightClass={inline ? "min-h-[140px]" : "min-h-[320px]"}
+              expandShortcut={expandShortcut}
+              onMention={addMention}
+            />
+
+            {(state.mode === "reply" || state.mode === "reply_all") &&
+              (quickReplies || quickRepliesFallback) &&
+              bodyEmpty && (
+                <div className={c.quick} data-testid="quick-replies">
+                  {quickReplies && (
+                    <span className={`co-chip-pop ${c.accentIcon}`}>
+                      <Icon name="sparkle" size={13} />
+                    </span>
+                  )}
+                  {(quickReplies ?? [t("compose:quickReply1"), t("compose:quickReply2"), t("compose:quickReply3")]).map(
+                    (q, i) => (
+                      <button
+                        key={q}
+                        type="button"
+                        style={{ animationDelay: `${(i + 1) * 60}ms` }}
+                        className={`co-chip-pop ${c.quickChip}`}
+                        onClick={() => {
+                          markDirty();
+                          bodyRef.current?.insertText(q);
+                        }}
+                      >
+                        {q}
+                      </button>
+                    ),
+                  )}
+                </div>
+              )}
+
+            {init.quote && !quoteRemoved && (
+              <div className={c.quoteWrap}>
+                {!quoteOpen ? (
+                  <button
+                    type="button"
+                    className={c.dots}
+                    title={t("compose:showQuoted")}
+                    aria-label={t("compose:showQuoted")}
+                    onClick={() => setQuoteOpen(true)}
+                  >
+                    <Icon name="dots" size={16} filled />
+                  </button>
+                ) : (
+                  <div className={`co-fade-in ${c.quote}`}>
+                    <div className={c.quoteHead}>
+                      <span className={c.quoteTitle}>{t("compose:quotedLabel")}</span>
+                      <div className={c.grow} />
+                      <button type="button" className={c.textButton} onClick={() => setQuoteOpen(false)}>
+                        {t("compose:hideQuoted")}
+                      </button>
+                      <button
+                        type="button"
+                        className={`${c.textButton} ${c.textButtonDanger}`}
+                        onClick={() => {
+                          setQuoteRemoved(true);
+                          markDirty();
+                        }}
+                      >
+                        {t("compose:removeQuoted")}
+                      </button>
+                    </div>
+                    <pre className={c.quoteText}>{stripQuoteMarkers(init.quote)}</pre>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className={c.foot}>
+            <Button variant="primary" onClick={() => void doSend()} disabled={sending}>
+              {t("compose:send")}
+            </Button>
+            <Button
+              icon="paperclip"
+              onClick={() => void attachFiles()}
+              title={withShortcut(t("compose:attach"), hint("attach-files"))}
+            >
+              {t("compose:attach")}
+            </Button>
+            <Button
+              variant="ai"
+              size="sm"
+              onClick={() => void runProofread()}
+              busy={proofPending}
+              disabled={bodyEmpty}
+              title={withShortcut(t("compose:proofread"), hint("ai-proofread"))}
+            >
+              {t("compose:proofread")}
+            </Button>
+            {isMicrosoftAccount && (
+              <Button
+                icon="video"
+                onClick={() => void createTeamsMeeting()}
+                busy={teamsPending}
+                title={t("compose:teamsMeetingTip")}
+              >
+                {t("compose:teamsMeeting")}
+              </Button>
+            )}
+            {sendHints && (
+              <span className={c.footHint} title={sendHints}>
+                {sendHints}
+              </span>
+            )}
+            <div className={c.grow} />
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="trash"
+              onClick={() => set({ composerConfirmOpen: true })}
+              title={withShortcut(t("compose:discardDraft"), hint("discard-draft"))}
+            >
+              {t("compose:discard")}
+            </Button>
+            {!state.initial && accountSigs.length > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-haspopup="menu"
+                aria-expanded={signatureMenu != null}
+                title={t("compose:signature.label")}
+                data-testid="signature-picker"
+                onClick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setSignatureMenu(signatureMenu ? null : { x: r.left, y: r.bottom + 4 });
+                }}
+              >
+                {t("compose:signature.trigger", { name: activeSig?.name ?? t("compose:signature.none") })}
+                <Icon name="chevronDown" size={12} />
+              </Button>
+            )}
+            {signatureMenu && (
+              <Popover x={signatureMenu.x} y={signatureMenu.y} onClose={() => setSignatureMenu(null)}>
+                {accountSigs.map((sig) => (
+                  <MenuItem
+                    key={sig.id}
+                    label={sig.name}
+                    active={activeSig?.id === sig.id}
+                    icon={<SigCheck on={activeSig?.id === sig.id} />}
+                    onClick={() => {
+                      setManualSigId(sig.id);
+                      setSignatureMenu(null);
+                      markDirty();
+                    }}
+                  />
+                ))}
+                <MenuDivider />
+                <MenuItem
+                  label={t("compose:signature.none")}
+                  active={!activeSig}
+                  icon={<SigCheck on={!activeSig} />}
+                  onClick={() => {
+                    setManualSigId(null);
+                    setSignatureMenu(null);
+                    markDirty();
+                  }}
+                />
+              </Popover>
+            )}
+            <span className={c.saved}>
+              {savedAt ? t("compose:draftSaved") : dirtyRef.current ? t("compose:unsaved") : ""}
+            </span>
+          </div>
+
+          {confirmOpen && (
+            <div className={`co-fade-in ${c.scrim}`}>
+              <div className={c.confirm} role="alertdialog" aria-label={t("compose:keepDraft")}>
+                <span className={c.confirmText}>{t("compose:keepDraft")}</span>
+                <div className={c.confirmActions}>
+                  <Button variant="primary" onClick={() => void saveAndClose()}>
+                    {t("compose:saveDraftButton")}
+                  </Button>
+                  <Button variant="danger" onClick={() => void discard()}>
+                    {t("compose:discard")}
+                  </Button>
+                  <Button onClick={() => set({ composerConfirmOpen: false })}>{t("compose:keepWriting")}</Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {dragOver && (
+            <div className={`co-fade-in ${c.drop}`}>
+              <span className={c.dropLabel}>{t("compose:dropToAttach")}</span>
+            </div>
+          )}
+
+          {sendLaterOpen && (
+            <TimePopover
+              title={t("compose:sendLater")}
+              verb={t("compose:send")}
+              onClose={() => setSendLaterOpen(false)}
+              onPick={(at) => {
+                setSendLaterOpen(false);
+                void doSend({ sendAt: at });
+              }}
+            />
+          )}
+
+          {snippetOpen && (
+            <SnippetPicker snippets={snippets ?? []} onClose={() => setSnippetOpen(false)} onPick={insertSnippet} />
+          )}
+
+          {availabilityOpen && (
+            <AvailabilityPicker
+              onClose={() => useUi.getState().set({ availabilityOpen: false })}
+              onInsert={(html) => {
+                markDirty();
+                requestAnimationFrame(() => bodyRef.current?.insertHtml(html));
+              }}
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className={
@@ -1489,6 +2008,65 @@ function SnippetPicker({
       s.name.toLowerCase().includes(query.toLowerCase()) ||
       (s.shortcut ?? "").toLowerCase().includes(query.toLowerCase()),
   );
+  const beta = useBetaUi();
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setCursor((c) => Math.min(filtered.length - 1, c + 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setCursor((c) => Math.max(0, c - 1));
+    } else if (e.key === "Enter" && filtered[cursor]) {
+      e.preventDefault();
+      onPick(filtered[cursor].id);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    }
+  };
+
+  if (beta) {
+    // BETA: kit menu surface with the kit's search field.
+    return (
+      <div className="co-overlay flex items-start justify-center pt-[20vh]" onMouseDown={onClose}>
+        <div className={`co-pop-in ${c.palette}`} onMouseDown={(e) => e.stopPropagation()}>
+          <div className={`${c.paletteSearch} ${c.hideLabel}`}>
+            <SearchField
+              label={t("compose:insertSnippet")}
+              autoFocus
+              value={query}
+              onValueChange={(v) => {
+                setQuery(v);
+                setCursor(0);
+              }}
+              onKeyDown={onKeyDown}
+              placeholder={t("compose:insertSnippet")}
+            />
+          </div>
+          <div className={c.list} role="listbox" aria-label={t("compose:insertSnippet")}>
+            {filtered.length === 0 && <p className={c.empty}>{t("compose:noSnippets")}</p>}
+            {filtered.map((s, i) => (
+              <button
+                key={s.id}
+                type="button"
+                role="option"
+                aria-selected={i === cursor}
+                data-active={i === cursor || undefined}
+                className={c.option}
+                onMouseMove={() => setCursor(i)}
+                onClick={() => onPick(s.id)}
+              >
+                <span className={c.optionName}>{s.name}</span>
+                {s.shortcut && <span className={c.optionCode}>;{s.shortcut}</span>}
+                <span className={c.optionMeta}>{s.bodyText.replace(/\s+/g, " ").slice(0, 40)}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="co-overlay flex items-start justify-center pt-[20vh]" onMouseDown={onClose}>
@@ -1503,22 +2081,7 @@ function SnippetPicker({
             setQuery(e.target.value);
             setCursor(0);
           }}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown") {
-              e.preventDefault();
-              setCursor((c) => Math.min(filtered.length - 1, c + 1));
-            } else if (e.key === "ArrowUp") {
-              e.preventDefault();
-              setCursor((c) => Math.max(0, c - 1));
-            } else if (e.key === "Enter" && filtered[cursor]) {
-              e.preventDefault();
-              onPick(filtered[cursor].id);
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              onClose();
-            }
-          }}
+          onKeyDown={onKeyDown}
           placeholder={t("compose:insertSnippet")}
           className="co-hairline-b w-full bg-transparent px-3 py-2 text-md text-ink outline-none placeholder:text-ink-faint"
         />

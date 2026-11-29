@@ -76,7 +76,14 @@
     "saveInvite": "Enregistrer et envoyer les invitations",
     "quickAiPending": "Interrogation de l’IA…",
     "quickAiHint": "Entrée · laisser l’IA analyser (toute langue)",
-    "quickAiMiss": "L’IA n’a pas pu en tirer un événement. Essayez d’ajouter un jour ou une heure."
+    "quickAiMiss": "L’IA n’a pas pu en tirer un événement. Essayez d’ajouter un jour ou une heure.",
+    "quickLabel": "Décrivez l’événement",
+    "summaryPlaceholder": "Ajouter un titre",
+    "locationPlaceholder": "Ajouter un lieu ou une adresse",
+    "attendeesTagPlaceholder": "Ajoutez un e-mail puis appuyez sur Entrée",
+    "attendeesHint": "Chaque participant reçoit une invitation par e-mail",
+    "attendeesInvalid_one": "{{list}} n’est pas une adresse e-mail et ne recevra pas d’invitation",
+    "attendeesInvalid_other": "{{list}} ne sont pas des adresses e-mail et ne recevront pas d’invitation"
   },
   "created": {
     "plain": "Événement ajouté à votre calendrier",
@@ -116,7 +123,9 @@
     "none": "Aucun créneau libre trouvé sur cette période",
     "insert_one": "Insérer {{count}} créneau",
     "insert_other": "Insérer {{count}} créneaux",
-    "leadIn": "L’un de ces créneaux vous conviendrait-il ?"
+    "leadIn": "L’un de ces créneaux vous conviendrait-il ?",
+    "minutes_one": "{{count}} min",
+    "minutes_other": "{{count}} min"
   },
   "screenHint": "Échap ou 1 pour revenir · cliquez sur un créneau pour créer",
   "reminderBody": "Commence à {{time}}",

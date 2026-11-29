@@ -97,7 +97,10 @@
     "calendarDay": "Calendar: Day view",
     "calendarWeekView": "Calendar: Week view",
     "calendarSidebar": "Calendar: Toggle sidebar",
-    "discardDraft": "Discard draft"
+    "discardDraft": "Discard draft",
+    "toggleBetaUi": "Toggle BETA UI",
+    "toggleBetaFullWidth": "Toggle full width (BETA)",
+    "toggleExpandAll": "Expand or collapse all messages"
   },
   "toast": {
     "noVerificationCode": "No verification code in the last 30 minutes",

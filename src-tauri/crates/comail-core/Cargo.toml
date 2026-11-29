@@ -49,6 +49,8 @@ hf-hub = { version = "1", default-features = false, features = ["rustls-tls"] }
 keyring = { version = "3", features = ["sync-secret-service", "apple-native", "windows-native"] }
 base64 = "0.23"
 sha2 = "0.10"
+# Settings export encryption (PBKDF2 + AES-256-GCM); already in the tree via rustls.
+ring = "0.17"
 url = "2"
 idna = "1"
 

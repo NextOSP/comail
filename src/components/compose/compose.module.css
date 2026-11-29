@@ -1,0 +1,708 @@
+/* BETA (Focus) composer on kit tokens. Only rendered while the BETA UI is on;
+   the classic composer keeps its Tailwind markup. See components/kit/foundation.css. */
+
+/* kit fields need a label for assistive tech; these rows show their own
+   context, so the caption is kept for screen readers only. */
+.hideLabel label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- surfaces ------------------------------------------------------------ */
+
+.page {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-6) var(--space-6) 96px;
+}
+/* Same card as the reader's messages: the shared --fx-card-* tokens from
+   themes/beta.css. Never wider than the column it sits in. */
+.sheet,
+.inline {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  border: var(--fx-card-border);
+  border-radius: var(--fx-card-radius);
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: var(--fx-card-shadow);
+  overflow-wrap: anywhere;
+}
+.sheet {
+  position: relative;
+  display: flex;
+  width: 100%;
+  max-width: 860px;
+  flex-direction: column;
+  margin: 0 auto;
+  padding: var(--space-5) var(--space-8) var(--space-4);
+}
+.inlineInner {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  border-radius: inherit;
+  padding: var(--space-4) var(--space-6);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin: 0 calc(var(--space-8) * -1) var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 0 var(--space-8) var(--space-3);
+}
+.close {
+  margin-left: calc(var(--space-3) * -1);
+}
+.account {
+  width: min(18rem, 50%);
+  flex: none;
+}
+.account button {
+  min-height: var(--control-height-sm);
+  color: var(--text-secondary);
+}
+
+.draftHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: var(--space-3);
+}
+.draftLabel {
+  color: var(--success);
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+.draftTo {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.grow {
+  flex: 1;
+}
+
+/* ---- fields -------------------------------------------------------------- */
+
+.recipients {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.recipientsMain {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.ccToggle {
+  margin-top: 4px;
+}
+.subject {
+  margin-top: var(--space-2);
+}
+/* Same resting border as the recipient fields and the account select. */
+.subject input {
+  border-color: var(--border);
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+.subject input::placeholder {
+  font-weight: 400;
+}
+/* Same states as the recipient box (.control): stronger border on hover,
+   foreground border on focus, never a focus ring, same corners. */
+.subject input,
+.subject input:focus,
+.subject input:focus-visible {
+  border-radius: var(--radius-control);
+  outline: none;
+  box-shadow: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .subject input:hover:not(:focus) {
+    border-color: var(--border-strong);
+  }
+}
+.subject input:focus {
+  border-color: var(--foreground);
+}
+
+/* ---- write with AI -------------------------------------------------------- */
+
+.ai {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 var(--space-1);
+  border-radius: var(--radius-panel);
+  background: var(--surface-muted);
+  padding: var(--space-3) var(--space-4);
+}
+.aiHead,
+.aiFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.aiTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.accentIcon {
+  display: inline-flex;
+  color: var(--accent);
+}
+.voice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.aiText textarea {
+  min-height: 56px;
+  resize: none;
+}
+.hint {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.aiResult {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: var(--space-2) 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.aiResultText {
+  margin-right: var(--space-1);
+}
+.busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: var(--space-1) 0;
+}
+.suggestion {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  padding: 0 10px;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+@media (hover: hover) and (pointer: fine) {
+  .suggestion:hover {
+    border-color: var(--border-strong);
+    background: var(--surface-muted);
+  }
+}
+.suggestionMeta {
+  color: var(--text-muted);
+}
+
+/* ---- attachments ---------------------------------------------------------- */
+
+.files {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) 0 var(--space-1);
+}
+.file {
+  display: inline-flex;
+  min-width: 0;
+  max-width: min(18rem, 100%);
+  min-height: 28px;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  padding: 0 3px 0 10px;
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.filePending {
+  padding-right: 10px;
+  color: var(--text-muted);
+}
+.fileIcon {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-muted);
+}
+.fileName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The remove control matches the kit's tag input. */
+.remove {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+@media (hover: hover) and (pointer: fine) {
+  .remove:hover {
+    background: var(--surface);
+    color: var(--foreground);
+  }
+}
+
+/* ---- quick replies and the quoted original ------------------------------- */
+
+.quick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+}
+.quickChip {
+  min-height: 30px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  padding: 0 12px;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+@media (hover: hover) and (pointer: fine) {
+  .quickChip:hover {
+    border-color: var(--border-strong);
+    background: var(--surface-muted);
+    color: var(--foreground);
+  }
+}
+
+.quoteWrap {
+  padding-bottom: var(--space-3);
+}
+.dots {
+  display: inline-flex;
+  height: 20px;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  padding: 0 8px;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+.dots:hover {
+  border-color: var(--border-strong);
+  color: var(--foreground);
+}
+.quote {
+  border-left: 2px solid var(--border-strong);
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  background: var(--surface-muted);
+  padding: var(--space-2) var(--space-3);
+}
+.quoteHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.quoteTitle {
+  font-weight: 500;
+}
+.textButton {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+.textButton:hover {
+  color: var(--foreground);
+}
+.textButtonDanger:hover {
+  color: var(--danger);
+}
+.quoteText {
+  max-height: 11rem;
+  overflow-y: auto;
+  margin: 0;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  white-space: pre-wrap;
+}
+
+/* ---- footer --------------------------------------------------------------- */
+
+.foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--space-3);
+}
+.footHint {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.saved {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+/* ---- overlays inside the card --------------------------------------------- */
+
+.scrim,
+.drop {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: inherit;
+}
+.scrim {
+  background: color-mix(in oklab, var(--background) 72%, transparent);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+.confirm {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  padding: var(--space-5) var(--space-6);
+  box-shadow: var(--shadow-floating);
+}
+.confirmText {
+  color: var(--foreground);
+  font-size: var(--text-base);
+}
+.confirmActions {
+  display: flex;
+  gap: var(--space-2);
+}
+.drop {
+  border: 2px dashed var(--accent);
+  background: color-mix(in oklab, var(--accent) 8%, transparent);
+  pointer-events: none;
+}
+.dropLabel {
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  padding: 6px 14px;
+  color: var(--accent);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  box-shadow: var(--shadow-raised);
+}
+
+/* ---- floating lists (snippets, contact suggestions, mentions) ------------ */
+
+.palette,
+.menu {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  padding: 5px;
+  color: var(--foreground);
+  box-shadow: var(--shadow-floating);
+}
+.palette {
+  width: 440px;
+  max-width: calc(100vw - 32px);
+}
+.paletteSearch {
+  padding: 4px 4px 6px;
+}
+.menu {
+  min-width: 18rem;
+}
+.menuBelow {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+}
+.menuFixed {
+  position: fixed;
+  z-index: 30;
+}
+.list {
+  max-height: 16rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.option {
+  display: flex;
+  width: 100%;
+  min-height: 36px;
+  align-items: center;
+  gap: var(--space-2);
+  border: 0;
+  border-radius: calc(var(--radius-panel) - 6px);
+  background: transparent;
+  padding: 0 12px;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 80ms var(--ease-standard);
+}
+.option[data-active] {
+  background: var(--surface-muted);
+}
+.optionName {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.optionSub,
+.optionMeta {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.optionMeta {
+  margin-left: auto;
+  padding-left: var(--space-3);
+}
+.optionCode {
+  flex: none;
+  color: var(--accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--text-xs);
+}
+.empty {
+  padding: var(--space-4) var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+/* ---- recipient field: kit tag input look, comail's contact autocomplete -- */
+
+.field {
+  position: relative;
+}
+.control {
+  display: flex;
+  min-height: var(--control-height-md);
+  box-sizing: border-box;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  padding: 5px 7px 5px 12px;
+  cursor: text;
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+@media (hover: hover) and (pointer: fine) {
+  .control:hover:not(:focus-within) {
+    border-color: var(--border-strong);
+  }
+}
+.control:focus-within {
+  border-color: var(--foreground);
+}
+.fieldLabel {
+  min-width: 2rem;
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.tag {
+  display: inline-flex;
+  max-width: 100%;
+  min-height: 26px;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  padding: 0 2px 0 9px;
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.tagLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tag .remove {
+  width: 20px;
+  height: 20px;
+}
+.input {
+  min-width: 8rem;
+  min-height: 26px;
+  flex: 1 1 8rem;
+  border: 0;
+  background: transparent;
+  padding: 0 4px;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--text-field);
+  outline: none;
+}
+.input::placeholder {
+  color: var(--text-muted);
+}
+
+/* ---- rich body ------------------------------------------------------------- */
+
+.toolbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: var(--space-3) 0 var(--space-1);
+}
+.toolbar .tool {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: calc(var(--radius-control) - 4px);
+}
+.toolbar .tool[aria-pressed="true"] {
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+.linkPop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  padding: 6px;
+  box-shadow: var(--shadow-floating);
+}
+.linkField {
+  width: 15rem;
+}
+.linkField input {
+  min-height: var(--control-height-sm);
+}
+.editor {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  flex: 1;
+  padding: var(--space-2) 0;
+  color: var(--foreground);
+  font-size: var(--text-field);
+  line-height: 1.625;
+  outline: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .suggestion,
+  .remove,
+  .quickChip,
+  .dots,
+  .textButton,
+  .option,
+  .control {
+    transition: none;
+  }
+}

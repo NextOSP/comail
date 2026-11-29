@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import type { Settings } from "../../ipc/types";
 import { Icon } from "../ui/Icon";
+import { fx, FxButton, useBetaUi } from "./betaKit";
 
 type InboxUi = Settings["inboxUi"];
 
@@ -17,19 +18,21 @@ export function InboxUiPicker({
   onChange: (value: InboxUi) => void;
 }) {
   const { t } = useTranslation();
+  const beta = useBetaUi();
   return (
     <div>
-      <div className="text-base text-ink">{t("settings:inboxUi.label")}</div>
-      <div className="mt-0.5 text-xs text-ink-faint">{t("settings:inboxUi.hint")}</div>
+      <div className={beta ? fx.settingLabel : "text-base text-ink"}>{t("settings:inboxUi.label")}</div>
+      <div className={beta ? fx.settingHint : "mt-0.5 text-xs text-ink-faint"}>{t("settings:inboxUi.hint")}</div>
       <div className="mt-3 grid grid-cols-2 gap-3">
         {(["classic", "avatar"] as const).map((ui) => {
           const selected = value === ui;
           return (
-            <button
+            <FxButton
               key={ui}
               type="button"
               aria-pressed={selected}
               onClick={() => onChange(ui)}
+              fx={fx.pictureCard}
               className={`group relative flex flex-col overflow-hidden rounded-card border-2 text-left transition-colors ${
                 selected ? "border-accent" : "border-hairline hover:border-hairline-strong"
               }`}
@@ -49,7 +52,7 @@ export function InboxUiPicker({
                   <Icon name="check" size={10} />
                 </span>
               </div>
-            </button>
+            </FxButton>
           );
         })}
       </div>

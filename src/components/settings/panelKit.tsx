@@ -8,6 +8,8 @@ import { useTranslation } from "react-i18next";
 import { Button, buttonCls } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { Modal } from "../ui/Modal";
+import { useBetaUi } from "../../lib/betaUi";
+import { fx } from "./betaKit";
 
 export { BusyLabel, Spinner } from "../ui/Spinner";
 export {
@@ -49,6 +51,33 @@ export function PanelShell({
   search?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const beta = useBetaUi();
+  if (beta) {
+    return (
+      <Modal
+        onClose={onClose}
+        width={width}
+        top="6vh"
+        sheet
+        className={`${fx.scope} flex max-h-[calc(100%-8vh)] flex-col overflow-hidden`}
+        style={sidebar ? { height: "min(820px, 86vh)" } : undefined}
+      >
+        <header className={fx.shellHeader}>
+          <h2 className={fx.shellTitle}>{title}</h2>
+          {search ? search : <span className={fx.shellHint}>{t("common:shortcutHelp.escToClose")}</span>}
+        </header>
+        {tabs && <div className={fx.shellTabs}>{tabs}</div>}
+        {sidebar ? (
+          <div className="flex min-h-0 flex-1">
+            <aside className={fx.shellAside}>{sidebar}</aside>
+            <div className={fx.shellBody}>{children}</div>
+          </div>
+        ) : (
+          <div className={fx.shellBodySingle}>{children}</div>
+        )}
+      </Modal>
+    );
+  }
   return (
     <Modal
       onClose={onClose}
@@ -56,6 +85,9 @@ export function PanelShell({
       top="6vh"
       sheet
       className="flex max-h-[calc(100%-8vh)] flex-col overflow-hidden"
+      // With a sidebar the panel holds one fixed height, so switching pages
+      // (short Composing, long Shortcuts) never resizes or re-centers it.
+      style={sidebar ? { height: "min(820px, 86vh)" } : undefined}
     >
       <header className="co-hairline-b flex shrink-0 items-center justify-between gap-4 px-5 py-3">
         <h2 className="shrink-0 text-md font-semibold text-ink">{title}</h2>
@@ -68,7 +100,7 @@ export function PanelShell({
       {tabs && <div className="co-hairline-b flex shrink-0 gap-1 px-4">{tabs}</div>}
       {sidebar ? (
         <div className="flex min-h-0 flex-1">
-          <aside className="co-scroll-none w-[204px] shrink-0 overflow-y-auto border-r border-hairline bg-bg0/55 p-3">
+          <aside className="co-scroll-none w-[224px] shrink-0 overflow-y-auto border-r border-hairline bg-bg0/55 p-3">
             {sidebar}
           </aside>
           {/* Stable gutter keeps the content from shifting when its scrollbar
@@ -94,11 +126,13 @@ export function PanelTab({
   onClick: () => void;
   children: ReactNode;
 }) {
+  const beta = useBetaUi();
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`-mb-px border-b-2 px-3 py-2 text-base transition-colors ${
+      data-active={beta ? active : undefined}
+      className={beta ? fx.tab : `-mb-px border-b-2 px-3 py-2 text-base transition-colors ${
         active
           ? "border-accent font-medium text-ink"
           : "border-transparent text-ink-faint hover:text-ink-muted"
@@ -122,6 +156,21 @@ export function PageHeader({
   badge?: ReactNode;
   actions?: ReactNode;
 }) {
+  const beta = useBetaUi();
+  if (beta) {
+    return (
+      <div className={fx.pageHeader}>
+        <div className="min-w-0">
+          <h2 className={fx.pageTitle}>
+            {title}
+            {badge}
+          </h2>
+          {description && <p className={fx.pageDescription}>{description}</p>}
+        </div>
+        {actions && <div className={fx.actions}>{actions}</div>}
+      </div>
+    );
+  }
   return (
     <div className="mb-6 flex items-start justify-between gap-6">
       <div className="min-w-0">
@@ -156,6 +205,28 @@ export function SettingsGroup({
   /** No inner padding/dividers (for lists that render their own rows). */
   flush?: boolean;
 }) {
+  const beta = useBetaUi();
+  if (beta) {
+    return (
+      <section className={fx.group}>
+        {(title || actions) && (
+          <div className={fx.groupHead}>
+            <div className="min-w-0">
+              {title && (
+                <h3 className={fx.groupTitle}>
+                  {title}
+                  {badge}
+                </h3>
+              )}
+              {description && <p className={fx.groupDescription}>{description}</p>}
+            </div>
+            {actions && <div className={fx.actions}>{actions}</div>}
+          </div>
+        )}
+        <div className={`${fx.card} ${flush ? "" : fx.cardRows}`}>{children}</div>
+      </section>
+    );
+  }
   return (
     <section className="mb-6">
       {(title || actions) && (
@@ -188,11 +259,35 @@ export function SettingRow({
   label,
   hint,
   children,
+  stacked = false,
 }: {
   label: ReactNode;
   hint?: ReactNode;
   children: ReactNode;
+  /** Control on its own line under the label, for wide controls (swatch rows). */
+  stacked?: boolean;
 }) {
+  const beta = useBetaUi();
+  if (stacked) {
+    return (
+      <div>
+        <div className={beta ? fx.settingLabel : "text-base text-ink"}>{label}</div>
+        {hint && <div className={beta ? fx.settingHint : "mt-0.5 text-xs text-ink-faint"}>{hint}</div>}
+        <div className="mt-3">{children}</div>
+      </div>
+    );
+  }
+  if (beta) {
+    return (
+      <div className={fx.settingRow}>
+        <div className="min-w-0">
+          <div className={fx.settingLabel}>{label}</div>
+          {hint && <div className={fx.settingHint}>{hint}</div>}
+        </div>
+        <div className="shrink-0">{children}</div>
+      </div>
+    );
+  }
   return (
     <div className="flex items-center justify-between gap-6">
       <div className="min-w-0">
@@ -220,6 +315,7 @@ export function ConfirmButton({
   size?: "sm" | "md";
 }) {
   const [armed, setArmed] = useState(false);
+  const beta = useBetaUi();
 
   useEffect(() => {
     if (!armed) return;
@@ -232,7 +328,13 @@ export function ConfirmButton({
       size={size}
       variant="danger"
       aria-label={armed ? undefined : ariaLabel}
-      className={armed ?"border-danger bg-danger font-semibold text-on-accent hover:bg-danger" : ""}
+      className={
+        armed
+          ? beta
+            ? fx.dangerArmed
+            : "border-danger bg-danger font-semibold text-on-accent hover:bg-danger"
+          : ""
+      }
       onClick={() => {
         if (armed) {
           setArmed(false);
@@ -267,6 +369,7 @@ export function ChipInput({
 }) {
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const beta = useBetaUi();
 
   const add = (raw: string[]) => {
     const next = [...values];
@@ -279,7 +382,11 @@ export function ChipInput({
 
   return (
     <div
-      className="flex w-full flex-wrap items-center gap-1.5 rounded-control border border-hairline bg-bg0 px-2 py-1.5 focus-within:border-accent/60"
+      className={
+        beta
+          ? fx.chipField
+          : "flex w-full flex-wrap items-center gap-1.5 rounded-control border border-hairline bg-bg0 px-2 py-1.5 focus-within:border-accent/60"
+      }
       onMouseDown={(e) => {
         // A click on the field's own padding focuses the input; clicks that land
         // on a chip or its delete button keep their native behaviour.
@@ -289,14 +396,14 @@ export function ChipInput({
       {values.map((v, i) => (
         <span
           key={v}
-          className="inline-flex items-center gap-1 rounded-md bg-bg2 py-0.5 pr-1 pl-2 text-sm text-ink"
+          className={beta ? fx.chipToken : "inline-flex items-center gap-1 rounded-md bg-bg2 py-0.5 pr-1 pl-2 text-sm text-ink"}
         >
           {v}
           <button
             type="button"
             aria-label={removeLabel ? `${removeLabel} ${v}` : undefined}
             onClick={() => onChange(values.filter((_, j) => j !== i))}
-            className="flex size-4 items-center justify-center rounded text-ink-faint hover:bg-bg3 hover:text-ink"
+            className={beta ? fx.iconBtn : "flex size-4 items-center justify-center rounded text-ink-faint hover:bg-bg3 hover:text-ink"}
           >
             <Icon name="close" size={10} />
           </button>
@@ -305,7 +412,7 @@ export function ChipInput({
       <input
         ref={inputRef}
         aria-label={ariaLabel}
-        className="min-w-[90px] flex-1 bg-transparent px-1 py-0.5 text-base text-ink outline-none placeholder:text-ink-faint"
+        className={beta ? fx.chipInput : "min-w-[90px] flex-1 bg-transparent px-1 py-0.5 text-base text-ink outline-none placeholder:text-ink-faint"}
         value={draft}
         placeholder={values.length === 0 ? placeholder : ""}
         spellCheck={false}

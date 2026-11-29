@@ -9,6 +9,7 @@ import { queryClient } from "../../queries/client";
 import { useAccounts, useCalendarLogins, useContactServers } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
 import { Button, Checkbox, inputCls, SettingsGroup } from "./panelKit";
+import { FxInput } from "./betaKit";
 
 /** Per-account read-only CardDAV contact sync, next to calendar sync: connect
  *  a server with an app password (or the sign-in a CalDAV calendar on the
@@ -126,8 +127,9 @@ function AccountContactsCard({
 
       {!server && formOpen && (
         <div className="mt-2 flex flex-col gap-1.5">
-          <input
+          <FxInput
             className={inputCls}
+            fxSize="sm"
             placeholder={t("settings:contacts.urlPlaceholder")}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
@@ -144,14 +146,18 @@ function AccountContactsCard({
           )}
           {!reusing && (
             <div className="flex gap-1.5">
-              <input
+              <FxInput
                 className={inputCls}
+                fxSize="sm"
+                fxClassName="flex-1"
                 placeholder={t("settings:contacts.username")}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
               />
-              <input
+              <FxInput
                 className={inputCls}
+                fxSize="sm"
+                fxClassName="flex-1"
                 type="password"
                 placeholder={t("settings:contacts.appPassword")}
                 value={password}

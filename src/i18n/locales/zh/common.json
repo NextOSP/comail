@@ -89,6 +89,7 @@
     "calendar": "日历（{{today}} 今天，{{week}} 本周）",
     "mail": "邮件"
   },
+  "beta": "测试版",
   "loading": "加载中…",
   "selectedCount": "已选 {{count}} 项",
   "undoSuffix": "{{label}} · 按 {{key}} 撤销",
@@ -279,7 +280,9 @@
     "title": "键盘快捷键",
     "escToClose": "按 Esc 关闭",
     "then": "然后",
-    "customize": "自定义"
+    "customize": "自定义",
+    "search": "搜索快捷键",
+    "noResults": "没有匹配的快捷键"
   },
   "move": {
     "title": "移动到文件夹",
@@ -302,7 +305,9 @@
   },
   "timePopover": {
     "placeholder": "试试“明天”“2h”“周一 9am”…",
-    "keepTyping": "继续输入…"
+    "keepTyping": "继续输入…",
+    "custom": "选择日期和时间",
+    "time": "时间"
   },
   "snoozeFmt": {
     "today": "今天 {{time}}",
@@ -357,5 +362,52 @@
   },
   "notification": {
     "newMessages": "{{count}} 封新邮件"
+  },
+  "focus": {
+    "unread_one": "{{count}} 封未读",
+    "unread_other": "{{count}} 封未读",
+    "emptyHint": "新邮件会显示在这里。",
+    "commandBar": "命令",
+    "searchOrCommand": "搜索或运行命令",
+    "done": "完成",
+    "later": "稍后",
+    "reply": "回复",
+    "replyAll": "全部回复",
+    "forward": "转发",
+    "compose": "写邮件",
+    "star": "星标",
+    "trash": "废纸篓",
+    "newEvent": "新建日程",
+    "today": "今天",
+    "backToMail": "邮件",
+    "calendar": "日历",
+    "fallbackGroup": "搜索和 AI",
+    "searchMail": "在邮件中搜索“{{q}}”",
+    "askAi": "问 AI：{{q}}",
+    "allAccounts": "所有账户",
+    "settings": "设置",
+    "shortcuts": "键盘快捷键",
+    "classicUi": "切换到经典界面",
+    "sync": {
+      "idle": "已是最新",
+      "syncing": "正在同步",
+      "offline": "离线"
+    },
+    "fullWidth": "全宽",
+    "comfortableWidth": "舒适宽度"
+  },
+  "ragIndexing": {
+    "label": "正在建立索引 {{pct}}%",
+    "loading": "正在准备搜索",
+    "loadingDetail": "正在加载语义搜索模型",
+    "detail_one": "还有 {{n}} 封邮件待索引",
+    "detail_other": "还有 {{n}} 封邮件待索引",
+    "cpu": "索引在这台 Mac 上运行，完成前可能占用大量 CPU。"
+  },
+  "betaInvite": {
+    "title": "试试新界面",
+    "body": "更简洁的单栏布局，配有 ⌘K 命令栏。你可以随时在设置中切换回来。",
+    "try": "试一试",
+    "later": "以后再说"
   }
 }

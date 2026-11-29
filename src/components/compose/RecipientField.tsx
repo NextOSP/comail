@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { call } from "../../ipc/commands";
 import type { Address } from "../../ipc/types";
 import { addressName, isValidEmail } from "../../lib/format";
+import { useBetaUi } from "../../lib/betaUi";
+import { Avatar } from "../inbox/Avatar";
+import { Icon } from "../ui/Icon";
+import c from "./compose.module.css";
 
 export function RecipientField({
   label,
@@ -24,6 +28,7 @@ export function RecipientField({
   const [cursor, setCursor] = useState(0);
   const [focused, setFocused] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const beta = useBetaUi();
 
   // Debounced contact autocomplete.
   useEffect(() => {
@@ -69,6 +74,102 @@ export function RecipientField({
     return false;
   };
 
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown" && suggestions.length > 0) {
+      e.preventDefault();
+      setCursor((c) => Math.min(suggestions.length - 1, c + 1));
+    } else if (e.key === "ArrowUp" && suggestions.length > 0) {
+      e.preventDefault();
+      setCursor((c) => Math.max(0, c - 1));
+    } else if (e.key === "Enter" || e.key === "," || (e.key === "Tab" && input.trim())) {
+      if (input.trim()) {
+        e.preventDefault();
+        commitRaw();
+      }
+    } else if (e.key === "Backspace" && input === "" && value.length > 0) {
+      onChange(value.slice(0, -1));
+    }
+  };
+
+  if (beta) {
+    // BETA: kit tag-input look (pill tags in one bordered control) with the
+    // same contact autocomplete and keys as the classic field.
+    const menuOpen = focused && suggestions.length > 0;
+    return (
+      <div className={c.field}>
+        <div
+          className={c.control}
+          onMouseDown={(e) => {
+            // Clicking the control's padding focuses the text input.
+            if (e.target === e.currentTarget) {
+              e.preventDefault();
+              inputRef.current?.focus();
+            }
+          }}
+        >
+          <span className={c.fieldLabel}>{label}</span>
+          {value.map((a) => (
+            <span key={a.email} className={c.tag} title={a.email}>
+              <span className={c.tagLabel}>{addressName(a)}</span>
+              <button
+                type="button"
+                className={c.remove}
+                onClick={() => onChange(value.filter((v) => v.email !== a.email))}
+                tabIndex={-1}
+                aria-label={t("compose:removeNamed", { name: a.email })}
+              >
+                <Icon name="close" size={12} />
+              </button>
+            </span>
+          ))}
+          <input
+            ref={inputRef}
+            value={input}
+            autoFocus={autoFocus}
+            aria-label={label}
+            role="combobox"
+            aria-expanded={menuOpen}
+            aria-autocomplete="list"
+            onChange={(e) => setInput(e.target.value)}
+            onFocus={() => setFocused(true)}
+            onBlur={() => {
+              setFocused(false);
+              commitRaw();
+            }}
+            onKeyDown={onKeyDown}
+            className={c.input}
+            placeholder={value.length === 0 ? t("compose:recipientPlaceholder") : ""}
+            spellCheck={false}
+          />
+        </div>
+        {menuOpen && (
+          <div className={`co-pop-in ${c.menu} ${c.menuBelow}`} role="listbox" aria-label={label}>
+            {suggestions.map((s, i) => (
+              <button
+                key={s.email}
+                type="button"
+                role="option"
+                aria-selected={i === cursor}
+                data-active={i === cursor || undefined}
+                className={c.option}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  commit(s);
+                  inputRef.current?.focus();
+                }}
+                onMouseMove={() => setCursor(i)}
+              >
+                <Avatar address={s} size={22} />
+                <span className={c.optionName}>{addressName(s)}</span>
+                <span className={c.optionSub}>{s.email}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="co-hairline-b relative flex min-h-9 flex-wrap items-center gap-1.5 py-1.5">
       <span className="w-8 shrink-0 text-sm text-ink-faint">{label}</span>
@@ -95,22 +196,7 @@ export function RecipientField({
           setFocused(false);
           commitRaw();
         }}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown" && suggestions.length > 0) {
-            e.preventDefault();
-            setCursor((c) => Math.min(suggestions.length - 1, c + 1));
-          } else if (e.key === "ArrowUp" && suggestions.length > 0) {
-            e.preventDefault();
-            setCursor((c) => Math.max(0, c - 1));
-          } else if (e.key === "Enter" || e.key === "," || (e.key === "Tab" && input.trim())) {
-            if (input.trim()) {
-              e.preventDefault();
-              commitRaw();
-            }
-          } else if (e.key === "Backspace" && input === "" && value.length > 0) {
-            onChange(value.slice(0, -1));
-          }
-        }}
+        onKeyDown={onKeyDown}
         className="min-w-32 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-ink-faint"
         placeholder={value.length === 0 ? t("compose:recipientPlaceholder") : ""}
         spellCheck={false}

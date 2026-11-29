@@ -7,9 +7,12 @@ import { findCachedSummary, performThreadAction } from "../../queries/actions";
 import { queryClient } from "../../queries/client";
 import { useLabels } from "../../queries/hooks";
 import { nextLabelColor } from "../../lib/labelColors";
+import { useBetaUi } from "../../lib/betaUi";
 import { useUi } from "../../stores/ui";
+import { Input as KitInput } from "../kit/input/input";
 import { Icon } from "../ui/Icon";
 import { Modal } from "../ui/Modal";
+import s from "./overlays.module.css";
 
 /** Global label popover, opened by L (targets stored in the ui store). */
 export function LabelPopover() {
@@ -17,6 +20,7 @@ export function LabelPopover() {
   const target = useUi((s) => s.labelTarget);
   const set = useUi((s) => s.set);
   const { data: labels } = useLabels();
+  const beta = useBetaUi();
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   // Toggles made while the popover is open (the cached summaries don't trigger
@@ -96,6 +100,79 @@ export function LabelPopover() {
     else if (canCreate) void create();
   };
 
+  const onQueryChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setQuery(e.target.value);
+    setCursor(0);
+  };
+  const onQueryKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setCursor((c) => Math.min(rowCount - 1, c + 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setCursor((c) => Math.max(0, c - 1));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      activate(sel);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+  };
+
+  if (beta) {
+    return (
+      <Modal onClose={close} width={380} className={s.picker}>
+        <KitInput
+          autoFocus
+          label={t("common:label.title")}
+          value={query}
+          onChange={onQueryChange}
+          onKeyDown={onQueryKey}
+          placeholder={t("common:label.placeholder")}
+          spellCheck={false}
+        />
+        <div className={s.list}>
+          {rowCount === 0 && (
+            <p className={s.empty}>{labels ? t("common:label.none") : t("common:move.loading")}</p>
+          )}
+          {filtered.map((l, i) => (
+            <button
+              key={l.id}
+              type="button"
+              className={s.item}
+              data-active={i === sel || undefined}
+              aria-pressed={isApplied(l.id)}
+              onMouseMove={() => setCursor(i)}
+              onClick={() => toggle(l)}
+            >
+              <span className={s.dot} style={{ background: l.color }} />
+              <span className={s.itemLabel}>{l.name}</span>
+              <span className={s.itemCheck} data-on={isApplied(l.id) || undefined}>
+                <Icon name="check" size={12} />
+              </span>
+            </button>
+          ))}
+          {canCreate && (
+            <button
+              type="button"
+              className={s.item}
+              data-active={sel === filtered.length || undefined}
+              onMouseMove={() => setCursor(filtered.length)}
+              onClick={() => void create()}
+            >
+              <span className={s.itemIcon}>
+                <Icon name="plus" size={12} />
+              </span>
+              <span className={s.itemLabel}>{t("common:label.create", { name: query.trim() })}</span>
+            </button>
+          )}
+        </div>
+      </Modal>
+    );
+  }
+
   return (
     <Modal onClose={close} width={380} className="p-3">
       <div className="px-1 pb-2 text-sm font-semibold tracking-wide text-ink-faint uppercase">
@@ -104,26 +181,8 @@ export function LabelPopover() {
       <input
         autoFocus
         value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setCursor(0);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown") {
-            e.preventDefault();
-            setCursor((c) => Math.min(rowCount - 1, c + 1));
-          } else if (e.key === "ArrowUp") {
-            e.preventDefault();
-            setCursor((c) => Math.max(0, c - 1));
-          } else if (e.key === "Enter") {
-            e.preventDefault();
-            activate(sel);
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            e.stopPropagation();
-            close();
-          }
-        }}
+        onChange={onQueryChange}
+        onKeyDown={onQueryKey}
         placeholder={t("common:label.placeholder")}
         className="w-full rounded-control border border-hairline bg-bg0 px-3 py-2 text-md text-ink outline-none placeholder:text-ink-faint focus:border-accent/60"
       />

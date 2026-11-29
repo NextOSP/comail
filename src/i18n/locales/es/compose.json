@@ -22,6 +22,7 @@
   "forwardAttaching": "Aún se están adjuntando los archivos reenviados…",
   "forwardAttachFailed": "No se pudo adjuntar {{name}}: {{detail}}",
   "close": "Cerrar",
+  "fromAccount": "De",
   "ccBcc": "Cc / Cco",
   "subject": "Asunto",
   "aiBadge": "IA",

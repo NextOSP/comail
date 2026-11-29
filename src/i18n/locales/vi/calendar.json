@@ -76,7 +76,14 @@
     "saveInvite": "Lưu và gửi lời mời",
     "quickAiPending": "Đang hỏi AI…",
     "quickAiHint": "Enter · để AI phân tích (mọi ngôn ngữ)",
-    "quickAiMiss": "AI không thể tạo sự kiện từ nội dung đó. Hãy thử thêm ngày hoặc giờ."
+    "quickAiMiss": "AI không thể tạo sự kiện từ nội dung đó. Hãy thử thêm ngày hoặc giờ.",
+    "quickLabel": "Mô tả sự kiện",
+    "summaryPlaceholder": "Thêm tiêu đề",
+    "locationPlaceholder": "Thêm địa điểm hoặc địa chỉ",
+    "attendeesTagPlaceholder": "Nhập email rồi nhấn Enter",
+    "attendeesHint": "Mỗi người tham dự sẽ nhận lời mời qua email",
+    "attendeesInvalid_one": "{{list}} không phải địa chỉ email nên sẽ không nhận được lời mời",
+    "attendeesInvalid_other": "{{list}} không phải địa chỉ email nên sẽ không nhận được lời mời"
   },
   "created": {
     "plain": "Đã thêm sự kiện vào lịch của bạn",
@@ -116,7 +123,9 @@
     "none": "Không tìm thấy khung giờ rảnh trong khoảng này",
     "insert_one": "Chèn {{count}} khung giờ",
     "insert_other": "Chèn {{count}} khung giờ",
-    "leadIn": "Bạn thấy khung giờ nào phù hợp không?"
+    "leadIn": "Bạn thấy khung giờ nào phù hợp không?",
+    "minutes_one": "{{count}} phút",
+    "minutes_other": "{{count}} phút"
   },
   "screenHint": "Esc hoặc 1 để quay lại · nhấp vào ô trống để tạo",
   "reminderBody": "Bắt đầu lúc {{time}}",

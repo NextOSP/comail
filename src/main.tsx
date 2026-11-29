@@ -6,6 +6,11 @@ import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { queryClient } from "./queries/client";
 import "./i18n";
 import "./themes/app.css";
+// BETA UI: kit tokens (scoped to <html data-ui="beta">) and the comail bridge.
+import "@fontsource-variable/inter";
+import "@fontsource-variable/geist";
+import "./components/kit/foundation.css";
+import "./themes/beta.css";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

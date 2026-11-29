@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useBetaUi } from "../../lib/betaUi";
+import m from "./kitMenu.module.css";
 
 /**
  * Floating menu/popover at a viewport point, clamped on-screen once measured.
@@ -44,12 +46,17 @@ export function Popover({
     };
   }, []);
 
+  const beta = useBetaUi();
   return (
     <div className="co-no-drag fixed inset-0 z-50" onMouseDown={onClose} onContextMenu={(e) => e.preventDefault()}>
       <div
         ref={ref}
         role="menu"
-        className={`co-pop-in absolute rounded-card border border-hairline bg-bg1 p-1 shadow-elev-2 ${className}`}
+        className={
+          beta
+            ? `${m.menu} absolute ${className}`
+            : `co-pop-in absolute rounded-card border border-hairline bg-bg1 p-1 shadow-elev-2 ${className}`
+        }
         style={{
           left: pos?.left ?? x,
           top: pos?.top ?? y,
@@ -80,6 +87,22 @@ export function MenuItem({
   active?: boolean;
   icon?: ReactNode;
 }) {
+  const beta = useBetaUi();
+  if (beta) {
+    return (
+      <button
+        type="button"
+        role="menuitem"
+        className={`${m.item} ${danger ? m.danger : ""}`}
+        data-active={active || undefined}
+        onClick={onClick}
+      >
+        {icon && <span className={m.icon}>{icon}</span>}
+        <span className={m.label}>{label}</span>
+        {kbd && <kbd className={m.kbd}>{kbd}</kbd>}
+      </button>
+    );
+  }
   return (
     <button
       type="button"
@@ -99,5 +122,7 @@ export function MenuItem({
 }
 
 export function MenuDivider() {
+  const beta = useBetaUi();
+  if (beta) return <div className={m.separator} />;
   return <div className="my-1 h-px bg-hairline" />;
 }

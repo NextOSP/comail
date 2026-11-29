@@ -3,9 +3,14 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
 import type { CalendarEvent } from "../../ipc/types";
+import { useBetaUi } from "../../lib/betaUi";
 import { useVisibleCalendarEvents } from "../../queries/hooks";
 import { DAY_MS } from "../../lib/calendarGrid";
 import { useUi } from "../../stores/ui";
+import { Badge, type BadgeTone } from "../kit/badge/badge";
+import { Button, IconButton } from "../ui/Button";
+import bs from "./calendar-beta.module.css";
+import { tint, useEventHex } from "./calendarColor";
 import { isCancelled, timeLabel } from "./eventUtils";
 
 function startOfToday(): number {
@@ -27,6 +32,7 @@ export function CalendarDrawer() {
   const mode = useUi((s) => s.calendarDrawer);
   const focusDay = useUi((s) => s.calendarFocusDay);
   const set = useUi((s) => s.set);
+  const beta = useBetaUi();
 
   const todayStart = startOfToday();
   const anchor = focusDay ?? todayStart;
@@ -61,6 +67,59 @@ export function CalendarDrawer() {
       : anchor === todayStart
         ? t("calendar:thisWeek")
         : `${new Date(anchor).toLocaleDateString(i18n.language, { month: "short", day: "numeric" })} – ${new Date(rangeEnd - DAY_MS).toLocaleDateString(i18n.language, { month: "short", day: "numeric" })}`;
+
+  if (beta) {
+    return (
+      <aside data-testid="calendar-drawer" className={`co-fade-in ${bs.drawer}`}>
+        <header className={bs.drawerHead}>
+          <div className={bs.drawerNav}>
+            <IconButton icon="chevronLeft" label={t("calendar:prevAria")} title="-" onClick={() => shift(-1)} />
+            <h2 className={bs.drawerTitle}>{heading}</h2>
+            <IconButton icon="chevronRight" label={t("calendar:nextAria")} title="=" onClick={() => shift(1)} />
+            {anchor !== todayStart && (
+              <Button size="sm" variant="ghost" title="t" onClick={() => set({ calendarFocusDay: null })}>
+                {t("calendar:today")}
+              </Button>
+            )}
+          </div>
+          <div className={bs.drawerTools}>
+            <span className={bs.drawerHint}>
+              {mode === "day" ? t("calendar:hintWeek") : t("calendar:hintToday")}
+            </span>
+            <IconButton icon="plus" label={t("calendar:createAria")} onClick={() => set({ eventCreate: {} })} />
+            <IconButton
+              icon="close"
+              label={t("calendar:closeAria")}
+              title={`${t("calendar:closeAria")} (Esc)`}
+              onClick={() => set({ calendarDrawer: null, calendarFocusDay: null })}
+            />
+          </div>
+        </header>
+        <div className={bs.drawerBody}>
+          {isLoading ? (
+            <p className={bs.drawerEmpty}>{t("common:loading")}</p>
+          ) : byDay.length === 0 ? (
+            <p className={bs.drawerEmpty}>
+              {mode === "day" ? t("calendar:noEventsToday") : t("calendar:noEventsWeek")}
+            </p>
+          ) : (
+            <div className={bs.drawerDays}>
+              {byDay.map(([day, list]) => (
+                <section key={day} className={bs.drawerDay}>
+                  {mode === "week" && <h3 className={bs.drawerDayHead}>{dayHeading(day, todayStart)}</h3>}
+                  <div className={bs.drawerList}>
+                    {list.map((ev) => (
+                      <BetaEventRow key={`${ev.id}:${ev.startsAt}`} event={ev} />
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+        </div>
+      </aside>
+    );
+  }
 
   return (
     <aside
@@ -226,6 +285,84 @@ function EventRow({ event }: { event: CalendarEvent }) {
         >
           {t("calendar:join")}
         </button>
+      )}
+    </div>
+  );
+}
+
+const BADGE_TONE: Record<string, BadgeTone> = { ACCEPTED: "success", TENTATIVE: "neutral", DECLINED: "danger" };
+
+/** BETA: one agenda row in the kit's week-calendar style: time column, the
+ *  calendar's colour as an edge, title and meta, and a Join button. */
+function BetaEventRow({ event }: { event: CalendarEvent }) {
+  const { t } = useTranslation();
+  const set = useUi((s) => s.set);
+  const hexFor = useEventHex();
+  const cancelled = isCancelled(event);
+  const badge = rsvpBadge(event);
+  const status = event.rsvpStatus?.toUpperCase() ?? "";
+  const place = event.location && !event.location.startsWith("http") ? event.location : null;
+  const meta = [place, event.organizer ? t("calendar:byOrganizer", { organizer: event.organizer }) : null]
+    .filter(Boolean)
+    .join(" · ");
+  const openDetail = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    set({ eventDetail: { event, anchor: { x: r.x, y: r.y, w: r.width, h: r.height } } });
+  };
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      className={bs.agendaItem}
+      data-cancelled={cancelled ? "" : undefined}
+      onClick={(e) => openDetail(e.currentTarget)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          openDetail(e.currentTarget);
+        }
+      }}
+    >
+      <span className={bs.agendaTime}>
+        {event.allDay ? (
+          <span className={bs.agendaAllDay}>{t("calendar:allDay")}</span>
+        ) : (
+          <>
+            <span>{timeLabel(event.startsAt)}</span>
+            {event.endsAt != null && <span>{timeLabel(event.endsAt)}</span>}
+          </>
+        )}
+      </span>
+      <span className={bs.agendaBar} style={{ backgroundColor: tint(hexFor(event)) }} />
+      <span className={bs.agendaText}>
+        <span className={bs.agendaTitle}>
+          <span>{event.summary ?? t("calendar:noTitle")}</span>
+          {cancelled ? (
+            <Badge tone="danger" size="sm">
+              {t("calendar:cancelled")}
+            </Badge>
+          ) : (
+            badge && (
+              <Badge tone={BADGE_TONE[status] ?? "neutral"} size="sm">
+                {badge.label}
+              </Badge>
+            )
+          )}
+        </span>
+        {meta && <span className={bs.agendaMeta}>{meta}</span>}
+      </span>
+      {event.joinUrl && !cancelled ? (
+        <Button
+          size="sm"
+          onClick={(e) => {
+            e.stopPropagation();
+            void openUrl(event.joinUrl!);
+          }}
+        >
+          {t("calendar:join")}
+        </Button>
+      ) : (
+        <span />
       )}
     </div>
   );

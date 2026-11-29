@@ -580,6 +580,14 @@
     "replace": "Replace",
     "cancel": "Cancel"
   },
+  "betaUi": {
+    "label": "Focus layout",
+    "hint": "One calm column, rows that open into the reader, and a ⌘K command bar. Only on this device.",
+    "fullWidthLabel": "Full-width mail list",
+    "fullWidthHint": "Use the whole window for the mail list instead of a centered column.",
+    "readerFullWidthLabel": "Full-width open email",
+    "readerFullWidthHint": "Let an open email use the whole window too. Off keeps it at a comfortable reading width."
+  },
   "inboxUi": {
     "label": "Inbox UI",
     "hint": "Choose how the mail list looks.",
@@ -773,7 +781,8 @@
     "historyLabel": "Search personalization",
     "historyHint": "Search learns from the results you open, so the mail and people you look for rank higher. Stored only on this device.",
     "historyClear": "Clear history",
-    "historyCleared": "Search history cleared"
+    "historyCleared": "Search history cleared",
+    "cpuWarning": "Indexing runs the model on this Mac. The first index, a Rebuild, or a model change can use a lot of CPU (and battery) until it finishes; larger models take longer."
   },
   "voice": {
     "section": "Writing voice",
@@ -793,12 +802,18 @@
     "hint": "Used for selection, links and highlights.",
     "colors": {
       "violet": "Violet",
+      "indigo": "Indigo",
       "blue": "Blue",
       "teal": "Teal",
       "green": "Green",
       "amber": "Amber",
       "orange": "Orange",
       "rose": "Rose",
+      "sky": "Sky",
+      "jade": "Jade",
+      "crimson": "Crimson",
+      "fuchsia": "Fuchsia",
+      "slate": "Slate",
       "graphite": "Graphite"
     },
     "custom": "Custom color"
@@ -813,6 +828,7 @@
     "hint": "Brighten text on dark backgrounds."
   },
   "font": {
+    "label": "Typeface",
     "hint": "The typeface used across Comail. Message bodies keep their own fonts.",
     "system": "System",
     "custom": "Custom Google Font",
@@ -879,7 +895,11 @@
     "rulesGroup": "Your rules for AI apps",
     "rulesIntro": "comail already tells AI apps how to search, write drafts and stay safe. Add anything specific to you.",
     "rulesPlaceholder": "e.g.\nSign emails as Dean.\nReply in Vietnamese to Vietnamese senders.\nNever email anyone at competitor.com.",
-    "rulesHint": "Applies to new sessions. Apps also get ready-made prompts: catch up, triage inbox, find an email, summarize a thread, draft a reply, verification code (in Claude Code: /mcp__comail__catch_up)."
+    "rulesHint": "Applies to new sessions. Apps also get ready-made prompts: catch up, triage inbox, find an email, summarize a thread, draft a reply, verification code (in Claude Code: /mcp__comail__catch_up).",
+    "allowCalendar": "Manage calendar",
+    "allowCalendarHint": "Create, edit and delete events on your calendars, and answer invitations. Invites and updates can go out to attendees.",
+    "allowSettings": "Change comail settings",
+    "allowSettingsHint": "Edit settings, labels, inbox tabs, snippets and automation rules. AI clients can never change these permissions, API keys or app secrets."
   },
   "rules": {
     "section": "Rules",
@@ -993,5 +1013,65 @@
       "ComailAutoSocial": "Notifications from social networks and community platforms.",
       "ComailAutoPitch": "Cold outreach from a person asking for your time."
     }
+  },
+  "transfer": {
+    "section": "Export and import settings",
+    "description": "Save your settings to a file to keep as a backup, or share your AI setup with a friend.",
+    "what": "What to export",
+    "whatHint": {
+      "ai": "AI provider, models, decision engine, categories and automation rules.",
+      "all": "Every setting except your signatures, per-account colors and names, and your learned writing voice."
+    },
+    "kind": {
+      "ai": "AI settings",
+      "all": "All settings"
+    },
+    "includeKeys": "Include API keys",
+    "includeKeysHint": {
+      "ai": "Your AI and decision API keys go in the file, so the other person can use them right away.",
+      "all": "Your AI and decision API keys, plus the Google and Microsoft app secrets, go in the file."
+    },
+    "encrypt": "Encrypt with a password",
+    "encryptHint": "The file can only be opened with this password. Share the password separately from the file.",
+    "plainKeysWarning": "Without encryption, anyone who gets the file can read and use your API keys.",
+    "password": "Password",
+    "confirmPassword": "Confirm password",
+    "passwordHint": "At least 6 characters. comail can't recover it if it's lost.",
+    "mismatch": "Passwords don't match",
+    "exportLabel": "Export",
+    "exportHint": "Choose where to save the .json file.",
+    "export": "Export…",
+    "exported": "Settings exported",
+    "importLabel": "Import",
+    "importHint": "Open a comail settings file. You'll see what's in it before anything changes.",
+    "chooseFile": "Choose file…",
+    "fileSummary": "{{kind}} · exported {{date}} · comail {{version}}",
+    "filePassword": "File password",
+    "unlock": "Unlock",
+    "contains_one": "Holds {{count}} setting.",
+    "contains_other": "Holds {{count}} settings.",
+    "containsKeys_one": "Includes {{count}} API key.",
+    "containsKeys_other": "Includes {{count}} API keys.",
+    "importKeys": "Also import the API keys",
+    "replaceWarning": {
+      "ai": "Your current AI settings will be replaced by the ones in this file. Everything else stays as it is.",
+      "all": "Your current settings will be replaced by the ones in this file. Accounts, signatures and per-account colors stay as they are."
+    },
+    "cancel": "Cancel",
+    "apply": "Import",
+    "imported": "Imported {{settings}} settings and {{keys}} API keys",
+    "errors": {
+      "not_settings_file": "This isn't a comail settings file.",
+      "newer_version": "This file was made by a newer comail. Update comail, then import it again.",
+      "damaged": "This settings file is damaged.",
+      "unknown_encryption": "This file uses an encryption comail doesn't know.",
+      "password_required": "This file is encrypted. Enter its password.",
+      "wrong_password": "Wrong password, or the file was changed.",
+      "incompatible": "The settings in this file don't fit this version of comail."
+    }
+  },
+  "expandAllMessages": {
+    "label": "Expand all messages",
+    "hint": "Open a conversation with every message expanded, instead of only the unread ones and the latest."
   }
 }

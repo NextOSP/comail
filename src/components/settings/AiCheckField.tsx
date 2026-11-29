@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { useAiStatus, useSettings } from "../../queries/hooks";
 import { ConfidenceSlider } from "./DecisionSettings";
 import { Checkbox, inputCls } from "./panelKit";
+import { FxTextarea, useBetaUi } from "./betaKit";
 
 /** "AI check" editor shared by rules and splits: the yes/no question, who
  *  answers it (decision model, chat model, or nobody), and an optional
@@ -30,6 +31,7 @@ export function AiCheckField({
     feature === "rules" ? settings?.decisionUseRules !== false : settings?.decisionUseSplits !== false;
   const chatAllowed = settings?.decisionChatFallback !== false || !status?.decisionConfigured;
   const has = instruction.trim() !== "";
+  const beta = useBetaUi();
 
   // Who answers: the decision model when set and enabled, else the chat model.
   const who =
@@ -46,6 +48,16 @@ export function AiCheckField({
 
   return (
     <div className="flex flex-col gap-1.5">
+      {beta ? (
+        <FxTextarea
+          showLabel
+          label={`${t("settings:rules.aiCheckLabel")} ${t("settings:rules.optional")}`}
+          value={instruction}
+          onChange={(e) => onInstruction(e.target.value)}
+          placeholder={t("settings:rules.aiCheckPlaceholder")}
+          rows={2}
+        />
+      ) : (
       <label className="flex flex-col gap-1.5">
         <span className="flex items-center gap-2 text-xs font-medium text-ink-faint">
           {t("settings:rules.aiCheckLabel")}
@@ -59,6 +71,7 @@ export function AiCheckField({
           rows={2}
         />
       </label>
+      )}
       <span className="text-2xs leading-relaxed text-ink-faint">
         {has
           ? `${hasCondition ? t("settings:rules.aiCheckBoth") : t(`settings:rules.aiCheckOnly_${feature}`)} ${who}`

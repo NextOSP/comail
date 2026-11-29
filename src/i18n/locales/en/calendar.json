@@ -76,7 +76,14 @@
     "saveInvite": "Save & send invites",
     "quickAiPending": "Asking AI…",
     "quickAiHint": "Enter · let AI parse this (any language)",
-    "quickAiMiss": "AI couldn't read an event out of that. Try adding a day or time."
+    "quickAiMiss": "AI couldn't read an event out of that. Try adding a day or time.",
+    "quickLabel": "Describe the event",
+    "summaryPlaceholder": "Add a title",
+    "locationPlaceholder": "Add a place or address",
+    "attendeesTagPlaceholder": "Add an email and press Enter",
+    "attendeesHint": "Each attendee gets an email invite",
+    "attendeesInvalid_one": "{{list}} isn't an email address, so it won't get an invite",
+    "attendeesInvalid_other": "{{list}} aren't email addresses, so they won't get invites"
   },
   "created": {
     "plain": "Event added to your calendar",
@@ -116,7 +123,9 @@
     "none": "No free slots found in this window",
     "insert_one": "Insert {{count}} time",
     "insert_other": "Insert {{count}} times",
-    "leadIn": "Would any of these times work for you?"
+    "leadIn": "Would any of these times work for you?",
+    "minutes_one": "{{count}} min",
+    "minutes_other": "{{count}} min"
   },
   "screenHint": "Esc or 1 back · click a slot to create",
   "reminderBody": "Starts at {{time}}",

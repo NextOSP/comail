@@ -10,6 +10,7 @@ import { useAccounts, useFolders, useSettings } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
 import { IconButton } from "../ui/Button";
 import { SyncControl } from "./SyncControl";
+import { RagIndexingIndicator } from "./RagIndexing";
 
 export function TopBar() {
   const { t } = useTranslation();
@@ -89,6 +90,7 @@ export function TopBar() {
         </span>
       )}
 
+      <RagIndexingIndicator />
       <SyncControl
         syncing={syncing}
         statusLabel={t("common:topbar.checkingMail")}

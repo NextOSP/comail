@@ -89,6 +89,7 @@
     "calendar": "Calendar ({{today}} today, {{week}} week)",
     "mail": "Mail"
   },
+  "beta": "Beta",
   "loading": "Loading…",
   "selectedCount": "{{count}} selected",
   "undoSuffix": "{{label}} · {{key}} to undo",
@@ -279,7 +280,9 @@
     "title": "Keyboard shortcuts",
     "escToClose": "Esc to close",
     "then": "then",
-    "customize": "Customize"
+    "customize": "Customize",
+    "search": "Search shortcuts",
+    "noResults": "No shortcuts match"
   },
   "move": {
     "title": "Move to folder",
@@ -302,7 +305,9 @@
   },
   "timePopover": {
     "placeholder": "Try \"tomorrow\", \"2h\", \"monday 9am\"…",
-    "keepTyping": "Keep typing…"
+    "keepTyping": "Keep typing…",
+    "custom": "Pick a date and time",
+    "time": "Time"
   },
   "snoozeFmt": {
     "today": "Today, {{time}}",
@@ -359,5 +364,52 @@
   },
   "notification": {
     "newMessages": "{{count}} new messages"
+  },
+  "focus": {
+    "unread_one": "{{count}} unread",
+    "unread_other": "{{count}} unread",
+    "emptyHint": "New mail will show up here.",
+    "commandBar": "Commands",
+    "searchOrCommand": "Search or run a command",
+    "done": "Done",
+    "later": "Later",
+    "reply": "Reply",
+    "replyAll": "Reply all",
+    "forward": "Forward",
+    "compose": "Compose",
+    "star": "Star",
+    "trash": "Trash",
+    "newEvent": "New event",
+    "today": "Today",
+    "backToMail": "Mail",
+    "calendar": "Calendar",
+    "fallbackGroup": "Search and AI",
+    "searchMail": "Search mail for “{{q}}”",
+    "askAi": "Ask AI: {{q}}",
+    "allAccounts": "All accounts",
+    "settings": "Settings",
+    "shortcuts": "Keyboard shortcuts",
+    "classicUi": "Switch to classic UI",
+    "sync": {
+      "idle": "Up to date",
+      "syncing": "Syncing",
+      "offline": "Offline"
+    },
+    "fullWidth": "Full width",
+    "comfortableWidth": "Comfortable width"
+  },
+  "ragIndexing": {
+    "label": "Indexing {{pct}}%",
+    "loading": "Preparing search",
+    "loadingDetail": "Loading the semantic search model",
+    "detail_one": "{{n}} message left to index",
+    "detail_other": "{{n}} messages left to index",
+    "cpu": "Indexing runs on this Mac and can use a lot of CPU until it finishes."
+  },
+  "betaInvite": {
+    "title": "Try the new look",
+    "body": "A calmer layout with one column and a ⌘K command bar. You can switch back any time in Settings.",
+    "try": "Try it",
+    "later": "Not now"
   }
 }

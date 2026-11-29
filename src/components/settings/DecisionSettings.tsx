@@ -11,6 +11,7 @@ import type {
 import { queryClient } from "../../queries/client";
 import { useAiStatus } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
+import { fx, FxInput, useBetaUi } from "./betaKit";
 import {
   Button,
   IconButton,
@@ -312,6 +313,7 @@ function EndpointRow({
   const [baseUrl, setBaseUrl] = useState(ep.baseUrl);
   const [apiKey, setApiKey] = useState("");
   const [savingKey, setSavingKey] = useState(false);
+  const beta = useBetaUi();
   useEffect(() => setModel(ep.model), [ep.model]);
   useEffect(() => setBaseUrl(ep.baseUrl), [ep.baseUrl]);
 
@@ -339,7 +341,7 @@ function EndpointRow({
   return (
     <div className="rounded-card border border-hairline bg-bg0 p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="rounded-full bg-bg2 px-2 py-0.5 text-2xs font-semibold text-ink-faint">
+        <span className={beta ? fx.tag : "rounded-full bg-bg2 px-2 py-0.5 text-2xs font-semibold text-ink-faint"}>
           {index === 0
             ? t("settings:decision.primary")
             : t("settings:decision.backupN", { n: index })}
@@ -382,7 +384,9 @@ function EndpointRow({
         {ep.provider === "custom" && (
           <>
             <span className="text-xs text-ink-faint">{t("settings:decision.urlLabel")}</span>
-            <input
+            <FxInput
+              fxSize="sm"
+              label={t("settings:decision.urlLabel")}
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
               onBlur={() => baseUrl.trim() !== ep.baseUrl && onChange({ ...ep, baseUrl: baseUrl.trim() })}
@@ -404,7 +408,9 @@ function EndpointRow({
           </>
         )}
         <span className="text-xs text-ink-faint">{t("settings:decision.modelLabel")}</span>
-        <input
+        <FxInput
+          fxSize="sm"
+          label={t("settings:decision.modelLabel")}
           value={model}
           onChange={(e) => setModel(e.target.value)}
           onBlur={() => model.trim() !== ep.model && onChange({ ...ep, model: model.trim() })}
@@ -420,7 +426,10 @@ function EndpointRow({
         </datalist>
         <span className="text-xs text-ink-faint">{t("settings:decision.keyLabel")}</span>
         <div className="flex items-center gap-2">
-          <input
+          <FxInput
+            fxSize="sm"
+            fxClassName="min-w-0 flex-1"
+            label={t("settings:decision.keyLabel")}
             type="password"
             value={apiKey}
             onChange={(e) => setApiKey(e.target.value)}

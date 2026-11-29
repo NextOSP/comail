@@ -1,13 +1,18 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useUi } from "../../stores/ui";
+import { CircleAlert, Info, X } from "lucide-react";
+import { useBetaUi } from "../../lib/betaUi";
+import { useUi, type ToastItem } from "../../stores/ui";
+import { Button as KitButton } from "../kit/button/button";
 import { Button, IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
+import s from "./overlays.module.css";
 
 export function Toasts() {
   const { t: tr } = useTranslation();
   const toasts = useUi((s) => s.toasts);
   const dismiss = useUi((s) => s.dismissToast);
+  const beta = useBetaUi();
   const [, tick] = useState(0);
 
   const hasCountdown = toasts.some((t) => t.countdown);
@@ -18,6 +23,15 @@ export function Toasts() {
   }, [hasCountdown]);
 
   if (toasts.length === 0) return null;
+  if (beta) {
+    return (
+      <div className={s.toastRegion}>
+        {toasts.map((t) => (
+          <BetaToast key={t.id} toast={t} dismissLabel={tr("common:action.dismiss")} onDismiss={() => dismiss(t.id)} />
+        ))}
+      </div>
+    );
+  }
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex flex-col items-center gap-2">
@@ -115,6 +129,78 @@ export function Toasts() {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** BETA: the same toast on the kit's toast card (surface, hairline, floating shadow). */
+function BetaToast({
+  toast: t,
+  dismissLabel,
+  onDismiss,
+}: {
+  toast: ToastItem;
+  dismissLabel: string;
+  onDismiss: () => void;
+}) {
+  const msLeft = Math.max(0, t.expiresAt - Date.now());
+  const remaining = Math.ceil(msLeft / 1000);
+  const progress = t.countdown && t.durationMs ? 1 - msLeft / t.durationMs : 0;
+  const isError = t.kind === "error";
+  const Glyph = isError ? CircleAlert : Info;
+  return (
+    <div
+      role={isError ? "alert" : "status"}
+      aria-live={isError ? "assertive" : "polite"}
+      className={s.toast}
+      data-kind={t.kind}
+    >
+      <span className={s.toastIcon}>
+        <Glyph size={16} strokeWidth={1.75} aria-hidden="true" />
+      </span>
+      <span className={s.toastText}>{t.countdown ? t.message.replace("{s}", String(remaining)) : t.message}</span>
+      <span className={s.toastActions}>
+        {t.secondaryLabel && (
+          <KitButton
+            variant="ghost"
+            size="sm"
+            className={s.toastAction}
+            onClick={() => {
+              t.onSecondary?.();
+              onDismiss();
+            }}
+          >
+            {t.secondaryLabel}
+          </KitButton>
+        )}
+        {t.actionLabel && (
+          <KitButton
+            variant="ghost"
+            size="sm"
+            className={s.toastAction}
+            onClick={() => {
+              t.onAction?.();
+              onDismiss();
+            }}
+          >
+            {t.actionLabel}
+          </KitButton>
+        )}
+        <KitButton variant="ghost" size="sm" className={s.toastClose} aria-label={dismissLabel} title={dismissLabel} onClick={onDismiss}>
+          <X size={14} strokeWidth={1.75} aria-hidden="true" />
+        </KitButton>
+      </span>
+      {t.countdown && (
+        <span className={s.toastBar} aria-hidden style={{ width: `${Math.max(0, (1 - progress) * 100)}%` }} />
+      )}
+      {t.progress !== undefined && (
+        <span className={s.toastTrack} aria-hidden>
+          <span
+            className={`co-progress-fill ${s.toastFill} ${t.progress == null ? "is-indeterminate" : ""}`}
+            style={t.progress == null ? undefined : { width: `${Math.min(100, Math.max(0, t.progress * 100))}%` }}
+          />
+        </span>
+      )}
     </div>
   );
 }

@@ -1,0 +1,700 @@
+/* Focus (BETA) shell. kit tokens only; see components/kit/foundation.css. */
+
+.shell {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  letter-spacing: var(--tracking-body);
+}
+/* An open email sits on a slightly grey page, so its white message cards
+   stand out; the list itself stays on white. */
+.shell[data-reading] {
+  background: var(--fx-reading-bg, #f5f6f8);
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+:global(:root[data-theme="carbon"]) .shell[data-reading] {
+  --fx-reading-bg: var(--background);
+}
+
+/* ---- top bar ---------------------------------------------------------- */
+
+.topbar {
+  display: grid;
+  flex: none;
+  height: 52px;
+  /* Tabs get the room they need; the side zones shrink first. */
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 0 16px;
+}
+.topLeft,
+.topRight {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+.topRight {
+  justify-content: flex-end;
+}
+/* One control spec across the bar: every trigger, button and the tab group
+   is a 36px pill with the same hairline edge. Menus keep their edge when open
+   or hovered; the fill alone gives feedback. */
+.topbar {
+  --bar-control: 36px;
+  /* --border vanishes against the tinted canvas; one soft shade the eye can
+     still find, for every control (follows Snow and Carbon). */
+  --bar-border: color-mix(in oklab, var(--foreground) 10%, var(--background));
+}
+.control,
+.topbar button[aria-haspopup="menu"] {
+  height: var(--bar-control);
+  min-height: var(--bar-control);
+  gap: 6px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--bar-border);
+  border-radius: var(--radius-pill);
+  padding-inline: 14px;
+  font-size: 14px;
+}
+.control {
+  background: var(--surface);
+}
+.topbar button[aria-haspopup="menu"] svg:last-child {
+  width: 15px;
+  height: 15px;
+}
+/* The account pill: the 28px avatar sits flush in the rounded end, 3px from
+   the edge all round, so the circle and the pill share one center. */
+.account button[aria-haspopup="menu"] {
+  padding-left: 3px;
+  padding-right: 12px;
+  gap: 8px;
+}
+/* Shortcut keys in a pill read as a quiet suffix, not a second button. */
+.control kbd {
+  border-color: transparent;
+  background: var(--surface-muted);
+  box-shadow: none;
+  color: var(--text-muted);
+}
+.tabs {
+  border-color: var(--bar-border);
+  border-radius: var(--radius-pill);
+}
+/* 3px track padding + 1px border each side; tabs and their highlight are
+   pills too (the highlight inherits the tab's radius). */
+.tabs button {
+  min-height: calc(var(--bar-control) - 8px);
+  border-radius: var(--radius-pill);
+  padding: 0 12px;
+  font-size: 14px;
+}
+.topCenter {
+  display: flex;
+  min-width: 0;
+  justify-content: center;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.topCenter::-webkit-scrollbar {
+  display: none;
+}
+.tabCount {
+  margin-left: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+
+.sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.syncDot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--success);
+}
+.sync[data-state="syncing"] .syncDot {
+  background: var(--accent);
+  animation: fx-pulse 1.2s var(--ease-standard, ease) infinite;
+}
+.sync[data-state="offline"] .syncDot {
+  background: var(--danger);
+}
+/* Narrower windows: the tabs need the room, so sync shows as its dot only. */
+@media (max-width: 1500px) {
+  .syncText {
+    display: none;
+  }
+}
+/* Narrower still: Compose keeps its icon and C key, drops the word. */
+@media (max-width: 1360px) {
+  .composeText {
+    display: none;
+  }
+  .topbar {
+    gap: 10px;
+  }
+}
+@keyframes fx-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* ---- stage + column --------------------------------------------------- */
+
+.stage {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  justify-content: center;
+}
+.column {
+  position: relative;
+  display: flex;
+  width: 100%;
+  /* At least 80% of the window on wide screens; full width below ~1200px. */
+  max-width: max(960px, 80%);
+  min-height: 0;
+  flex-direction: column;
+  padding: 0 24px;
+}
+/* Settings → Appearance (BETA): "Full-width mail list" widens the list
+   column; "Full-width open email" separately lifts the reading column's
+   line-length cap. With only the list wide, an open email stays centered
+   at a comfortable width. */
+.stage[data-full-width] .column {
+  max-width: none;
+}
+.stage[data-reader-full-width] .column {
+  max-width: none;
+}
+.stage[data-reader-full-width] :global([data-reader-column]) {
+  max-width: none;
+}
+.wide {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+/* the kit's week calendar board as a card filling the window down to a 16px
+   margin; the command bar floats over the bottom of the scrolling grid. */
+.calendar {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  padding: 4px 16px 16px;
+}
+
+/* ---- list ------------------------------------------------------------- */
+
+.listLayer {
+  position: absolute;
+  inset: 0 16px;
+  display: flex;
+  flex-direction: column;
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-standard) var(--ease-standard);
+}
+/* Rows fade out under the floating command bar: a static gradient painted
+   once and composited over the scrolling list, so scrolling stays a pure
+   layer move. */
+.listLayer::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  height: 96px;
+  background: linear-gradient(to bottom, transparent, var(--background));
+  content: "";
+  pointer-events: none;
+}
+.listLayer[data-hidden] {
+  opacity: 0;
+  transform: scale(0.985);
+  pointer-events: none;
+  visibility: hidden;
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-standard) var(--ease-standard),
+    visibility 0s linear var(--duration-standard);
+}
+
+.listHead {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 12px 12px;
+}
+.listTitle {
+  color: var(--foreground);
+  font-size: var(--text-xl);
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}
+.listCount {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.scroller {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  /* No mask here: a mask on a scroller makes the engine re-rasterize the
+     visible rows every scroll frame, which caps smoothness well below
+     120Hz. The bottom fade is a fixed overlay on .listLayer instead. */
+}
+.scroller::-webkit-scrollbar {
+  display: none;
+}
+
+.group {
+  display: flex;
+  height: 100%;
+  align-items: flex-end;
+  padding: 0 12px 6px 52px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.row {
+  --focus-outline-offset: -2px;
+  position: relative;
+  display: grid;
+  height: 100%;
+  grid-template-columns: 28px 220px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  /* Flat rows on the page (no white cards): hover tints the row, and the
+     cursor row gets a violet tint plus a full-height violet bar. Square
+     corners, so hovered, active and checked rows meet edge to edge. */
+  border-radius: 0;
+  padding: 0 12px;
+  cursor: default;
+}
+.row:hover {
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+}
+.row[data-active] {
+  overflow: hidden;
+  background: color-mix(in oklab, var(--accent) 9%, transparent);
+}
+.row[data-active]::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  background: var(--accent);
+  content: "";
+}
+.row[data-checked] {
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+}
+.row[data-leaving] {
+  animation: fx-row-out var(--duration-standard) var(--ease-standard) forwards;
+}
+@keyframes fx-row-out {
+  to {
+    opacity: 0;
+    transform: translate3d(-12px, 0, 0);
+  }
+}
+
+.face {
+  position: relative;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+}
+.check {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: transparent;
+}
+.row[data-checked] .check {
+  border-color: var(--control-on, var(--accent));
+  background: var(--control-on, var(--accent));
+  color: var(--control-glyph, var(--accent-foreground));
+}
+.faceAvatar {
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+.faceCheck {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+.row:hover .faceCheck,
+.row[data-checked] .faceCheck,
+.scroller[data-selecting] .faceCheck {
+  opacity: 1;
+}
+.row:hover .faceAvatar,
+.row[data-checked] .faceAvatar,
+.scroller[data-selecting] .faceAvatar {
+  opacity: 0;
+}
+
+.name {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+.nameText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.count {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.row[data-unread] .name {
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.line {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.subject {
+  flex: none;
+  max-width: 55%;
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+}
+.row[data-unread] .subject,
+.row[data-active] .subject {
+  color: var(--foreground);
+}
+.preview {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+}
+.label {
+  flex: none;
+  max-width: 120px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  padding: 1px 8px;
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+}
+
+.end {
+  display: flex;
+  min-width: 64px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.row[data-unread] .time {
+  color: var(--accent);
+  font-weight: 500;
+}
+.star {
+  color: var(--tone-amber, var(--warning));
+}
+.actions {
+  display: none;
+  align-items: center;
+  gap: 2px;
+}
+.row:hover .actions {
+  display: flex;
+}
+.row:hover .time,
+.row:hover .meta {
+  display: none;
+}
+.meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.iconButton {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+.iconButton:hover {
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+  color: var(--foreground);
+}
+.iconButton[data-on] {
+  color: var(--tone-amber, var(--warning));
+}
+
+.loadingMore {
+  padding: 12px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
+.empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-bottom: 96px;
+  text-align: center;
+}
+.emptyTitle {
+  color: var(--foreground);
+  font-size: var(--text-lg);
+  font-weight: 500;
+}
+.emptyHint {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.skeletons {
+  display: grid;
+  gap: 20px;
+  padding: 8px 12px;
+}
+
+/* ---- reader ----------------------------------------------------------- */
+
+.reader {
+  position: absolute;
+  /* Ends above the floating command bar (48px + 20px + a 12px gap). */
+  inset: 0 16px 80px;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+.readerSurface {
+  /* Only carries the open/close morph; no panel of its own (no box in box). */
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-surface);
+  background: transparent;
+  transform-origin: top center;
+}
+.readerContent {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+/* ---- compose sheet ---------------------------------------------------- */
+
+.sheet {
+  /* Layout only: the composer brings its own card (no nested cards). */
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  padding-bottom: 24px;
+}
+
+/* ---- command bar ------------------------------------------------------ */
+
+.bar {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  z-index: 40;
+  display: flex;
+  width: min(720px, calc(100% - 32px));
+  height: 48px;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-floating);
+  padding: 0 8px 0 6px;
+  transform: translateX(-50%);
+}
+.barSearch {
+  display: flex;
+  min-width: 0;
+  height: 36px;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  padding: 0 12px;
+  color: var(--text-muted);
+  text-align: left;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+.barSearch:hover {
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+  color: var(--text-secondary);
+}
+.barSearchText {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.barHints {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.hint {
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  padding: 0 10px;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+.hint:hover {
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+  color: var(--foreground);
+}
+.selCount {
+  padding: 0 8px 0 12px;
+  color: var(--foreground);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---- palette overlay -------------------------------------------------- */
+
+.paletteLayer {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  justify-content: center;
+  padding: 16vh 16px 16px;
+}
+.paletteScrim {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+.paletteBox {
+  position: relative;
+  width: min(620px, 100%);
+  height: fit-content;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .listLayer,
+  .listLayer[data-hidden] {
+    transform: none;
+    transition: none;
+  }
+  .row[data-leaving] {
+    animation: none;
+    opacity: 0;
+  }
+  .sync[data-state="syncing"] .syncDot {
+    animation: none;
+  }
+}
+
+/* Classic ("compact") inbox UI from Settings > Appearance > Inbox UI: a
+   36px row with no avatar; the face column holds just the unread dot, and
+   the checkbox still appears there on hover or while selecting. */
+.row[data-compact] {
+  grid-template-columns: 20px 200px minmax(0, 1fr) auto;
+  gap: 10px;
+}
+.row[data-compact] .face {
+  width: 20px;
+  height: 20px;
+}
+.unreadDot {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0;
+}
+.row[data-unread] .unreadDot {
+  opacity: 1;
+}
+.group[data-compact] {
+  padding-left: 42px;
+}

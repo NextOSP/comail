@@ -89,6 +89,7 @@
     "calendar": "Lịch ({{today}} hôm nay, {{week}} tuần)",
     "mail": "Thư"
   },
+  "beta": "Beta",
   "loading": "Đang tải…",
   "selectedCount": "Đã chọn {{count}}",
   "undoSuffix": "{{label}} · {{key}} để hoàn tác",
@@ -279,7 +280,9 @@
     "title": "Phím tắt",
     "escToClose": "Esc để đóng",
     "then": "rồi",
-    "customize": "Tùy chỉnh"
+    "customize": "Tùy chỉnh",
+    "search": "Tìm phím tắt",
+    "noResults": "Không có phím tắt phù hợp"
   },
   "move": {
     "title": "Chuyển đến thư mục",
@@ -302,7 +305,9 @@
   },
   "timePopover": {
     "placeholder": "Thử \"ngày mai\", \"2h\", \"thứ hai 9 giờ\"…",
-    "keepTyping": "Tiếp tục nhập…"
+    "keepTyping": "Tiếp tục nhập…",
+    "custom": "Chọn ngày và giờ",
+    "time": "Giờ"
   },
   "snoozeFmt": {
     "today": "Hôm nay, {{time}}",
@@ -359,5 +364,52 @@
   },
   "notification": {
     "newMessages": "{{count}} thư mới"
+  },
+  "focus": {
+    "unread_one": "{{count}} chưa đọc",
+    "unread_other": "{{count}} chưa đọc",
+    "emptyHint": "Thư mới sẽ hiện ở đây.",
+    "commandBar": "Lệnh",
+    "searchOrCommand": "Tìm kiếm hoặc chạy lệnh",
+    "done": "Xong",
+    "later": "Để sau",
+    "reply": "Trả lời",
+    "replyAll": "Trả lời tất cả",
+    "forward": "Chuyển tiếp",
+    "compose": "Soạn thư",
+    "star": "Gắn sao",
+    "trash": "Thùng rác",
+    "newEvent": "Sự kiện mới",
+    "today": "Hôm nay",
+    "backToMail": "Thư",
+    "calendar": "Lịch",
+    "fallbackGroup": "Tìm kiếm và AI",
+    "searchMail": "Tìm “{{q}}” trong thư",
+    "askAi": "Hỏi AI: {{q}}",
+    "allAccounts": "Tất cả tài khoản",
+    "settings": "Cài đặt",
+    "shortcuts": "Phím tắt",
+    "classicUi": "Chuyển về giao diện cổ điển",
+    "sync": {
+      "idle": "Đã cập nhật",
+      "syncing": "Đang đồng bộ",
+      "offline": "Ngoại tuyến"
+    },
+    "fullWidth": "Toàn chiều rộng",
+    "comfortableWidth": "Chiều rộng vừa phải"
+  },
+  "ragIndexing": {
+    "label": "Đang lập chỉ mục {{pct}}%",
+    "loading": "Đang chuẩn bị tìm kiếm",
+    "loadingDetail": "Đang tải mô hình tìm kiếm ngữ nghĩa",
+    "detail_one": "Còn {{n}} thư cần lập chỉ mục",
+    "detail_other": "Còn {{n}} thư cần lập chỉ mục",
+    "cpu": "Việc lập chỉ mục chạy trên máy Mac này và có thể dùng nhiều CPU cho đến khi xong."
+  },
+  "betaInvite": {
+    "title": "Dùng thử giao diện mới",
+    "body": "Bố cục gọn gàng hơn với một cột và thanh lệnh ⌘K. Bạn có thể quay lại giao diện cũ bất cứ lúc nào trong Cài đặt.",
+    "try": "Dùng thử",
+    "later": "Để sau"
   }
 }

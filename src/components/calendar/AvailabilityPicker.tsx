@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
 import {
@@ -7,7 +7,12 @@ import {
   formatSlotsHtml,
   type Slot,
 } from "../../lib/availability";
+import { useBetaUi } from "../../lib/betaUi";
 import { useCalendarEvents } from "../../queries/hooks";
+import { Dialog, DialogContent } from "../kit/dialog/dialog";
+import { Select as KitSelect } from "../kit/select/select";
+import { Button } from "../ui/Button";
+import bs from "./calendar-beta.module.css";
 
 const DAY_MS = 86_400_000;
 
@@ -28,6 +33,7 @@ export function AvailabilityPicker({
   const { t } = useTranslation();
   const [durationMin, setDurationMin] = useState(30);
   const [days, setDays] = useState(5);
+  const beta = useBetaUi();
 
   const now = useMemo(() => Date.now(), []);
   const rangeStart = useMemo(() => {
@@ -82,6 +88,93 @@ export function AvailabilityPicker({
 
   const fmtTime = (ms: number) =>
     new Date(ms).toLocaleTimeString(i18n.language, { hour: "numeric", minute: "2-digit" });
+
+  if (beta) {
+    const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+      if (e.key === "Escape") {
+        // Own the Esc so the global esc-stack doesn't also close the draft.
+        e.stopPropagation();
+        const target = e.target instanceof Element ? e.target : null;
+        if (!target?.closest('[aria-expanded="true"], [role="listbox"], [role="option"]')) onClose();
+      } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        insert();
+      }
+    };
+    return (
+      <Dialog open onOpenChange={(o) => !o && onClose()}>
+        <DialogContent
+          title={t("calendar:availability.title")}
+          description={t("calendar:availability.hint")}
+          data-testid="availability-picker"
+          style={{ width: "min(calc(100vw - 32px), 480px)" }}
+          onEscapeKeyDown={(e) => e.preventDefault()}
+          onKeyDown={onKeyDown}
+        >
+          <div className={bs.avail}>
+            <div className={bs.availControls}>
+              <KitSelect
+                label={t("calendar:create.duration")}
+                value={String(durationMin)}
+                onValueChange={(v) => setDurationMin(Number(v))}
+                options={[15, 30, 45, 60].map((m) => ({
+                  value: String(m),
+                  label: t("calendar:availability.minutes", { count: m }),
+                }))}
+              />
+              <KitSelect
+                label={t("calendar:availability.days")}
+                value={String(days)}
+                onValueChange={(v) => setDays(Number(v))}
+                options={[3, 5, 7, 10].map((d) => ({
+                  value: String(d),
+                  label: t("calendar:availability.daysOption", { count: d }),
+                }))}
+              />
+            </div>
+            <div className={bs.availList}>
+              {byDay.length === 0 ? (
+                <p className={bs.drawerEmpty}>{t("calendar:availability.none")}</p>
+              ) : (
+                byDay.map(([day, list]) => (
+                  <section key={day} className={bs.availDay}>
+                    <h3 className={bs.availDayHead}>
+                      {new Date(day).toLocaleDateString(i18n.language, {
+                        weekday: "long",
+                        month: "short",
+                        day: "numeric",
+                      })}
+                    </h3>
+                    <div className={bs.slots}>
+                      {list.map((s) => (
+                        <button
+                          key={slotKey(s)}
+                          type="button"
+                          className={bs.slot}
+                          aria-pressed={!deselected.has(slotKey(s))}
+                          onClick={() => toggle(s)}
+                        >
+                          {fmtTime(s.start)} – {fmtTime(s.end)}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                ))
+              )}
+            </div>
+            <footer className={bs.availFoot}>
+              <Button variant="ghost" onClick={onClose}>
+                {t("common:action.cancel")}
+              </Button>
+              <Button variant="primary" disabled={chosen.length === 0} onClick={insert}>
+                {t("calendar:availability.insert", { count: chosen.length })}
+              </Button>
+            </footer>
+          </div>
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   return (
     <div

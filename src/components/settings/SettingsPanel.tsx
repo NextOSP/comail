@@ -45,8 +45,19 @@ import { CalendarSettings } from "./CalendarSettings";
 import { ContactsSettings } from "./ContactsSettings";
 import { SignaturesSection } from "./SignaturesSettings";
 import { InboxUiPicker } from "./InboxUiPicker";
+import { TransferSettings } from "./TransferSettings";
+import {
+  setBetaFullWidth,
+  setBetaReaderFullWidth,
+  setBetaUi,
+  useBetaFullWidth,
+  useBetaReaderFullWidth,
+  useBetaUi,
+} from "../../lib/betaUi";
+import { BetaBadge } from "../ui/BetaBadge";
 import { LabelsSection } from "./LabelsPanel";
 import { McpSection } from "./McpSettings";
+import { fx, FxButton, FxInput, FxSearch, FxTextarea } from "./betaKit";
 import {
   ACCENT_PRESETS,
   accentHex,
@@ -132,6 +143,7 @@ const DEFAULT_SETTINGS: Settings = {
   copyVerificationCodes: true,
   autoAdvance: true,
   selectAdvance: true,
+  expandAllMessages: false,
   autoLabelsEnabled: true,
   aiCategorize: false,
   aiCategoryPrompt: "",
@@ -153,6 +165,8 @@ const DEFAULT_SETTINGS: Settings = {
   mcpAllowSend: false,
   mcpAllowActions: false,
   mcpAllowPermanentDelete: false,
+  mcpAllowSettings: false,
+  mcpAllowCalendar: false,
   mcpInstructions: "",
   aiTierCategorize: "instant",
   groupByDate: true,
@@ -304,6 +318,7 @@ export function SettingsPanel() {
   const { data: labels } = useLabels();
   const [tab, setTab] = useState<SettingsTab>("appearance");
   const [query, setQuery] = useState("");
+  const beta = useBetaUi();
 
   const TAB_KEYS: SettingsTab[] = [
     "appearance",
@@ -426,6 +441,11 @@ export function SettingsPanel() {
     },
     {
       tab: "appearance",
+      label: t("settings:betaUi.label"),
+      keywords: "beta ui focus new layout redesign command bar experimental",
+    },
+    {
+      tab: "appearance",
       label: t("settings:theme.label"),
       keywords: "appearance dark light snow carbon color",
     },
@@ -458,6 +478,11 @@ export function SettingsPanel() {
       tab: "reading",
       label: t("settings:selectAdvance.label"),
       keywords: "select advance next selection",
+    },
+    {
+      tab: "reading",
+      label: t("settings:expandAllMessages.label"),
+      keywords: "expand all messages collapse thread conversation open",
     },
     {
       tab: "calendar",
@@ -623,6 +648,11 @@ export function SettingsPanel() {
       label: t("settings:about.section"),
       keywords: "about version update upgrade release check",
     },
+    {
+      tab: "about",
+      label: t("settings:transfer.section"),
+      keywords: "export import backup share settings json api key encrypt password transfer friend",
+    },
   ];
 
   const q = query.trim();
@@ -643,19 +673,26 @@ export function SettingsPanel() {
         <section
           key={group.label}
           className={
-            groupIndex === 0 ? "pb-2" : "border-t border-hairline py-2"
+            beta ? fx.navGroup : groupIndex === 0 ? "pb-2" : "border-t border-hairline py-2"
           }
         >
-          <h3 className="mb-1 px-3 text-2xs font-semibold tracking-[0.13em] text-ink-faint uppercase">
+          <h3
+            className={
+              beta
+                ? fx.navTitle
+                : "mb-1 px-3 text-2xs font-semibold tracking-[0.13em] text-ink-faint uppercase"
+            }
+          >
             {group.label}
           </h3>
           <div className="flex flex-col gap-0.5">
             {group.tabs.map((k) => (
-              <button
+              <FxButton
                 key={k}
                 type="button"
                 onClick={() => goTab(k)}
                 aria-current={tab === k && q === "" ? "page" : undefined}
+                fx={fx.navItem}
                 className={`group flex w-full items-center gap-2.5 rounded-control px-3 py-1.5 text-left text-base transition-colors ${
                   tab === k && q === ""
                     ? "bg-accent/10 font-medium text-accent"
@@ -663,16 +700,20 @@ export function SettingsPanel() {
                 }`}
               >
                 <span
-                  className={`flex size-6 shrink-0 items-center justify-center rounded-control ${
-                    tab === k && q === ""
-                      ? "bg-accent/10"
-                      : "bg-bg1 group-hover:bg-bg0"
-                  }`}
+                  className={
+                    beta
+                      ? fx.navIcon
+                      : `flex size-6 shrink-0 items-center justify-center rounded-control ${
+                          tab === k && q === ""
+                            ? "bg-accent/10"
+                            : "bg-bg1 group-hover:bg-bg0"
+                        }`
+                  }
                 >
                   <SettingsNavIcon tab={k} />
                 </span>
-                <span className="truncate">{TAB_LABELS[k]}</span>
-              </button>
+                <span className={beta ? fx.navLabel : "truncate"}>{TAB_LABELS[k]}</span>
+              </FxButton>
             ))}
           </div>
         </section>
@@ -681,11 +722,13 @@ export function SettingsPanel() {
   );
 
   const search = (
-    <input
+    <FxSearch
       className={`${inputCls} !w-[280px] !py-1.5`}
+      fxClassName="w-[280px]"
+      label={t("settings:search.placeholder")}
       placeholder={t("settings:search.placeholder")}
       value={query}
-      onChange={(e) => setQuery(e.target.value)}
+      onValueChange={setQuery}
       spellCheck={false}
       aria-label={t("settings:search.placeholder")}
     />
@@ -707,16 +750,23 @@ export function SettingsPanel() {
         ) : (
           <div className="flex flex-col gap-1">
             {results.map((e, i) => (
-              <button
+              <FxButton
                 key={`${e.tab}-${i}`}
                 onClick={() => goTab(e.tab)}
+                fx={fx.row}
                 className="flex items-center justify-between gap-3 rounded-control px-3 py-2 text-left hover:bg-bg2"
               >
-                <span className="text-base text-ink">{e.label}</span>
-                <span className="shrink-0 rounded bg-bg2 px-1.5 py-px text-2xs font-semibold tracking-wide text-ink-faint uppercase">
+                <span className={beta ? undefined : "text-base text-ink"}>{e.label}</span>
+                <span
+                  className={
+                    beta
+                      ? fx.tag
+                      : "shrink-0 rounded bg-bg2 px-1.5 py-px text-2xs font-semibold tracking-wide text-ink-faint uppercase"
+                  }
+                >
                   {TAB_LABELS[e.tab]}
                 </span>
-              </button>
+              </FxButton>
             ))}
           </div>
         )}
@@ -747,6 +797,7 @@ export function SettingsPanel() {
         {tab === "appearance" && (
           <>
             <SettingsGroup title={t("settings:groups.theme")}>
+            <BetaUiRow />
             <SettingRow
               label={t("settings:theme.label")}
               hint={t("settings:theme.hint")}
@@ -762,6 +813,7 @@ export function SettingsPanel() {
               />
             </SettingRow>
             <SettingRow
+              stacked
               label={t("settings:accent.label")}
               hint={t("settings:accent.hint")}
             >
@@ -1060,6 +1112,16 @@ export function SettingsPanel() {
                 }
               />
             </SettingRow>
+            <SettingRow
+              label={t("settings:expandAllMessages.label")}
+              hint={t("settings:expandAllMessages.hint")}
+            >
+              <Toggle
+                label={t("settings:expandAllMessages.label")}
+                checked={s.expandAllMessages}
+                onChange={(expandAllMessages) => void updateSettings({ expandAllMessages })}
+              />
+            </SettingRow>
           </SettingsGroup>
         )}
 
@@ -1146,6 +1208,7 @@ export function SettingsPanel() {
         {tab === "shortcuts" && <ShortcutsSection settings={s} />}
 
         {tab === "about" && <AboutSection />}
+        {tab === "about" && <TransferSettings />}
 
         {tab === "stats" && <EmailStatsDashboard />}
 
@@ -1239,64 +1302,74 @@ function AccentPicker({
       setDraft(null);
     }
   };
+  const current = custom
+    ? value.toUpperCase()
+    : t(`settings:accent.colors.${ACCENT_PRESETS.some((p) => p.key === value) ? value : DEFAULT_ACCENT}`);
+  // One tray of small swatches, hue order, with the custom picker at the end;
+  // the chosen color's name sits beside it so similar hues are told apart.
+  const ring = "ring-2 ring-offset-2 ring-offset-bg2";
   return (
-    <div className="flex items-center gap-1.5" role="radiogroup" aria-label={t("settings:accent.label")}>
-      {ACCENT_PRESETS.map((p) => {
-        const selected = p.key === value;
-        const name = t(`settings:accent.colors.${p.key}`);
-        return (
-          <button
-            key={p.key}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            aria-label={name}
-            title={name}
-            onClick={() => onChange(p.key)}
-            className={`flex size-6 items-center justify-center rounded-full transition-transform hover:scale-110 ${
-              selected ? "ring-2 ring-offset-2 ring-offset-bg1" : ""
-            }`}
-            style={{
-              background: accentHex(p.key, resolved),
-              ["--tw-ring-color" as string]: accentHex(p.key, resolved),
-            }}
-          >
-            {selected && <Icon name="check" size={12} className="text-on-accent" />}
-          </button>
-        );
-      })}
-      <span className="mx-1 h-5 w-px bg-hairline" aria-hidden="true" />
-      <label
-        title={t("settings:accent.custom")}
-        className={`relative flex size-6 cursor-pointer items-center justify-center rounded-full transition-transform hover:scale-110 ${
-          custom ? "ring-2 ring-offset-2 ring-offset-bg1" : ""
-        }`}
-        style={{
-          background: custom
-            ? accentHex(value, resolved)
-            : "conic-gradient(#e5484d, #f5a524, #46a758, #12a5b0, #3e63dd, #8e4ec6, #e5484d)",
-          ["--tw-ring-color" as string]: custom ? accentHex(value, resolved) : undefined,
-        }}
+    <div className="flex flex-wrap items-center gap-3">
+      <div
+        className="flex flex-wrap items-center gap-2 rounded-xl border border-hairline bg-bg2 px-2.5 py-2"
+        role="radiogroup"
+        aria-label={t("settings:accent.label")}
       >
-        {custom ? (
-          <Icon name="check" size={12} className="text-on-accent" />
-        ) : (
-          <span className="size-2.5 rounded-full bg-bg1" />
-        )}
-        <input
-          type="color"
-          aria-label={t("settings:accent.custom")}
-          className="absolute inset-0 cursor-pointer opacity-0"
-          value={custom ? value : accentHex(value, "snow")}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
-        />
-      </label>
-      {custom && (
-        <span className="ml-1 font-mono text-xs text-ink-faint uppercase tabular-nums">
-          {value}
-        </span>
-      )}
+        {ACCENT_PRESETS.map((p) => {
+          const selected = p.key === value;
+          const name = t(`settings:accent.colors.${p.key}`);
+          return (
+            <button
+              key={p.key}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              aria-label={name}
+              title={name}
+              onClick={() => onChange(p.key)}
+              className={`flex size-5 items-center justify-center rounded-full transition-transform hover:scale-110 ${
+                selected ? ring : ""
+              }`}
+              style={{
+                background: accentHex(p.key, resolved),
+                ["--tw-ring-color" as string]: accentHex(p.key, resolved),
+              }}
+            >
+              {selected && <Icon name="check" size={10} className="text-on-accent" />}
+            </button>
+          );
+        })}
+        <span className="mx-0.5 h-4 w-px bg-hairline-strong" aria-hidden="true" />
+        <label
+          title={t("settings:accent.custom")}
+          className={`relative flex size-5 cursor-pointer items-center justify-center rounded-full transition-transform hover:scale-110 ${
+            custom ? ring : ""
+          }`}
+          style={{
+            background: custom
+              ? accentHex(value, resolved)
+              : "conic-gradient(#e5484d, #f5a524, #46a758, #12a5b0, #3e63dd, #8e4ec6, #e5484d)",
+            ["--tw-ring-color" as string]: custom ? accentHex(value, resolved) : undefined,
+          }}
+        >
+          {custom ? (
+            <Icon name="check" size={10} className="text-on-accent" />
+          ) : (
+            <span className="size-2 rounded-full bg-bg2" />
+          )}
+          <input
+            type="color"
+            aria-label={t("settings:accent.custom")}
+            className="absolute inset-0 cursor-pointer opacity-0"
+            value={custom ? value : accentHex(value, "snow")}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commit}
+          />
+        </label>
+      </div>
+      <span className={`text-xs text-ink-muted ${custom ? "font-mono uppercase tabular-nums" : ""}`}>
+        {current}
+      </span>
     </div>
   );
 }
@@ -1312,6 +1385,7 @@ function FontPicker({
   const { t } = useTranslation();
   const isPreset = (FONT_PRESETS as readonly string[]).includes(value);
   const [custom, setCustom] = useState(isPreset ? "" : value);
+  const beta = useBetaUi();
 
   // Preload the preset faces so each card previews in its own font.
   useEffect(() => {
@@ -1335,13 +1409,16 @@ function FontPicker({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="text-xs text-ink-faint">{t("settings:font.hint")}</div>
+      <div>
+        <div className="text-base text-ink">{t("settings:font.label")}</div>
+        <div className="mt-0.5 text-xs text-ink-faint">{t("settings:font.hint")}</div>
+      </div>
       <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label={t("settings:groups.font")}>
         {FONT_PRESETS.map((family) => {
           const selected = family === value;
           const name = family || t("settings:font.system");
           return (
-            <button
+            <FxButton
               key={family || "system"}
               type="button"
               role="radio"
@@ -1350,6 +1427,7 @@ function FontPicker({
                 setCustom("");
                 onChange(family);
               }}
+              fx={fx.tile}
               className={`flex flex-col items-start gap-0.5 rounded-control border px-3 py-2 text-left transition-colors ${
                 selected
                   ? "border-accent bg-accent/10"
@@ -1357,17 +1435,18 @@ function FontPicker({
               }`}
               style={family ? { fontFamily: `"${family}", var(--font-sans)` } : undefined}
             >
-              <span className="text-lg font-semibold text-ink">Aa</span>
+              <span className={beta ? "text-lg font-medium" : "text-lg font-semibold text-ink"}>Aa</span>
               <span className={`truncate text-sm ${selected ? "text-accent" : "text-ink-muted"}`}>
                 {name}
               </span>
-            </button>
+            </FxButton>
           );
         })}
       </div>
       <div className="flex items-center gap-2">
-        <input
-          className={`${inputCls} min-w-0 flex-1 ${!isPreset ? "!border-accent/60" : ""}`}
+        <FxInput
+          fxClassName="min-w-0 flex-1"
+          className={`${inputCls} h-8 min-w-0 flex-1 !py-0 ${!isPreset ? "!border-accent/60" : ""}`}
           placeholder={t("settings:font.customPlaceholder")}
           aria-label={t("settings:font.custom")}
           value={custom}
@@ -1378,14 +1457,14 @@ function FontPicker({
           }}
         />
         <Button
-          size="sm"
+          size="md"
           disabled={!normalizeFontFamily(custom) || normalizeFontFamily(custom) === value}
           onClick={applyCustom}
         >
           {t("settings:font.apply")}
         </Button>
         <Button
-          size="sm"
+          size="md"
           variant="ghost"
           onClick={() => void openUrl("https://fonts.google.com")}
         >
@@ -1637,7 +1716,9 @@ function ModelInput({
         }}
       />
       <div className="relative">
-        <input
+        <FxInput
+          fxClassName="w-[280px]"
+          label={t("settings:ai.modelLabel")}
           value={v}
           onChange={(e) => {
             setV(e.target.value);
@@ -1686,12 +1767,13 @@ function ModelTagChips({
       {offered.map((tag) => {
         const on = active.includes(tag);
         return (
-          <button
+          <FxButton
             key={tag}
             type="button"
             aria-pressed={on}
             title={t(`settings:ai.modelTag.${tag}`)}
             onClick={() => onChange(toggleModelTag(model, tag))}
+            fx={`${fx.chip} ${fx.mono}`}
             className={`rounded-full border px-2 py-0.5 font-mono text-2xs transition-colors ${
               on
                 ? "border-transparent bg-accent/15 text-accent"
@@ -1699,7 +1781,7 @@ function ModelTagChips({
             }`}
           >
             :{tag}
-          </button>
+          </FxButton>
         );
       })}
     </div>
@@ -2199,7 +2281,9 @@ function AiSection({
               hint={t("settings:ai.apiKeyHint")}
             >
               <div className="flex items-center gap-2">
-                <input
+                <FxInput
+                  fxClassName="w-[220px]"
+                  label={t("settings:ai.apiKeyLabel")}
                   type="password"
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
@@ -2276,7 +2360,9 @@ function AiSection({
                 label={t("settings:ai.baseUrlLabel")}
                 hint={t("settings:ai.baseUrlHint")}
               >
-                <input
+                <FxInput
+                  fxClassName="w-[280px]"
+                  label={t("settings:ai.baseUrlLabel")}
                   ref={baseUrlRef}
                   value={baseUrl}
                   onChange={(e) => setBaseUrl(e.target.value)}
@@ -2491,7 +2577,8 @@ function AiSection({
                   />
                 </summary>
                 <div className="flex flex-col gap-2 border-t border-hairline px-3.5 py-3">
-                  <textarea
+                  <FxTextarea
+                    label={t("settings:ai.categoryPromptLabel")}
                     value={categoryPrompt}
                     onChange={(e) => setCategoryPrompt(e.target.value)}
                     onBlur={() => {
@@ -2703,6 +2790,21 @@ function SemanticSearchSection({ settings }: { settings: Settings }) {
               </Button>
             </div>
           </SettingRow>
+          {/* Heads-up about CPU: amber while indexing is actually running. */}
+          <div
+            role="note"
+            className={`mx-4 my-3 flex items-start gap-2 rounded-control border px-3 py-2 text-xs leading-relaxed ${
+              (status?.pending ?? 0) > 0 || reindexing || (status && !status.ready)
+                ? "border-star/40 bg-star/10 text-ink"
+                : "border-hairline bg-bg2 text-ink-muted"
+            }`}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="mt-px shrink-0 text-star" aria-hidden>
+              <rect x="5" y="5" width="14" height="14" rx="2" />
+              <path d="M9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3" />
+            </svg>
+            <span>{t("settings:rag.cpuWarning")}</span>
+          </div>
         </>
       )}
       <SettingRow
@@ -2773,7 +2875,8 @@ function VoiceSection({ settings }: { settings: Settings }) {
       </SettingRow>
       {(learned || profile) && (
         <div>
-          <textarea
+          <FxTextarea
+            mono
             value={profile}
             onChange={(e) => setProfile(e.target.value)}
             onBlur={() => {
@@ -2819,7 +2922,9 @@ function OAuthField({
 
   return (
     <SettingRow label={label} hint={hint}>
-      <input
+      <FxInput
+        fxClassName="w-[280px]"
+        label={label}
         type={secret ? "password" : "text"}
         value={value}
         onChange={(e) => setValue(e.target.value)}
@@ -3169,5 +3274,44 @@ function SyncSection() {
       })}
     </SettingsGroup>
     )
+  );
+}
+
+/** BETA UI opt-in. Per-device (localStorage), so it applies instantly and
+ *  never syncs to other installs. */
+function BetaUiRow() {
+  const { t } = useTranslation();
+  const beta = useBetaUi();
+  const fullWidth = useBetaFullWidth();
+  const readerFullWidth = useBetaReaderFullWidth();
+  return (
+    <>
+    <SettingRow
+      label={
+        <span className="flex items-center gap-2">
+          {t("settings:betaUi.label")}
+          <BetaBadge />
+        </span>
+      }
+      hint={t("settings:betaUi.hint")}
+    >
+      <Toggle label={t("settings:betaUi.label")} checked={beta} onChange={setBetaUi} />
+    </SettingRow>
+    {/* Only while BETA is on: how wide the mail list and open email are. */}
+    {beta && (
+      <>
+        <SettingRow label={t("settings:betaUi.fullWidthLabel")} hint={t("settings:betaUi.fullWidthHint")}>
+          <Toggle label={t("settings:betaUi.fullWidthLabel")} checked={fullWidth} onChange={setBetaFullWidth} />
+        </SettingRow>
+        <SettingRow label={t("settings:betaUi.readerFullWidthLabel")} hint={t("settings:betaUi.readerFullWidthHint")}>
+          <Toggle
+            label={t("settings:betaUi.readerFullWidthLabel")}
+            checked={readerFullWidth}
+            onChange={setBetaReaderFullWidth}
+          />
+        </SettingRow>
+      </>
+    )}
+    </>
   );
 }

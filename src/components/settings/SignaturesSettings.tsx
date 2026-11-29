@@ -11,7 +11,10 @@ import { useUi } from "../../stores/ui";
 import { RichBody } from "../compose/RichBody";
 import { Icon } from "../ui/Icon";
 import { Modal } from "../ui/Modal";
-import { Button, ConfirmButton, EmptyState, FormField, inputCls, Segmented, Select, SettingRow, SettingsGroup, Toggle } from "./panelKit";
+import { Button, ConfirmButton, EmptyState, inputCls, Segmented, Select, SettingRow, SettingsGroup, Toggle } from "./panelKit";
+import { Badge as KitBadge } from "../kit/badge/badge";
+import { useBetaUi } from "../../lib/betaUi";
+import { fx, FxFormField, FxTextarea } from "./betaKit";
 import { updateSettings } from "../../queries/settings";
 
 type Defaults = Settings["signatureDefaults"];
@@ -211,6 +214,14 @@ function SignatureRow({
 }
 
 function Badge({ children }: { children: React.ReactNode }) {
+  const beta = useBetaUi();
+  if (beta) {
+    return (
+      <KitBadge size="sm" color="violet" className="shrink-0">
+        {children}
+      </KitBadge>
+    );
+  }
   return (
     <span className="shrink-0 rounded-full bg-accent/12 px-2 py-px text-2xs font-medium text-accent">
       {children}
@@ -248,6 +259,7 @@ function SignatureDialog({
   const [mode, setMode] = useState<EditorMode>("rich");
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
+  const beta = useBetaUi();
   const dirty = isNew ? name.trim() !== "" || !isHtmlEmpty(html) : name !== sig.name || html !== original;
 
   const switchMode = (next: EditorMode) => {
@@ -316,7 +328,17 @@ function SignatureDialog({
   };
 
   return (
-    <Modal onClose={onClose} width={620} top="10vh" closeOnEsc labelledBy="signature-dialog-title">
+    <Modal
+      onClose={onClose}
+      width={620}
+      top="10vh"
+      closeOnEsc
+      labelledBy="signature-dialog-title"
+      className={beta ? fx.scope : undefined}
+      title={beta ? (isNew ? t("settings:signature.newTitle") : t("settings:signature.editTitle")) : undefined}
+      description={beta ? t("settings:signature.editHint", { email }) : undefined}
+    >
+      {!beta && (
       <header className="flex items-start gap-3 border-b border-hairline px-5 py-4">
         <div className="min-w-0 flex-1">
           <h2 id="signature-dialog-title" className="text-md font-semibold text-ink">
@@ -333,21 +355,23 @@ function SignatureDialog({
           <Icon name="close" size={14} />
         </button>
       </header>
+      )}
 
-      <div className="flex flex-col gap-4 px-5 py-5">
-        <FormField label={t("settings:signature.nameLabel")}>
-          <input
-            className={inputCls}
-            value={name}
-            placeholder={t("settings:signature.newName")}
-            autoFocus={isNew}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </FormField>
+      <div className={beta ? "flex flex-col gap-5" : "flex flex-col gap-4 px-5 py-5"}>
+        <FxFormField
+          label={t("settings:signature.nameLabel")}
+          className={inputCls}
+          value={name}
+          placeholder={t("settings:signature.newName")}
+          autoFocus={isNew}
+          onChange={(e) => setName(e.target.value)}
+        />
 
         <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-ink-faint">{t("settings:signature.editorLabel")}</span>
+            <span className={beta ? fx.settingLabel : "text-xs font-medium text-ink-faint"}>
+              {t("settings:signature.editorLabel")}
+            </span>
             <div className="flex items-center gap-2">
               <Segmented<EditorMode>
                 value={mode}
@@ -370,7 +394,13 @@ function SignatureDialog({
           </div>
           {mode === "rich" ? (
             // co-signature: tables and images render as recipients see them.
-            <div className="co-signature rounded-control border border-hairline bg-bg0 px-3 pb-1 focus-within:border-accent/60">
+            <div
+              className={
+                beta
+                  ? `co-signature ${fx.richField}`
+                  : "co-signature rounded-control border border-hairline bg-bg0 px-3 pb-1 focus-within:border-accent/60"
+              }
+            >
               <RichBody
                 value={html}
                 onChange={setHtml}
@@ -380,7 +410,9 @@ function SignatureDialog({
             </div>
           ) : (
             <>
-              <textarea
+              <FxTextarea
+                mono
+                fxClassName={fx.tallArea}
                 className={`${inputCls} min-h-[180px] resize-y font-mono !text-sm leading-relaxed`}
                 value={html}
                 onChange={(e) => setHtml(e.target.value)}
@@ -396,7 +428,9 @@ function SignatureDialog({
         </div>
       </div>
 
-      <footer className="flex items-center gap-2 border-t border-hairline px-5 py-3">
+      <footer
+        className={beta ? "mt-6 flex items-center gap-2" : "flex items-center gap-2 border-t border-hairline px-5 py-3"}
+      >
         {!isNew && (
           <ConfirmButton
             label={t("settings:signature.delete")}

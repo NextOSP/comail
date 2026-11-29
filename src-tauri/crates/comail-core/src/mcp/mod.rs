@@ -12,6 +12,7 @@
 //! headers may put it in the path instead (`/mcp/<token>`). Requests whose
 //! Origin or Host isn't loopback are refused (DNS-rebinding protection).
 
+mod admin_tools;
 pub mod clients;
 mod guide;
 mod tools;

@@ -19,6 +19,9 @@ import { AddAccountCard } from "./components/onboarding/Onboarding";
 import { OnboardingFlow } from "./components/onboarding/OnboardingFlow";
 import { SearchScreen } from "./components/search/SearchScreen";
 import { useSidebarDocked } from "./lib/sidebar";
+import { useBetaUi } from "./lib/betaUi";
+import { FocusShell } from "./components/focus/FocusShell";
+import { BetaInvite } from "./components/common/BetaInvite";
 import { Sidebar } from "./components/common/Sidebar";
 import { SettingsPanel } from "./components/settings/SettingsPanel";
 import { ShortcutHelp } from "./components/common/ShortcutHelp";
@@ -119,6 +122,7 @@ export default function App() {
   // Replies/forwards render inside the conversation (thread stays visible);
   // only a brand-new message takes over the screen as its own compose view.
   const sidebarDocked = useSidebarDocked();
+  const beta = useBetaUi();
   const screen: Screen = inFlow
     ? "onboarding"
     : composer != null && composer.replyTo == null
@@ -134,8 +138,8 @@ export default function App() {
   return (
     <div className="relative isolate flex h-full flex-col bg-bg0 text-ink">
       <ThreadOrderSync />
-      {screen === "inbox" && inboxEmpty && <AppBackdrop />}
-      {screen !== "onboarding" && <TopBar />}
+      {screen === "inbox" && inboxEmpty && !beta && <AppBackdrop />}
+      {screen !== "onboarding" && !beta && <TopBar />}
 
       {accountsLoading && !PREVIEW_ONBOARDING ? (
         <div className="flex flex-1 items-center justify-center">
@@ -143,6 +147,10 @@ export default function App() {
         </div>
       ) : screen === "onboarding" ? (
         <OnboardingFlow onDone={() => setInFlow(false)} />
+      ) : beta ? (
+        // BETA: the Focus shell (kit) replaces the top bar, sidebar, and
+        // screens; the shared overlays below still serve it.
+        <FocusShell screen={screen} />
       ) : (
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
           <Sidebar docked={sidebarDocked} />
@@ -167,7 +175,7 @@ export default function App() {
           </div>
         </div>
       )}
-      <CommandPalette />
+      {!beta && <CommandPalette />}
       <SnoozePopover />
       <MovePopover />
       <PermanentDeleteDialog />
@@ -184,6 +192,9 @@ export default function App() {
       <LabelsPanel />
       {screen !== "onboarding" && <AddAccountOverlay />}
       <Toasts />
+      {/* One-time invite to the Focus layout for people on the classic UI,
+          once they have an account and are past setup. */}
+      <BetaInvite ready={screen !== "onboarding" && !accountsLoading && (accounts?.length ?? 0) > 0} />
       <FpsMeter />
     </div>
   );

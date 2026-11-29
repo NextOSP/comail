@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
+import { useBetaUi } from "../../lib/betaUi";
 import { Icon } from "./Icon";
+import ai from "./ai.module.css";
 
 /**
  * AI identity primitives. Every AI entry point or output uses these so the
@@ -13,6 +15,15 @@ export function AiSparkle({ size = 13, className = "" }: { size?: number; classN
 
 /** Inline "✦ AI" marker (or a custom label) in gradient text. */
 export function AiBadge({ label = "AI", className = "" }: { label?: ReactNode; className?: string }) {
+  const beta = useBetaUi();
+  // kit: no gradient text, weight 500; the sparkle carries the AI accent.
+  if (beta)
+    return (
+      <span className={`${ai.badge} ${className}`}>
+        <Icon name="sparkle" size={12} />
+        <span>{label}</span>
+      </span>
+    );
   return (
     <span className={`inline-flex shrink-0 items-center gap-1 text-xs font-semibold ${className}`}>
       <AiSparkle size={12} />
@@ -32,5 +43,8 @@ export function AiSurface({
   className?: string;
   as?: "div" | "section" | "form";
 }) {
+  const beta = useBetaUi();
+  // kit: no decorative gradient ring; a plain bordered panel.
+  if (beta) return <Tag className={`${ai.surface} ${className}`}>{children}</Tag>;
   return <Tag className={`co-ai-border rounded-card ${className}`}>{children}</Tag>;
 }

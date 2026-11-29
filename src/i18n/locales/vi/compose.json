@@ -20,6 +20,7 @@
   "forwardAttaching": "Đang đính kèm các tệp được chuyển tiếp…",
   "forwardAttachFailed": "Không đính kèm được {{name}}: {{detail}}",
   "close": "Đóng",
+  "fromAccount": "Từ",
   "ccBcc": "Cc / Bcc",
   "subject": "Chủ đề",
   "aiBadge": "AI",

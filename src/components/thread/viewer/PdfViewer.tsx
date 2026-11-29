@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { clampZoom, currentPageIndex, stepZoom } from "../../../lib/viewer";
+import "./pdfLayers.css";
 import { EmptyState, IconButton, LoadingPage, Pill, PillDivider, Spinner, ViewerFallbackActions, ViewerIcon, ZoomLabel, useElementSize, useViewerKeys } from "./common";
 
 type ZoomMode = "auto" | "width" | "page" | number;
@@ -207,7 +208,7 @@ export function PdfViewer({ base64 }: { base64: string }) {
           <div className="flex min-w-fit flex-col items-center" style={{ padding: `${PAD}px ${PAD}px ${PAD + 64}px`, gap: GAP }}>
             {sizes.map((s, i) => (
               <div key={i} ref={(el) => void (pageRefs.current[i] = el)}>
-                <PdfPage doc={doc} n={i + 1} size={s} scale={scale} rootRef={scrollerRef} />
+                <PdfPage doc={doc} n={i + 1} size={s} scale={scale} rootRef={scrollerRef} onGoToPage={goTo} />
               </div>
             ))}
           </div>
@@ -336,6 +337,7 @@ function PdfPage({
   scale,
   rootRef,
   thumb = false,
+  onGoToPage,
 }: {
   doc: PDFDocumentProxy;
   n: number;
@@ -343,8 +345,13 @@ function PdfPage({
   scale: number;
   rootRef: React.RefObject<HTMLDivElement | null>;
   thumb?: boolean;
+  /** Internal links ("see page 4") jump here. */
+  onGoToPage?: (index: number) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const textRef = useRef<HTMLDivElement>(null);
+  const [overlays, setOverlays] = useState<PageOverlay[]>([]);
+  const [openNote, setOpenNote] = useState<number | null>(null);
   const [near, setNear] = useState(false);
   const [rendered, setRendered] = useState(false);
   const [renderScale, setRenderScale] = useState(scale);
@@ -417,11 +424,67 @@ function PdfPage({
     };
   }, [doc, n, near, renderScale, size.w, size.h]);
 
+  // Text (selectable), links and comments: built once per page while it is
+  // near the viewport. They are sized in PDF units and scaled by CSS
+  // (--total-scale-factor), so zooming never rebuilds them.
+  useEffect(() => {
+    if (thumb || !near) return;
+    const textHost = textRef.current;
+    let cancelled = false;
+    let textLayer: { cancel: () => void } | null = null;
+    (async () => {
+      const page = await doc.getPage(n);
+      if (cancelled) return;
+      const base = page.getViewport({ scale: 1 });
+      const pdfjs = await import("pdfjs-dist");
+      if (textHost && !cancelled) {
+        textHost.replaceChildren();
+        const layer = new pdfjs.TextLayer({
+          textContentSource: page.streamTextContent(),
+          container: textHost,
+          viewport: base,
+        });
+        textLayer = layer;
+        await layer.render().catch(() => {});
+      }
+      const annots = await page.getAnnotations({ intent: "display" });
+      if (cancelled) return;
+      setOverlays(buildOverlays(annots, base));
+    })().catch(() => {
+      /* a page without text or annotations simply has no layers */
+    });
+    return () => {
+      cancelled = true;
+      textLayer?.cancel();
+    };
+  }, [doc, n, near, thumb]);
+
+  const followLink = async (o: Extract<PageOverlay, { kind: "link" }>) => {
+    if (o.url) {
+      openExternal(o.url);
+      return;
+    }
+    if (o.dest == null || !onGoToPage) return;
+    try {
+      const dest = typeof o.dest === "string" ? await doc.getDestination(o.dest) : o.dest;
+      const ref = Array.isArray(dest) ? dest[0] : null;
+      if (ref == null) return;
+      const index = typeof ref === "number" ? ref : await doc.getPageIndex(ref);
+      onGoToPage(index);
+    } catch {
+      /* broken destination: stay put */
+    }
+  };
+
   return (
     <div
       ref={hostRef}
       className={`relative overflow-hidden bg-white ${thumb ? "rounded-[3px]" : "rounded-[2px]"}`}
       style={{
+        // Text and annotation layers follow the zoom through this variable.
+        ["--total-scale-factor" as string]: String(scale),
+        ["--scale-round-x" as string]: "1px",
+        ["--scale-round-y" as string]: "1px",
         width: Math.round(size.w * scale),
         height: Math.round(size.h * scale),
         boxShadow: thumb ? "0 1px 3px rgb(0 0 0 / 0.4)" : "0 2px 6px rgb(0 0 0 / 0.35), 0 12px 40px rgb(0 0 0 / 0.35)",
@@ -432,6 +495,177 @@ function PdfPage({
           <Spinner size={18} paper />
         </div>
       )}
+      {!thumb && <div ref={textRef} className="textLayer" />}
+      {!thumb && overlays.length > 0 && (
+        <div className="pdf-annots">
+          {overlays.map((o, i) =>
+            o.kind === "link" ? (
+              <a
+                key={i}
+                className="pdf-link"
+                href={o.url ?? "#"}
+                title={o.url ?? undefined}
+                style={pctStyle(o.box)}
+                onClick={(e) => {
+                  e.preventDefault();
+                  void followLink(o);
+                }}
+              />
+            ) : (
+              <NoteMarker
+                key={i}
+                note={o}
+                open={openNote === i}
+                onToggle={() => setOpenNote((v) => (v === i ? null : i))}
+              />
+            ),
+          )}
+        </div>
+      )}
     </div>
+  );
+}
+
+/** A link or a comment on a page, positioned in % of the page box. */
+type Box = { left: number; top: number; width: number; height: number };
+type PageOverlay =
+  | { kind: "link"; box: Box; url: string | null; dest: unknown }
+  | { kind: "note"; box: Box; sticky: boolean; author: string; text: string; date: string | null };
+
+const NOTE_SUBTYPES = new Set([
+  "Text", "FreeText", "Highlight", "Underline", "StrikeOut", "Squiggly", "Square", "Circle",
+  "Line", "Polygon", "PolyLine", "Ink", "Caret", "Stamp", "FileAttachment",
+]);
+
+type RawAnnotation = {
+  subtype?: string;
+  rect?: number[];
+  url?: string;
+  unsafeUrl?: string;
+  dest?: unknown;
+  contentsObj?: { str?: string };
+  titleObj?: { str?: string };
+  modificationDate?: string | null;
+  creationDate?: string | null;
+};
+
+function buildOverlays(annots: unknown[], viewport: { width: number; height: number; convertToViewportPoint: (x: number, y: number) => number[] }): PageOverlay[] {
+  const out: PageOverlay[] = [];
+  for (const raw of annots as RawAnnotation[]) {
+    if (!raw.rect || raw.rect.length < 4) continue;
+    // PDF space is bottom-up; map both corners into the page's top-down box.
+    const [x1, y1] = viewport.convertToViewportPoint(raw.rect[0], raw.rect[1]);
+    const [x2, y2] = viewport.convertToViewportPoint(raw.rect[2], raw.rect[3]);
+    const box: Box = {
+      left: (Math.min(x1, x2) / viewport.width) * 100,
+      top: (Math.min(y1, y2) / viewport.height) * 100,
+      width: (Math.abs(x2 - x1) / viewport.width) * 100,
+      height: (Math.abs(y2 - y1) / viewport.height) * 100,
+    };
+    if (raw.subtype === "Link") {
+      const url = safeUrl(raw.url ?? raw.unsafeUrl);
+      if (url || raw.dest != null) out.push({ kind: "link", box, url, dest: raw.dest ?? null });
+      continue;
+    }
+    const text = raw.contentsObj?.str?.trim();
+    if (raw.subtype && NOTE_SUBTYPES.has(raw.subtype) && text) {
+      out.push({
+        kind: "note",
+        box,
+        sticky: raw.subtype === "Text",
+        author: raw.titleObj?.str?.trim() ?? "",
+        text,
+        date: pdfDate(raw.modificationDate ?? raw.creationDate ?? null),
+      });
+    }
+  }
+  return out;
+}
+
+/** Only web and mail links leave the viewer; anything else (javascript:,
+ *  file:, custom schemes) stays inert. */
+function safeUrl(url: string | undefined): string | null {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    return ["http:", "https:", "mailto:"].includes(u.protocol) ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function openExternal(url: string) {
+  if ("__TAURI_INTERNALS__" in window) {
+    void import("@tauri-apps/plugin-opener").then(({ openUrl }) => openUrl(url)).catch(() => {});
+  } else {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
+/** PDF dates look like D:20261130104500+07'00'. */
+function pdfDate(raw: string | null): string | null {
+  const m = raw?.match(/^D:(\d{4})(\d{2})?(\d{2})?(\d{2})?(\d{2})?/);
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2] ?? 1) - 1, Number(m[3] ?? 1), Number(m[4] ?? 0), Number(m[5] ?? 0));
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+const pctStyle = (b: Box) => ({ left: `${b.left}%`, top: `${b.top}%`, width: `${b.width}%`, height: `${b.height}%` });
+
+/** A comment: a sticky-note button (or the marked region itself) that opens
+ *  the comment's author, date and text beside it. */
+function NoteMarker({
+  note,
+  open,
+  onToggle,
+}: {
+  note: Extract<PageOverlay, { kind: "note" }>;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const { t } = useTranslation();
+  const b = note.box;
+  // Sticky notes sit at their icon; marked regions get a corner marker.
+  const anchor = note.sticky
+    ? { left: b.left + b.width / 2, top: b.top + b.height / 2 }
+    : { left: b.left + b.width, top: b.top };
+  const flipLeft = anchor.left > 60;
+  return (
+    <>
+      {!note.sticky && (
+        <span className="pdf-mark" data-open={open || undefined} style={pctStyle(b)} onClick={onToggle} />
+      )}
+      <button
+        type="button"
+        className="pdf-note"
+        data-open={open || undefined}
+        style={{ left: `${anchor.left}%`, top: `${anchor.top}%` }}
+        aria-label={t("thread:attachment.preview.comment", { defaultValue: "Comment" })}
+        aria-expanded={open}
+        onClick={onToggle}
+      >
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        </svg>
+      </button>
+      {open && (
+        <div
+          className="pdf-popup"
+          role="dialog"
+          style={{
+            top: `${anchor.top}%`,
+            ...(flipLeft ? { right: `${100 - anchor.left + 2}%` } : { left: `${anchor.left + 2}%` }),
+          }}
+        >
+          {(note.author || note.date) && (
+            <div className="pdf-popup-head">
+              <strong>{note.author}</strong>
+              <span>{note.date}</span>
+            </div>
+          )}
+          {note.text}
+        </div>
+      )}
+    </>
   );
 }

@@ -30,6 +30,7 @@ pub mod queue;
 pub mod route;
 pub mod scheduler;
 pub mod search;
+pub mod settings_transfer;
 pub mod smtp;
 pub mod sync;
 pub mod trash;
@@ -5463,6 +5464,19 @@ impl Core {
     }
 
     pub async fn set_settings(&self, settings: Settings) -> Result<()> {
+        self.store_settings(settings).await?;
+        // Start/stop/move the MCP server if its settings changed.
+        if let Err(e) = self.mcp_apply_settings().await {
+            tracing::warn!("mcp: apply settings failed: {e}");
+        }
+        Ok(())
+    }
+
+    /// Save settings without re-applying the MCP server. Used by MCP tools
+    /// themselves: they can't change MCP settings, and awaiting the server
+    /// restart from inside one of its own handlers would make the handler
+    /// future recursive (and not provably `Send`).
+    pub(crate) async fn store_settings(&self, settings: Settings) -> Result<()> {
         apply_oauth_settings(&settings);
         self.db
             .write(move |conn| {
@@ -5475,12 +5489,76 @@ impl Core {
                 }
                 repo::settings::set(conn, &settings)
             })
-            .await?;
-        // Start/stop/move the MCP server if its settings changed.
-        if let Err(e) = self.mcp_apply_settings().await {
-            tracing::warn!("mcp: apply settings failed: {e}");
-        }
+            .await
+    }
+
+    /// Write a settings export file (`kind` "ai" | "all"). With
+    /// `include_secrets` the AI keys (and, for "all", the OAuth app secrets)
+    /// go in too; a non-empty `password` encrypts the contents.
+    pub async fn export_settings(
+        &self,
+        kind: String,
+        include_secrets: bool,
+        password: Option<String>,
+        path: String,
+    ) -> Result<()> {
+        let kind = settings_transfer::Kind::parse(&kind)?;
+        let settings = self.get_settings().await?;
+        let text = settings_transfer::export(
+            &settings,
+            kind,
+            include_secrets,
+            password.as_deref(),
+            now_ms(),
+        )
+        .await?;
+        tokio::fs::write(&path, text).await?;
         Ok(())
+    }
+
+    /// Read a settings file's header (and, if plain or the password opens it,
+    /// what it holds) without applying anything.
+    pub async fn inspect_settings_file(
+        &self,
+        path: String,
+        password: Option<String>,
+    ) -> Result<settings_transfer::FileInfo> {
+        tokio::task::spawn_blocking(move || {
+            let text = settings_transfer::read_file(std::path::Path::new(&path))?;
+            settings_transfer::inspect(&text, password.as_deref())
+        })
+        .await
+        .map_err(|e| CoreError::Other(e.to_string()))?
+    }
+
+    /// Apply a settings file over the current settings (only the keys its
+    /// kind carries), and store its AI keys when `include_secrets`.
+    pub async fn import_settings(
+        &self,
+        path: String,
+        password: Option<String>,
+        include_secrets: bool,
+    ) -> Result<settings_transfer::ImportSummary> {
+        let current = self.get_settings().await?;
+        let (merged, secrets, applied, kind) = tokio::task::spawn_blocking(move || {
+            let text = settings_transfer::read_file(std::path::Path::new(&path))?;
+            settings_transfer::merge(&current, &text, password.as_deref(), include_secrets)
+        })
+        .await
+        .map_err(|e| CoreError::Other(e.to_string()))??;
+        self.set_settings(merged).await?;
+        let secrets_applied = secrets.len();
+        for (slot, secret) in secrets {
+            credentials::store_async(0, slot, secret).await?;
+        }
+        Ok(settings_transfer::ImportSummary {
+            kind: match kind {
+                settings_transfer::Kind::Ai => "ai".into(),
+                settings_transfer::Kind::All => "all".into(),
+            },
+            settings_applied: applied,
+            secrets_applied,
+        })
     }
 
     /// Return notifications that are ready for the native host to dispatch.

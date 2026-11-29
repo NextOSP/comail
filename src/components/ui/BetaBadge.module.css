@@ -1,0 +1,17 @@
+/* the kit's Badge reads its tokens from foundation.css, which only loads under
+   <html data-ui="beta">. Classic UI gets the few it needs here, so the tag
+   looks the same whichever UI is on. */
+:global(:root:not([data-ui="beta"])) .tokens {
+  --surface: var(--bg1);
+  --foreground: rgb(var(--ink));
+  --font-body: var(--font-sans);
+  --text-xs: 12px;
+  --radius-pill: 999px;
+  --duration-standard: 200ms;
+  --duration-instant: 1ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --tone-violet: oklch(51% 0.16 290);
+}
+:global(:root:not([data-ui="beta"])[data-theme="carbon"]) .tokens {
+  --tone-violet: oklch(74% 0.125 290);
+}

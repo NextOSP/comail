@@ -8,6 +8,7 @@ import { queryClient } from "../../queries/client";
 import { useLabels } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
 import { Button, ConfirmButton, inputCls } from "./panelKit";
+import { FxInput, FxTextarea } from "./betaKit";
 
 const BUILTIN = new Set([
   "ComailAutoMarketing",
@@ -104,7 +105,8 @@ export function CategoriesEditor({
             void create();
           }}
         >
-          <input
+          <FxInput
+            label={t("settings:categories.namePlaceholder")}
             className={inputCls}
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -112,7 +114,7 @@ export function CategoriesEditor({
             autoFocus
             spellCheck={false}
           />
-          <textarea
+          <FxTextarea
             className={`${inputCls} resize-y !text-sm leading-relaxed`}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
@@ -172,7 +174,8 @@ function CategoryRow({
           onConfirm={onRemove}
         />
       </div>
-      <textarea
+      <FxTextarea
+        fxClassName="mt-2"
         className={`${inputCls} mt-2 w-full resize-y !text-sm leading-relaxed`}
         value={text}
         onChange={(e) => setText(e.target.value)}

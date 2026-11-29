@@ -22,6 +22,7 @@
   "forwardAttaching": "Les fichiers transférés sont encore en cours d'ajout…",
   "forwardAttachFailed": "Impossible de joindre {{name}} : {{detail}}",
   "close": "Fermer",
+  "fromAccount": "De",
   "ccBcc": "Cc / Cci",
   "subject": "Objet",
   "aiBadge": "IA",

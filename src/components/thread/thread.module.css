@@ -1,0 +1,773 @@
+/* BETA (Focus) reader on kit tokens. Only rendered while the BETA UI is on;
+   the classic reader keeps its Tailwind markup. See components/kit/foundation.css. */
+
+/* ---- conversation layout ---------------------------------------------- */
+
+/* The screen and its column may shrink below their content's width, so a long
+   unbreakable subject or URL can never push the cards past the window. */
+.screen {
+  min-width: 0;
+}
+.column {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+/* ---- conversation header ---------------------------------------------- */
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.headerMain {
+  min-width: 0;
+  flex: 1;
+}
+.back {
+  margin-bottom: var(--space-2);
+  margin-left: calc(var(--space-3) * -1);
+}
+.subject {
+  margin: 0;
+  color: var(--foreground);
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  font-weight: 500;
+  letter-spacing: var(--tracking-display);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.star {
+  margin-left: var(--space-2);
+  color: var(--tone-amber, var(--warning));
+  font-size: var(--text-lg);
+  vertical-align: middle;
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  margin-top: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.metaLink {
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+.metaLink:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.position {
+  flex: none;
+  margin-top: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.messages {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.failed {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+/* ---- message cards ------------------------------------------------------
+   One card family for the collapsed row and the open message, on the shared
+   --fx-card-* tokens from themes/beta.css (the same card as the list rows):
+   1px border, 12px corners, a soft lift. The reply target (data-msg-focused)
+   turns its border to the accent with a soft accent ring. Cards never grow
+   wider than their column (centered or full width). */
+
+.row,
+.card {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  border: var(--fx-card-border);
+  border-radius: var(--fx-card-radius);
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: var(--fx-card-shadow);
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-standard) var(--ease-standard);
+}
+.row[data-msg-focused],
+.card[data-msg-focused] {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 3px color-mix(in oklab, var(--accent) 16%, transparent),
+    var(--fx-card-shadow);
+}
+
+.row {
+  display: flex;
+  min-height: 52px;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  overflow: hidden;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .row:not([data-msg-focused]):hover {
+    border-color: var(--border-strong);
+  }
+}
+.rowName {
+  width: 8.5rem;
+  flex: none;
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rowSnippet {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.rowSnippetText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rowTime {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.clip {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-muted);
+}
+
+.card {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+}
+.head {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-6) var(--space-3);
+  cursor: default;
+}
+.headMain {
+  min-width: 0;
+  flex: 1;
+}
+.headLine {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+}
+.sender {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--foreground);
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+.recipients {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  padding: 0;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+.recipients:hover {
+  color: var(--foreground);
+}
+.recipientsText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chevron {
+  display: inline-flex;
+  flex: none;
+  transition: transform var(--duration-spring) var(--ease-spring);
+}
+.chevron[data-open] {
+  transform: rotate(180deg);
+}
+.address {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.headSide {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+.time {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.body {
+  min-width: 0;
+  max-width: 100%;
+  /* clip, not auto: never a second scrollbar, and wide quoted HTML is already
+     zoomed to fit inside its iframe. */
+  overflow-x: clip;
+  overflow-wrap: anywhere;
+  padding: 0 var(--space-6) var(--space-5);
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Send failure and automation notes: a tinted panel with a sentence-case title. */
+.notice {
+  margin-bottom: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  padding: var(--space-3) var(--space-4);
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+.noticeDanger {
+  border-color: color-mix(in oklab, var(--danger) 30%, var(--border));
+  background: color-mix(in oklab, var(--danger) 6%, var(--surface));
+}
+.noticeAccent {
+  margin: var(--space-4) 0 0;
+  border-color: color-mix(in oklab, var(--accent) 25%, var(--border));
+  background: color-mix(in oklab, var(--accent) 5%, var(--surface));
+}
+.noticeTitle {
+  margin-bottom: var(--space-1);
+  font-weight: 500;
+}
+.noticeDanger .noticeTitle {
+  color: var(--danger);
+}
+.noticeHint {
+  margin-top: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.preWrap {
+  white-space: pre-wrap;
+}
+
+.code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+.codeValue {
+  color: var(--foreground);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--text-base);
+  font-weight: 500;
+  letter-spacing: 0.12em;
+}
+
+/* Attachments: file tiles that read as openable. */
+.files {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0 var(--space-6) var(--space-5);
+}
+.file {
+  display: flex;
+  min-width: 0;
+  max-width: min(16rem, 100%);
+  align-items: center;
+  gap: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  padding: 6px 12px 6px 6px;
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+@media (hover: hover) and (pointer: fine) {
+  .file:hover {
+    border-color: var(--border-strong);
+    background: var(--surface-muted);
+  }
+}
+.fileText {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+.fileName,
+.fileMeta {
+  overflow: hidden;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fileName {
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.fileMeta {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.fileEye {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+  color: var(--text-muted);
+  opacity: 0.45;
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+.file:hover .fileEye,
+.file:focus-visible .fileEye {
+  color: var(--foreground);
+  opacity: 1;
+}
+
+/* Header details: full addresses as copyable chips. */
+.details {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 6px var(--space-3);
+  margin: 0 var(--space-6) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-sm);
+  -webkit-user-select: text;
+  user-select: text;
+}
+.detailLabel {
+  justify-self: end;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.detailLabel::first-letter {
+  text-transform: uppercase;
+}
+.detailLabelTop {
+  align-self: start;
+  padding-top: 2px;
+}
+.detailValue {
+  min-width: 0;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+.addrRow {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.addr {
+  display: inline-flex;
+  max-width: 100%;
+  min-height: 24px;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  padding: 0 8px 0 10px;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+.addr:hover {
+  border-color: var(--border-strong);
+}
+.addrName {
+  flex: none;
+  font-weight: 500;
+}
+.addrEmail {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.addrGlyph {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-muted);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+.addr:hover .addrGlyph,
+.addr:focus-visible .addrGlyph,
+.addrGlyph[data-on] {
+  opacity: 1;
+}
+.addrGlyph[data-on] {
+  color: var(--accent);
+}
+.dash {
+  color: var(--text-muted);
+}
+
+/* Body: plain text, quoted tails, remote image bar. */
+.plain {
+  max-width: min(90ch, 100%);
+  overflow-wrap: anywhere;
+  margin: 0;
+  color: var(--foreground);
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.plainQuoted {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.quoteGap {
+  margin-top: var(--space-3);
+}
+.quoteBlock {
+  border-left: 2px solid var(--border-strong);
+  padding-left: var(--space-3);
+}
+.dots {
+  display: inline-flex;
+  height: 20px;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  padding: 0 8px;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+.dots:hover {
+  border-color: var(--border-strong);
+  color: var(--foreground);
+}
+.dotsAfter {
+  margin-top: var(--space-1);
+}
+.textLink {
+  display: block;
+  margin-bottom: var(--space-1);
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.textLink:hover {
+  color: var(--foreground);
+}
+.textLinkAfter {
+  margin-top: var(--space-1);
+  margin-bottom: 0;
+}
+.remote {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  padding: 4px 4px 4px 12px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+.remoteText {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.snippet {
+  max-width: min(90ch, 100%);
+  overflow-wrap: anywhere;
+  margin: 0 0 var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-base);
+  line-height: 1.6;
+}
+
+/* ---- AI thread summary --------------------------------------------------- */
+
+.summary {
+  min-width: 0;
+  overflow: hidden;
+  border: var(--fx-card-border);
+  border-radius: var(--fx-card-radius);
+  background: var(--surface);
+  box-shadow: var(--fx-card-shadow);
+  overflow-wrap: anywhere;
+}
+.summaryHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 6px 6px 6px var(--space-4);
+}
+.summaryToggle {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.summaryIcon {
+  display: inline-flex;
+  color: var(--accent);
+}
+.summaryBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-1) var(--space-4) var(--space-4);
+}
+.summaryNote {
+  padding: var(--space-1) var(--space-4) var(--space-4);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.points,
+.timeline {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.points {
+  gap: 6px;
+}
+.point {
+  display: flex;
+  gap: var(--space-2);
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+.bullet {
+  width: 4px;
+  height: 4px;
+  flex: none;
+  margin-top: 0.6em;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.sectionTitle {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+.callout {
+  margin: 0;
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  padding: var(--space-2) var(--space-3);
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+.timeline {
+  gap: 10px;
+}
+.event {
+  display: flex;
+  gap: 10px;
+  padding-left: 4px;
+}
+.rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 5px;
+}
+.railDot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.railLine {
+  width: 1px;
+  flex: 1;
+  margin-top: 4px;
+  background: var(--border);
+}
+.eventText {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+.actor {
+  color: var(--foreground);
+  font-weight: 500;
+}
+.box {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  padding: 10px 12px;
+}
+.boxTitle {
+  margin: 0;
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.boxMeta {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+}
+.boxMuted {
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.reply {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.actionRow {
+  margin-top: var(--space-2);
+  align-self: flex-start;
+}
+
+/* ---- attachment viewer side panel -------------------------------------- */
+
+/* The viewer is a dark stage (.co-viewer re-points --text-muted, not the
+   kit text ramp), so the title reads from --text-muted. */
+.viewerSectionTitle {
+  margin: 0 0 var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row,
+  .card,
+  .chevron,
+  .file,
+  .fileEye,
+  .addr,
+  .addrGlyph,
+  .dots,
+  .metaLink,
+  .recipients {
+    transition: none;
+  }
+}

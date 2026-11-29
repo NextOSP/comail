@@ -14,6 +14,12 @@ import { addressName, IS_MAC } from "../../lib/format";
 import { call } from "../../ipc/commands";
 import type { Address } from "../../ipc/types";
 import { Button } from "../ui/Button";
+import { useBetaUi } from "../../lib/betaUi";
+import { Button as KitButton } from "../kit/button/button";
+import { Input as KitInput } from "../kit/input/input";
+import { Tooltip as KitTooltip } from "../kit/tooltip/tooltip";
+import { Avatar } from "../inbox/Avatar";
+import cm from "./compose.module.css";
 
 export interface RichBodyHandle {
   focus(): void;
@@ -83,6 +89,7 @@ export const RichBody = forwardRef<
   ref,
 ) {
   const { t } = useTranslation();
+  const beta = useBetaUi();
   const elRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const lastEmittedRef = useRef(value);
@@ -709,9 +716,77 @@ export const RichBody = forwardRef<
     },
   ];
 
+  // BETA: the toolbar is kit ghost icon buttons with kit tooltips, the link
+  // field an kit input. Pressing keeps mousedown so the selection survives.
+  const betaTool = (
+    key: string,
+    title: string,
+    hintText: string | undefined,
+    label: React.ReactNode,
+    pressed: boolean,
+    onPress: () => void,
+    testId?: string,
+  ) => (
+    <KitTooltip key={key} content={hintText ? `${title} (${hintText})` : title}>
+      <KitButton
+        type="button"
+        variant="ghost"
+        size="sm"
+        tabIndex={-1}
+        aria-label={title}
+        aria-pressed={pressed}
+        data-testid={testId}
+        className={`fx-icon-btn ${cm.tool}`}
+        onMouseDown={(e) => {
+          e.preventDefault();
+          onPress();
+        }}
+      >
+        {label}
+      </KitButton>
+    </KitTooltip>
+  );
+
+  const linkIcon = (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1" />
+      <path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1" />
+    </svg>
+  );
+
   return (
-    <div className="flex min-h-0 flex-col">
+    <div className={beta ? "flex min-h-0 min-w-0 flex-col" : "flex min-h-0 flex-col"}>
       {/* toolbar */}
+      {beta ? (
+        <div className={cm.toolbar} data-testid="fmt-toolbar">
+          {buttons.map((b) => betaTool(b.cmd, b.title, b.hint, b.label, !!active[b.cmd], () => exec(b.cmd)))}
+          {betaTool("link", t("compose:fmt.link"), `${M}K`, linkIcon, linkOpen, openLink, "fmt-link")}
+          {linkOpen && (
+            <div className={cm.linkPop} data-testid="link-popover" onMouseDown={(e) => e.stopPropagation()}>
+              <div className={`${cm.linkField} ${cm.hideLabel}`}>
+                <KitInput
+                  label={t("compose:fmt.link")}
+                  autoFocus
+                  value={linkUrl}
+                  onChange={(e) => setLinkUrl(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") { e.preventDefault(); applyLink(); }
+                    else if (e.key === "Escape") { e.preventDefault(); setLinkOpen(false); }
+                  }}
+                  placeholder={t("compose:fmt.linkPlaceholder")}
+                />
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
+                onMouseDown={(e) => { e.preventDefault(); applyLink(); }}
+              >
+                {t("compose:fmt.linkApply")}
+              </Button>
+            </div>
+          )}
+        </div>
+      ) : (
       <div className="relative flex items-center gap-0.5 pt-2 pb-1" data-testid="fmt-toolbar">
         {buttons.map((b) => (
           <button
@@ -784,6 +859,7 @@ export const RichBody = forwardRef<
         )}
 
       </div>
+      )}
 
       <div
         ref={elRef}
@@ -794,7 +870,11 @@ export const RichBody = forwardRef<
         data-testid="rich-body"
         data-empty={empty}
         spellCheck
-        className={`co-richbody ${minHeightClass} w-full flex-1 py-2 text-[14px] leading-relaxed text-ink outline-none select-text`}
+        className={
+          beta
+            ? `co-richbody ${minHeightClass} ${cm.editor}`
+            : `co-richbody ${minHeightClass} w-full flex-1 py-2 text-[14px] leading-relaxed text-ink outline-none select-text`
+        }
         data-placeholder={placeholder}
         onMouseDown={() => {
           if (linkOpen) setLinkOpen(false);
@@ -914,7 +994,35 @@ export const RichBody = forwardRef<
 
       {/* "@" mention menu: floats at the caret (fixed, so the editor's scroll
           container can't clip it). mousedown commits before the editor blurs. */}
-      {mentionOpen && mention && (
+      {mentionOpen && mention && beta && (
+        <div
+          className={`co-pop-in ${cm.menu} ${cm.menuFixed}`}
+          style={{ left: mention.left, top: mention.top }}
+          data-testid="mention-menu"
+          role="listbox"
+        >
+          {hits.map((s, i) => (
+            <button
+              key={s.email}
+              type="button"
+              role="option"
+              aria-selected={i === mentionCursor}
+              data-active={i === mentionCursor || undefined}
+              className={cm.option}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                insertMention(s);
+              }}
+              onMouseMove={() => setMentionCursor(i)}
+            >
+              <Avatar address={s} size={22} />
+              <span className={cm.optionName}>{addressName(s)}</span>
+              <span className={cm.optionSub}>{s.email}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {mentionOpen && mention && !beta && (
         <div
           className="co-pop-in fixed z-30 min-w-64 rounded-card border border-hairline bg-bg1 p-1 shadow-elev-2"
           style={{ left: mention.left, top: mention.top }}

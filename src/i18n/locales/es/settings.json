@@ -578,6 +578,14 @@
     "replace": "Reemplazar",
     "cancel": "Cancelar"
   },
+  "betaUi": {
+    "label": "Diseño Focus",
+    "hint": "Una sola columna tranquila, filas que se abren en el lector y una barra de comandos ⌘K. Solo en este dispositivo.",
+    "fullWidthLabel": "Lista de correo a ancho completo",
+    "fullWidthHint": "Usa toda la ventana para la lista de correo en lugar de una columna centrada.",
+    "readerFullWidthLabel": "Correo abierto a ancho completo",
+    "readerFullWidthHint": "Deja que el correo abierto use toda la ventana. Desactivado, se mantiene a un ancho cómodo de lectura."
+  },
   "inboxUi": {
     "label": "Interfaz de la bandeja",
     "hint": "Elige cómo se ve la lista de correo.",
@@ -771,7 +779,8 @@
     "historyLabel": "Personalización de la búsqueda",
     "historyHint": "La búsqueda aprende de los resultados que abres para que el correo y las personas que buscas aparezcan antes. Solo se guarda en este dispositivo.",
     "historyClear": "Borrar historial",
-    "historyCleared": "Historial de búsqueda borrado"
+    "historyCleared": "Historial de búsqueda borrado",
+    "cpuWarning": "La indexación ejecuta el modelo en este Mac. El primer índice, una reconstrucción o un cambio de modelo pueden usar mucha CPU (y batería) hasta terminar; los modelos más grandes tardan más."
   },
   "voice": {
     "section": "Estilo de escritura",
@@ -791,12 +800,18 @@
     "hint": "Se usa en selecciones, enlaces y resaltados.",
     "colors": {
       "violet": "Violeta",
+      "indigo": "Índigo",
       "blue": "Azul",
       "teal": "Verde azulado",
       "green": "Verde",
       "amber": "Ámbar",
       "orange": "Naranja",
       "rose": "Rosa",
+      "sky": "Celeste",
+      "jade": "Jade",
+      "crimson": "Carmesí",
+      "fuchsia": "Fucsia",
+      "slate": "Pizarra",
       "graphite": "Grafito"
     },
     "custom": "Color personalizado"
@@ -811,6 +826,7 @@
     "hint": "Aclara el texto sobre fondos oscuros."
   },
   "font": {
+    "label": "Tipografía",
     "hint": "La tipografía de Comail. El cuerpo de los mensajes conserva sus propias fuentes.",
     "system": "Sistema",
     "custom": "Fuente de Google personalizada",
@@ -877,7 +893,11 @@
     "rulesGroup": "Tus reglas para apps de IA",
     "rulesIntro": "comail ya explica a las apps de IA cómo buscar, escribir borradores y actuar con seguridad. Añade lo que sea específico para ti.",
     "rulesPlaceholder": "p. ej.\nFirma los correos como Dean.\nResponde en español a remitentes hispanohablantes.\nNunca escribas a nadie de competidor.com.",
-    "rulesHint": "Se aplica a sesiones nuevas. Las apps también reciben prompts listos: ponerse al día, clasificar la bandeja, buscar un correo, resumir un hilo, redactar respuesta, código de verificación (en Claude Code: /mcp__comail__catch_up)."
+    "rulesHint": "Se aplica a sesiones nuevas. Las apps también reciben prompts listos: ponerse al día, clasificar la bandeja, buscar un correo, resumir un hilo, redactar respuesta, código de verificación (en Claude Code: /mcp__comail__catch_up).",
+    "allowCalendar": "Gestionar el calendario",
+    "allowCalendarHint": "Crear, editar y eliminar eventos de tus calendarios y responder invitaciones. Las invitaciones y cambios pueden enviarse a los asistentes.",
+    "allowSettings": "Cambiar los ajustes de comail",
+    "allowSettingsHint": "Editar ajustes, etiquetas, pestañas de la bandeja, fragmentos y reglas de automatización. Los clientes de IA nunca pueden cambiar estos permisos, las claves de API ni los secretos de apps."
   },
   "rules": {
     "section": "Reglas",
@@ -991,5 +1011,65 @@
       "ComailAutoSocial": "Notificaciones de redes sociales y plataformas de comunidad.",
       "ComailAutoPitch": "Contactos en frío de una persona que te pide tu tiempo."
     }
+  },
+  "transfer": {
+    "section": "Exportar e importar ajustes",
+    "description": "Guarda tus ajustes en un archivo como copia de seguridad o comparte tu configuración de IA con un amigo.",
+    "what": "Qué exportar",
+    "whatHint": {
+      "ai": "Proveedor de IA, modelos, motor de decisiones, categorías y reglas de automatización.",
+      "all": "Todos los ajustes excepto tus firmas, los colores y nombres por cuenta y tu estilo de escritura aprendido."
+    },
+    "kind": {
+      "ai": "Ajustes de IA",
+      "all": "Todos los ajustes"
+    },
+    "includeKeys": "Incluir claves de API",
+    "includeKeysHint": {
+      "ai": "Tus claves de API de IA y de decisiones van en el archivo, para que la otra persona pueda usarlas enseguida.",
+      "all": "Tus claves de API de IA y de decisiones, y los secretos de las apps de Google y Microsoft, van en el archivo."
+    },
+    "encrypt": "Cifrar con contraseña",
+    "encryptHint": "El archivo solo se puede abrir con esta contraseña. Compártela por separado del archivo.",
+    "plainKeysWarning": "Sin cifrado, cualquiera que obtenga el archivo puede leer y usar tus claves de API.",
+    "password": "Contraseña",
+    "confirmPassword": "Confirmar contraseña",
+    "passwordHint": "Al menos 6 caracteres. comail no puede recuperarla si se pierde.",
+    "mismatch": "Las contraseñas no coinciden",
+    "exportLabel": "Exportar",
+    "exportHint": "Elige dónde guardar el archivo .json.",
+    "export": "Exportar…",
+    "exported": "Ajustes exportados",
+    "importLabel": "Importar",
+    "importHint": "Abre un archivo de ajustes de comail. Verás su contenido antes de que cambie nada.",
+    "chooseFile": "Elegir archivo…",
+    "fileSummary": "{{kind}} · exportado {{date}} · comail {{version}}",
+    "filePassword": "Contraseña del archivo",
+    "unlock": "Desbloquear",
+    "contains_one": "Contiene {{count}} ajuste.",
+    "contains_other": "Contiene {{count}} ajustes.",
+    "containsKeys_one": "Incluye {{count}} clave de API.",
+    "containsKeys_other": "Incluye {{count}} claves de API.",
+    "importKeys": "Importar también las claves de API",
+    "replaceWarning": {
+      "ai": "Tus ajustes de IA actuales se reemplazarán por los de este archivo. Lo demás no cambia.",
+      "all": "Tus ajustes actuales se reemplazarán por los de este archivo. Las cuentas, firmas y colores por cuenta no cambian."
+    },
+    "cancel": "Cancelar",
+    "apply": "Importar",
+    "imported": "Se importaron {{settings}} ajustes y {{keys}} claves de API",
+    "errors": {
+      "not_settings_file": "Esto no es un archivo de ajustes de comail.",
+      "newer_version": "Este archivo lo creó una versión más nueva de comail. Actualiza comail y vuelve a importarlo.",
+      "damaged": "Este archivo de ajustes está dañado.",
+      "unknown_encryption": "Este archivo usa un cifrado que comail no conoce.",
+      "password_required": "Este archivo está cifrado. Introduce su contraseña.",
+      "wrong_password": "Contraseña incorrecta, o el archivo se modificó.",
+      "incompatible": "Los ajustes de este archivo no encajan con esta versión de comail."
+    }
+  },
+  "expandAllMessages": {
+    "label": "Expandir todos los mensajes",
+    "hint": "Abre una conversación con todos los mensajes expandidos, en lugar de solo los no leídos y el más reciente."
   }
 }

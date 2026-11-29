@@ -1,7 +1,15 @@
-import type { ReactNode, SelectHTMLAttributes } from "react";
+import { Children, isValidElement, type ChangeEvent, type ReactNode, type SelectHTMLAttributes } from "react";
+import { useBetaUi } from "../../lib/betaUi";
+import { Checkbox as KitCheckbox } from "../kit/checkbox/checkbox";
+import KitSegmented from "../kit/segmented-control/segmented-control";
+import { Select as KitSelect } from "../kit/select/select";
+import { Switch as KitSwitch } from "../kit/switch/switch";
 import { Icon, type IconName } from "./Icon";
 
 export function SectionLabel({ children, className = "" }: { children: ReactNode; className?: string }) {
+  const beta = useBetaUi();
+  // kit: sentence case, weight 500, no tracked-out caps.
+  if (beta) return <h3 className={`mb-2 text-xs font-medium text-ink-faint ${className}`}>{children}</h3>;
   return (
     <h3 className={`mb-2 text-xs font-semibold tracking-[0.12em] text-ink-faint uppercase ${className}`}>
       {children}
@@ -18,6 +26,19 @@ export function Segmented<T extends string | number>({
   options: { value: T; label: ReactNode }[];
   onChange: (v: T) => void;
 }) {
+  const beta = useBetaUi();
+  if (beta && options.every((o) => typeof o.label === "string" || typeof o.label === "number")) {
+    return (
+      <KitSegmented
+        value={String(value)}
+        options={options.map((o) => ({ value: String(o.value), label: String(o.label) }))}
+        onValueChange={(v) => {
+          const hit = options.find((o) => String(o.value) === v);
+          if (hit) onChange(hit.value);
+        }}
+      />
+    );
+  }
   return (
     <div className="flex rounded-control border border-hairline bg-bg0 p-0.5">
       {options.map((o) => (
@@ -49,6 +70,10 @@ export function Toggle({
   label?: string;
   disabled?: boolean;
 }) {
+  const beta = useBetaUi();
+  if (beta) {
+    return <KitSwitch checked={checked} onCheckedChange={onChange} aria-label={label} disabled={disabled} />;
+  }
   return (
     <button
       type="button"
@@ -84,6 +109,18 @@ export function Checkbox({
   hint?: ReactNode;
   disabled?: boolean;
 }) {
+  const beta = useBetaUi();
+  if (beta && typeof label === "string" && (hint == null || typeof hint === "string")) {
+    return (
+      <KitCheckbox
+        checked={checked}
+        onCheckedChange={(v) => onChange(v === true)}
+        label={label}
+        description={hint ?? undefined}
+        disabled={disabled}
+      />
+    );
+  }
   return (
     <label className={`flex cursor-pointer items-start gap-2.5 ${disabled ? "pointer-events-none opacity-50" : ""}`}>
       <input
@@ -119,7 +156,7 @@ export function FormField({ label, children }: { label: string; children: ReactN
 }
 
 export const inputCls =
-  "w-full rounded-control border border-hairline bg-bg0 px-3 py-2 text-base text-ink outline-none placeholder:text-ink-faint focus:border-accent/60";
+  "co-input w-full rounded-control border border-hairline bg-bg0 px-3 py-2 text-base text-ink outline-none placeholder:text-ink-faint focus:border-accent/60";
 
 // A native <select> and an <input> with identical CSS still render at slightly
 // different heights (the browser gives selects their own box metrics). Stripping
@@ -131,6 +168,8 @@ export const selectCls =
 /** Native <select> restyled to line up with inputCls fields, with a custom
  *  chevron. Width/extra classes go on `className` (applied to the select). */
 export function Select({ className = "", children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+  const beta = useBetaUi();
+  if (beta) return <BetaSelect {...props}>{children}</BetaSelect>;
   return (
     <span className="relative inline-flex">
       <select className={`${selectCls} ${className}`} {...props}>
@@ -166,5 +205,69 @@ export function EmptyState({
       {hint && <div className="max-w-[360px] text-xs text-ink-faint">{hint}</div>}
       {action && <div className="mt-2">{action}</div>}
     </div>
+  );
+}
+
+/** Flattens `<option>` (and `<optgroup>`) children into kit Select options. */
+function optionsFrom(children: ReactNode): { value: string; label: string; disabled?: boolean }[] {
+  const out: { value: string; label: string; disabled?: boolean }[] = [];
+  Children.forEach(children, (child) => {
+    if (!isValidElement<{ value?: unknown; children?: ReactNode; disabled?: boolean }>(child)) return;
+    if (child.type === "optgroup") {
+      out.push(...optionsFrom(child.props.children));
+      return;
+    }
+    if (child.type !== "option") return;
+    const text = Children.toArray(child.props.children).join("");
+    out.push({
+      value: String(child.props.value ?? text),
+      label: text,
+      disabled: child.props.disabled,
+    });
+  });
+  return out;
+}
+
+/** BETA: the native-select API on top of the kit's Select. Call sites keep their
+ *  `<option>` children and `onChange(e)` handler unchanged. kit Select can't
+ *  hold an empty value, so an empty option maps to a sentinel. */
+const EMPTY = "__fx_empty__";
+function BetaSelect({
+  value,
+  defaultValue,
+  onChange,
+  disabled,
+  name,
+  id,
+  children,
+  "aria-label": ariaLabel,
+}: SelectHTMLAttributes<HTMLSelectElement>) {
+  const opts = optionsFrom(children).map((o) => ({ ...o, value: o.value === "" ? EMPTY : o.value }));
+  const toArc = (v: unknown) => (v == null ? undefined : String(v) === "" ? EMPTY : String(v));
+  return (
+    // Radix closes an open list on Esc, but the key would still bubble to the
+    // app's global esc-stack and close the dialog/composer around it too.
+    // Key events from the open list (portaled, but still in this React tree)
+    // stop here.
+    <span
+      className="fx-select"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && e.target instanceof Element && e.target.closest('[role="listbox"]')) e.stopPropagation();
+      }}
+    >
+      <KitSelect
+        label={ariaLabel ?? ""}
+        id={id}
+        name={name}
+        disabled={disabled}
+        options={opts}
+        value={toArc(value)}
+        defaultValue={toArc(defaultValue)}
+        onValueChange={(v) => {
+          const real = v === EMPTY ? "" : v;
+          onChange?.({ target: { value: real }, currentTarget: { value: real } } as unknown as ChangeEvent<HTMLSelectElement>);
+        }}
+      />
+    </span>
   );
 }

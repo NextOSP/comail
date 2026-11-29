@@ -61,12 +61,16 @@ pub(super) async fn instructions(core: &Core, settings: &Settings) -> String {
         }
     };
     out.push_str(&format!(
-        "- Permissions: search and read: allowed; drafts: {}; organize (archive, label, trash...): {}; permanent delete: {}; send: {}. \
-         If a tool you need is off, tell the user they can enable it in comail Settings > AI clients (MCP); don't look for workarounds.\n\n",
+        "- Permissions: search and read: allowed; drafts: {}; organize (archive, label, trash...): {}; permanent delete: {}; send: {}; \
+         calendar (create, edit, delete events, RSVP): {}; comail setup (settings, labels, inbox tabs, snippets, automation rules): {}. \
+         If a tool you need is off, tell the user they can enable it in comail Settings > AI clients (MCP); don't look for workarounds. \
+         You can never change these permissions yourself.\n\n",
         allowed(settings.mcp_allow_drafts),
         allowed(settings.mcp_allow_actions),
         allowed(settings.mcp_allow_actions && settings.mcp_allow_permanent_delete),
         allowed(settings.mcp_allow_send),
+        allowed(settings.mcp_allow_calendar),
+        allowed(settings.mcp_allow_settings),
     ));
     out.push_str(RULES);
     let custom = settings.mcp_instructions.trim();

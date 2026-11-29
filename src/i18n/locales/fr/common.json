@@ -89,6 +89,7 @@
     "calendar": "Calendrier ({{today}} aujourd’hui, {{week}} semaine)",
     "mail": "Courrier"
   },
+  "beta": "Bêta",
   "loading": "Chargement…",
   "selectedCount": "{{count}} sélectionné(s)",
   "undoSuffix": "{{label}} · {{key}} pour annuler",
@@ -279,7 +280,9 @@
     "title": "Raccourcis clavier",
     "escToClose": "Esc pour fermer",
     "then": "puis",
-    "customize": "Personnaliser"
+    "customize": "Personnaliser",
+    "search": "Rechercher un raccourci",
+    "noResults": "Aucun raccourci ne correspond"
   },
   "move": {
     "title": "Déplacer vers un dossier",
@@ -302,7 +305,9 @@
   },
   "timePopover": {
     "placeholder": "Essayez « demain », « 2h », « lundi 9h »…",
-    "keepTyping": "Continuez à saisir…"
+    "keepTyping": "Continuez à saisir…",
+    "custom": "Choisir une date et une heure",
+    "time": "Heure"
   },
   "snoozeFmt": {
     "today": "Aujourd’hui, {{time}}",
@@ -357,5 +362,52 @@
   },
   "notification": {
     "newMessages": "{{count}} nouveaux messages"
+  },
+  "focus": {
+    "unread_one": "{{count}} non lu",
+    "unread_other": "{{count}} non lus",
+    "emptyHint": "Les nouveaux e-mails apparaîtront ici.",
+    "commandBar": "Commandes",
+    "searchOrCommand": "Rechercher ou lancer une commande",
+    "done": "Terminé",
+    "later": "Plus tard",
+    "reply": "Répondre",
+    "replyAll": "Répondre à tous",
+    "forward": "Transférer",
+    "compose": "Écrire",
+    "star": "Suivre",
+    "trash": "Corbeille",
+    "newEvent": "Nouvel événement",
+    "today": "Aujourd'hui",
+    "backToMail": "Courrier",
+    "calendar": "Calendrier",
+    "fallbackGroup": "Recherche et IA",
+    "searchMail": "Rechercher « {{q}} » dans le courrier",
+    "askAi": "Demander à l'IA : {{q}}",
+    "allAccounts": "Tous les comptes",
+    "settings": "Réglages",
+    "shortcuts": "Raccourcis clavier",
+    "classicUi": "Revenir à l'interface classique",
+    "sync": {
+      "idle": "À jour",
+      "syncing": "Synchronisation",
+      "offline": "Hors ligne"
+    },
+    "fullWidth": "Pleine largeur",
+    "comfortableWidth": "Largeur confortable"
+  },
+  "ragIndexing": {
+    "label": "Indexation {{pct}} %",
+    "loading": "Préparation de la recherche",
+    "loadingDetail": "Chargement du modèle de recherche sémantique",
+    "detail_one": "{{n}} message reste à indexer",
+    "detail_other": "{{n}} messages restent à indexer",
+    "cpu": "L'indexation s'exécute sur ce Mac et peut utiliser beaucoup de processeur jusqu'à la fin."
+  },
+  "betaInvite": {
+    "title": "Essayez la nouvelle interface",
+    "body": "Une mise en page plus calme, sur une seule colonne, avec une barre de commandes ⌘K. Vous pouvez revenir à l'ancienne à tout moment dans les Réglages.",
+    "try": "Essayer",
+    "later": "Plus tard"
   }
 }

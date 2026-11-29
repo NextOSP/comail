@@ -7,6 +7,9 @@ import { queryClient } from "../../queries/client";
 import { useUi } from "../../stores/ui";
 import { Button } from "../ui/Button";
 import { FormField as Field, inputCls, Segmented, Select } from "../ui/Field";
+import { useBetaUi } from "../../lib/betaUi";
+import { fx, FxInput, FxTextarea } from "../settings/betaKit";
+import s from "./onboarding.module.css";
 
 /**
  * Account connection, shared by the first-run flow (OnboardingFlow) and the
@@ -170,6 +173,7 @@ export function ImapForm({
   const [editServers, setEditServers] = useState(false);
   const [busy, setBusy] = useState<"test" | "add" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const beta = useBetaUi();
 
   const isCustom = preset === "custom";
   const showServers = isCustom || editServers;
@@ -255,40 +259,39 @@ export function ImapForm({
       </div>
 
       <div className="flex flex-col gap-3">
-        <Field label={t("onboarding:field.email")}>
-          <Input
-            value={email}
-            onChange={setEmail}
-            type="email"
-            placeholder={t("onboarding:placeholder.email")}
-            autoFocus
-          />
-        </Field>
-        <Field label={t("onboarding:field.password")}>
-          <Input
-            value={password}
-            onChange={setPassword}
-            type="password"
-            placeholder={t("onboarding:placeholder.password")}
-          />
-          {PRESETS[preset].hasNote && (
-            <span className="text-xs text-ink-faint">
-              {t(`onboarding:note.${preset}`)}
-            </span>
-          )}
-        </Field>
-        <Field label={t("onboarding:field.displayName")}>
-          <Input
-            value={displayName}
-            onChange={setDisplayName}
-            placeholder={t("onboarding:placeholder.displayName")}
-            maxLength={60}
-          />
-        </Field>
+        <TextField
+          label={t("onboarding:field.email")}
+          value={email}
+          onChange={setEmail}
+          type="email"
+          placeholder={t("onboarding:placeholder.email")}
+          autoFocus
+        />
+        <TextField
+          label={t("onboarding:field.password")}
+          value={password}
+          onChange={setPassword}
+          type="password"
+          placeholder={t("onboarding:placeholder.password")}
+          note={PRESETS[preset].hasNote ? t(`onboarding:note.${preset}`) : undefined}
+        />
+        <TextField
+          label={t("onboarding:field.displayName")}
+          value={displayName}
+          onChange={setDisplayName}
+          placeholder={t("onboarding:placeholder.displayName")}
+          maxLength={60}
+        />
       </div>
 
       {showServers ? (
-        <div className="flex flex-col gap-3 rounded-control border border-hairline bg-bg0/60 p-3">
+        <div
+          className={
+            beta
+              ? `flex flex-col gap-3 p-3 ${s.inset}`
+              : "flex flex-col gap-3 rounded-control border border-hairline bg-bg0/60 p-3"
+          }
+        >
           <ServerRow
             label={t("onboarding:field.imapHost")}
             host={imapHost}
@@ -305,6 +308,21 @@ export function ImapForm({
             port={smtpPort}
             onPort={setSmtpPort}
           />
+          {beta ? (
+            <div className="flex flex-col">
+              <span className={fx.fieldLabel} aria-hidden>
+                {t("onboarding:field.imapSecurity")}
+              </span>
+              <Select
+                aria-label={t("onboarding:field.imapSecurity")}
+                value={imapSecurity}
+                onChange={(e) => setImapSecurity(e.target.value as ImapSecurity)}
+              >
+                <option value="tls">{t("onboarding:security.tls")}</option>
+                <option value="starttls">{t("onboarding:security.starttls")}</option>
+              </Select>
+            </div>
+          ) : (
           <Field label={t("onboarding:field.imapSecurity")}>
             <Select
               aria-label={t("onboarding:field.imapSecurity")}
@@ -315,6 +333,21 @@ export function ImapForm({
               <option value="starttls">{t("onboarding:security.starttls")}</option>
             </Select>
           </Field>
+          )}
+          {beta ? (
+            <FxTextarea
+              showLabel
+              mono
+              rows={4}
+              label={t("onboarding:field.trustedCertificate")}
+              description={t("onboarding:trustedCertificateHint")}
+              value={trustedCertificate}
+              onChange={(e) => setTrustedCertificate(e.target.value)}
+              placeholder={t("onboarding:placeholder.trustedCertificate")}
+              maxLength={65536}
+              spellCheck={false}
+            />
+          ) : (
           <Field label={t("onboarding:field.trustedCertificate")}>
             <textarea
               aria-label={t("onboarding:field.trustedCertificate")}
@@ -328,9 +361,16 @@ export function ImapForm({
             />
             <span id={certificateHintId} className="text-xs text-ink-faint">{t("onboarding:trustedCertificateHint")}</span>
           </Field>
+          )}
         </div>
       ) : (
-        <div className="flex items-center gap-3 rounded-control border border-hairline bg-bg0/60 px-3 py-2">
+        <div
+          className={
+            beta
+              ? `flex items-center gap-3 px-3 py-2 ${s.inset}`
+              : "flex items-center gap-3 rounded-control border border-hairline bg-bg0/60 px-3 py-2"
+          }
+        >
           <div className="min-w-0 flex-1 text-xs text-ink-faint">
             <div className="truncate font-mono">
               {imapHost}:{imapPort}
@@ -341,7 +381,7 @@ export function ImapForm({
           </div>
           <button
             type="button"
-            className="co-onb-link shrink-0 text-sm"
+            className={beta ? `${fx.link} shrink-0` : "co-onb-link shrink-0 text-sm"}
             onClick={() => setEditServers(true)}
           >
             {t("onboarding:editServers")}
@@ -398,20 +438,53 @@ function ServerRow({
   onPort: (v: number) => void;
 }) {
   const { t } = useTranslation();
+  const beta = useBetaUi();
   return (
-    <div className="grid grid-cols-[1fr_80px] gap-2">
-      <Field label={label}>
-        <Input value={host} onChange={onHost} placeholder={hostPlaceholder} />
-      </Field>
-      <Field label={t("onboarding:field.port")}>
-        <Input
-          value={port ? String(port) : ""}
-          onChange={(v) => onPort(Number(v.replace(/\D/g, "")) || 0)}
-          inputMode="numeric"
-          maxLength={5}
-        />
-      </Field>
+    <div className={beta ? "grid grid-cols-[1fr_96px] items-start gap-2" : "grid grid-cols-[1fr_80px] gap-2"}>
+      <TextField label={label} value={host} onChange={onHost} placeholder={hostPlaceholder} />
+      <TextField
+        label={t("onboarding:field.port")}
+        value={port ? String(port) : ""}
+        onChange={(v) => onPort(Number(v.replace(/\D/g, "")) || 0)}
+        inputMode="numeric"
+        maxLength={5}
+      />
     </div>
+  );
+}
+
+type InputProps = {
+  value: string;
+  onChange: (v: string) => void;
+  type?: string;
+  placeholder?: string;
+  autoFocus?: boolean;
+  maxLength?: number;
+  inputMode?: "numeric";
+};
+
+/** A labelled text field: FormField + Input (and an optional note) in the
+ *  classic flow, one kit Input with its label and description in BETA. */
+function TextField({ label, note, ...props }: InputProps & { label: string; note?: string }) {
+  const beta = useBetaUi();
+  if (beta) {
+    const { onChange, ...rest } = props;
+    return (
+      <FxInput
+        showLabel
+        label={label}
+        description={note}
+        spellCheck={false}
+        onChange={(e) => onChange(e.target.value)}
+        {...rest}
+      />
+    );
+  }
+  return (
+    <Field label={label}>
+      <Input {...props} />
+      {note && <span className="text-xs text-ink-faint">{note}</span>}
+    </Field>
   );
 }
 

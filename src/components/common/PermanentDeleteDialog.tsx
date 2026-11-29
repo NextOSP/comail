@@ -1,14 +1,18 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { performPermanentDelete } from "../../queries/actions";
+import { useBetaUi } from "../../lib/betaUi";
 import { useUi } from "../../stores/ui";
+import { Button as KitButton } from "../kit/button/button";
 import { Modal } from "../ui/Modal";
+import s from "./overlays.module.css";
 
 export function PermanentDeleteDialog() {
   const { t } = useTranslation();
   const targets = useUi((s) => s.permanentDeleteTarget);
   const submitting = useRef(false);
   const [busy, setBusy] = useState(false);
+  const beta = useBetaUi();
   if (!targets) return null;
   const close = () => {
     if (!submitting.current) useUi.getState().set({ permanentDeleteTarget: null });
@@ -27,6 +31,21 @@ export function PermanentDeleteDialog() {
       setBusy(false);
     }
   };
+  if (beta) {
+    return (
+      <Modal onClose={close} closeOnEsc title={t("common:permanentDelete.title")}>
+        <p className={s.confirmText}>{t("common:permanentDelete.confirm", { count: targets.length })}</p>
+        <div className={s.actions}>
+          <KitButton autoFocus variant="secondary" disabled={busy} onClick={close}>
+            {t("common:action.cancel")}
+          </KitButton>
+          <KitButton variant="danger" loading={busy} onClick={() => void confirm()}>
+            {t("common:permanentDelete.title")}
+          </KitButton>
+        </div>
+      </Modal>
+    );
+  }
   return (
     <Modal onClose={close} closeOnEsc labelledBy="permanent-delete-title" className="p-5">
       <h2 id="permanent-delete-title" className="text-lg font-semibold text-ink">

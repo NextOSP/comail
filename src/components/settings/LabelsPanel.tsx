@@ -6,8 +6,9 @@ import type { AiAutomationRule, Label, RuleCondition, Settings, SplitRule } from
 import { queryClient } from "../../queries/client";
 import { useLabels, useSplits } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
-import { Button, ConfirmButton, EmptyState, FormField, inputCls, SettingsGroup, Toggle } from "./panelKit";
+import { Button, ConfirmButton, EmptyState, inputCls, SettingsGroup, Toggle } from "./panelKit";
 import { newRule, RuleForm } from "./RulesEditor";
+import { fx, FxFormField, useBetaUi } from "./betaKit";
 import { invalidateSplitViews } from "./SplitsPanel";
 
 import { LABEL_COLORS as SWATCHES } from "../../lib/labelColors";
@@ -222,6 +223,7 @@ function LabelForm({
   const [name, setName] = useState(label?.name ?? "");
   const [color, setColor] = useState(label?.color ?? SWATCHES[0]);
   const [busy, setBusy] = useState(false);
+  const beta = useBetaUi();
 
   const save = async () => {
     if (busy || !name.trim()) return;
@@ -258,18 +260,19 @@ function LabelForm({
         }
       }}
     >
-      <FormField label={t("settings:labels.nameLabel")}>
-        <input
-          className={inputCls}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder={t("settings:labels.namePlaceholder")}
-          autoFocus
-          spellCheck={false}
-        />
-      </FormField>
+      <FxFormField
+        label={t("settings:labels.nameLabel")}
+        className={inputCls}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder={t("settings:labels.namePlaceholder")}
+        autoFocus
+        spellCheck={false}
+      />
       <div className="flex flex-col gap-1.5">
-        <span className="text-xs font-medium text-ink-faint">{t("settings:labels.colorLabel")}</span>
+        <span className={beta ? fx.settingLabel : "text-xs font-medium text-ink-faint"}>
+          {t("settings:labels.colorLabel")}
+        </span>
         <div className="flex flex-wrap gap-2">
           {SWATCHES.map((c) => (
             <button

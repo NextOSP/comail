@@ -1,0 +1,145 @@
+/* pdf.js text layer (selectable, copyable text over the canvas), trimmed from
+   pdfjs-dist/web/pdf_viewer.css. --total-scale-factor is the page's CSS zoom,
+   set on the page box, so zooming re-lays the text without re-extracting it. */
+.textLayer {
+  color-scheme: only light;
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  text-align: initial;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.textLayer > :not(.markedContent),
+.textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.textLayer .markedContent {
+  display: contents;
+}
+.textLayer span[role="img"] {
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+.textLayer ::selection {
+  background: rgb(0 0 255 / 0.25);
+  background: color-mix(in srgb, AccentColor, transparent 50%);
+  color: transparent;
+}
+.textLayer br::selection {
+  background: transparent;
+}
+.textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.textLayer.selecting .endOfContent {
+  top: 0;
+}
+
+/* Links and comments over the page. */
+.pdf-annots {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.pdf-link {
+  position: absolute;
+  pointer-events: auto;
+  cursor: pointer;
+  border-radius: 2px;
+}
+.pdf-link:hover {
+  background: rgb(80 120 255 / 0.12);
+  box-shadow: inset 0 -1px 0 rgb(80 120 255 / 0.6);
+}
+.pdf-note {
+  position: absolute;
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 1px solid rgb(0 0 0 / 0.12);
+  border-radius: 6px;
+  background: #ffd84d;
+  color: #5c4a00;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+  cursor: pointer;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+}
+.pdf-note[data-open] {
+  outline: 2px solid rgb(80 120 255 / 0.7);
+}
+.pdf-mark {
+  position: absolute;
+  pointer-events: auto;
+  cursor: pointer;
+  border-radius: 2px;
+}
+.pdf-mark:hover,
+.pdf-mark[data-open] {
+  box-shadow: inset 0 0 0 1.5px rgb(255 190 0 / 0.9);
+}
+.pdf-popup {
+  position: absolute;
+  z-index: 3;
+  width: 260px;
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid rgb(0 0 0 / 0.1);
+  border-radius: 10px;
+  background: #fffdf2;
+  padding: 10px 12px;
+  color: #1f1f1f;
+  font-size: 13px;
+  line-height: 1.45;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.25);
+  pointer-events: auto;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.pdf-popup-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  color: #6b6b6b;
+  font-size: 11.5px;
+}
+.pdf-popup-head strong {
+  color: #1f1f1f;
+  font-weight: 600;
+}

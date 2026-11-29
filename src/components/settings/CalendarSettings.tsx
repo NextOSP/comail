@@ -14,6 +14,7 @@ import {
 import { useUi } from "../../stores/ui";
 import { SWATCHES } from "./LabelsPanel";
 import { Button, Checkbox, inputCls, SettingsGroup } from "./panelKit";
+import { fx, FxButton, FxInput, useBetaUi } from "./betaKit";
 
 /** Per-account calendar sync (Settings → Accounts): connect Google Calendar
  *  (OAuth re-consent), Microsoft 365 (Graph consent; Outlook has no CalDAV)
@@ -148,21 +149,26 @@ function AccountCalendarCard({
 
       {!connected && formOpen && (
         <div className="mt-2 flex flex-col gap-1.5">
-          <input
+          <FxInput
             className={inputCls}
+            fxSize="sm"
             placeholder={t("settings:calendar.urlPlaceholder")}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
           />
           <div className="flex gap-1.5">
-            <input
+            <FxInput
               className={inputCls}
+              fxSize="sm"
+              fxClassName="flex-1"
               placeholder={t("settings:calendar.username")}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
             />
-            <input
+            <FxInput
               className={inputCls}
+              fxSize="sm"
+              fxClassName="flex-1"
               type="password"
               placeholder={t("settings:calendar.appPassword")}
               value={password}
@@ -202,6 +208,7 @@ function CalendarRow({ calendar: c, onChanged }: { calendar: Calendar; onChanged
   const setColor = useSetCalendarColor();
   const setDefault = useSetDefaultCalendar();
   const [picking, setPicking] = useState(false);
+  const beta = useBetaUi();
 
   const onError = (err: unknown) => pushToast({ kind: "error", message: errorMessage(err) });
   const hex = normalizeHex(c.color);
@@ -231,20 +238,25 @@ function CalendarRow({ calendar: c, onChanged }: { calendar: Calendar; onChanged
           />
         </div>
         {c.isDefault ? (
-          <span className="rounded bg-bg2 px-1.5 text-2xs font-semibold tracking-wide text-ink-faint uppercase">
+          <span
+            className={
+              beta ? fx.tag : "rounded bg-bg2 px-1.5 text-2xs font-semibold tracking-wide text-ink-faint uppercase"
+            }
+          >
             {t("settings:calendar.default")}
           </span>
         ) : (
           !c.readOnly && (
-            <button
+            <FxButton
               type="button"
+              fx={fx.link}
               className="rounded px-1.5 text-2xs font-semibold tracking-wide text-ink-faint uppercase hover:bg-bg2 hover:text-ink"
               onClick={() =>
                 setDefault.mutate({ calendarId: c.id }, { onSuccess: onChanged, onError })
               }
             >
               {t("settings:calendar.makeDefault")}
-            </button>
+            </FxButton>
           )
         )}
       </div>

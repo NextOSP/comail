@@ -8,6 +8,9 @@ import { useUi } from "../../stores/ui";
 import { IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { SPRING } from "./flowParts";
+import { useBetaUi } from "../../lib/betaUi";
+import { fx } from "../settings/betaKit";
+import s from "./onboarding.module.css";
 import { IntroMark } from "./IntroMark";
 import { PreviewInbox, type PreviewBeat, type PreviewBeatKind, type PreviewMode } from "./PreviewInbox";
 import { ConnectStep } from "./steps/Connect";
@@ -44,6 +47,7 @@ export function OnboardingFlow({ onDone }: { onDone: () => void }) {
   const [leaving, setLeaving] = useState(false);
   const beatN = useRef(0);
   const { ref: stageRef, vars: stageVars } = useStageFit();
+  const beta = useBetaUi();
   const step = STEPS[index];
   const hasAccount = (accounts?.length ?? 0) > 0;
   const first = accounts?.[0];
@@ -116,7 +120,7 @@ export function OnboardingFlow({ onDone }: { onDone: () => void }) {
   return (
     <MotionConfig reducedMotion="user">
       <motion.div
-        className="co-onb"
+        className={beta ? `co-onb ${s.scope} ${fx.scope}` : "co-onb"}
         data-tauri-drag-region
         initial={{ opacity: 0 }}
         animate={{ opacity: leaving ? 0 : 1 }}
@@ -126,7 +130,15 @@ export function OnboardingFlow({ onDone }: { onDone: () => void }) {
         <section className="co-onb-panel" data-tauri-drag-region>
           <header className="flex items-center gap-2.5" data-tauri-drag-region>
             <IntroMark className="size-5" />
-            <span className="text-sm font-semibold tracking-[0.14em] text-ink-faint uppercase">Comail</span>
+            <span
+              className={
+                beta
+                  ? "text-sm font-medium text-ink-muted"
+                  : "text-sm font-semibold tracking-[0.14em] text-ink-faint uppercase"
+              }
+            >
+              Comail
+            </span>
             <IconButton
               icon="settings"
               size="md"

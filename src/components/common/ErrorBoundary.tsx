@@ -1,6 +1,8 @@
 import { Component, useState, type ErrorInfo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useBetaUi } from "../../lib/betaUi";
 import { Button } from "../ui/Button";
+import s from "./overlays.module.css";
 
 /**
  * Catches render errors so a crash shows a themed recovery card instead of
@@ -50,6 +52,7 @@ function CrashCard({
 }) {
   const { t } = useTranslation("errors");
   const [copied, setCopied] = useState(false);
+  const beta = useBetaUi();
   const details = `${error.name}: ${error.message}${error.stack ? `\n\n${error.stack}` : ""}`;
 
   return (
@@ -60,7 +63,7 @@ function CrashCard({
     >
       <div
         role="alert"
-        className="co-pop-in flex w-[min(28rem,100%)] flex-col gap-3 rounded-card border border-hairline bg-bg1 p-5 shadow-elev-2"
+        className={beta ? s.crash : "co-pop-in flex w-[min(28rem,100%)] flex-col gap-3 rounded-card border border-hairline bg-bg1 p-5 shadow-elev-2"}
       >
         <div className="flex items-start gap-3">
           <span
@@ -81,12 +84,12 @@ function CrashCard({
             </svg>
           </span>
           <div className="min-w-0">
-            <h2 className="text-[15px] font-semibold leading-snug">{t("crash.title")}</h2>
-            <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">{t("crash.body")}</p>
+            <h2 className={beta ? s.crashTitle : "text-[15px] font-semibold leading-snug"}>{t("crash.title")}</h2>
+            <p className={beta ? s.crashBody : "mt-1 text-[13px] leading-relaxed text-ink-muted"}>{t("crash.body")}</p>
           </div>
         </div>
-        <details className="group rounded-md border border-hairline bg-bg0 text-[12px]">
-          <summary className="cursor-pointer select-none px-2.5 py-1.5 text-ink-muted hover:text-ink">
+        <details className={beta ? s.crashDetails : "group rounded-md border border-hairline bg-bg0 text-[12px]"}>
+          <summary className={beta ? undefined : "cursor-pointer select-none px-2.5 py-1.5 text-ink-muted hover:text-ink"}>
             {t("crash.details")}
           </summary>
           <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words px-2.5 pb-2 font-mono text-[11.5px] text-ink-muted select-text">

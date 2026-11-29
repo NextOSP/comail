@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { useReducedMotion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
 import { call } from "../../ipc/commands";
@@ -25,7 +26,13 @@ import {
 import { fileKind } from "../../lib/fileKind";
 import { AttachmentThumb } from "./viewer/AttachmentThumb";
 import { Icon } from "../ui/Icon";
+import { Avatar } from "../inbox/Avatar";
+import { useBetaUi } from "../../lib/betaUi";
 import { Button, IconButton } from "../ui/Button";
+import { Badge, type BadgeTone } from "../kit/badge/badge";
+import { CopyGlyph } from "../kit/copy-button/copy-button";
+import { Skeleton } from "../kit/skeleton/skeleton";
+import s from "./thread.module.css";
 
 /** Clean, vertically-centered three-dot glyph for the "show trimmed content"
  *  toggle (the raw "⋯" character renders as a cramped, off-center box). */
@@ -100,10 +107,42 @@ export function MessageCard({
   // Return-Path or DKIM d=) does NOT align with the From: domain - mailing
   // lists, ESPs, send-on-behalf, and mail whose From: is spoofed.
   const viaDomain = message.via ? (message.via.split("@")[1] ?? message.via) : null;
+  // BETA: every message carries its sender's avatar (hooks stay above the
+  // collapsed/expanded early return).
+  const beta = useBetaUi();
+  const betaPhotos = useSettings().data?.showSenderPhotos ?? true;
+  const draftTone: BadgeTone = sendFailed ? "danger" : isSendPending ? "info" : "neutral";
+  if (!expanded && beta) {
+    // BETA: the collapsed message is its own kit card (thread.module.css).
+    return (
+      <div
+        ref={ref}
+        data-msg-focused={focused || undefined}
+        data-msg-collapsed
+        className={s.row}
+        onClick={message.isDraft && !isSendPending ? onEditDraft ?? onToggle : onToggle}
+      >
+        <Avatar address={message.from} size={26} photo={betaPhotos} className="shrink-0" />
+        <span className={s.rowName}>{addressName(message.from)}</span>
+        <span className={s.rowSnippet}>
+          {message.isDraft && (
+            <Badge size="sm" tone={draftTone}>
+              {draftBadge}
+            </Badge>
+          )}
+          <span className={s.rowSnippetText}>{message.snippet}</span>
+        </span>
+        {hasFile && <PaperclipIcon className={s.clip} />}
+        <span className={s.rowTime}>{relativeTime(message.date)}</span>
+      </div>
+    );
+  }
   if (!expanded) {
     return (
       <div
         ref={ref}
+        data-msg-focused={focused || undefined}
+        data-msg-collapsed
         className={`co-row flex cursor-pointer items-baseline gap-4 rounded-control px-3 py-2.5 transition-colors hover:bg-bg1 ${
           focused ? "bg-bg1 ring-1 ring-inset ring-accent/60" : ""
         }`}
@@ -122,9 +161,170 @@ export function MessageCard({
     );
   }
 
+  const openPreview = (i: number) =>
+    useUi.getState().set({
+      attachmentPreview: {
+        items: files,
+        index: i,
+        from: message.from,
+        date: message.date,
+        subject: message.subject,
+      },
+    });
+
+  if (beta) {
+    // BETA: the open message renders its own kit card instead of the classic
+    // hairline article, so beta.css no longer has to override it.
+    return (
+      <article ref={ref} data-msg-focused={focused || undefined} className={`co-fade-in ${s.card}`}>
+        <header className={s.head} onClick={onToggle}>
+          <Avatar address={message.from} size={36} photo={betaPhotos} className="shrink-0" />
+          <div className={s.headMain}>
+            <div className={s.headLine}>
+              <span className={s.sender}>{addressName(message.from)}</span>
+              <button
+                type="button"
+                className={s.recipients}
+                title={t("thread:details.toggle")}
+                aria-expanded={detailsOpen}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDetailsOpen((v) => !v);
+                }}
+              >
+                <span className={s.recipientsText}>
+                  {t("thread:msgTo")} {recipients}
+                  {message.cc.length > 0 && <> · {t("thread:msgCc")} {message.cc.map(addressName).join(", ")}</>}
+                </span>
+                <span className={s.chevron} data-open={detailsOpen || undefined}>
+                  <Icon name="chevronDown" size={11} />
+                </span>
+              </button>
+              {message.isDraft && (
+                <Badge
+                  size="sm"
+                  tone={draftTone}
+                  title={sendFailed ? (message.sendError ?? undefined) : undefined}
+                >
+                  {draftBadge}
+                </Badge>
+              )}
+            </div>
+            <div className={s.address} title={message.from.email}>
+              {message.from.email}
+              {viaDomain && <> · {t("thread:details.via")} {viaDomain}</>}
+            </div>
+          </div>
+          <div className={s.headSide}>
+            {message.isDraft && !isSendPending && (
+              <Button
+                size="sm"
+                variant="secondary"
+                icon="edit"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onEditDraft?.();
+                }}
+              >
+                {t("thread:editDraft")}
+              </Button>
+            )}
+            {message.isDraft && !isSendPending && onDeleteDraft && (
+              <IconButton
+                icon="trash"
+                label={t("thread:deleteDraft")}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onDeleteDraft();
+                }}
+              />
+            )}
+            {hasFile && <PaperclipIcon className={s.clip} />}
+            <time className={s.time}>{longTime(message.date)}</time>
+          </div>
+        </header>
+
+        {detailsOpen && <MessageDetails message={message} viaDomain={viaDomain} />}
+
+        <div className={s.body}>
+          {sendFailed && (
+            <aside className={`${s.notice} ${s.noticeDanger}`}>
+              <div className={s.noticeTitle}>{t("thread:sendFailedTitle")}</div>
+              <div>{t("thread:sendFailedHint")}</div>
+              {message.sendError && <div className={s.noticeHint}>{message.sendError}</div>}
+            </aside>
+          )}
+          <InviteCard messageId={message.id} />
+          {message.verificationCode && (
+            <div className={s.code}>
+              <span>{t("thread:verificationCode.found")}</span>
+              <span className={s.codeValue}>{message.verificationCode}</span>
+              <Button
+                size="sm"
+                variant="secondary"
+                icon="copy"
+                onClick={() =>
+                  void copyToClipboard(message.verificationCode!, t("thread:verificationCode.copied"))
+                }
+              >
+                {t("thread:verificationCode.copy")}
+              </Button>
+            </div>
+          )}
+          <MessageBody message={message} />
+          {message.automationNote && (
+            <aside className={`${s.notice} ${s.noticeAccent}`}>
+              <div className={s.noticeTitle}>{t("thread:automationNote")}</div>
+              <div className={s.preWrap}>{message.automationNote}</div>
+            </aside>
+          )}
+        </div>
+
+        {files.length > 0 && (
+          <footer className={s.files}>
+            {files.map((a, i) => {
+              const kind = fileKind(a.filename, a.mimeType);
+              const size = formatSize(a.size);
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  className={s.file}
+                  title={`${t("thread:attachment.view")}${a.mimeType ? ` · ${a.mimeType}` : ""} · ${t("thread:attachment.openExternalHint")}`}
+                  aria-label={`${t("thread:attachment.view")}: ${a.filename ?? t("thread:attachment.fallbackName")}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (e.altKey) void openAttachment(a);
+                    else openPreview(i);
+                  }}
+                  onAuxClick={(e) => {
+                    if (e.button === 1) {
+                      e.stopPropagation();
+                      void openAttachment(a);
+                    }
+                  }}
+                >
+                  <AttachmentThumb attachment={a} size={36} />
+                  <span className={s.fileText}>
+                    <span className={s.fileName}>{a.filename ?? t("thread:attachment.fallbackName")}</span>
+                    <span className={s.fileMeta}>{[kind.label, size].filter(Boolean).join(" · ")}</span>
+                  </span>
+                  <span className={s.fileEye}>
+                    <Icon name="eye" size={15} />
+                  </span>
+                </button>
+              );
+            })}
+          </footer>
+        )}
+      </article>
+    );
+  }
+
   return (
     <article
       ref={ref}
+      data-msg-focused={focused || undefined}
       // Square, uniform hairline - no left accent bar. The selected message
       // (reply target) reads clearly via a solid accent border plus a soft
       // accent ring, so it's obvious which message a reply will go to.
@@ -337,6 +537,31 @@ function AddressChip({ address }: { address: Address }) {
   // Skip the faint email when the "name" is already just the email localpart.
   const showEmail = name.toLowerCase() !== address.email.toLowerCase();
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  const beta = useBetaUi();
+  const reduce = useReducedMotion() ?? false;
+  const copy = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    void copyToClipboard(address.email, t("thread:details.copied", { value: address.email }));
+    window.clearTimeout(timer.current);
+    setCopied(true);
+    timer.current = window.setTimeout(() => setCopied(false), 1200);
+  };
+  if (beta) {
+    return (
+      <button
+        type="button"
+        className={s.addr}
+        title={`${addressLine(address)} · ${t("thread:details.copyAddress")}`}
+        onClick={copy}
+      >
+        <span className={s.addrName}>{name}</span>
+        {showEmail && <span className={s.addrEmail}>{address.email}</span>}
+        <span className={s.addrGlyph} data-on={copied || undefined}>
+          <CopyGlyph state={copied ? "copied" : "idle"} size={12} reduced={reduce} />
+        </span>
+      </button>
+    );
+  }
   return (
     <button
       type="button"
@@ -369,7 +594,32 @@ function AddressChip({ address }: { address: Address }) {
  *  one address to grab in a single click. */
 function AddressRow({ addresses }: { addresses: Address[] }) {
   const { t } = useTranslation();
-  if (addresses.length === 0) return <span className="text-ink-faint">-</span>;
+  const beta = useBetaUi();
+  if (addresses.length === 0) return <span className={beta ? s.dash : "text-ink-faint"}>-</span>;
+  if (beta) {
+    return (
+      <div className={s.addrRow}>
+        {addresses.map((a, i) => (
+          <AddressChip key={`${a.email}-${i}`} address={a} />
+        ))}
+        {addresses.length > 1 && (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="copy"
+            title={t("thread:details.copyAllHint")}
+            onClick={(e) => {
+              e.stopPropagation();
+              const joined = addresses.map((a) => a.email).join(", ");
+              void copyToClipboard(joined, t("thread:details.copiedAll", { count: addresses.length }));
+            }}
+          >
+            {t("thread:details.copyAll")}
+          </Button>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {addresses.map((a, i) => (
@@ -404,6 +654,7 @@ function addressLine(a: { name: string | null; email: string }): string {
  *  recipient summary line. */
 function MessageDetails({ message, viaDomain }: { message: MessageDetail; viaDomain: string | null }) {
   const { t } = useTranslation();
+  const beta = useBetaUi();
   // Address rows render as copyable chips; text rows stay plain.
   const addressRows: Array<[string, Address[]]> = [
     [t("thread:details.from"), [message.from]],
@@ -420,6 +671,24 @@ function MessageDetails({ message, viaDomain }: { message: MessageDetail; viaDom
   }
   textRows.push([t("thread:details.date"), longTime(message.date)]);
   textRows.push([t("thread:details.subject"), message.subject || t("thread:noSubject")]);
+  if (beta) {
+    return (
+      <div className={`co-fade-in ${s.details}`}>
+        {addressRows.map(([label, addresses]) => (
+          <div key={label} className="contents">
+            <span className={s.detailLabel}>{label}</span>
+            <AddressRow addresses={addresses} />
+          </div>
+        ))}
+        {textRows.map(([label, value]) => (
+          <div key={label} className="contents">
+            <span className={`${s.detailLabel} ${s.detailLabelTop}`}>{label}</span>
+            <span className={s.detailValue}>{value}</span>
+          </div>
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="co-fade-in mx-5 mb-3 grid grid-cols-[max-content_1fr] items-center gap-x-3 gap-y-1.5 rounded-control border border-hairline bg-bg2/50 px-3.5 py-3 text-sm select-text">
       {addressRows.map(([label, addresses]) => (
@@ -445,9 +714,10 @@ function MessageDetails({ message, viaDomain }: { message: MessageDetail; viaDom
 /** Small paperclip marking a message that carries a real (non-inline) file. */
 function PaperclipIcon({ className = "" }: { className?: string }) {
   const { t } = useTranslation();
+  const beta = useBetaUi();
   return (
     <span
-      className={`shrink-0 text-ink-faint ${className}`}
+      className={beta ? s.clip : `shrink-0 text-ink-faint ${className}`}
       title={t("common:threadRow.hasAttachments")}
       aria-label={t("common:threadRow.attachment")}
     >
@@ -458,6 +728,7 @@ function PaperclipIcon({ className = "" }: { className?: string }) {
 
 function MessageBody({ message }: { message: MessageDetail }) {
   const { t } = useTranslation();
+  const beta = useBetaUi();
   const [showQuoted, setShowQuoted] = useState(false);
   const [visible, quoted] = useMemo(
     () => splitQuotedTail(message.textBody ?? message.snippet),
@@ -470,6 +741,35 @@ function MessageBody({ message }: { message: MessageDetail }) {
     return <HtmlBody html={message.htmlBody} messageId={message.id} />;
   }
   // (plaintext path below)
+  if (beta) {
+    return (
+      <div>
+        {visible && <pre className={s.plain}>{visible}</pre>}
+        {quoted && (
+          <div className={visible ? s.quoteGap : undefined}>
+            {!showQuoted ? (
+              <button
+                type="button"
+                className={s.dots}
+                title={t("compose:showQuoted")}
+                aria-label={t("compose:showQuoted")}
+                onClick={() => setShowQuoted(true)}
+              >
+                <DotsIcon />
+              </button>
+            ) : (
+              <div className={`co-fade-in ${s.quoteBlock}`}>
+                <button type="button" className={s.textLink} onClick={() => setShowQuoted(false)}>
+                  {t("compose:hideQuoted")}
+                </button>
+                <pre className={`${s.plain} ${s.plainQuoted}`}>{stripQuoteMarkers(quoted)}</pre>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
   return (
     <div>
       {visible && (
@@ -511,6 +811,16 @@ function MessageBody({ message }: { message: MessageDetail }) {
  *  reader something real immediately, shimmer lines hold the card's height
  *  so it doesn't jump open when the body lands. */
 function BodySkeleton({ snippet }: { snippet?: string | null }) {
+  const { t } = useTranslation();
+  const beta = useBetaUi();
+  if (beta) {
+    return (
+      <div aria-busy="true">
+        {snippet && <p className={s.snippet}>{snippet}</p>}
+        <Skeleton lines={5} label={t("thread:loadingMessage")} />
+      </div>
+    );
+  }
   return (
     <div aria-busy="true">
       {snippet && (
@@ -535,6 +845,7 @@ function syncEmailTextColors(root: HTMLElement, style: CSSStyleDeclaration) {
  *  message shows just its new content, matching the plaintext path. */
 function HtmlBody({ html: fullHtml, messageId }: { html: string; messageId: number }) {
   const { t } = useTranslation();
+  const beta = useBetaUi();
   const [showQuoted, setShowQuoted] = useState(false);
   const [visibleHtml, quotedHtml] = useMemo(() => splitQuotedHtml(fullHtml), [fullHtml]);
   const html = showQuoted || !quotedHtml ? fullHtml : visibleHtml;
@@ -852,7 +1163,15 @@ function HtmlBody({ html: fullHtml, messageId }: { html: string; messageId: numb
 
   return (
     <div className="relative">
-      {hasRemoteImages && !loadRemoteImages && (
+      {hasRemoteImages && !loadRemoteImages && beta && (
+        <div className={s.remote}>
+          <span className={s.remoteText}>{t("thread:remoteImages.hidden")}</span>
+          <Button size="sm" variant="secondary" onClick={() => setLoadImagesOverride(true)}>
+            {t("thread:remoteImages.load")}
+          </Button>
+        </div>
+      )}
+      {hasRemoteImages && !loadRemoteImages && !beta && (
         <div className="mb-2 flex items-center gap-3 rounded-control border border-hairline bg-bg2 px-3 py-1.5 text-sm text-ink-muted">
           <span className="min-w-0 flex-1 truncate">{t("thread:remoteImages.hidden")}</span>
           <button
@@ -886,6 +1205,24 @@ function HtmlBody({ html: fullHtml, messageId }: { html: string; messageId: numb
         title={t("thread:messageBodyTitle")}
       />
       {quotedHtml &&
+        beta &&
+        (!showQuoted ? (
+          <button
+            type="button"
+            className={`${s.dots} ${s.dotsAfter}`}
+            title={t("compose:showQuoted")}
+            aria-label={t("compose:showQuoted")}
+            onClick={() => setShowQuoted(true)}
+          >
+            <DotsIcon />
+          </button>
+        ) : (
+          <button type="button" className={`${s.textLink} ${s.textLinkAfter}`} onClick={() => setShowQuoted(false)}>
+            {t("compose:hideQuoted")}
+          </button>
+        ))}
+      {quotedHtml &&
+        !beta &&
         (!showQuoted ? (
           <button
             className="mt-1 inline-flex h-5 items-center rounded-control border border-hairline bg-bg2 px-2 text-ink-faint transition-colors hover:border-accent/40 hover:text-ink"

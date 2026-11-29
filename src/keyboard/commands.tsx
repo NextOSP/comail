@@ -4,6 +4,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import i18n from "../i18n";
 import { toggleSidebar } from "../lib/sidebar";
+import { FOCUS_VIEW_MENU_EVENT, isBetaUi, toggleBetaFullWidth, toggleBetaUi } from "../lib/betaUi";
 import { call } from "../ipc/commands";
 import { errorMessage } from "../ipc/errors";
 import { subscribeEvent } from "../ipc/events";
@@ -664,6 +665,16 @@ export const ALL_COMMANDS: Command[] = [
     run: (ctx) => ctx.cycleSplit(-1),
   },
   {
+    id: "toggle-expand-all",
+    titleKey: "commands:title.toggleExpandAll",
+    aliases: ["expand all", "collapse all", "expand messages", "show all messages", "open all"],
+    keys: [";"],
+    section: "Navigation",
+    when: (ctx) => noOverlay(ctx) && ctx.inConversation,
+    // The open conversation owns which messages are expanded; it listens.
+    run: () => window.dispatchEvent(new CustomEvent("comail:toggle-expand-all")),
+  },
+  {
     id: "next-message",
     titleKey: "commands:title.nextMessage",
     aliases: ["expand next"],
@@ -1250,13 +1261,33 @@ export const ALL_COMMANDS: Command[] = [
     run: () => useUi.getState().set({ panel: "settings", settingsTab: "shortcuts" }),
   },
   {
+    id: "toggle-beta-ui",
+    titleKey: "commands:title.toggleBetaUi",
+    aliases: ["beta", "new ui", "new design", "redesign", "split view", "reading pane"],
+    keys: [],
+    section: "Meta",
+    when: (ctx) => !ctx.composerOpen && !ctx.panelOpen,
+    run: toggleBetaUi,
+  },
+  {
+    id: "toggle-beta-full-width",
+    titleKey: "commands:title.toggleBetaFullWidth",
+    aliases: ["full width", "full screen", "wide", "widen", "expand list", "narrow", "comfortable width"],
+    keys: [],
+    section: "Meta",
+    when: (ctx) => isBetaUi() && !ctx.composerOpen && !ctx.panelOpen,
+    run: toggleBetaFullWidth,
+  },
+  {
     id: "toggle-sidebar",
     titleKey: "commands:title.toggleSidebar",
     aliases: ["menu", "mailboxes", "folders", "drawer", "hamburger"],
     keys: ["mod+\\"],
     section: "Meta",
     when: (ctx) => !ctx.composerOpen && !ctx.panelOpen,
-    run: toggleSidebar,
+    // BETA has no sidebar: the same key opens the top-left view menu
+    // (Inbox, Starred, Sent, ... Calendar), its stand-in.
+    run: () => (isBetaUi() ? window.dispatchEvent(new Event(FOCUS_VIEW_MENU_EVENT)) : toggleSidebar()),
   },
   {
     id: "manage-snippets",

@@ -578,6 +578,14 @@
     "replace": "Thay thế",
     "cancel": "Hủy"
   },
+  "betaUi": {
+    "label": "Bố cục Focus",
+    "hint": "Một cột gọn gàng, dòng thư mở rộng thành trình đọc và thanh lệnh ⌘K. Chỉ trên thiết bị này.",
+    "fullWidthLabel": "Danh sách thư toàn chiều rộng",
+    "fullWidthHint": "Dùng toàn bộ cửa sổ cho danh sách thư thay vì một cột ở giữa.",
+    "readerFullWidthLabel": "Thư đang mở toàn chiều rộng",
+    "readerFullWidthHint": "Cho thư đang mở dùng toàn bộ cửa sổ. Tắt thì thư giữ độ rộng dễ đọc."
+  },
   "inboxUi": {
     "label": "Giao diện hộp thư",
     "hint": "Chọn cách hiển thị danh sách thư.",
@@ -771,7 +779,8 @@
     "historyLabel": "Cá nhân hóa tìm kiếm",
     "historyHint": "Tìm kiếm học từ những kết quả bạn mở, để thư và người bạn hay tìm được xếp cao hơn. Chỉ lưu trên thiết bị này.",
     "historyClear": "Xóa lịch sử",
-    "historyCleared": "Đã xóa lịch sử tìm kiếm"
+    "historyCleared": "Đã xóa lịch sử tìm kiếm",
+    "cpuWarning": "Việc lập chỉ mục chạy mô hình trên máy Mac này. Lần lập chỉ mục đầu, khi xây dựng lại hoặc đổi mô hình có thể dùng nhiều CPU (và pin) cho đến khi xong; mô hình lớn hơn mất nhiều thời gian hơn."
   },
   "voice": {
     "section": "Giọng văn",
@@ -791,12 +800,18 @@
     "hint": "Dùng cho vùng chọn, liên kết và điểm nhấn.",
     "colors": {
       "violet": "Tím",
+      "indigo": "Chàm",
       "blue": "Xanh dương",
       "teal": "Xanh mòng két",
       "green": "Xanh lá",
       "amber": "Hổ phách",
       "orange": "Cam",
       "rose": "Hồng",
+      "sky": "Xanh trời",
+      "jade": "Ngọc bích",
+      "crimson": "Đỏ thẫm",
+      "fuchsia": "Hồng tím",
+      "slate": "Xám xanh",
       "graphite": "Than chì"
     },
     "custom": "Màu tùy chỉnh"
@@ -811,6 +826,7 @@
     "hint": "Làm sáng chữ trên nền tối."
   },
   "font": {
+    "label": "Phông chữ",
     "hint": "Phông chữ dùng trong Comail. Nội dung thư giữ phông chữ riêng.",
     "system": "Hệ thống",
     "custom": "Phông Google tùy chỉnh",
@@ -877,7 +893,11 @@
     "rulesGroup": "Quy tắc của bạn cho ứng dụng AI",
     "rulesIntro": "comail đã hướng dẫn ứng dụng AI cách tìm kiếm, viết thư nháp và giữ an toàn. Thêm những gì riêng cho bạn.",
     "rulesPlaceholder": "ví dụ:\nKý tên thư là Dean.\nTrả lời bằng tiếng Việt với người gửi Việt Nam.\nKhông bao giờ gửi thư cho ai ở competitor.com.",
-    "rulesHint": "Áp dụng cho phiên mới. Ứng dụng cũng có sẵn các prompt: tóm tắt hộp thư, phân loại hộp thư, tìm thư, tóm tắt chuỗi thư, soạn trả lời, mã xác minh (trong Claude Code: /mcp__comail__catch_up)."
+    "rulesHint": "Áp dụng cho phiên mới. Ứng dụng cũng có sẵn các prompt: tóm tắt hộp thư, phân loại hộp thư, tìm thư, tóm tắt chuỗi thư, soạn trả lời, mã xác minh (trong Claude Code: /mcp__comail__catch_up).",
+    "allowCalendar": "Quản lý lịch",
+    "allowCalendarHint": "Tạo, sửa, xóa sự kiện trên lịch của bạn và trả lời lời mời. Lời mời và thay đổi có thể được gửi tới người tham dự.",
+    "allowSettings": "Thay đổi cài đặt comail",
+    "allowSettingsHint": "Sửa cài đặt, nhãn, tab hộp thư, đoạn mẫu và quy tắc tự động. Ứng dụng AI không bao giờ được đổi các quyền này, khóa API hay secret ứng dụng."
   },
   "rules": {
     "section": "Quy tắc",
@@ -991,5 +1011,65 @@
       "ComailAutoSocial": "Thông báo từ mạng xã hội và nền tảng cộng đồng.",
       "ComailAutoPitch": "Thư tiếp cận lạnh từ một người muốn xin thời gian của bạn."
     }
+  },
+  "transfer": {
+    "section": "Xuất và nhập cài đặt",
+    "description": "Lưu cài đặt ra một tệp để sao lưu, hoặc chia sẻ cấu hình AI của bạn với bạn bè.",
+    "what": "Xuất gì",
+    "whatHint": {
+      "ai": "Nhà cung cấp AI, mô hình, bộ máy quyết định, danh mục và quy tắc tự động.",
+      "all": "Mọi cài đặt, trừ chữ ký, màu và tên riêng của từng tài khoản, và giọng văn đã học của bạn."
+    },
+    "kind": {
+      "ai": "Cài đặt AI",
+      "all": "Tất cả cài đặt"
+    },
+    "includeKeys": "Kèm khóa API",
+    "includeKeysHint": {
+      "ai": "Khóa API AI và khóa quyết định của bạn được đưa vào tệp, để người kia dùng được ngay.",
+      "all": "Khóa API AI và khóa quyết định, cùng secret ứng dụng Google và Microsoft, được đưa vào tệp."
+    },
+    "encrypt": "Mã hóa bằng mật khẩu",
+    "encryptHint": "Chỉ mở được tệp bằng mật khẩu này. Hãy gửi mật khẩu riêng, không gửi kèm tệp.",
+    "plainKeysWarning": "Nếu không mã hóa, bất kỳ ai có tệp đều đọc và dùng được khóa API của bạn.",
+    "password": "Mật khẩu",
+    "confirmPassword": "Nhập lại mật khẩu",
+    "passwordHint": "Ít nhất 6 ký tự. comail không thể khôi phục nếu bạn quên.",
+    "mismatch": "Mật khẩu không khớp",
+    "exportLabel": "Xuất",
+    "exportHint": "Chọn nơi lưu tệp .json.",
+    "export": "Xuất…",
+    "exported": "Đã xuất cài đặt",
+    "importLabel": "Nhập",
+    "importHint": "Mở một tệp cài đặt comail. Bạn sẽ thấy nội dung trước khi có gì thay đổi.",
+    "chooseFile": "Chọn tệp…",
+    "fileSummary": "{{kind}} · xuất lúc {{date}} · comail {{version}}",
+    "filePassword": "Mật khẩu của tệp",
+    "unlock": "Mở khóa",
+    "contains_one": "Có {{count}} cài đặt.",
+    "contains_other": "Có {{count}} cài đặt.",
+    "containsKeys_one": "Kèm {{count}} khóa API.",
+    "containsKeys_other": "Kèm {{count}} khóa API.",
+    "importKeys": "Nhập luôn các khóa API",
+    "replaceWarning": {
+      "ai": "Cài đặt AI hiện tại sẽ được thay bằng cài đặt trong tệp này. Phần còn lại giữ nguyên.",
+      "all": "Cài đặt hiện tại sẽ được thay bằng cài đặt trong tệp này. Tài khoản, chữ ký và màu từng tài khoản giữ nguyên."
+    },
+    "cancel": "Hủy",
+    "apply": "Nhập",
+    "imported": "Đã nhập {{settings}} cài đặt và {{keys}} khóa API",
+    "errors": {
+      "not_settings_file": "Đây không phải tệp cài đặt comail.",
+      "newer_version": "Tệp này được tạo bởi comail mới hơn. Hãy cập nhật comail rồi nhập lại.",
+      "damaged": "Tệp cài đặt này bị hỏng.",
+      "unknown_encryption": "Tệp này dùng kiểu mã hóa comail không hỗ trợ.",
+      "password_required": "Tệp này đã được mã hóa. Hãy nhập mật khẩu.",
+      "wrong_password": "Sai mật khẩu, hoặc tệp đã bị sửa.",
+      "incompatible": "Cài đặt trong tệp này không hợp với phiên bản comail này."
+    }
+  },
+  "expandAllMessages": {
+    "label": "Mở rộng tất cả thư",
+    "hint": "Mở cuộc hội thoại với mọi thư được mở rộng, thay vì chỉ thư chưa đọc và thư mới nhất."
   }
 }

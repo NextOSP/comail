@@ -12,11 +12,12 @@ import { Icon } from "../ui/Icon";
 import { Modal } from "../ui/Modal";
 import { SWATCHES } from "./LabelsPanel";
 import { updateSettings } from "../../queries/settings";
+import { useBetaUi } from "../../lib/betaUi";
+import { fx, FxButton, FxFormField } from "./betaKit";
 import {
   Button,
   ConfirmButton,
   EmptyState,
-  FormField,
   inputCls,
   Segmented,
   SettingRow,
@@ -256,6 +257,7 @@ function AccountDialog({
   const [color, setColor] = useState(initial.color);
   const [theme, setTheme] = useState<AccountTheme>(initial.theme);
   const [saving, setSaving] = useState(false);
+  const beta = useBetaUi();
   const senderDirty = senderName.trim() !== initial.senderName;
   const dirty =
     senderDirty || name.trim() !== initial.name || color !== initial.color || theme !== initial.theme;
@@ -305,7 +307,17 @@ function AccountDialog({
   const previewName = name.trim() || accountLabel(a);
 
   return (
-    <Modal onClose={onClose} width={480} top="14vh" closeOnEsc labelledBy="account-dialog-title">
+    <Modal
+      onClose={onClose}
+      width={480}
+      top="14vh"
+      closeOnEsc
+      labelledBy="account-dialog-title"
+      className={beta ? fx.scope : undefined}
+      title={beta ? t("settings:accounts.editTitle") : undefined}
+      description={beta ? `${a.email} · ${t(`settings:accounts.provider.${a.provider}`)}` : undefined}
+    >
+      {!beta && (
       <header className="flex items-center gap-3 border-b border-hairline px-5 py-4">
         <span
           className="flex size-9 shrink-0 items-center justify-center rounded-full text-base font-semibold text-white"
@@ -331,53 +343,55 @@ function AccountDialog({
           <Icon name="close" size={14} />
         </button>
       </header>
+      )}
 
-      <div className="flex flex-col gap-5 px-5 py-5">
-        <FormField label={t("settings:accounts.senderNameLabel")}>
-          <input
-            className={inputCls}
-            value={senderName}
-            placeholder={a.email}
-            maxLength={SENDER_NAME_MAX_LENGTH}
-            spellCheck={false}
-            autoFocus
-            onChange={(e) => setSenderName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && dirty) void save();
-            }}
-          />
-          <span className="text-xs text-ink-faint">{t("settings:accounts.senderNameHint")}</span>
-        </FormField>
+      <div className={beta ? "flex flex-col gap-5" : "flex flex-col gap-5 px-5 py-5"}>
+        <FxFormField
+          label={t("settings:accounts.senderNameLabel")}
+          hint={t("settings:accounts.senderNameHint")}
+          className={inputCls}
+          value={senderName}
+          placeholder={a.email}
+          maxLength={SENDER_NAME_MAX_LENGTH}
+          spellCheck={false}
+          autoFocus
+          onChange={(e) => setSenderName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && dirty) void save();
+          }}
+        />
 
-        <FormField label={t("settings:accounts.nameLabel")}>
-          <input
-            className={inputCls}
-            value={name}
-            placeholder={accountLabel(a)}
-            maxLength={24}
-            spellCheck={false}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && dirty) void save();
-            }}
-          />
-          <span className="text-xs text-ink-faint">{t("settings:accounts.nameHint")}</span>
-        </FormField>
+        <FxFormField
+          label={t("settings:accounts.nameLabel")}
+          hint={t("settings:accounts.nameHint")}
+          className={inputCls}
+          value={name}
+          placeholder={accountLabel(a)}
+          maxLength={24}
+          spellCheck={false}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && dirty) void save();
+          }}
+        />
 
         <div className="flex flex-col gap-2">
-          <span className="text-xs font-medium text-ink-faint">{t("settings:accounts.colorLabel")}</span>
+          <span className={beta ? fx.settingLabel : "text-xs font-medium text-ink-faint"}>
+            {t("settings:accounts.colorLabel")}
+          </span>
           <div className="flex flex-wrap items-center gap-2">
-            <button
+            <FxButton
               type="button"
               onClick={() => setColor("")}
               aria-pressed={!color}
+              fx={fx.chip}
               className={`flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors ${
                 !color ? "border-accent text-ink" : "border-hairline text-ink-muted hover:bg-bg2"
               }`}
             >
               <span className="size-2.5 rounded-full" style={{ background: accountColor(a) }} />
               {t("settings:accounts.colorAuto")}
-            </button>
+            </FxButton>
             {SWATCHES.map((c) => (
               <button
                 key={c}
@@ -397,7 +411,9 @@ function AccountDialog({
         </div>
 
         <div className="flex flex-col gap-2">
-          <span className="text-xs font-medium text-ink-faint">{t("settings:accounts.themeLabel")}</span>
+          <span className={beta ? fx.settingLabel : "text-xs font-medium text-ink-faint"}>
+            {t("settings:accounts.themeLabel")}
+          </span>
           <div>
             <Segmented<AccountTheme>
               value={theme}
@@ -424,7 +440,13 @@ function AccountDialog({
         </div>
       </div>
 
-      <footer className="flex items-center justify-end gap-2 border-t border-hairline px-5 py-3">
+      <footer
+        className={
+          beta
+            ? "mt-6 flex items-center justify-end gap-2"
+            : "flex items-center justify-end gap-2 border-t border-hairline px-5 py-3"
+        }
+      >
         <Button variant="ghost" onClick={onClose}>
           {t("settings:accounts.cancel")}
         </Button>

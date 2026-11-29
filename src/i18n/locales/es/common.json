@@ -89,6 +89,7 @@
     "calendar": "Calendario ({{today}} hoy, {{week}} semana)",
     "mail": "Correo"
   },
+  "beta": "Beta",
   "loading": "Cargando…",
   "selectedCount": "{{count}} seleccionados",
   "undoSuffix": "{{label}} · {{key}} para deshacer",
@@ -279,7 +280,9 @@
     "title": "Atajos de teclado",
     "escToClose": "Esc para cerrar",
     "then": "luego",
-    "customize": "Personalizar"
+    "customize": "Personalizar",
+    "search": "Buscar atajos",
+    "noResults": "Ningún atajo coincide"
   },
   "move": {
     "title": "Mover a carpeta",
@@ -302,7 +305,9 @@
   },
   "timePopover": {
     "placeholder": "Prueba \"mañana\", \"2h\", \"lunes 9am\"…",
-    "keepTyping": "Sigue escribiendo…"
+    "keepTyping": "Sigue escribiendo…",
+    "custom": "Elegir fecha y hora",
+    "time": "Hora"
   },
   "snoozeFmt": {
     "today": "Hoy, {{time}}",
@@ -357,5 +362,52 @@
   },
   "notification": {
     "newMessages": "{{count}} mensajes nuevos"
+  },
+  "focus": {
+    "unread_one": "{{count}} sin leer",
+    "unread_other": "{{count}} sin leer",
+    "emptyHint": "El correo nuevo aparecerá aquí.",
+    "commandBar": "Comandos",
+    "searchOrCommand": "Busca o ejecuta un comando",
+    "done": "Hecho",
+    "later": "Más tarde",
+    "reply": "Responder",
+    "replyAll": "Responder a todos",
+    "forward": "Reenviar",
+    "compose": "Redactar",
+    "star": "Destacar",
+    "trash": "Papelera",
+    "newEvent": "Nuevo evento",
+    "today": "Hoy",
+    "backToMail": "Correo",
+    "calendar": "Calendario",
+    "fallbackGroup": "Búsqueda e IA",
+    "searchMail": "Buscar «{{q}}» en el correo",
+    "askAi": "Preguntar a la IA: {{q}}",
+    "allAccounts": "Todas las cuentas",
+    "settings": "Ajustes",
+    "shortcuts": "Atajos de teclado",
+    "classicUi": "Volver a la interfaz clásica",
+    "sync": {
+      "idle": "Al día",
+      "syncing": "Sincronizando",
+      "offline": "Sin conexión"
+    },
+    "fullWidth": "Ancho completo",
+    "comfortableWidth": "Ancho cómodo"
+  },
+  "ragIndexing": {
+    "label": "Indexando {{pct}} %",
+    "loading": "Preparando búsqueda",
+    "loadingDetail": "Cargando el modelo de búsqueda semántica",
+    "detail_one": "Falta indexar {{n}} mensaje",
+    "detail_other": "Faltan indexar {{n}} mensajes",
+    "cpu": "La indexación se ejecuta en este Mac y puede usar mucha CPU hasta que termine."
+  },
+  "betaInvite": {
+    "title": "Prueba el nuevo diseño",
+    "body": "Un diseño más tranquilo, con una sola columna y una barra de comandos ⌘K. Puedes volver al anterior cuando quieras en Ajustes.",
+    "try": "Probar",
+    "later": "Ahora no"
   }
 }

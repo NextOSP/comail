@@ -8,9 +8,11 @@ import { findCachedSummary } from "../../queries/actions";
 import { useAccounts, useLabels, useSplits } from "../../queries/hooks";
 import { domainSplitPrefill } from "../../lib/splitPrefill";
 import { nextTabPosition } from "../../lib/splitOrder";
+import { useBetaUi } from "../../lib/betaUi";
 import { useUi } from "../../stores/ui";
 import { describeCondition } from "../settings/ConditionBuilder";
 import { Modal } from "../ui/Modal";
+import s from "./overlays.module.css";
 
 /** Quick "split by sender / domain" popover (palette: Split by sender). */
 export function SplitPopover() {
@@ -24,6 +26,7 @@ export function SplitPopover() {
   const [cursor, setCursor] = useState(0);
   const [busy, setBusy] = useState(false);
   const titleId = useId();
+  const beta = useBetaUi();
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const selfEmails = useMemo(
@@ -203,7 +206,7 @@ export function SplitPopover() {
   return (
     <Modal onClose={close} width={420} top="22vh" labelledBy={titleId}>
       <div
-        className="p-2"
+        className={beta ? s.picker : "p-2"}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
             e.preventDefault();
@@ -221,10 +224,16 @@ export function SplitPopover() {
           }
         }}
       >
-        <p id={titleId} className="co-hairline-b px-3 py-2 text-sm font-semibold tracking-wide text-ink-faint uppercase">
+        <p
+          id={titleId}
+          className={
+            beta ? s.pickerTitle : "co-hairline-b px-3 py-2 text-sm font-semibold tracking-wide text-ink-faint uppercase"
+          }
+        >
           {t("inbox:splitPopover.title")}
         </p>
-        <p className="px-3 pt-2 text-xs text-ink-faint">
+        {beta && <div className={s.divider} />}
+        <p className={beta ? s.pickerNote : "px-3 pt-2 text-xs text-ink-faint"}>
           {matchedTrace
             ? t("settings:splits.why.rule", {
                 name: matchedTrace.name,
@@ -237,7 +246,7 @@ export function SplitPopover() {
               ? t("settings:splits.why.ai", { name: aiTrace.name })
               : t("settings:splits.why.noRule")}
         </p>
-        <div className="pt-1" role="listbox" aria-labelledby={titleId}>
+        <div className={beta ? s.stack : "pt-1"} role="listbox" aria-labelledby={titleId}>
           {options.map((o, i) => (
             <button
               key={o.key}
@@ -248,14 +257,19 @@ export function SplitPopover() {
               aria-selected={i === cursor}
               tabIndex={i === cursor ? 0 : -1}
               disabled={busy}
-              className={`flex w-full items-baseline gap-2 rounded-control px-3 py-2 text-start ${
-                i === cursor ? "bg-[var(--selected-bg)]" : "hover:bg-bg2"
-              }`}
+              data-active={(beta && i === cursor) || undefined}
+              className={
+                beta
+                  ? s.item
+                  : `flex w-full items-baseline gap-2 rounded-control px-3 py-2 text-start ${
+                      i === cursor ? "bg-[var(--selected-bg)]" : "hover:bg-bg2"
+                    }`
+              }
               onMouseMove={() => setCursor(i)}
               onClick={() => void run(o)}
             >
-              <span className="text-base text-ink">{o.title}</span>
-              <span className="ms-auto truncate ps-3 text-xs text-ink-faint">
+              <span className={beta ? s.itemLabel : "text-base text-ink"}>{o.title}</span>
+              <span className={beta ? s.itemMeta : "ms-auto truncate ps-3 text-xs text-ink-faint"}>
                 {o.sub}
               </span>
             </button>

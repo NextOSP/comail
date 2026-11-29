@@ -22,6 +22,7 @@
   "forwardAttaching": "Still attaching the forwarded files…",
   "forwardAttachFailed": "Couldn't attach {{name}}: {{detail}}",
   "close": "Close",
+  "fromAccount": "From",
   "ccBcc": "Cc / Bcc",
   "subject": "Subject",
   "aiBadge": "AI",

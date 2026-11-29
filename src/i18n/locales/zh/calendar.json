@@ -76,7 +76,14 @@
     "saveInvite": "保存并发送邀请",
     "quickAiPending": "正在询问 AI…",
     "quickAiHint": "按 Enter · 让 AI 解析（支持任何语言）",
-    "quickAiMiss": "AI 未能从中解析出日程。试试补充日期或时间。"
+    "quickAiMiss": "AI 未能从中解析出日程。试试补充日期或时间。",
+    "quickLabel": "描述日程",
+    "summaryPlaceholder": "添加标题",
+    "locationPlaceholder": "添加地点或地址",
+    "attendeesTagPlaceholder": "输入邮箱后按回车",
+    "attendeesHint": "每位参与者都会收到邮件邀请",
+    "attendeesInvalid_one": "{{list}} 不是邮箱地址，不会收到邀请",
+    "attendeesInvalid_other": "{{list}} 不是邮箱地址，不会收到邀请"
   },
   "created": {
     "plain": "日程已添加到你的日历",
@@ -116,7 +123,9 @@
     "none": "该时间范围内没有空闲时段",
     "insert_one": "插入 {{count}} 个时段",
     "insert_other": "插入 {{count}} 个时段",
-    "leadIn": "以下时间是否方便？"
+    "leadIn": "以下时间是否方便？",
+    "minutes_one": "{{count}} 分钟",
+    "minutes_other": "{{count}} 分钟"
   },
   "screenHint": "Esc 或 1 返回 · 点击空档创建日程",
   "reminderBody": "{{time}} 开始",

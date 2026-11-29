@@ -22,13 +22,13 @@ import {
   Checkbox,
   ConfirmButton,
   EmptyState,
-  FormField,
   IconButton,
   inputCls,
   Select,
   Toggle,
 } from "./panelKit";
 import { asGroup, useConditionPreview } from "./SplitsPanel";
+import { FxFormField, FxInput, FxTextarea } from "./betaKit";
 
 /** Saves the rule list; SettingsPanel owns the settings mutation. */
 type Commit = (rules: AiAutomationRule[]) => void;
@@ -329,16 +329,15 @@ export function RuleForm({
         </div>
       </div>
       <div className="flex flex-col gap-4">
-        <FormField label={t("settings:rules.nameLabel")}>
-          <input
-            className={inputCls}
-            value={rule.name}
-            onChange={(e) => patch({ name: e.target.value })}
-            placeholder={t("settings:rules.namePlaceholder")}
-            autoFocus
-            spellCheck={false}
-          />
-        </FormField>
+        <FxFormField
+          label={t("settings:rules.nameLabel")}
+          className={inputCls}
+          value={rule.name}
+          onChange={(e) => patch({ name: e.target.value })}
+          placeholder={t("settings:rules.namePlaceholder")}
+          autoFocus
+          spellCheck={false}
+        />
 
         {/* Optional: let the chat model draft the rule from plain language. */}
         {status?.configured && (
@@ -355,7 +354,8 @@ export function RuleForm({
               />
             </summary>
             <div className="flex flex-col gap-2 border-t border-hairline px-3 py-3">
-              <textarea
+              <FxTextarea
+                label={t("settings:rules.describeLabel")}
                 className={`${inputCls} min-h-24 resize-y leading-relaxed`}
                 value={rule.sourcePrompt}
                 onChange={(e) => {
@@ -510,7 +510,8 @@ export function RuleForm({
                 </Select>
               )}
               {TEXT_ACTIONS.has(action.kind) && (
-                <input
+                <FxInput
+                  fxClassName="w-[220px]"
                   aria-label={t("settings:rules.actionValue")}
                   className={`${inputCls} !w-[220px]`}
                   value={action.value}

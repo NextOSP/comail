@@ -76,7 +76,14 @@
     "saveInvite": "Guardar y enviar invitaciones",
     "quickAiPending": "Preguntando a la IA…",
     "quickAiHint": "Entrar · deja que la IA lo analice (en cualquier idioma)",
-    "quickAiMiss": "La IA no pudo extraer un evento de eso. Intenta añadir un día u hora."
+    "quickAiMiss": "La IA no pudo extraer un evento de eso. Intenta añadir un día u hora.",
+    "quickLabel": "Describe el evento",
+    "summaryPlaceholder": "Añade un título",
+    "locationPlaceholder": "Añade un lugar o dirección",
+    "attendeesTagPlaceholder": "Añade un correo y pulsa Intro",
+    "attendeesHint": "Cada asistente recibe una invitación por correo",
+    "attendeesInvalid_one": "{{list}} no es una dirección de correo, así que no recibirá invitación",
+    "attendeesInvalid_other": "{{list}} no son direcciones de correo, así que no recibirán invitación"
   },
   "created": {
     "plain": "Evento añadido a tu calendario",
@@ -116,7 +123,9 @@
     "none": "No se encontraron huecos libres en este periodo",
     "insert_one": "Insertar {{count}} hora",
     "insert_other": "Insertar {{count}} horas",
-    "leadIn": "¿Te vendría bien alguno de estos horarios?"
+    "leadIn": "¿Te vendría bien alguno de estos horarios?",
+    "minutes_one": "{{count}} min",
+    "minutes_other": "{{count}} min"
   },
   "screenHint": "Esc o 1 para volver · haz clic en un hueco para crear",
   "reminderBody": "Empieza a las {{time}}",

@@ -1119,6 +1119,48 @@ pub async fn set_settings(state: State<'_, AppState>, settings: Settings) -> Cmd
     state.core.set_settings(settings).await.map_err(err)
 }
 
+#[tauri::command]
+pub async fn export_settings(
+    state: State<'_, AppState>,
+    kind: String,
+    include_secrets: bool,
+    password: Option<String>,
+    path: String,
+) -> CmdResult<()> {
+    state
+        .core
+        .export_settings(kind, include_secrets, password, path)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn inspect_settings_file(
+    state: State<'_, AppState>,
+    path: String,
+    password: Option<String>,
+) -> CmdResult<comail_core::settings_transfer::FileInfo> {
+    state
+        .core
+        .inspect_settings_file(path, password)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn import_settings(
+    state: State<'_, AppState>,
+    path: String,
+    password: Option<String>,
+    include_secrets: bool,
+) -> CmdResult<comail_core::settings_transfer::ImportSummary> {
+    state
+        .core
+        .import_settings(path, password, include_secrets)
+        .await
+        .map_err(err)
+}
+
 // ---------- MCP (AI clients) ----------
 
 #[tauri::command]

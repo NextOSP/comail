@@ -20,6 +20,7 @@
   "forwardAttaching": "仍在附加转发的文件…",
   "forwardAttachFailed": "无法附加 {{name}}：{{detail}}",
   "close": "关闭",
+  "fromAccount": "发件人",
   "ccBcc": "抄送 / 密送",
   "subject": "主题",
   "aiBadge": "AI",

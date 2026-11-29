@@ -1,28 +1,79 @@
+<div align="center">
+
 # Comail
 
-Email that keeps up with you.
+**Email that keeps up with you.**
 
-Comail is a fast, keyboard-driven mail client for Mac, Windows, and Linux. Your
-whole mailbox lives on your computer, so everything opens instantly, search
-finds what you *meant*, and it all keeps working on a plane. No account, no
-subscription, no telemetry - free and open source.
+A fast, keyboard-driven mail client for Mac, Windows, and Linux.<br>
+Your whole mailbox lives on your computer, so everything opens instantly,<br>
+search finds what you *meant*, and it all keeps working on a plane.
 
-[Download](https://github.com/NextOSP/comail/releases/latest) ·
+No account. No subscription. No telemetry. Free and open source.
+
+[**Download**](https://github.com/NextOSP/comail/releases/latest) ·
 [What's new](CHANGELOG.md) ·
 [Report a bug](https://github.com/NextOSP/comail/issues)
 
 <a href="https://www.producthunt.com/products/comail?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-comail" target="_blank" rel="noopener noreferrer"><img alt="Comail - Blazing fast email client with keyboard shortcuts | Product Hunt" width="250" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1195344&amp;theme=light&amp;t=1784029150595"></a>
 
-![Comail inbox](docs/screenshot.png)
+</div>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/inbox-dark.png">
+  <img alt="Comail's Focus layout: one calm column of mail, inbox tabs with counts, and a floating command bar" src="docs/screenshots/inbox.png">
+</picture>
+
+## Meet the Focus layout
+
+A calmer way to read mail, built for the keyboard. Turn it on in
+**Settings > Appearance > Focus layout** (beta).
+
+- **One column, no clutter.** No sidebar. Your inbox tabs sit in the top bar
+  with live unread counts, and every view, label and folder is one menu or
+  one `Cmd/Ctrl+K` away.
+- **A command bar that knows where you are.** It floats at the bottom and shows
+  the shortcuts that matter right now: Done and Later in the list; Reply,
+  Forward and Done in a conversation; bulk actions when you've selected mail.
+- **Open an email, get the whole window.** Messages read as clean cards, `J`/`K`
+  steps to the next conversation, `Esc` takes you back to exactly where you
+  were. Press `;` to expand every message at once, or make that the default.
+- **Wide or comfortable.** Keep the list in a focused column or let it fill the
+  screen, and decide separately how wide an open email gets.
+- **Smooth by default.** Light and dark themes, your accent color, sender
+  photos, and animations that never get between you and your mail.
+
+<table>
+  <tr>
+    <td width="50%"><img alt="A conversation in the Focus layout, with sender avatars and an attachment" src="docs/screenshots/conversation.png"></td>
+    <td width="50%"><img alt="The command palette finding Snooze, Go to Snoozed, and search and AI fallbacks" src="docs/screenshots/command-palette.png"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Conversations that read like conversations</sub></td>
+    <td align="center"><sub><code>Cmd/Ctrl+K</code> runs anything, searches, or asks AI</sub></td>
+  </tr>
+</table>
+
+Prefer the dense classic list with a sidebar? It's still there, and so is the
+avatar layout with sender photos and bundled tabs. Switch any time in
+**Settings > Appearance**.
+
+<details>
+<summary>See the classic layout</summary>
+
+![Comail's classic layout with sender photos and bundled tabs](docs/screenshots/classic.png)
+
+</details>
 
 ## Get Comail
 
 Grab the installer for your platform from the
 [latest release](https://github.com/NextOSP/comail/releases/latest):
 
-- **macOS** - `.dmg` (universal, Apple Silicon and Intel)
-- **Windows** - `.msi` or setup `.exe`
-- **Linux** - `.deb` or `.AppImage`
+| Platform | Download |
+| --- | --- |
+| **macOS** | `.dmg` (universal, Apple Silicon and Intel) |
+| **Windows** | `.msi` or setup `.exe` |
+| **Linux** | `.deb` or `.AppImage` |
 
 On macOS you can also install it with [Homebrew](https://brew.sh):
 
@@ -36,17 +87,17 @@ the [changelog](CHANGELOG.md).
 
 Works with **Gmail**, **Microsoft 365 / Outlook**, and any **IMAP** provider
 (Fastmail, iCloud, self-hosted, your company server). Regular IMAP accounts
-just need an app password - no setup at all.
-
-For Proton Mail, follow [Connect Proton Mail Bridge](docs/proton-bridge.md)
-to use Bridge's local STARTTLS servers and account certificate.
+just need an app password - no setup at all. For Proton Mail, follow
+[Connect Proton Mail Bridge](docs/proton-bridge.md) to use Bridge's local
+STARTTLS servers and account certificate.
 
 ## Fly through your inbox
 
 - **Everything is a keystroke.** `J`/`K` to move, `E` to mark done, `H` to
   snooze, `C` to compose, `?` shows every shortcut. Your hands never leave the
   keyboard.
-- **A command palette for the rest.** `Cmd/Ctrl+K` finds any action by name - even plain language like "archive everything from LinkedIn" works.
+- **A command palette for the rest.** `Cmd/Ctrl+K` finds any action by name -
+  even plain language like "archive everything from LinkedIn" works.
 - **Split inbox.** Important mail and everything else land in separate tabs,
   plus your own rules - newsletters, receipts, alerts - so the inbox you look
   at is only the mail that matters.
@@ -56,18 +107,6 @@ to use Bridge's local STARTTLS servers and account certificate.
 - **Triage in bulk.** Select a batch with the keyboard or a drag, then archive,
   label, or snooze them all at once. Every action works offline and syncs when
   you're back.
-- **Pick your inbox style.** Choose between a dense classic list and an avatar
-  layout with sender photos and company logos, where your other tabs fold into
-  compact bundles. Tabs with mail you haven't seen yet show a dot.
-
-![Comail avatar inbox, with sender pictures and bundled tabs](docs/avatar.png)
-
-Switch layouts in **Settings > Appearance > Inbox layout** by clicking a
-preview. In the same place you can turn sender photos on or off, decide whether
-your other tabs appear as bundles above Important mail, and show or hide the
-Today / Yesterday date headers.
-
-![Inbox layout settings: Classic or Avatar, sender photos, bundles, and date grouping](docs/inbox-ui.png)
 
 ### The shortcuts you'll use most
 
@@ -76,17 +115,30 @@ Today / Yesterday date headers.
 | `J` / `K` | Next / previous thread | `C` | Compose |
 | `E` | Mark done | `H` | Snooze |
 | `/` | Search | `Cmd/Ctrl+K` | Command palette |
-| `Cmd+U` | Unsubscribe | `Ctrl+1`-`9` | Switch account |
-| `2` / `0` | Calendar / quick peek | `?` | Every shortcut |
+| `;` | Expand or collapse all messages | `Cmd+U` | Unsubscribe |
+| `2` / `0` | Calendar / quick peek | `Ctrl+1`-`9` | Switch account |
+| `?` | Every shortcut | | |
 
 Used to Gmail's or Spark's keys? Rebind any command, including two-key
-sequences like `G` then `I`, in Settings > Shortcuts.
+sequences like `G` then `I`, in **Settings > Shortcuts**.
 
 ## Search that finds it
 
+<table>
+  <tr>
+    <td width="50%"><img alt="Keyword search results, best match first" src="docs/screenshots/search.png"></td>
+    <td width="50%"><img alt="Ask AI answering a question across the inbox, with numbered sources" src="docs/screenshots/ask-ai.png"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Instant keyword search with filters</sub></td>
+    <td align="center"><sub>Ask your inbox, with cited sources</sub></td>
+  </tr>
+</table>
+
 - **Ask in your own words.** "What did Ana want changed on the roadmap deck"
   finds the right thread even if it never used those words. The understanding
-  happens on your machine - nothing is sent anywhere.
+  happens on your machine - nothing is sent anywhere. While the index builds,
+  a small indicator shows its progress.
 - **Or be precise.** Instant keyword search with `from:`, `in:`, `is:unread`,
   `has:attachment`, `subject:`, `body:`, and `exclude:` filters, plus dates and
   sorting. Sender searches rank people you actually talk to first.
@@ -98,18 +150,16 @@ sequences like `G` then `I`, in Settings > Shortcuts.
   Apple Intelligence (macOS 26+, Apple silicon) you can use Apple's on-device
   model instead - no key, no cost, nothing leaves your machine.
 
-![Comail search](docs/search.png)
-
 ## All your accounts, one calm app
 
 - **Every account in one place**, each with its own color so a multi-account
   setup never blurs into one anonymous pile. Jump to any account with
   `Ctrl+1`-`9`.
-- **Conversations that read like conversations.** Threads stack up cleanly,
-  replies happen inline right under the message, and snippets fill in the
-  sentences you type every day.
+- **Replies right where you're reading.** Replies happen inline under the
+  message, and snippets fill in the sentences you type every day.
 - **Attachments without the detour.** PDFs, Word, Excel, PowerPoint, CSVs, and
-  images preview right in the app. Alt-click opens them externally.
+  images preview right in the app. PDF links open, comments and highlights show
+  their notes, and text is selectable. Alt-click opens a file externally.
 - **One-key unsubscribe.** `Cmd+U` on any newsletter, with true one-click
   unsubscribe where the sender supports it.
 - **Verification codes, handled.** When a one-time code arrives, it appears in
@@ -119,10 +169,26 @@ sequences like `G` then `I`, in Settings > Shortcuts.
   unread badge on the dock, and plays a short (optional) chime only for
   genuinely new mail - never for the backlog it downloads when you reopen it.
 
+<table>
+  <tr>
+    <td width="50%"><img alt="A PDF attachment preview with page thumbnails and an open comment" src="docs/screenshots/attachments.png"></td>
+    <td width="50%"><img alt="Composing a new email in the Focus layout" src="docs/screenshots/compose.png"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Preview attachments, comments included</sub></td>
+    <td align="center"><sub>Write without leaving the keyboard</sub></td>
+  </tr>
+</table>
+
 ## A real calendar, built in
 
-- **Day, week, and month views** one keystroke away (`2` full screen, `0` for a quick
-  peek). Click or drag to create; drag to move and resize.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/calendar-dark.png">
+  <img alt="Comail's week calendar with a mini month and calendar list" src="docs/screenshots/calendar.png">
+</picture>
+
+- **Day, week, and month views** one keystroke away (`2` full screen, `0` for a
+  quick peek). Drag on empty time to create; drag to move and resize.
 - **Type events like you'd say them.** "Lunch with Ana tuesday 12:30" becomes
   an event - timezone-aware, in any language with the optional AI.
 - **Invites just work.** Meeting invitations show up as RSVP cards inside the
@@ -131,8 +197,6 @@ sequences like `G` then `I`, in Settings > Shortcuts.
   into any email.
 - **Syncs both ways** with Google Calendar, Microsoft 365, Fastmail, iCloud,
   or any CalDAV server. Edits made offline push when you reconnect.
-
-![Comail calendar](docs/calendar.png)
 
 ## AI on your terms
 
@@ -150,6 +214,8 @@ use Apple's on-device model with no key at all.
   message.
 
 ### Automate the boring parts
+
+![Rules and automations settings, with AI categories and rules](docs/screenshots/rules.png)
 
 Describe a workflow the way you'd say it and let it run on every new email:
 
@@ -176,8 +242,6 @@ Describe a workflow the way you'd say it and let it run on every new email:
   categories you define yourself. Decisions are cached by sender, so it only
   costs a look the first time you hear from someone.
 
-![Comail asking a question across the inbox, with cited sources](docs/ask-ai.png)
-
 ### Decision models: fast, cheap answers for sorting
 
 Sorting mail doesn't need a chat model that writes paragraphs. It needs a
@@ -199,7 +263,7 @@ confidence score, or one pick from a list) instead of generated text:
 Set it up in **Settings > AI > Decision model**. An empty API key reuses your
 main AI key, which works when that key is an OpenRouter key.
 
-![Comail decision model settings, with a provider chain and confidence threshold](docs/decision-model.png)
+![Decision model settings, with a provider chain and confidence threshold](docs/screenshots/decision-model.png)
 
 ### Use your mail from Claude, ChatGPT, Cursor and other AI apps
 
@@ -245,9 +309,10 @@ claude mcp add --transport http --scope user comail http://127.0.0.1:47823/mcp \
 Snow and Carbon themes in light and dark, an accent color of your choice, a
 typeface from a curated set or any Google Font, a UI in English, Spanish,
 French, Chinese, and Vietnamese, and native builds for all three desktop
-platforms. Conversations read as a clean stack with replies inline:
+platforms. Everything is a switch away in Settings, with search that jumps
+straight to the option you want:
 
-![Comail conversation and inline reply](docs/thread.png)
+![Comail settings: Focus layout, widths, theme and accent color](docs/screenshots/settings.png)
 
 ## A note on first launch
 

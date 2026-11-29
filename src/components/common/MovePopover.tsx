@@ -6,8 +6,11 @@ import { buildCommandContext } from "../../keyboard/context";
 import { withUndoHint } from "../../keyboard/registry";
 import { findCachedSummary, performThreadAction } from "../../queries/actions";
 import { useFolders } from "../../queries/hooks";
+import { useBetaUi } from "../../lib/betaUi";
 import { useUi } from "../../stores/ui";
+import { Input as KitInput } from "../kit/input/input";
 import { Modal } from "../ui/Modal";
+import s from "./overlays.module.css";
 
 /** Folder role the current view corresponds to (threads there are filtered out). */
 const VIEW_ROLE: Partial<Record<View, string>> = {
@@ -29,6 +32,7 @@ export function MovePopover() {
   const target = useUi((s) => s.moveTarget);
   const view = useUi((s) => s.view);
   const set = useUi((s) => s.set);
+  const beta = useBetaUi();
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
 
@@ -78,6 +82,61 @@ export function MovePopover() {
 
   const sel = Math.min(cursor, Math.max(0, filtered.length - 1));
 
+  const onQueryChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setQuery(e.target.value);
+    setCursor(0);
+  };
+  const onQueryKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setCursor((c) => Math.min(filtered.length - 1, c + 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setCursor((c) => Math.max(0, c - 1));
+    } else if (e.key === "Enter" && filtered[sel]) {
+      e.preventDefault();
+      pick(filtered[sel]);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+  };
+
+  if (beta) {
+    return (
+      <Modal onClose={close} width={380} className={s.picker}>
+        <KitInput
+          autoFocus
+          label={t("common:move.title")}
+          value={query}
+          onChange={onQueryChange}
+          onKeyDown={onQueryKey}
+          placeholder={t("common:move.placeholder")}
+          spellCheck={false}
+        />
+        <div className={s.list}>
+          {filtered.length === 0 && (
+            <p className={s.empty}>{folders ? t("common:move.noMatches") : t("common:move.loading")}</p>
+          )}
+          {filtered.map((f, i) => (
+            <button
+              key={f.id}
+              type="button"
+              className={s.item}
+              data-active={i === sel || undefined}
+              onMouseMove={() => setCursor(i)}
+              onClick={() => pick(f)}
+            >
+              <span className={s.itemLabel}>{folderLabel(f)}</span>
+              {f.role && <span className={s.itemMeta}>{f.role.charAt(0).toUpperCase() + f.role.slice(1)}</span>}
+            </button>
+          ))}
+        </div>
+      </Modal>
+    );
+  }
+
   return (
     <Modal onClose={close} width={380} className="p-3">
       <div className="px-1 pb-2 text-sm font-semibold tracking-wide text-ink-faint uppercase">
@@ -86,26 +145,8 @@ export function MovePopover() {
       <input
         autoFocus
         value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setCursor(0);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown") {
-            e.preventDefault();
-            setCursor((c) => Math.min(filtered.length - 1, c + 1));
-          } else if (e.key === "ArrowUp") {
-            e.preventDefault();
-            setCursor((c) => Math.max(0, c - 1));
-          } else if (e.key === "Enter" && filtered[sel]) {
-            e.preventDefault();
-            pick(filtered[sel]);
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            e.stopPropagation();
-            close();
-          }
-        }}
+        onChange={onQueryChange}
+        onKeyDown={onQueryKey}
         placeholder={t("common:move.placeholder")}
         className="w-full rounded-control border border-hairline bg-bg0 px-3 py-2 text-md text-ink outline-none placeholder:text-ink-faint focus:border-accent/60"
       />

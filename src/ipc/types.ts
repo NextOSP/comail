@@ -539,6 +539,8 @@ export interface Settings {
   /** After selecting a thread with `x`, advance the cursor to the next row. Off
    *  toggles in place (Gmail-style), leaving the cursor put. */
   selectAdvance: boolean;
+  /** Opening a conversation expands every message (not just unread + latest). */
+  expandAllMessages: boolean;
   /** Automatic Marketing/News/Social/Pitch categorization at sync time. */
   autoLabelsEnabled: boolean;
   /** Sort mail that no rule catches into a category with the AI classifier. */
@@ -582,6 +584,10 @@ export interface Settings {
   mcpAllowActions: boolean;
   /** MCP clients may irreversibly delete messages already in Trash (also needs mcpAllowActions). */
   mcpAllowPermanentDelete: boolean;
+  /** MCP clients may change settings, labels, inbox tabs, snippets and automation rules. */
+  mcpAllowSettings: boolean;
+  /** MCP clients may create, edit, delete and answer calendar events. */
+  mcpAllowCalendar: boolean;
   /** The user's own rules, appended to what MCP clients are told about comail. */
   mcpInstructions: string;
   /** Model tier the AI classifier uses. */
@@ -1123,6 +1129,24 @@ export interface EventMap {
 
 // ---------- MCP (AI clients) ----------
 
+export type SettingsTransferKind = "ai" | "all";
+
+export interface SettingsFileInfo {
+  kind: SettingsTransferKind;
+  encrypted: boolean;
+  exportedAt: number;
+  appVersion: string;
+  /** null until an encrypted file is unlocked */
+  settingCount: number | null;
+  secretNames: string[] | null;
+}
+
+export interface SettingsImportSummary {
+  kind: SettingsTransferKind;
+  settingsApplied: number;
+  secretsApplied: number;
+}
+
 export interface McpStatus {
   running: boolean;
   port: number;
@@ -1292,6 +1316,21 @@ export interface Commands {
   /** Sender picture as a data URL (Gravatar, BIMI brand logo, or site icon), cached on disk. */
   sender_avatar(args: { email: string }): Promise<string | null>;
   set_settings(args: { settings: Settings }): Promise<void>;
+  /** Write a settings file: "ai" (AI section) or "all"; optional keys and password encryption. */
+  export_settings(args: {
+    kind: SettingsTransferKind;
+    includeSecrets: boolean;
+    password: string | null;
+    path: string;
+  }): Promise<void>;
+  /** Read a settings file's header (and contents once unlocked) without applying it. */
+  inspect_settings_file(args: { path: string; password: string | null }): Promise<SettingsFileInfo>;
+  /** Apply a settings file over the current settings (and store its keys when asked). */
+  import_settings(args: {
+    path: string;
+    password: string | null;
+    includeSecrets: boolean;
+  }): Promise<SettingsImportSummary>;
   mcp_status(args: Record<string, never>): Promise<McpStatus>;
   mcp_get_token(args: Record<string, never>): Promise<string>;
   mcp_regenerate_token(args: Record<string, never>): Promise<string>;

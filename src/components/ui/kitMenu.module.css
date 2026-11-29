@@ -1,0 +1,77 @@
+/* BETA: the point-anchored menus (context menus, label/move/snooze pickers)
+   drawn with the kit's dropdown-menu tokens, so they match the kit DropdownMenu
+   in the top bar. Behaviour stays in Menu.tsx. */
+.menu {
+  min-width: 12rem;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-floating);
+  animation: menu-in var(--duration-fast) var(--ease-enter) both;
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+.item {
+  display: flex;
+  width: 100%;
+  min-height: 34px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: calc(var(--radius-panel) - 6px);
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+.item:hover,
+.item:focus-visible {
+  background: var(--surface-muted);
+}
+.item[data-active] {
+  font-weight: 500;
+}
+.danger {
+  color: var(--danger);
+}
+.danger:hover {
+  background: color-mix(in oklab, var(--danger) 8%, var(--surface));
+}
+.icon {
+  display: inline-flex;
+  width: 17px;
+  flex: none;
+  color: var(--text-secondary);
+}
+.label {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kbd {
+  flex: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-xs);
+}
+.separator {
+  height: 1px;
+  margin: var(--space-1) calc(var(--space-1) * -1);
+  background: var(--border-subtle);
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu {
+    animation: none;
+  }
+}

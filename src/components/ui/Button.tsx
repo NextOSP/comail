@@ -1,4 +1,7 @@
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useBetaUi } from "../../lib/betaUi";
+import { Button as KitButton } from "../kit/button/button";
+import { Tooltip as KitTooltip } from "../kit/tooltip/tooltip";
 import { Icon, type IconName } from "./Icon";
 import { Spinner } from "./Spinner";
 
@@ -42,6 +45,26 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   ref,
 ) {
   const lead = icon ?? (variant === "ai" ? "sparkle" : undefined);
+  const beta = useBetaUi();
+  if (beta) {
+    // kit has no "ai" variant: a secondary button keeps the sparkle.
+    const arcVariant = variant === "ai" ? "secondary" : variant;
+    return (
+      <KitButton
+        ref={ref}
+        type={type}
+        variant={arcVariant}
+        size={size}
+        loading={busy}
+        disabled={disabled}
+        className={className || undefined}
+        {...rest}
+      >
+        {lead && !busy ? <Icon name={lead} size={14} /> : null}
+        {children}
+      </KitButton>
+    );
+  }
   return (
     <button
       ref={ref}
@@ -77,6 +100,28 @@ export const IconButton = forwardRef<
 >(function IconButton({ icon, label, size = "sm", active = false, filled = false, busy = false, className = "", type = "button", disabled, ...rest }, ref) {
   const box = size === "xs" ? "size-5" : size === "sm" ? "size-7" : "size-8";
   const glyph = size === "xs" ? 13 : 15;
+  const beta = useBetaUi();
+  if (beta) {
+    const { title, ...btn } = rest;
+    return (
+      <KitTooltip content={title ?? label}>
+        <KitButton
+          ref={ref}
+          type={type}
+          variant="ghost"
+          size="sm"
+          aria-label={label}
+          aria-pressed={active || undefined}
+          loading={busy}
+          disabled={disabled}
+          className={`fx-icon-btn ${box} ${active ? "text-ink" : ""} ${className}`}
+          {...btn}
+        >
+          <Icon name={icon} size={glyph} filled={filled} />
+        </KitButton>
+      </KitTooltip>
+    );
+  }
   return (
     <button
       ref={ref}

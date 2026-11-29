@@ -97,7 +97,10 @@
     "calendarDay": "Lịch: Xem theo ngày",
     "calendarWeekView": "Lịch: Xem theo tuần",
     "calendarSidebar": "Lịch: Ẩn/hiện thanh bên",
-    "discardDraft": "Hủy bản nháp"
+    "discardDraft": "Hủy bản nháp",
+    "toggleBetaUi": "Bật/tắt giao diện BETA",
+    "toggleBetaFullWidth": "Bật/tắt toàn chiều rộng (BETA)",
+    "toggleExpandAll": "Mở rộng hoặc thu gọn tất cả thư"
   },
   "toast": {
     "noVerificationCode": "Không có mã xác minh nào trong 30 phút qua",

@@ -27,6 +27,7 @@ import {
 import { Icon } from "../ui/Icon";
 import { Button, ConfirmButton, IconButton, inputCls, SettingsGroup } from "./panelKit";
 import { updateSettings } from "../../queries/settings";
+import { fx, FxButton, FxSearch, useBetaUi } from "./betaKit";
 
 /** Where the recorder writes: a key slot of a command, or a new key (null). */
 type Target = { row: string; id: string; slot: number | null };
@@ -67,6 +68,7 @@ const contexts = () => sampleContexts(buildCommandContext());
 
 export function ShortcutsSection({ settings }: { settings: Settings }) {
   const { t } = useTranslation();
+  const beta = useBetaUi();
   const map: KeyOverrides = settings.keyboardShortcuts ?? {};
   const commands = getCommands();
   const [filter, setFilter] = useState("");
@@ -224,12 +226,14 @@ export function ShortcutsSection({ settings }: { settings: Settings }) {
   return (
     <>
       <div className="mb-4 flex items-center justify-between gap-3">
-        <input
+        <FxSearch
           className={`${inputCls} !w-[260px] !py-1.5`}
+          fxClassName="w-[260px]"
+          label={t("settings:shortcuts.filter")}
           placeholder={t("settings:shortcuts.filter")}
           aria-label={t("settings:shortcuts.filter")}
           value={filter}
-          onChange={(e) => setFilter(e.target.value)}
+          onValueChange={setFilter}
           spellCheck={false}
         />
         {customized && (
@@ -278,21 +282,28 @@ export function ShortcutsSection({ settings }: { settings: Settings }) {
                         return (
                           <span
                             key={`${s.id}:${s.slot}`}
-                            className={`inline-flex items-center rounded-control border ${
-                              recording ? "border-accent/60 bg-accent/10" : "border-hairline bg-bg0"
-                            }`}
+                            data-recording={recording || undefined}
+                            className={
+                              beta
+                                ? fx.keySlot
+                                : `inline-flex items-center rounded-control border ${
+                                    recording ? "border-accent/60 bg-accent/10" : "border-hairline bg-bg0"
+                                  }`
+                            }
                           >
-                            <button
+                            <FxButton
                               type="button"
+                              fx={fx.keySlotMain}
                               className="flex items-center gap-1 rounded-control py-0.5 ps-1 pe-0.5 hover:bg-bg2"
                               aria-label={t("settings:shortcuts.change", { keys: label, command: row.title })}
                               title={t("settings:shortcuts.change", { keys: label, command: row.title })}
                               onClick={(e) => start({ row: rowKey, id: s.id, slot: s.slot }, e.currentTarget)}
                             >
                               {recording ? recordingLabel : <Keys keys={s.keys} />}
-                            </button>
-                            <button
+                            </FxButton>
+                            <FxButton
                               type="button"
+                              fx={fx.iconBtn}
                               className="flex size-5 items-center justify-center rounded-control text-ink-faint hover:bg-bg2 hover:text-ink"
                               aria-label={t("settings:shortcuts.remove", { keys: label, command: row.title })}
                               title={t("settings:shortcuts.remove", { keys: label, command: row.title })}
@@ -302,12 +313,19 @@ export function ShortcutsSection({ settings }: { settings: Settings }) {
                               }}
                             >
                               <Icon name="close" size={10} />
-                            </button>
+                            </FxButton>
                           </span>
                         );
                       })}
                       {adding && (
-                        <span className="inline-flex items-center rounded-control border border-accent/60 bg-accent/10 px-1.5 py-0.5">
+                        <span
+                          data-recording
+                          className={
+                            beta
+                              ? fx.keySlot
+                              : "inline-flex items-center rounded-control border border-accent/60 bg-accent/10 px-1.5 py-0.5"
+                          }
+                        >
                           {recordingLabel}
                         </span>
                       )}
@@ -332,7 +350,13 @@ export function ShortcutsSection({ settings }: { settings: Settings }) {
                   )}
                   {notice?.row === rowKey && <p className="mt-1.5 text-xs text-danger">{notice.text}</p>}
                   {ask?.row === rowKey && (
-                    <div className="mt-2 flex items-center justify-between gap-3 rounded-control bg-bg2 px-3 py-2">
+                    <div
+                      className={
+                        beta
+                          ? `mt-2 flex items-center justify-between gap-3 px-3 py-2 ${fx.inset}`
+                          : "mt-2 flex items-center justify-between gap-3 rounded-control bg-bg2 px-3 py-2"
+                      }
+                    >
                       <span className="text-sm text-ink-muted">{ask.text}</span>
                       <span className="flex shrink-0 gap-1.5">
                         <Button size="sm" variant="primary" onClick={ask.apply}>

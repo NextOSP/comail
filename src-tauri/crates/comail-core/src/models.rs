@@ -1147,6 +1147,10 @@ pub struct Settings {
     /// makes `x` toggle in place (Gmail-style), leaving the cursor put.
     #[serde(default = "default_true")]
     pub select_advance: bool,
+    /// Opening a conversation shows every message expanded, instead of only
+    /// the unread ones and the latest.
+    #[serde(default)]
+    pub expand_all_messages: bool,
     /// Automatic Marketing/News/Social/Pitch categorization at sync time.
     #[serde(default = "default_true")]
     pub auto_labels_enabled: bool,
@@ -1218,6 +1222,14 @@ pub struct Settings {
     /// `mcp_allow_actions` as well.
     #[serde(default)]
     pub mcp_allow_permanent_delete: bool,
+    /// MCP clients may change comail's own setup: settings, labels, inbox
+    /// tabs, snippets and automation rules. Never their own MCP permissions,
+    /// keys or OAuth secrets.
+    #[serde(default)]
+    pub mcp_allow_settings: bool,
+    /// MCP clients may create, edit, delete and answer calendar events.
+    #[serde(default)]
+    pub mcp_allow_calendar: bool,
     /// The user's own rules, appended to what MCP clients are told about comail.
     #[serde(default)]
     pub mcp_instructions: String,
@@ -1481,6 +1493,7 @@ impl Default for Settings {
             copy_verification_codes: true,
             auto_advance: true,
             select_advance: true,
+            expand_all_messages: false,
             auto_labels_enabled: true,
             ai_categorize: false,
             ai_category_prompt: String::new(),
@@ -1502,6 +1515,8 @@ impl Default for Settings {
             mcp_allow_send: false,
             mcp_allow_actions: false,
             mcp_allow_permanent_delete: false,
+            mcp_allow_settings: false,
+            mcp_allow_calendar: false,
             mcp_instructions: String::new(),
             ai_tier_categorize: default_tier_instant(),
             group_by_date: true,

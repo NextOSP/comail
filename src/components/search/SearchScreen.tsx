@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { CircleHelp, Search as SearchIcon, X } from "lucide-react";
 import { call } from "../../ipc/commands";
 import { errorMessage, isAiKeyRejected } from "../../ipc/errors";
 import type { AiFilterTurn } from "../../ipc/types";
@@ -12,15 +13,23 @@ import {
   useSearchExplain,
   useSettings,
 } from "../../queries/hooks";
+import { useBetaUi } from "../../lib/betaUi";
 import { useModHeld } from "../../lib/useModHeld";
 import { MOD_LABEL } from "../../lib/format";
 import { useUi } from "../../stores/ui";
+import { Avatar as KitAvatar } from "../kit/avatar/avatar";
+import { Badge } from "../kit/badge/badge";
+import { Button as KitButton } from "../kit/button/button";
+import { Kbd } from "../kit/kbd/kbd";
+import { Popover, PopoverContent, PopoverTrigger } from "../kit/popover/popover";
 import { ThreadList } from "../inbox/ThreadList";
 import { Markdown } from "../common/Markdown";
 import { AiBadge, AiSurface } from "../ui/Ai";
 import { SectionLabel, Segmented } from "../ui/Field";
 import { Spinner } from "../ui/Spinner";
+import { SearchResults } from "./SearchResults";
 import { SourcePreview } from "./SourcePreview";
+import css from "./search.module.css";
 import {
   OPERATOR_META,
   applySuggestion,
@@ -91,6 +100,7 @@ export function SearchScreen() {
   const aiOptionsRef = useRef<HTMLDivElement>(null);
   // ⌘/Ctrl held: reveal each result's jump-to number (⌘/Ctrl+1..9 opens it).
   const modHeld = useModHeld();
+  const beta = useBetaUi();
 
   // Focus management. A pushed query ("View all from this sender") should land
   // on the results so triage keys (⌘A, x, #) work right away; a normal open
@@ -307,6 +317,540 @@ export function SearchScreen() {
     [explain, input, t, i18n.language],
   );
 
+  const onQueryKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // Cmd/Ctrl+A selects the query text. Handled explicitly: the
+    // native menu equivalent doesn't reliably reach the field in
+    // the webview (notably with IME input), leaving the key to
+    // fall through as a plain "a".
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      e.stopPropagation();
+      e.currentTarget.select();
+      return;
+    }
+    // Cmd/Ctrl+J flips between keyword Search and AI Ask without
+    // leaving the field. Stop it here so the global registry's
+    // composer-only mod+j binding never sees it.
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+      e.preventDefault();
+      e.stopPropagation();
+      setMode((m) => (m === "search" ? "ask" : "search"));
+      return;
+    }
+    // Cmd/Ctrl+O: turn the plain-language text into a filter.
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "o") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (mode === "search" && input.trim()) runAiFilter(input.trim(), []);
+      return;
+    }
+    if (aiFilter && e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      cancelAiFilter();
+      return;
+    }
+    // ⌘/Ctrl+1..9 jumps straight to the Nth result. Stop it here so
+    // the global registry's mod+N (inbox split tabs) never fires
+    // behind the search screen.
+    if ((e.metaKey || e.ctrlKey) && mode === "search" && /^[1-9]$/.test(e.key)) {
+      e.preventDefault();
+      e.stopPropagation();
+      const row = rows[Number(e.key) - 1];
+      if (row) openThread(row.id);
+      return;
+    }
+    // Accept the highlighted operator suggestion with Tab or Enter.
+    if (activeSuggestion && (e.key === "Tab" || e.key === "Enter")) {
+      e.preventDefault();
+      applyCompletion(activeSuggestion.insert);
+      return;
+    }
+    if (mode === "search" && rows.length > 0) {
+      // Arrow keys move the highlight through the results. Enter
+      // steps into the list: the first Enter highlights the top
+      // result (moving focus out of the input), a second Enter
+      // opens it. It never opens on the first press, so plain
+      // typing can't yank into an email.
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        moveCursor(1);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        moveCursor(-1);
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (enterArmed) {
+          const id = useUi.getState().selectedThreadId;
+          if (id != null) openThread(id);
+        } else {
+          // Highlight the first result (cursor was at -1).
+          moveCursor(1);
+        }
+        return;
+      }
+    }
+    if (e.key !== "Enter") return;
+    // Ask mode: Enter runs the question. Search mode with no
+    // highlight: nothing - never yank into an email while typing.
+    if (mode === "ask") {
+      e.preventDefault();
+      if (input.trim()) ask.run(input.trim(), accountFilter);
+    }
+  };
+
+  const onAiFilterKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    // Keep Esc / digits away from the global registry.
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      cancelAiFilter();
+      return;
+    }
+    const opts = aiFilter?.ask?.options ?? [];
+    if (e.target !== aiAnswerRef.current && /^[1-9]$/.test(e.key)) {
+      e.stopPropagation();
+      const o = opts[Number(e.key) - 1];
+      if (o) {
+        e.preventDefault();
+        answerAiFilter(o.value);
+      }
+    }
+  };
+
+  const busy = isFetching || ask.status === "pending" || ask.status === "streaming";
+  const focusInput = () => inputRef.current?.focus();
+  const sourcePreview =
+    previewThreadId != null ? (
+      <SourcePreview
+        threadId={previewThreadId}
+        onClose={() => setPreviewThreadId(null)}
+        onOpenFull={() => {
+          const id = previewThreadId;
+          setPreviewThreadId(null);
+          openThread(id);
+        }}
+      />
+    ) : null;
+
+  if (beta) {
+    // BETA (kit): same state, keys and flows as the classic screen below,
+    // drawn with kit controls and the Focus list's row rhythm.
+    const removeChip = (c: { start: number; end: number }, text: string) => (
+      <button
+        type="button"
+        className={css.chipRemove}
+        title={t("common:search.removeFilter", { label: text })}
+        aria-label={t("common:search.removeFilter", { label: text })}
+        onClick={() => editSpan(c.start, c.end)}
+      >
+        <X size={12} strokeWidth={2} aria-hidden="true" />
+      </button>
+    );
+    return (
+      <div className={css.screen}>
+        <div className={css.head}>
+          <div className={css.bar}>
+            <div className={css.field} data-filled={input ? "" : undefined}>
+              <SearchIcon size={18} className={css.fieldIcon} aria-hidden="true" />
+              <input
+                ref={inputRef}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={onQueryKey}
+                placeholder={mode === "ask" ? t("common:search.askPlaceholder") : t("common:search.placeholder")}
+                aria-label={mode === "ask" ? t("common:search.modeAsk") : t("common:search.modeSearch")}
+                className={css.input}
+                spellCheck={false}
+              />
+              {mode === "search" && input.trim() !== "" && aiFilter == null && (
+                <KitButton
+                  variant="ghost"
+                  size="sm"
+                  className={css.inlineButton}
+                  title={t("common:search.aiFilterHint", { shortcut: `${MOD_LABEL}O` })}
+                  onClick={() => runAiFilter(input.trim(), [])}
+                >
+                  <AiBadge label={t("common:search.aiFilter")} />
+                  <Kbd keys="mod+o" size="sm" />
+                </KitButton>
+              )}
+              {mode === "search" && storedQuery.trim() !== "" && rows.length > 0 && (
+                <Badge
+                  size="sm"
+                  pill
+                  title={`${rows.length}${rows.length >= 60 ? "+" : ""} result${rows.length === 1 ? "" : "s"}`}
+                >
+                  {`${rows.length}${rows.length >= 60 ? "+" : ""}`}
+                </Badge>
+              )}
+              <span className={css.spinnerSlot}>
+                {busy && <Spinner className={mode === "ask" ? "co-ai-icon" : undefined} />}
+              </span>
+            </div>
+            {mode === "search" && (
+              <Popover open={showHelp} onOpenChange={setShowHelp}>
+                <PopoverTrigger className={css.helpTrigger} title="Search syntax" aria-label="Search syntax">
+                  <CircleHelp size={18} strokeWidth={1.75} aria-hidden="true" />
+                </PopoverTrigger>
+                <PopoverContent
+                  align="end"
+                  className={css.helpPop}
+                  onEscapeKeyDown={(e) => e.preventDefault()}
+                  onCloseAutoFocus={(e) => e.preventDefault()}
+                >
+                  <p className={css.popTitle}>{t("common:search.help.title")}</p>
+                  <div className={css.popScroll}>
+                    {OPERATOR_META.map((m) => (
+                      <button
+                        key={m.op}
+                        type="button"
+                        className={css.menuItem}
+                        onClick={() => {
+                          setInput((v) => (v.trim() ? `${v.trim()} ${m.op}` : m.op));
+                          setShowHelp(false);
+                          focusInput();
+                        }}
+                      >
+                        <span className={`${css.op} ${css.opWide}`}>{m.op}</span>
+                        <span className={css.menuDesc}>{t(`common:search.ops.${m.descKey}`)}</span>
+                      </button>
+                    ))}
+                    <div className={css.popDivider} />
+                    <p className={css.popTitle}>{t("common:search.help.examples")}</p>
+                    {SEARCH_EXAMPLES.map(([ex, key]) => (
+                      <button
+                        key={ex}
+                        type="button"
+                        title={ex}
+                        className={`${css.menuItem} ${css.menuItemStack}`}
+                        onClick={() => {
+                          setInput(ex);
+                          setShowHelp(false);
+                          focusInput();
+                        }}
+                      >
+                        <span className={css.op}>{ex}</span>
+                        <span className={css.menuDesc}>{t(`common:search.help.${key}`)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </PopoverContent>
+              </Popover>
+            )}
+            <div title={t("common:search.toggleHint")}>
+              <Segmented
+                value={mode}
+                options={[
+                  { value: "search" as const, label: t("common:search.modeSearch") },
+                  { value: "ask" as const, label: <AiBadge label={t("common:search.modeAsk")} /> },
+                ]}
+                onChange={(m) => {
+                  setMode(m);
+                  focusInput();
+                }}
+              />
+            </div>
+            <Kbd keys="esc" size="sm" />
+          </div>
+
+          {mode === "search" && aiFilter && (
+            <div className={css.aiPanel} onKeyDown={onAiFilterKey}>
+              <div className={css.aiHead}>
+                <AiBadge label={t("common:search.aiFilter")} />
+                <span className={css.aiRequest} title={aiFilter.request}>
+                  {aiFilter.request}
+                </span>
+                <KitButton
+                  variant="ghost"
+                  size="sm"
+                  title={`${t("common:search.aiFilterCancel")} (Esc)`}
+                  onClick={cancelAiFilter}
+                >
+                  {t("common:search.aiFilterCancel")}
+                </KitButton>
+              </div>
+              {aiFilter.pending && (
+                <div className={css.aiStatus}>
+                  <Spinner className="co-ai-icon" />
+                  {t("common:search.aiFilterWorking")}
+                </div>
+              )}
+              {aiFilter.error && (
+                <div className={css.aiError}>
+                  <span>{t("common:search.aiFilterFailed", { error: aiFilter.error })}</span>
+                  {aiFilter.keyRejected && (
+                    <KitButton
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => set({ panel: "settings", settingsTab: "ai" })}
+                    >
+                      {t("common:search.aiFilterSettings")}
+                    </KitButton>
+                  )}
+                </div>
+              )}
+              {aiFilter.ask && !aiFilter.pending && (
+                <>
+                  <div className={css.aiQuestion}>{aiFilter.ask.question}</div>
+                  {aiFilter.ask.options.length > 0 && (
+                    <div ref={aiOptionsRef} className={css.chips}>
+                      {aiFilter.ask.options.map((o, i) => (
+                        <KitButton
+                          key={o.value}
+                          variant="secondary"
+                          size="sm"
+                          className={css.inlineButton}
+                          onClick={() => answerAiFilter(o.value)}
+                        >
+                          {i < 9 && <Kbd size="sm">{String(i + 1)}</Kbd>}
+                          {o.label}
+                        </KitButton>
+                      ))}
+                    </div>
+                  )}
+                  <input
+                    ref={aiAnswerRef}
+                    placeholder={t("common:search.aiFilterAnswer")}
+                    aria-label={t("common:search.aiFilterAnswer")}
+                    spellCheck={false}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        answerAiFilter(e.currentTarget.value);
+                      }
+                    }}
+                    className={css.textInput}
+                  />
+                </>
+              )}
+            </div>
+          )}
+
+          {mode === "search" && !aiFilter && (
+            <div className={css.below}>
+              {suggestions.length > 0 && (
+                <div className={css.suggest}>
+                  {suggestions.slice(0, 8).map((sg) => {
+                    const active = sg === activeSuggestion;
+                    return (
+                      <button
+                        key={sg.insert}
+                        type="button"
+                        className={css.menuItem}
+                        data-active={active || undefined}
+                        // mousedown, not click: fire before the input blurs so
+                        // focus (and the caret) stays put through completion.
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          applyCompletion(sg.insert);
+                        }}
+                      >
+                        {sg.kind === "label" && <span className={css.swatch} style={{ background: sg.color }} />}
+                        <span className={sg.kind === "label" ? undefined : css.op}>{sg.label}</span>
+                        {sg.descKey && <span className={css.menuDesc}>{t(`common:search.${sg.descKey}`)}</span>}
+                        {active && <Kbd keys="tab" size="sm" className={css.menuKbd} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {input.trim() === "" ? (
+                <div className={css.chips}>
+                  <span className={css.muted}>{t("common:search.try")}</span>
+                  {STARTERS.map((m) => (
+                    <button
+                      key={m.op}
+                      type="button"
+                      title={t(`common:search.ops.${m.descKey}`)}
+                      className={`${css.chip} ${css.chipMono}`}
+                      onClick={() => {
+                        setInput(m.op);
+                        focusInput();
+                      }}
+                    >
+                      {m.op}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className={css.explain}>
+                  {((explain?.chips.length ?? 0) > 0 || (explain?.warnings.length ?? 0) > 0) && (
+                    <div className={css.chips}>
+                      {explain?.chips.map((c) => {
+                        const text = chipLabel(c, t);
+                        const color =
+                          c.kind === "label" ? labels?.find((l) => l.name === c.value)?.color : undefined;
+                        return (
+                          <span key={`${c.start}-${c.kind}`} className={css.chip}>
+                            {color && <span className={css.chipDot} style={{ background: color }} />}
+                            {text}
+                            {removeChip(c, text)}
+                          </span>
+                        );
+                      })}
+                      {explain?.warnings.map((w) => (
+                        <span key={`${w.start}-${w.kind}`} className={css.chip} data-tone="warning">
+                          {t(`common:search.warn.${w.kind}`, { token: w.token })}
+                          {w.suggestion && (
+                            <button
+                              type="button"
+                              className={css.chipFix}
+                              onClick={() =>
+                                editSpan(
+                                  w.start,
+                                  w.end,
+                                  w.kind === "unknown_label"
+                                    ? `label:${/\s/.test(w.suggestion!) ? `"${w.suggestion}"` : w.suggestion}`
+                                    : w.suggestion!,
+                                )
+                              }
+                            >
+                              {t("common:search.warn.use", { fix: w.suggestion })}
+                            </button>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {sentence && (
+                    <p className={css.sentence} title={sentence}>
+                      {sentence}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {mode === "ask" ? (
+          ask.status === "idle" ? (
+            <p className={css.askIntro}>{t("common:search.askIntro")}</p>
+          ) : (
+            <div className={css.ask}>
+              <aside className={css.sources}>
+                <h3 className={css.sideTitle}>{t("common:search.sources")}</h3>
+                {ask.citations.length > 0 ? (
+                  ask.citations.map((c, i) => (
+                    <button
+                      key={c.messageId}
+                      type="button"
+                      className={css.source}
+                      onClick={() => setPreviewThreadId(c.threadId)}
+                    >
+                      <span className={css.sourceIndex}>[{i + 1}]</span>
+                      <span className={css.sourceSubject}>{c.subject}</span>
+                      <span className={css.sourceFrom}>{c.from}</span>
+                    </button>
+                  ))
+                ) : (
+                  <p className={css.sideNote}>{t("common:search.searchingMailbox")}</p>
+                )}
+              </aside>
+              <div className={css.answerPane}>
+                {ask.reasoning && (
+                  <p className={css.reasoning} title={ask.reasoning}>
+                    {(ask.status === "streaming" || ask.status === "pending") && <Spinner />}
+                    <span>{lastLine(ask.reasoning)}</span>
+                  </p>
+                )}
+                {ask.status === "error" ? (
+                  <p className={css.error}>{ask.error || t("common:search.askFailed")}</p>
+                ) : (
+                  <div className={css.answer}>
+                    <AiBadge className={css.answerBadge} />
+                    {ask.answer ? (
+                      <div className={css.answerText}>
+                        <Markdown text={ask.answer} />
+                        {ask.status === "streaming" && <span className={css.caret}>▍</span>}
+                      </div>
+                    ) : (
+                      <p className={css.answerWait}>
+                        {ask.citations.length > 0
+                          ? t("common:search.readingSources", { count: ask.citations.length })
+                          : t("common:search.searchingMailbox")}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )
+        ) : (
+          <div className={css.results}>
+            {(contactHits?.length ?? 0) > 0 && contactQuery.trim() !== "" && (
+              <div className={css.contacts}>
+                {contactHits!.map((c) => (
+                  <button
+                    key={c.email}
+                    type="button"
+                    title={`${contactOp ?? "from:"}${c.email}`}
+                    className={css.contact}
+                    onClick={() => {
+                      setInput(
+                        contactOp ? `${input.slice(0, tokenStart)}${contactOp}${c.email} ` : `from:${c.email} `,
+                      );
+                      focusInput();
+                    }}
+                  >
+                    <KitAvatar name={(c.name ?? c.email).trim()} size="sm" />
+                    <span>{c.name ?? c.email}</span>
+                    <span className={css.contactCount}>{c.interactions}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {storedQuery.trim() === "" ? (
+              <div className={css.empty}>
+                <span className={css.emptyIcon}>
+                  <SearchIcon size={20} strokeWidth={1.75} aria-hidden="true" />
+                </span>
+                <p className={css.emptyHint}>{t("common:search.emptyHint")}</p>
+              </div>
+            ) : rows.length === 0 && !isFetching && suggestions.length > 0 ? null : rows.length === 0 && !isFetching ? (
+              <div className={css.empty}>
+                <span className={css.emptyIcon}>
+                  <SearchIcon size={20} strokeWidth={1.75} aria-hidden="true" />
+                </span>
+                <p className={css.emptyTitle}>{t("common:search.noResults", { query: storedQuery })}</p>
+                {(explain?.chips.length ?? 0) > 0 && input === storedQuery && (
+                  <div className={`${css.chips} ${css.emptyChips}`}>
+                    <span className={css.muted}>{t("common:search.noResultsHint")}</span>
+                    {explain!.chips.map((c) => {
+                      const text = chipLabel(c, t);
+                      return (
+                        <span key={`${c.start}-${c.kind}`} className={css.chip}>
+                          {text}
+                          {removeChip(c, text)}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <SearchResults
+                threads={rows}
+                sections={sections}
+                selfEmails={selfEmails}
+                labelMap={labelMap}
+                jumpHints={modHeld}
+                photos={settings?.showSenderPhotos ?? true}
+              />
+            )}
+          </div>
+        )}
+
+        {sourcePreview}
+      </div>
+    );
+  }
+
   return (
     <div className="co-fade-in flex min-h-0 flex-1 flex-col">
       <div className="co-hairline-b shrink-0 px-6 pt-4 pb-3">
@@ -323,91 +867,7 @@ export function SearchScreen() {
                 ref={inputRef}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  // Cmd/Ctrl+A selects the query text. Handled explicitly: the
-                  // native menu equivalent doesn't reliably reach the field in
-                  // the webview (notably with IME input), leaving the key to
-                  // fall through as a plain "a".
-                  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    e.currentTarget.select();
-                    return;
-                  }
-                  // Cmd/Ctrl+J flips between keyword Search and AI Ask without
-                  // leaving the field. Stop it here so the global registry's
-                  // composer-only mod+j binding never sees it.
-                  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setMode((m) => (m === "search" ? "ask" : "search"));
-                    return;
-                  }
-                  // Cmd/Ctrl+O: turn the plain-language text into a filter.
-                  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "o") {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (mode === "search" && input.trim()) runAiFilter(input.trim(), []);
-                    return;
-                  }
-                  if (aiFilter && e.key === "Escape") {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    cancelAiFilter();
-                    return;
-                  }
-                  // ⌘/Ctrl+1..9 jumps straight to the Nth result. Stop it here so
-                  // the global registry's mod+N (inbox split tabs) never fires
-                  // behind the search screen.
-                  if ((e.metaKey || e.ctrlKey) && mode === "search" && /^[1-9]$/.test(e.key)) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const row = rows[Number(e.key) - 1];
-                    if (row) openThread(row.id);
-                    return;
-                  }
-                  // Accept the highlighted operator suggestion with Tab or Enter.
-                  if (activeSuggestion && (e.key === "Tab" || e.key === "Enter")) {
-                    e.preventDefault();
-                    applyCompletion(activeSuggestion.insert);
-                    return;
-                  }
-                  if (mode === "search" && rows.length > 0) {
-                    // Arrow keys move the highlight through the results. Enter
-                    // steps into the list: the first Enter highlights the top
-                    // result (moving focus out of the input), a second Enter
-                    // opens it. It never opens on the first press, so plain
-                    // typing can't yank into an email.
-                    if (e.key === "ArrowDown") {
-                      e.preventDefault();
-                      moveCursor(1);
-                      return;
-                    }
-                    if (e.key === "ArrowUp") {
-                      e.preventDefault();
-                      moveCursor(-1);
-                      return;
-                    }
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      if (enterArmed) {
-                        const id = useUi.getState().selectedThreadId;
-                        if (id != null) openThread(id);
-                      } else {
-                        // Highlight the first result (cursor was at -1).
-                        moveCursor(1);
-                      }
-                      return;
-                    }
-                  }
-                  if (e.key !== "Enter") return;
-                  // Ask mode: Enter runs the question. Search mode with no
-                  // highlight: nothing - never yank into an email while typing.
-                  if (mode === "ask") {
-                    e.preventDefault();
-                    if (input.trim()) ask.run(input.trim(), accountFilter);
-                  }
-                }}
+                onKeyDown={onQueryKey}
                 placeholder={mode === "ask" ? t("common:search.askPlaceholder") : t("common:search.placeholder")}
                 className="h-full min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-ink-faint"
                 spellCheck={false}
@@ -538,24 +998,7 @@ export function SearchScreen() {
             <AiSurface className="co-fade-in mt-2.5 px-3 py-2.5">
               <div
                 className="flex flex-col gap-2"
-                onKeyDown={(e) => {
-                  // Keep Esc / digits away from the global registry.
-                  if (e.key === "Escape") {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    cancelAiFilter();
-                    return;
-                  }
-                  const opts = aiFilter.ask?.options ?? [];
-                  if (e.target !== aiAnswerRef.current && /^[1-9]$/.test(e.key)) {
-                    e.stopPropagation();
-                    const o = opts[Number(e.key) - 1];
-                    if (o) {
-                      e.preventDefault();
-                      answerAiFilter(o.value);
-                    }
-                  }
-                }}
+                onKeyDown={onAiFilterKey}
               >
                 <div className="flex items-center gap-2 text-sm">
                   <AiBadge label={t("common:search.aiFilter")} className="shrink-0 !text-xs" />
@@ -907,17 +1350,7 @@ export function SearchScreen() {
         </div>
       )}
 
-      {previewThreadId != null && (
-        <SourcePreview
-          threadId={previewThreadId}
-          onClose={() => setPreviewThreadId(null)}
-          onOpenFull={() => {
-            const id = previewThreadId;
-            setPreviewThreadId(null);
-            openThread(id);
-          }}
-        />
-      )}
+      {sourcePreview}
     </div>
   );
 }

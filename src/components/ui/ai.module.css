@@ -1,0 +1,16 @@
+/* BETA (kit) versions of the AI marker and AI surface: no gradient text or
+   ring (kit rules); the accent colour alone marks AI. */
+.badge {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+.surface {
+  border: 1px solid var(--border);
+  border-radius: var(--fx-card-radius, var(--radius-panel));
+  background: var(--surface);
+}

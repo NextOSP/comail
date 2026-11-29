@@ -34,6 +34,7 @@ import {
   SettingsGroup,
 } from "./panelKit";
 import { AiCheckField } from "./AiCheckField";
+import { fx, FxButton, FxFormField } from "./betaKit";
 import { ConditionBuilder, describeCondition } from "./ConditionBuilder";
 
 type Automated = "any" | "automated" | "human";
@@ -814,17 +815,16 @@ function SplitForm({
         }
       }}
     >
-      <FormField label={t("settings:splits.nameLabel")}>
-        <input
-          className={inputCls}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder={t("settings:splits.namePlaceholder")}
-          maxLength={NAME_MAX_LENGTH}
-          autoFocus
-          spellCheck={false}
-        />
-      </FormField>
+      <FxFormField
+        label={t("settings:splits.nameLabel")}
+        className={inputCls}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder={t("settings:splits.namePlaceholder")}
+        maxLength={NAME_MAX_LENGTH}
+        autoFocus
+        spellCheck={false}
+      />
       {duplicateName && (
         <p className="-mt-1 text-xs text-ink-muted" role="status">
           {t("settings:splits.duplicateName", { name: name.trim() })}
@@ -893,9 +893,10 @@ function SplitForm({
                 {userLabels.map((l) => {
                   const on = labelIds.includes(l.id);
                   return (
-                    <button
+                    <FxButton
                       key={l.id}
                       type="button"
+                      fx={fx.chip}
                       aria-pressed={on}
                       onClick={() =>
                         setLabelIds((ids) =>
@@ -916,7 +917,7 @@ function SplitForm({
                       }
                     >
                       {l.name}
-                    </button>
+                    </FxButton>
                   );
                 })}
               </div>

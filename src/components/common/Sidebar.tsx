@@ -171,7 +171,7 @@ export function Sidebar({ docked = false }: { docked?: boolean }) {
       <aside
         ref={asideRef}
         aria-label={t("common:topbar.menu")}
-        className={`relative flex h-full w-[272px] max-w-full flex-col overflow-hidden border-r border-hairline bg-bg1 ${docked ? "" : unpinPreview ? "shadow-elev-2" : "co-sidebar-enter shadow-elev-2"}`}
+        className={`co-sidebar relative flex h-full w-[272px] max-w-full flex-col overflow-hidden border-r border-hairline bg-bg1 ${docked ? "" : unpinPreview ? "shadow-elev-2" : "co-sidebar-enter shadow-elev-2"}`}
         onMouseDown={(e) => e.stopPropagation()}
         onPointerLeave={(e) => {
           if (unpinPreview && !docked && e.pointerType !== "touch") close();

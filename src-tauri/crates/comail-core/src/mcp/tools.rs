@@ -18,20 +18,23 @@ pub(super) const UNKNOWN_TOOL: &str = "unknown tool";
 const BODY_LIMIT: usize = 20_000;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Group {
+pub(super) enum Group {
     Read,
     Draft,
     Send,
     Actions,
+    /// comail's own setup: settings, labels, tabs, snippets, automation rules.
+    Settings,
+    Calendar,
 }
 
-struct ToolDef {
-    name: &'static str,
-    title: &'static str,
-    description: &'static str,
-    group: Group,
-    destructive: bool,
-    schema: Value,
+pub(super) struct ToolDef {
+    pub(super) name: &'static str,
+    pub(super) title: &'static str,
+    pub(super) description: &'static str,
+    pub(super) group: Group,
+    pub(super) destructive: bool,
+    pub(super) schema: Value,
 }
 
 fn allowed(group: Group, s: &Settings) -> bool {
@@ -40,6 +43,8 @@ fn allowed(group: Group, s: &Settings) -> bool {
         Group::Draft => s.mcp_allow_drafts,
         Group::Send => s.mcp_allow_send,
         Group::Actions => s.mcp_allow_actions,
+        Group::Settings => s.mcp_allow_settings,
+        Group::Calendar => s.mcp_allow_calendar,
     }
 }
 
@@ -307,8 +312,15 @@ fn defs() -> Vec<ToolDef> {
 }
 
 /// The `tools/list` payload for the current permissions.
+/// Every tool: mail tools here plus comail-setup and calendar tools.
+fn all_defs() -> Vec<ToolDef> {
+    let mut all = defs();
+    all.extend(super::admin_tools::defs());
+    all
+}
+
 pub(super) fn list(settings: &Settings) -> Vec<Value> {
-    defs()
+    all_defs()
         .into_iter()
         .filter(|d| allowed(d.group, settings))
         .map(|d| {
@@ -322,17 +334,18 @@ pub(super) fn list(settings: &Settings) -> Vec<Value> {
                     "title": d.title,
                     "readOnlyHint": read_only,
                     "destructiveHint": d.destructive,
-                    "openWorldHint": d.group == Group::Send,
+                    // Sending mail and calendar invites reach other people.
+                    "openWorldHint": d.group == Group::Send || d.group == Group::Calendar,
                 },
             })
         })
         .collect()
 }
 
-type ToolResult = std::result::Result<String, String>;
+pub(super) type ToolResult = std::result::Result<String, String>;
 
 pub(super) async fn call(core: &Core, name: &str, args: Value) -> ToolResult {
-    let Some(def) = defs().into_iter().find(|d| d.name == name) else {
+    let Some(def) = all_defs().into_iter().find(|d| d.name == name) else {
         return Err(format!("{UNKNOWN_TOOL}: {name}"));
     };
     let settings = core.get_settings().await?;
@@ -349,6 +362,9 @@ pub(super) async fn call(core: &Core, name: &str, args: Value) -> ToolResult {
             "delete_permanently is turned off. The user can allow it separately in comail Settings > AI clients (MCP)."
                 .into(),
         );
+    }
+    if let Some(result) = super::admin_tools::call(core, name, &args).await {
+        return result;
     }
     let out = match name {
         "list_accounts" => json!(core.list_accounts().await?),
@@ -595,20 +611,20 @@ pub(super) async fn call(core: &Core, name: &str, args: Value) -> ToolResult {
     })
 }
 
-fn str_arg(args: &Value, key: &str) -> std::result::Result<String, String> {
+pub(super) fn str_arg(args: &Value, key: &str) -> std::result::Result<String, String> {
     args[key]
         .as_str()
         .map(str::to_string)
         .ok_or_else(|| format!("missing string argument: {key}"))
 }
 
-fn i64_arg(args: &Value, key: &str) -> std::result::Result<i64, String> {
+pub(super) fn i64_arg(args: &Value, key: &str) -> std::result::Result<i64, String> {
     args[key]
         .as_i64()
         .ok_or_else(|| format!("missing integer argument: {key}"))
 }
 
-fn opt_i64(args: &Value, key: &str) -> Option<i64> {
+pub(super) fn opt_i64(args: &Value, key: &str) -> Option<i64> {
     args[key].as_i64()
 }
 
@@ -654,7 +670,7 @@ pub(super) fn parse_address(raw: &str) -> std::result::Result<Address, String> {
     Ok(Address { name, email })
 }
 
-fn parse_time(s: &str) -> std::result::Result<i64, String> {
+pub(super) fn parse_time(s: &str) -> std::result::Result<i64, String> {
     if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(s) {
         return Ok(dt.timestamp_millis());
     }

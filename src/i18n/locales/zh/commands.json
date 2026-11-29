@@ -97,7 +97,10 @@
     "calendarDay": "日历：日视图",
     "calendarWeekView": "日历：周视图",
     "calendarSidebar": "日历：显示/隐藏侧边栏",
-    "discardDraft": "丢弃草稿"
+    "discardDraft": "丢弃草稿",
+    "toggleBetaUi": "切换 BETA 界面",
+    "toggleBetaFullWidth": "切换全宽（BETA）",
+    "toggleExpandAll": "展开或折叠所有邮件"
   },
   "toast": {
     "noVerificationCode": "最近 30 分钟内没有验证码",

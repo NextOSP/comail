@@ -3,6 +3,8 @@
 
 import { DEFAULT_ZOOM_PERCENT } from "../lib/zoom";
 import { emitMockEvent } from "./mockEvents";
+import { mockAvatar, mockBanner, mockDocHtml, mockImage, mockSheet, mockText } from "./mockMedia";
+import { seedCorpus } from "./mockCorpus";
 import type {
   Calendar,
   CalendarLogin,
@@ -996,6 +998,399 @@ addThread(
   { folder: "sent" },
 );
 
+// --- More variety: every common email shape and file type ------------------
+
+const kenji: Address = { name: "Kenji Watanabe", email: "kenji@studio-ma.jp" };
+const noor: Address = { name: "Noor Haddad", email: "noor.haddad@northbeam.com" };
+const rui: Address = { name: "Rui Costa", email: "rui.costa@imobiliaria-baixa.pt" };
+const hana: Address = { name: "Hana Kim", email: "hana.kim@talentbridge.io" };
+const people: Address = { name: "Northbeam People", email: "people@northbeam.com" };
+const skyway: Address = { name: "Skyway Air", email: "bookings@skyway.air" };
+const casaDoRio: Address = { name: "Casa do Rio", email: "reservations@casadorio.pt" };
+const fieldnotes: Address = { name: "Fieldnotes Coffee", email: "receipts@fieldnotes.coffee" };
+const acme: Address = { name: "Acme", email: "no-reply@acme.dev" };
+const nbSecurity: Address = { name: "Northbeam SSO", email: "security@northbeam.com" };
+const margins: Address = { name: "Margins Weekly", email: "news@margins.email" };
+const linkedin: Address = { name: "LinkedIn", email: "notifications-noreply@linkedin.com" };
+const lumen: Address = { name: "Lumen Notes", email: "marketing@lumennotes.app" };
+
+const MIME = {
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  png: "image/png",
+  jpg: "image/jpeg",
+  heic: "image/heic",
+  gif: "image/gif",
+  svg: "image/svg+xml",
+  mp4: "video/mp4",
+  mov: "video/quicktime",
+  m4a: "audio/mp4",
+  zip: "application/zip",
+  csv: "text/csv",
+  ics: "text/calendar",
+  json: "application/json",
+  md: "text/markdown",
+  eml: "message/rfc822",
+  fig: "application/octet-stream",
+  gz: "application/gzip",
+} as const;
+
+const emailShell = (inner: string, bg = "#f4f4f5") =>
+  `<table width="100%" cellpadding="0" cellspacing="0" style="background:${bg};padding:24px 0;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif"><tr><td align="center">` +
+  `<table width="560" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e4e4e7">${inner}</table>` +
+  `</td></tr></table>`;
+
+addThread(1, "Eng offsite - Sintra, 9-11 Dec (agenda, budget, venue)", [
+  {
+    from: priya,
+    to: [SELF[1], ana, tom, mei],
+    cc: [noor],
+    ago: 3 * D + 2 * H,
+    body: "Hi all,\n\nVenue is signed! Quinta in Sintra, 9-11 December. Agenda draft, budget and venue photos attached.\n\nPlease reply with anything you want on day 2 by Friday.\n\nPriya",
+    attachments: [
+      { name: "offsite-agenda-v2.docx", mime: MIME.docx, size: 64_220 },
+      { name: "offsite-budget.csv", mime: MIME.csv, size: 2_114 },
+      { name: "venue-main-room.jpg", mime: MIME.jpg, size: 2_806_331 },
+      { name: "venue-garden.jpg", mime: MIME.jpg, size: 3_118_002 },
+      { name: "sintra-map.png", mime: MIME.png, size: 512_660 },
+    ],
+  },
+  {
+    from: tom,
+    to: [priya, SELF[1], ana, mei],
+    cc: [noor],
+    ago: 3 * D,
+    body: "Love it. Can we keep the afternoon of day 2 as a real hack block? Last offsite it got eaten by planning.\n\nAlso two vegetarians and one nut allergy so far.",
+  },
+  {
+    from: mei,
+    to: [priya, SELF[1], ana, tom],
+    cc: [noor],
+    ago: 2 * D + 20 * H,
+    body: "Flights: 9 of us fly in, the Lisbon folks take the train. I'm holding seats on the Wednesday morning flights, need names by Thursday.",
+  },
+  {
+    from: ana,
+    to: [priya, SELF[1], tom, mei],
+    cc: [noor],
+    ago: 2 * D + 6 * H,
+    body: "+1 to Tom. I'll run the 'three bets' session on day 2 morning. B.D., can you open day 1 with where sync, search and AI stand?",
+  },
+  {
+    from: SELF[1],
+    outgoing: true,
+    to: [priya, ana, tom, mei],
+    cc: [noor],
+    ago: 2 * D + 3 * H,
+    body: "Yes, I'll take the day 1 opener. 30 minutes, then questions.\n\nPriya, budget looks right. Can we add a small line for the customer panel guests' travel?",
+  },
+  {
+    from: noor,
+    to: [SELF[1], priya, ana, tom, mei],
+    ago: 5 * H,
+    unread: true,
+    body: "Finance here: the budget is approved up to 16k including the guest travel line. Please send receipts through the new expense flow (template attached) rather than email.",
+    attachments: [{ name: "expense-template-nov.xlsx", mime: MIME.xlsx, size: 22_410 }],
+  },
+], { starred: true });
+
+addThread(1, "Design crit: Focus layout round 3 (screens + walkthrough)", [
+  {
+    from: kenji,
+    ago: 7 * H,
+    unread: true,
+    body: "Hi B.D.,\n\nRound 3 is ready. Screens and a 2-minute walkthrough attached, plus the Figma file if you want to poke at the components.\n\nMain changes:\n- Reader opens in place, no page jump\n- Command bar hints fade while you type\n- Calmer empty states\n\nI sent a calendar invite for the crit on Thursday.\n\nKenji",
+    attachments: [
+      { name: "focus-list-screenshot.png", mime: MIME.png, size: 812_404 },
+      { name: "focus-reader-screenshot.png", mime: MIME.png, size: 944_120 },
+      { name: "command-bar-mock.png", mime: MIME.png, size: 401_877 },
+      { name: "empty-state.svg", mime: MIME.svg, size: 8_204 },
+      { name: "walkthrough-round3.mp4", mime: MIME.mp4, size: 18_402_331 },
+      { name: "focus-layout-r3.fig", mime: MIME.fig, size: 12_880_100 },
+      { name: "crit-notes.md", mime: MIME.md, size: 3_120 },
+    ],
+  },
+]);
+
+addThread(1, "Invitation: Design crit - Focus layout, round 3 @ Thu 3 Dec 15:00", [
+  {
+    from: kenji,
+    ago: 6.5 * H,
+    unread: true,
+    body: "Kenji Watanabe has invited you to: Design crit - Focus layout, round 3\n\nWhen: Thursday 3 December, 15:00 - 16:00 (CET)\nWhere: https://meet.example.com/crit-3\n\nGoing? Yes - Maybe - No",
+    html: emailShell(
+      `<tr><td style="padding:24px"><div style="font-size:13px;color:#71717a">Invitation</div>` +
+        `<div style="font-size:20px;font-weight:600;color:#18181b;margin:6px 0 16px">Design crit - Focus layout, round 3</div>` +
+        `<table cellpadding="6" style="font-size:14px;color:#27272a"><tr><td style="color:#71717a">When</td><td>Thursday 3 December · 15:00 - 16:00 CET</td></tr>` +
+        `<tr><td style="color:#71717a">Where</td><td><a href="https://meet.example.com/crit-3">meet.example.com/crit-3</a></td></tr>` +
+        `<tr><td style="color:#71717a">Who</td><td>Kenji Watanabe (organizer), B.D. Chen, Ana Moreau</td></tr></table>` +
+        `<div style="margin-top:20px"><a href="#" style="display:inline-block;padding:8px 16px;border-radius:8px;background:#6e4fd6;color:#fff;text-decoration:none;margin-right:8px">Yes</a>` +
+        `<a href="#" style="display:inline-block;padding:8px 16px;border-radius:8px;border:1px solid #d4d4d8;color:#18181b;text-decoration:none;margin-right:8px">Maybe</a>` +
+        `<a href="#" style="display:inline-block;padding:8px 16px;border-radius:8px;border:1px solid #d4d4d8;color:#18181b;text-decoration:none">No</a></div></td></tr>`,
+    ),
+    attachments: [{ name: "invite.ics", mime: MIME.ics, size: 1_402 }],
+  },
+]);
+
+addThread(1, "Re: MSA redline v3 - Quietloop", [
+  {
+    from: marcus,
+    ago: 4 * D + 4 * H,
+    body: "B.D.,\n\nRedline v3 attached. The two open points are the liability cap (they want 12 months of fees) and the 48h breach notice. I think we can live with both.\n\nSignature page attached separately so you can sign once we agree.\n\nMarcus",
+    attachments: [
+      { name: "MSA-Quietloop-v3-redline.docx", mime: MIME.docx, size: 188_410 },
+      { name: "MSA-signature-page.pdf", mime: MIME.pdf, size: 96_204 },
+    ],
+  },
+  {
+    from: SELF[1],
+    outgoing: true,
+    to: [marcus],
+    ago: 4 * D + 1 * H,
+    body: "48h is fine, our runbook already says 24h. On the cap: 12 months is OK if the data protection carve-out stays as written.",
+  },
+  {
+    from: marcus,
+    ago: 22 * H,
+    unread: true,
+    body: "Good. They accepted. Please sign the page and send it back to me, not to them.",
+  },
+]);
+
+addThread(1, "Signed NDA - Meridian Health", [
+  {
+    from: SELF[1],
+    outgoing: true,
+    to: [marcus],
+    ago: 1 * D + 4 * H,
+    body: "Signed copy attached. Countersigned by their CTO this morning.",
+    attachments: [{ name: "NDA-Meridian-signed.pdf", mime: MIME.pdf, size: 244_810 }],
+  },
+], { folder: "sent" });
+
+addThread(1, "Your payslip for November 2026", [
+  {
+    from: people,
+    ago: 1 * D + 9 * H,
+    body: "Hi B.D.,\n\nYour November payslip is attached. The password is your employee number.\n\nNorthbeam People",
+    attachments: [{ name: "payslip-2026-11.pdf", mime: MIME.pdf, size: 71_330 }],
+  },
+]);
+
+addThread(1, "New sign-in to Northbeam from Chrome on Windows", [
+  {
+    from: nbSecurity,
+    ago: 9 * H,
+    unread: true,
+    body: "We noticed a new sign-in to your Northbeam account.\n\nDevice: Chrome on Windows\nLocation: Porto, Portugal (approximate)\nTime: today 02:14 CET\n\nIf this was you, you can ignore this email. If not, reset your password and review your sessions.",
+    html: emailShell(
+      `<tr><td style="padding:28px"><div style="font-size:18px;font-weight:600;color:#18181b">New sign-in to your account</div>` +
+        `<p style="font-size:14px;color:#3f3f46;line-height:1.55">We noticed a new sign-in to <b>bd@northbeam.com</b>.</p>` +
+        `<table cellpadding="8" style="width:100%;background:#fafafa;border:1px solid #e4e4e7;border-radius:8px;font-size:14px">` +
+        `<tr><td style="color:#71717a;width:110px">Device</td><td>Chrome on Windows</td></tr>` +
+        `<tr><td style="color:#71717a">Location</td><td>Porto, Portugal (approximate)</td></tr>` +
+        `<tr><td style="color:#71717a">Time</td><td>Today, 02:14 CET</td></tr></table>` +
+        `<p style="font-size:14px;color:#3f3f46">If this wasn't you, secure your account now.</p>` +
+        `<a href="#" style="display:inline-block;padding:10px 18px;border-radius:8px;background:#dc2626;color:#fff;text-decoration:none;font-size:14px">Review activity</a></td></tr>`,
+    ),
+  },
+]);
+
+addThread(1, "Your Acme verification code: 482913", [
+  {
+    from: acme,
+    ago: 0.05 * H,
+    unread: true,
+    body: "Your Acme verification code is 482913. It expires in 10 minutes. If you didn't request it, ignore this email.",
+    html: emailShell(
+      `<tr><td style="padding:32px;text-align:center"><div style="font-size:15px;color:#3f3f46">Your verification code</div>` +
+        `<div style="font-size:36px;letter-spacing:8px;font-weight:600;color:#111827;margin:14px 0;font-family:ui-monospace,Menlo,monospace">482913</div>` +
+        `<div style="font-size:13px;color:#71717a">Expires in 10 minutes. If you didn't request it, ignore this email.</div></td></tr>`,
+    ),
+  },
+]);
+
+addThread(1, "Quick call about a Staff Platform role?", [
+  {
+    from: hana,
+    ago: 1 * D + 11 * H,
+    body: "Hi B.D.,\n\nI'm helping a Series B devtools company hire a Staff Platform Engineer (fully remote, EU hours). Your sync-engine talk at RustConf is exactly the background they want.\n\nOpen to a quick call this week? 20 minutes, no prep.\n\nHana",
+  },
+]);
+
+addThread(1, "Your data export is ready", [
+  {
+    from: { name: "Comail Cloud", email: "no-reply@comail.app" },
+    ago: 2 * D + 1 * H,
+    body: "Your export of bd@northbeam.com is ready. It includes a summary and a full database dump. The download link expires in 7 days.",
+    attachments: [
+      { name: "export-summary.json", mime: MIME.json, size: 1_820 },
+      { name: "mailbox-dump.sql.gz", mime: MIME.gz, size: 48_204_110 },
+    ],
+  },
+]);
+
+addThread(1, "Margins Weekly #112: the quiet interface", [
+  {
+    from: margins,
+    ago: 1 * D + 15 * H,
+    body: "This week: the quiet interface, why command bars won, and five calm apps worth stealing from.",
+    html: emailShell(
+      `<tr><td><img src="https://picsum.photos/seed/margins112/560/240" width="560" height="240" alt="" style="display:block;width:100%;height:auto"></td></tr>` +
+        `<tr><td style="padding:24px 28px"><div style="font-size:12px;color:#92400e;font-weight:600">MARGINS WEEKLY · #112</div>` +
+        `<h1 style="font-size:24px;margin:8px 0 12px;color:#1c1917">The quiet interface</h1>` +
+        `<p style="font-size:15px;line-height:1.6;color:#44403c">The best tools of the year shared one trait: they got out of the way. Fewer panels, one column, and a single place to type commands.</p>` +
+        `<table width="100%" cellpadding="0" cellspacing="0"><tr>` +
+        `<td width="50%" style="padding-right:8px"><img src="https://picsum.photos/seed/margins-a/260/160" width="260" alt="" style="width:100%;border-radius:8px"><div style="font-size:14px;font-weight:600;margin-top:8px">Why command bars won</div></td>` +
+        `<td width="50%" style="padding-left:8px"><img src="https://picsum.photos/seed/margins-b/260/160" width="260" alt="" style="width:100%;border-radius:8px"><div style="font-size:14px;font-weight:600;margin-top:8px">Five calm apps</div></td>` +
+        `</tr></table><p style="font-size:12px;color:#a8a29e;margin-top:24px">You're receiving this because you subscribed. <a href="https://margins.email/unsubscribe" style="color:#a8a29e">Unsubscribe</a></p></td></tr>`,
+      "#fef3c7",
+    ),
+    listUnsubscribe: "<https://margins.email/unsubscribe?u=bd>",
+    listUnsubscribePost: "List-Unsubscribe=One-Click",
+  },
+]);
+
+addThread(2, "Black Friday: 40% off Lumen Notes Pro, last chance", [
+  {
+    from: lumen,
+    ago: 16 * H,
+    body: "Black Friday ends tonight: 40% off Lumen Notes Pro for a year. Sync on every device, unlimited history, AI search.",
+    html: emailShell(
+      `<tr><td><img src="${mockBanner("lumen-bf", "40% off Pro")}" width="560" alt="" style="display:block;width:100%;height:auto"></td></tr>` +
+        `<tr><td style="padding:28px;text-align:center"><h1 style="margin:0 0 10px;font-size:26px;color:#111">Last chance: 40% off</h1>` +
+        `<p style="font-size:15px;color:#52525b;line-height:1.6">Sync on every device, unlimited history and AI search. Offer ends at midnight.</p>` +
+        `<a href="#" style="display:inline-block;margin-top:8px;padding:12px 26px;border-radius:999px;background:#111;color:#fff;text-decoration:none;font-weight:600">Upgrade for €29/yr</a>` +
+        `<p style="font-size:12px;color:#a1a1aa;margin-top:28px"><a href="https://lumennotes.app/unsub" style="color:#a1a1aa">Unsubscribe</a></p></td></tr>`,
+    ),
+    listUnsubscribe: "<https://lumennotes.app/unsub?id=88>, <mailto:unsub@lumennotes.app>",
+  },
+]);
+
+addThread(2, "Sofia Lindqvist commented on your post", [
+  {
+    from: linkedin,
+    ago: 10 * H,
+    body: "Sofia Lindqvist commented on your post 'What we learned shipping an offline outbox': \"The retry-with-jitter diagram is gold. Sharing with my team.\"",
+    html: emailShell(
+      `<tr><td style="padding:24px"><table cellpadding="0" cellspacing="0"><tr>` +
+        `<td style="vertical-align:top;padding-right:12px"><img src="${mockAvatar("sofia@brightline.se") ?? ""}" width="44" height="44" alt="" style="border-radius:50%"></td>` +
+        `<td><div style="font-size:15px;color:#18181b"><b>Sofia Lindqvist</b> commented on your post</div>` +
+        `<div style="font-size:14px;color:#52525b;margin-top:6px;line-height:1.5">"The retry-with-jitter diagram is gold. Sharing with my team."</div>` +
+        `<a href="#" style="display:inline-block;margin-top:12px;padding:6px 14px;border-radius:999px;border:1px solid #0a66c2;color:#0a66c2;text-decoration:none;font-size:14px">Reply</a></td></tr></table></td></tr>`,
+    ),
+  },
+]);
+
+addThread(2, "Your booking: Lisbon → Porto, SK 417, Fri 11 Dec", [
+  {
+    from: skyway,
+    ago: 1 * D + 18 * H,
+    body: "Booking confirmed. Reference K7QX2P.\n\nSK 417 Lisbon (LIS) 18:05 → Porto (OPO) 19:00, Friday 11 December.\nSeat 14A. Cabin bag included.\n\nBoarding pass and itinerary attached.",
+    html: emailShell(
+      `<tr><td style="background:#0b3d91;color:#fff;padding:18px 24px;font-size:15px;font-weight:600">Skyway Air · Booking confirmed</td></tr>` +
+        `<tr><td style="padding:24px"><div style="font-size:13px;color:#71717a">Booking reference</div><div style="font-size:22px;font-weight:600;letter-spacing:2px;font-family:ui-monospace,Menlo,monospace">K7QX2P</div>` +
+        `<table width="100%" cellpadding="0" cellspacing="0" style="margin-top:20px;border:1px solid #e4e4e7;border-radius:10px"><tr>` +
+        `<td style="padding:16px"><div style="font-size:28px;font-weight:600">LIS</div><div style="font-size:13px;color:#71717a">Lisbon · 18:05</div></td>` +
+        `<td style="text-align:center;color:#a1a1aa;font-size:13px">SK 417<br>55 min</td>` +
+        `<td style="padding:16px;text-align:right"><div style="font-size:28px;font-weight:600">OPO</div><div style="font-size:13px;color:#71717a">Porto · 19:00</div></td></tr>` +
+        `<tr><td colspan="3" style="border-top:1px dashed #d4d4d8;padding:12px 16px;font-size:13px;color:#3f3f46">Fri 11 Dec · Seat 14A · Group 2 · Cabin bag included</td></tr></table></td></tr>`,
+    ),
+    attachments: [
+      { name: "boarding-pass-K7QX2P.pdf", mime: MIME.pdf, size: 128_300 },
+      { name: "itinerary.ics", mime: MIME.ics, size: 980 },
+    ],
+  },
+]);
+
+addThread(2, "Reservation confirmed - Casa do Rio, 9-11 Dec", [
+  {
+    from: casaDoRio,
+    ago: 2 * D + 4 * H,
+    body: "Olá B.D.,\n\nYour stay is confirmed: 2 nights, 9-11 December, River room with balcony. Check-in from 15:00.\n\nTotal: €418 (paid). Free cancellation until 7 December.",
+    html: emailShell(
+      `<tr><td><img src="${mockImage("casa-do-rio-room.jpg")}" width="560" alt="" style="display:block;width:100%;height:auto"></td></tr>` +
+        `<tr><td style="padding:24px"><h1 style="font-size:20px;margin:0 0 6px">Your stay is confirmed</h1><p style="color:#52525b;font-size:14px;margin:0 0 16px">Casa do Rio · Rua da Alfândega 12, Lisbon</p>` +
+        `<table cellpadding="6" style="font-size:14px"><tr><td style="color:#71717a">Check-in</td><td>Wed 9 Dec, from 15:00</td></tr><tr><td style="color:#71717a">Check-out</td><td>Fri 11 Dec, by 11:00</td></tr>` +
+        `<tr><td style="color:#71717a">Room</td><td>River room with balcony</td></tr><tr><td style="color:#71717a">Total</td><td><b>€418</b> (paid)</td></tr></table></td></tr>`,
+    ),
+    attachments: [{ name: "directions-map.png", mime: MIME.png, size: 288_410 }],
+  },
+]);
+
+addThread(2, "Your receipt from Fieldnotes Coffee", [
+  {
+    from: fieldnotes,
+    ago: 4 * H,
+    body: "Thanks for stopping by! Flat white €3.40, Pastel de nata €1.60, Filter beans 250g €9.20. Total €14.20 paid with Visa •••• 4021.",
+    html: emailShell(
+      `<tr><td style="padding:28px"><div style="font-size:13px;color:#78716c">Fieldnotes Coffee · Rua Nova do Almada 8</div><h1 style="font-size:22px;margin:6px 0 18px">€14.20</h1>` +
+        `<table width="100%" cellpadding="6" style="font-size:14px;border-collapse:collapse">` +
+        `<tr><td>Flat white</td><td align="right">€3.40</td></tr><tr><td>Pastel de nata</td><td align="right">€1.60</td></tr><tr><td>Filter beans, Ethiopia Guji 250g</td><td align="right">€9.20</td></tr>` +
+        `<tr><td style="border-top:1px solid #e7e5e4;font-weight:600">Total</td><td align="right" style="border-top:1px solid #e7e5e4;font-weight:600">€14.20</td></tr></table>` +
+        `<p style="font-size:13px;color:#78716c;margin-top:16px">Paid with Visa •••• 4021 · 28 Nov 2026, 09:12</p></td></tr>`,
+      "#f5f5f4",
+    ),
+    attachments: [{ name: "receipt-scan.jpg", mime: MIME.jpg, size: 610_220 }],
+  },
+]);
+
+addThread(2, "Fwd: Fwd: Lease renewal - 14 Rua das Flores", [
+  {
+    from: sofia,
+    ago: 3 * D + 5 * H,
+    body: "Forwarding again because I think it got lost - the landlord's agent needs an answer by the 5th.\n\n---------- Forwarded message ---------\nFrom: B.D. Chen <bd.chen.dev@gmail.com>\nDate: Tue, 17 Nov 2026\nSubject: Fwd: Lease renewal - 14 Rua das Flores\nTo: Sofia Lindqvist <sofia@brightline.se>\n\nCan you check clause 4 before I sign? Rent goes up €60.\n\n---------- Forwarded message ---------\nFrom: Rui Costa <rui.costa@imobiliaria-baixa.pt>\nDate: Mon, 16 Nov 2026\nSubject: Renovação do contrato - Rua das Flores 14\n\nBom dia, segue em anexo a proposta de renovação.",
+    attachments: [
+      { name: "lease-renewal-2027.pdf", mime: MIME.pdf, size: 402_118 },
+      { name: "lease-renewal-2027.docx", mime: MIME.docx, size: 88_002 },
+      { name: "original-message.eml", mime: MIME.eml, size: 14_330 },
+    ],
+  },
+  {
+    from: rui,
+    to: [SELF[2]],
+    cc: [sofia],
+    ago: 20 * H,
+    unread: true,
+    body: "Bom dia B.D., any news on the renewal? If it's easier, we can sign digitally.\n\nRui",
+  },
+]);
+
+addThread(2, "Dad - greenhouse frame is up!", [
+  {
+    from: dad,
+    ago: 1 * D + 2 * H,
+    unread: true,
+    body: "The frame is up! Your mother says it looks like a bus stop. Voice note attached because typing is slow. Also a video of the door actually closing.\n\nDad",
+    attachments: [
+      { name: "greenhouse-frame.heic", mime: MIME.heic, size: 2_410_330 },
+      { name: "greenhouse-inside.jpg", mime: MIME.jpg, size: 1_904_210 },
+      { name: "door-closes.mov", mime: MIME.mov, size: 22_118_400 },
+      { name: "voice-note.m4a", mime: MIME.m4a, size: 1_204_880 },
+      { name: "tomato-dance.gif", mime: MIME.gif, size: 884_100 },
+    ],
+  },
+]);
+
+addThread(2, "Dolomites: route, huts and gear list", [
+  {
+    from: sofia,
+    ago: 4 * D + 7 * H,
+    body: "I'm in!! Route and hut list attached. Gear list is a Numbers file, sorry.\n\nHuts: Lavarella, Lagazuoi, Nuvolau, Coldai, Vazzoler, Pian de Fontana.",
+    attachments: [
+      { name: "alta-via-1-route-map.png", mime: MIME.png, size: 1_402_330 },
+      { name: "lagazuoi-sunrise.jpg", mime: MIME.jpg, size: 4_018_220 },
+      { name: "gear-list.numbers", mime: "application/x-iwork-numbers-sffnumbers", size: 302_114 },
+      { name: "hut-bookings.zip", mime: MIME.zip, size: 3_880_100 },
+    ],
+  },
+]);
+
+// Complex hand-written threads + ~9 months of generated history.
+seedCorpus(addThread, SELF, NOW);
+
 // ---------------------------------------------------------------------------
 
 const snippets: Snippet[] = [
@@ -1475,7 +1870,7 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   higherDarkContrast: false,
   language: "system",
   calendarWeekStart: "monday",
-  inboxUi: "classic",
+  inboxUi: "avatar", // the seed ships sender photos; show them
   showSenderPhotos: true,
   showBundles: true,
   tabCounts: "unread",
@@ -1510,6 +1905,7 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   copyVerificationCodes: true,
   autoAdvance: true,
   selectAdvance: true,
+  expandAllMessages: false,
   autoLabelsEnabled: true,
   aiCategorize: false,
   aiCategoryPrompt: "",
@@ -1531,6 +1927,8 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   mcpAllowSend: false,
   mcpAllowActions: false,
   mcpAllowPermanentDelete: false,
+  mcpAllowSettings: false,
+  mcpAllowCalendar: false,
   mcpInstructions: "",
   aiTierCategorize: "instant",
   groupByDate: true,
@@ -3454,8 +3852,8 @@ export async function mockInvoke(
       );
 
     case "sender_avatar":
-      // No network in the browser mock: everyone gets initials.
-      return null;
+      // Offline SVG portraits and brand tiles; a few senders stay initials.
+      return delay(mockAvatar(a.email as string), 30);
     case "get_settings":
       return delay({ ...settings });
 
@@ -4193,20 +4591,27 @@ export async function mockInvoke(
       return delay(askMailbox(question, accountId), 900);
     }
 
-    case "embedding_status":
+    case "embedding_status": {
+      // After a Rebuild, pretend to re-embed the mailbox over ~12s so the
+      // indexing indicator and progress bar can be seen in the browser.
+      const total = threads.length;
+      const elapsed = mockReindexStartedAt ? Date.now() - mockReindexStartedAt : Infinity;
+      const done = Math.min(total, Math.floor((elapsed / MOCK_REINDEX_MS) * total));
       return delay(
         {
           enabled: settings.embeddingBackend === "local",
           model: settings.embeddingModel || "bge-small-en-v1.5",
-          total: threads.length,
-          embedded: threads.length,
-          pending: 0,
+          total,
+          embedded: done,
+          pending: total - done,
           ready: settings.embeddingBackend === "local",
         },
         30,
       );
+    }
 
     case "semantic_reindex":
+      mockReindexStartedAt = Date.now();
       return delay(threads.length, 50);
 
     case "ai_learn_voice": {
@@ -4228,10 +4633,16 @@ export async function mockInvoke(
   }
 }
 
+/** Mock semantic index rebuild: when it started, and how long it takes. */
+let mockReindexStartedAt = 0;
+const MOCK_REINDEX_MS = 12_000;
+
 // Tiny embedded fixtures so the preview modal demos every payload kind in a
-// plain browser: a valid six-page PDF and a 320x200 gradient PNG.
+// plain browser: a valid six-page PDF (page 1 has a web link, a link to
+// page 3, a sticky-note comment and a highlighted comment) and a 320x200
+// gradient PNG.
 const MOCK_PDF_B64 =
-  "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUiA1IDAgUiA3IDAgUiA5IDAgUiAxMSAwIFIgMTMgMCBSXSAvQ291bnQgNiA+PgplbmRvYmoKMyAwIG9iago8PCAvVHlwZSAvUGFnZSAvUGFyZW50IDIgMCBSIC9NZWRpYUJveCBbMCAwIDYxMiA3OTJdIC9Db250ZW50cyA0IDAgUiAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSAxNSAwIFIgPj4gPj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCA3NjkgPj4Kc3RyZWFtCkJUIC9GMSAzMCBUZiA3MiA3MDAgVGQgKFEzIFJvYWRtYXAgUmV2aWV3KSBUaiBFVCBCVCAvRjEgMTQgVGYgNzIgNjYwIFRkIChQYWdlIDEgb2YgNiAtIENvbWFpbCBtb2NrIFBERikgVGogRVQgMC40NCAwLjMwIDAuNzEgcmcgNzIgNjAwIDQ2OCA2IHJlIGYgQlQgL0YxIDEyIFRmIDcyIDU2MCBUZCAoLSBMaW5lIGl0ZW0gMSBmb3Igc2VjdGlvbiAxKSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNTMyIFRkICgtIExpbmUgaXRlbSAyIGZvciBzZWN0aW9uIDEpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiA1MDQgVGQgKC0gTGluZSBpdGVtIDMgZm9yIHNlY3Rpb24gMSkgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDQ3NiBUZCAoLSBMaW5lIGl0ZW0gNCBmb3Igc2VjdGlvbiAxKSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNDQ4IFRkICgtIExpbmUgaXRlbSA1IGZvciBzZWN0aW9uIDEpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiA0MjAgVGQgKC0gTGluZSBpdGVtIDYgZm9yIHNlY3Rpb24gMSkgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDM5MiBUZCAoLSBMaW5lIGl0ZW0gNyBmb3Igc2VjdGlvbiAxKSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgMzY0IFRkICgtIExpbmUgaXRlbSA4IGZvciBzZWN0aW9uIDEpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiAzMzYgVGQgKC0gTGluZSBpdGVtIDkgZm9yIHNlY3Rpb24gMSkgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDMwOCBUZCAoLSBMaW5lIGl0ZW0gMTAgZm9yIHNlY3Rpb24gMSkgVGogRVQgQlQgL0YxIDEwIFRmIDI5MCA0MCBUZCAoMSkgVGogRVQKZW5kc3RyZWFtCmVuZG9iago1IDAgb2JqCjw8IC9UeXBlIC9QYWdlIC9QYXJlbnQgMiAwIFIgL01lZGlhQm94IFswIDAgNjEyIDc5Ml0gL0NvbnRlbnRzIDYgMCBSIC9SZXNvdXJjZXMgPDwgL0ZvbnQgPDwgL0YxIDE1IDAgUiA+PiA+PiA+PgplbmRvYmoKNiAwIG9iago8PCAvTGVuZ3RoIDc3NCA+PgpzdHJlYW0KQlQgL0YxIDMwIFRmIDcyIDcwMCBUZCAoU3luYyBlbmdpbmUgbWlsZXN0b25lcykgVGogRVQgQlQgL0YxIDE0IFRmIDcyIDY2MCBUZCAoUGFnZSAyIG9mIDYgLSBDb21haWwgbW9jayBQREYpIFRqIEVUIDAuNDQgMC4zMCAwLjcxIHJnIDcyIDYwMCA0NjggNiByZSBmIEJUIC9GMSAxMiBUZiA3MiA1NjAgVGQgKC0gTGluZSBpdGVtIDEgZm9yIHNlY3Rpb24gMikgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDUzMiBUZCAoLSBMaW5lIGl0ZW0gMiBmb3Igc2VjdGlvbiAyKSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNTA0IFRkICgtIExpbmUgaXRlbSAzIGZvciBzZWN0aW9uIDIpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiA0NzYgVGQgKC0gTGluZSBpdGVtIDQgZm9yIHNlY3Rpb24gMikgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDQ0OCBUZCAoLSBMaW5lIGl0ZW0gNSBmb3Igc2VjdGlvbiAyKSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNDIwIFRkICgtIExpbmUgaXRlbSA2IGZvciBzZWN0aW9uIDIpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiAzOTIgVGQgKC0gTGluZSBpdGVtIDcgZm9yIHNlY3Rpb24gMikgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDM2NCBUZCAoLSBMaW5lIGl0ZW0gOCBmb3Igc2VjdGlvbiAyKSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgMzM2IFRkICgtIExpbmUgaXRlbSA5IGZvciBzZWN0aW9uIDIpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiAzMDggVGQgKC0gTGluZSBpdGVtIDEwIGZvciBzZWN0aW9uIDIpIFRqIEVUIEJUIC9GMSAxMCBUZiAyOTAgNDAgVGQgKDIpIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKNyAwIG9iago8PCAvVHlwZSAvUGFnZSAvUGFyZW50IDIgMCBSIC9NZWRpYUJveCBbMCAwIDYxMiA3OTJdIC9Db250ZW50cyA4IDAgUiAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSAxNSAwIFIgPj4gPj4gPj4KZW5kb2JqCjggMCBvYmoKPDwgL0xlbmd0aCA3NjUgPj4Kc3RyZWFtCkJUIC9GMSAzMCBUZiA3MiA3MDAgVGQgKEhlYWRjb3VudCBhc2spIFRqIEVUIEJUIC9GMSAxNCBUZiA3MiA2NjAgVGQgKFBhZ2UgMyBvZiA2IC0gQ29tYWlsIG1vY2sgUERGKSBUaiBFVCAwLjQ0IDAuMzAgMC43MSByZyA3MiA2MDAgNDY4IDYgcmUgZiBCVCAvRjEgMTIgVGYgNzIgNTYwIFRkICgtIExpbmUgaXRlbSAxIGZvciBzZWN0aW9uIDMpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiA1MzIgVGQgKC0gTGluZSBpdGVtIDIgZm9yIHNlY3Rpb24gMykgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDUwNCBUZCAoLSBMaW5lIGl0ZW0gMyBmb3Igc2VjdGlvbiAzKSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNDc2IFRkICgtIExpbmUgaXRlbSA0IGZvciBzZWN0aW9uIDMpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiA0NDggVGQgKC0gTGluZSBpdGVtIDUgZm9yIHNlY3Rpb24gMykgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDQyMCBUZCAoLSBMaW5lIGl0ZW0gNiBmb3Igc2VjdGlvbiAzKSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgMzkyIFRkICgtIExpbmUgaXRlbSA3IGZvciBzZWN0aW9uIDMpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiAzNjQgVGQgKC0gTGluZSBpdGVtIDggZm9yIHNlY3Rpb24gMykgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDMzNiBUZCAoLSBMaW5lIGl0ZW0gOSBmb3Igc2VjdGlvbiAzKSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgMzA4IFRkICgtIExpbmUgaXRlbSAxMCBmb3Igc2VjdGlvbiAzKSBUaiBFVCBCVCAvRjEgMTAgVGYgMjkwIDQwIFRkICgzKSBUaiBFVAplbmRzdHJlYW0KZW5kb2JqCjkgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvQ29udGVudHMgMTAgMCBSIC9SZXNvdXJjZXMgPDwgL0ZvbnQgPDwgL0YxIDE1IDAgUiA+PiA+PiA+PgplbmRvYmoKMTAgMCBvYmoKPDwgL0xlbmd0aCA3NzAgPj4Kc3RyZWFtCkJUIC9GMSAzMCBUZiA3MiA3MDAgVGQgKExhdGVuY3kgYmVuY2htYXJrcykgVGogRVQgQlQgL0YxIDE0IFRmIDcyIDY2MCBUZCAoUGFnZSA0IG9mIDYgLSBDb21haWwgbW9jayBQREYpIFRqIEVUIDAuNDQgMC4zMCAwLjcxIHJnIDcyIDYwMCA0NjggNiByZSBmIEJUIC9GMSAxMiBUZiA3MiA1NjAgVGQgKC0gTGluZSBpdGVtIDEgZm9yIHNlY3Rpb24gNCkgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDUzMiBUZCAoLSBMaW5lIGl0ZW0gMiBmb3Igc2VjdGlvbiA0KSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNTA0IFRkICgtIExpbmUgaXRlbSAzIGZvciBzZWN0aW9uIDQpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiA0NzYgVGQgKC0gTGluZSBpdGVtIDQgZm9yIHNlY3Rpb24gNCkgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDQ0OCBUZCAoLSBMaW5lIGl0ZW0gNSBmb3Igc2VjdGlvbiA0KSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNDIwIFRkICgtIExpbmUgaXRlbSA2IGZvciBzZWN0aW9uIDQpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiAzOTIgVGQgKC0gTGluZSBpdGVtIDcgZm9yIHNlY3Rpb24gNCkgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDM2NCBUZCAoLSBMaW5lIGl0ZW0gOCBmb3Igc2VjdGlvbiA0KSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgMzM2IFRkICgtIExpbmUgaXRlbSA5IGZvciBzZWN0aW9uIDQpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiAzMDggVGQgKC0gTGluZSBpdGVtIDEwIGZvciBzZWN0aW9uIDQpIFRqIEVUIEJUIC9GMSAxMCBUZiAyOTAgNDAgVGQgKDQpIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKMTEgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvQ29udGVudHMgMTIgMCBSIC9SZXNvdXJjZXMgPDwgL0ZvbnQgPDwgL0YxIDE1IDAgUiA+PiA+PiA+PgplbmRvYmoKMTIgMCBvYmoKPDwgL0xlbmd0aCA3NzMgPj4Kc3RyZWFtCkJUIC9GMSAzMCBUZiA3MiA3MDAgVGQgKEJpbGxpbmcgLSBtb3ZlZCB0byBRNCkgVGogRVQgQlQgL0YxIDE0IFRmIDcyIDY2MCBUZCAoUGFnZSA1IG9mIDYgLSBDb21haWwgbW9jayBQREYpIFRqIEVUIDAuNDQgMC4zMCAwLjcxIHJnIDcyIDYwMCA0NjggNiByZSBmIEJUIC9GMSAxMiBUZiA3MiA1NjAgVGQgKC0gTGluZSBpdGVtIDEgZm9yIHNlY3Rpb24gNSkgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDUzMiBUZCAoLSBMaW5lIGl0ZW0gMiBmb3Igc2VjdGlvbiA1KSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNTA0IFRkICgtIExpbmUgaXRlbSAzIGZvciBzZWN0aW9uIDUpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiA0NzYgVGQgKC0gTGluZSBpdGVtIDQgZm9yIHNlY3Rpb24gNSkgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDQ0OCBUZCAoLSBMaW5lIGl0ZW0gNSBmb3Igc2VjdGlvbiA1KSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNDIwIFRkICgtIExpbmUgaXRlbSA2IGZvciBzZWN0aW9uIDUpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiAzOTIgVGQgKC0gTGluZSBpdGVtIDcgZm9yIHNlY3Rpb24gNSkgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDM2NCBUZCAoLSBMaW5lIGl0ZW0gOCBmb3Igc2VjdGlvbiA1KSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgMzM2IFRkICgtIExpbmUgaXRlbSA5IGZvciBzZWN0aW9uIDUpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiAzMDggVGQgKC0gTGluZSBpdGVtIDEwIGZvciBzZWN0aW9uIDUpIFRqIEVUIEJUIC9GMSAxMCBUZiAyOTAgNDAgVGQgKDUpIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKMTMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvQ29udGVudHMgMTQgMCBSIC9SZXNvdXJjZXMgPDwgL0ZvbnQgPDwgL0YxIDE1IDAgUiA+PiA+PiA+PgplbmRvYmoKMTQgMCBvYmoKPDwgL0xlbmd0aCA3NjIgPj4Kc3RyZWFtCkJUIC9GMSAzMCBUZiA3MiA3MDAgVGQgKE5leHQgc3RlcHMpIFRqIEVUIEJUIC9GMSAxNCBUZiA3MiA2NjAgVGQgKFBhZ2UgNiBvZiA2IC0gQ29tYWlsIG1vY2sgUERGKSBUaiBFVCAwLjQ0IDAuMzAgMC43MSByZyA3MiA2MDAgNDY4IDYgcmUgZiBCVCAvRjEgMTIgVGYgNzIgNTYwIFRkICgtIExpbmUgaXRlbSAxIGZvciBzZWN0aW9uIDYpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiA1MzIgVGQgKC0gTGluZSBpdGVtIDIgZm9yIHNlY3Rpb24gNikgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDUwNCBUZCAoLSBMaW5lIGl0ZW0gMyBmb3Igc2VjdGlvbiA2KSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNDc2IFRkICgtIExpbmUgaXRlbSA0IGZvciBzZWN0aW9uIDYpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiA0NDggVGQgKC0gTGluZSBpdGVtIDUgZm9yIHNlY3Rpb24gNikgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDQyMCBUZCAoLSBMaW5lIGl0ZW0gNiBmb3Igc2VjdGlvbiA2KSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgMzkyIFRkICgtIExpbmUgaXRlbSA3IGZvciBzZWN0aW9uIDYpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiAzNjQgVGQgKC0gTGluZSBpdGVtIDggZm9yIHNlY3Rpb24gNikgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDMzNiBUZCAoLSBMaW5lIGl0ZW0gOSBmb3Igc2VjdGlvbiA2KSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgMzA4IFRkICgtIExpbmUgaXRlbSAxMCBmb3Igc2VjdGlvbiA2KSBUaiBFVCBCVCAvRjEgMTAgVGYgMjkwIDQwIFRkICg2KSBUaiBFVAplbmRzdHJlYW0KZW5kb2JqCjE1IDAgb2JqCjw8IC9UeXBlIC9Gb250IC9TdWJ0eXBlIC9UeXBlMSAvQmFzZUZvbnQgL0hlbHZldGljYSA+PgplbmRvYmoKeHJlZgowIDE2CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAwOSAwMDAwMCBuIAowMDAwMDAwMDU4IDAwMDAwIG4gCjAwMDAwMDAxNDcgMDAwMDAgbiAKMDAwMDAwMDI3NCAwMDAwMCBuIAowMDAwMDAxMDk0IDAwMDAwIG4gCjAwMDAwMDEyMjEgMDAwMDAgbiAKMDAwMDAwMjA0NiAwMDAwMCBuIAowMDAwMDAyMTczIDAwMDAwIG4gCjAwMDAwMDI5ODkgMDAwMDAgbiAKMDAwMDAwMzExNyAwMDAwMCBuIAowMDAwMDAzOTM5IDAwMDAwIG4gCjAwMDAwMDQwNjggMDAwMDAgbiAKMDAwMDAwNDg5MyAwMDAwMCBuIAowMDAwMDA1MDIyIDAwMDAwIG4gCjAwMDAwMDU4MzYgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSAxNiAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKNTkwNwolJUVPRg==";
+  "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUiA1IDAgUiA3IDAgUiA5IDAgUiAxMSAwIFIgMTMgMCBSXSAvQ291bnQgNiA+PgplbmRvYmoKMyAwIG9iago8PCAvVHlwZSAvUGFnZSAvUGFyZW50IDIgMCBSIC9NZWRpYUJveCBbMCAwIDYxMiA3OTJdIC9Db250ZW50cyA0IDAgUiAvQW5ub3RzIFsxNiAwIFIgMTcgMCBSIDE4IDAgUiAxOSAwIFJdIC9SZXNvdXJjZXMgPDwgL0ZvbnQgPDwgL0YxIDE1IDAgUiA+PiA+PiA+PgplbmRvYmoKNCAwIG9iago8PCAvTGVuZ3RoIDc2OSA+PgpzdHJlYW0KQlQgL0YxIDMwIFRmIDcyIDcwMCBUZCAoUTMgUm9hZG1hcCBSZXZpZXcpIFRqIEVUIEJUIC9GMSAxNCBUZiA3MiA2NjAgVGQgKFBhZ2UgMSBvZiA2IC0gQ29tYWlsIG1vY2sgUERGKSBUaiBFVCAwLjQ0IDAuMzAgMC43MSByZyA3MiA2MDAgNDY4IDYgcmUgZiBCVCAvRjEgMTIgVGYgNzIgNTYwIFRkICgtIExpbmUgaXRlbSAxIGZvciBzZWN0aW9uIDEpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiA1MzIgVGQgKC0gTGluZSBpdGVtIDIgZm9yIHNlY3Rpb24gMSkgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDUwNCBUZCAoLSBMaW5lIGl0ZW0gMyBmb3Igc2VjdGlvbiAxKSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNDc2IFRkICgtIExpbmUgaXRlbSA0IGZvciBzZWN0aW9uIDEpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiA0NDggVGQgKC0gTGluZSBpdGVtIDUgZm9yIHNlY3Rpb24gMSkgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDQyMCBUZCAoLSBMaW5lIGl0ZW0gNiBmb3Igc2VjdGlvbiAxKSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgMzkyIFRkICgtIExpbmUgaXRlbSA3IGZvciBzZWN0aW9uIDEpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiAzNjQgVGQgKC0gTGluZSBpdGVtIDggZm9yIHNlY3Rpb24gMSkgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDMzNiBUZCAoLSBMaW5lIGl0ZW0gOSBmb3Igc2VjdGlvbiAxKSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgMzA4IFRkICgtIExpbmUgaXRlbSAxMCBmb3Igc2VjdGlvbiAxKSBUaiBFVCBCVCAvRjEgMTAgVGYgMjkwIDQwIFRkICgxKSBUaiBFVAplbmRzdHJlYW0KZW5kb2JqCjUgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvQ29udGVudHMgNiAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgMTUgMCBSID4+ID4+ID4+CmVuZG9iago2IDAgb2JqCjw8IC9MZW5ndGggNzc0ID4+CnN0cmVhbQpCVCAvRjEgMzAgVGYgNzIgNzAwIFRkIChTeW5jIGVuZ2luZSBtaWxlc3RvbmVzKSBUaiBFVCBCVCAvRjEgMTQgVGYgNzIgNjYwIFRkIChQYWdlIDIgb2YgNiAtIENvbWFpbCBtb2NrIFBERikgVGogRVQgMC40NCAwLjMwIDAuNzEgcmcgNzIgNjAwIDQ2OCA2IHJlIGYgQlQgL0YxIDEyIFRmIDcyIDU2MCBUZCAoLSBMaW5lIGl0ZW0gMSBmb3Igc2VjdGlvbiAyKSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNTMyIFRkICgtIExpbmUgaXRlbSAyIGZvciBzZWN0aW9uIDIpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiA1MDQgVGQgKC0gTGluZSBpdGVtIDMgZm9yIHNlY3Rpb24gMikgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDQ3NiBUZCAoLSBMaW5lIGl0ZW0gNCBmb3Igc2VjdGlvbiAyKSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNDQ4IFRkICgtIExpbmUgaXRlbSA1IGZvciBzZWN0aW9uIDIpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiA0MjAgVGQgKC0gTGluZSBpdGVtIDYgZm9yIHNlY3Rpb24gMikgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDM5MiBUZCAoLSBMaW5lIGl0ZW0gNyBmb3Igc2VjdGlvbiAyKSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgMzY0IFRkICgtIExpbmUgaXRlbSA4IGZvciBzZWN0aW9uIDIpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiAzMzYgVGQgKC0gTGluZSBpdGVtIDkgZm9yIHNlY3Rpb24gMikgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDMwOCBUZCAoLSBMaW5lIGl0ZW0gMTAgZm9yIHNlY3Rpb24gMikgVGogRVQgQlQgL0YxIDEwIFRmIDI5MCA0MCBUZCAoMikgVGogRVQKZW5kc3RyZWFtCmVuZG9iago3IDAgb2JqCjw8IC9UeXBlIC9QYWdlIC9QYXJlbnQgMiAwIFIgL01lZGlhQm94IFswIDAgNjEyIDc5Ml0gL0NvbnRlbnRzIDggMCBSIC9SZXNvdXJjZXMgPDwgL0ZvbnQgPDwgL0YxIDE1IDAgUiA+PiA+PiA+PgplbmRvYmoKOCAwIG9iago8PCAvTGVuZ3RoIDc2NSA+PgpzdHJlYW0KQlQgL0YxIDMwIFRmIDcyIDcwMCBUZCAoSGVhZGNvdW50IGFzaykgVGogRVQgQlQgL0YxIDE0IFRmIDcyIDY2MCBUZCAoUGFnZSAzIG9mIDYgLSBDb21haWwgbW9jayBQREYpIFRqIEVUIDAuNDQgMC4zMCAwLjcxIHJnIDcyIDYwMCA0NjggNiByZSBmIEJUIC9GMSAxMiBUZiA3MiA1NjAgVGQgKC0gTGluZSBpdGVtIDEgZm9yIHNlY3Rpb24gMykgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDUzMiBUZCAoLSBMaW5lIGl0ZW0gMiBmb3Igc2VjdGlvbiAzKSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNTA0IFRkICgtIExpbmUgaXRlbSAzIGZvciBzZWN0aW9uIDMpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiA0NzYgVGQgKC0gTGluZSBpdGVtIDQgZm9yIHNlY3Rpb24gMykgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDQ0OCBUZCAoLSBMaW5lIGl0ZW0gNSBmb3Igc2VjdGlvbiAzKSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNDIwIFRkICgtIExpbmUgaXRlbSA2IGZvciBzZWN0aW9uIDMpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiAzOTIgVGQgKC0gTGluZSBpdGVtIDcgZm9yIHNlY3Rpb24gMykgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDM2NCBUZCAoLSBMaW5lIGl0ZW0gOCBmb3Igc2VjdGlvbiAzKSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgMzM2IFRkICgtIExpbmUgaXRlbSA5IGZvciBzZWN0aW9uIDMpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiAzMDggVGQgKC0gTGluZSBpdGVtIDEwIGZvciBzZWN0aW9uIDMpIFRqIEVUIEJUIC9GMSAxMCBUZiAyOTAgNDAgVGQgKDMpIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKOSAwIG9iago8PCAvVHlwZSAvUGFnZSAvUGFyZW50IDIgMCBSIC9NZWRpYUJveCBbMCAwIDYxMiA3OTJdIC9Db250ZW50cyAxMCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgMTUgMCBSID4+ID4+ID4+CmVuZG9iagoxMCAwIG9iago8PCAvTGVuZ3RoIDc3MCA+PgpzdHJlYW0KQlQgL0YxIDMwIFRmIDcyIDcwMCBUZCAoTGF0ZW5jeSBiZW5jaG1hcmtzKSBUaiBFVCBCVCAvRjEgMTQgVGYgNzIgNjYwIFRkIChQYWdlIDQgb2YgNiAtIENvbWFpbCBtb2NrIFBERikgVGogRVQgMC40NCAwLjMwIDAuNzEgcmcgNzIgNjAwIDQ2OCA2IHJlIGYgQlQgL0YxIDEyIFRmIDcyIDU2MCBUZCAoLSBMaW5lIGl0ZW0gMSBmb3Igc2VjdGlvbiA0KSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNTMyIFRkICgtIExpbmUgaXRlbSAyIGZvciBzZWN0aW9uIDQpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiA1MDQgVGQgKC0gTGluZSBpdGVtIDMgZm9yIHNlY3Rpb24gNCkgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDQ3NiBUZCAoLSBMaW5lIGl0ZW0gNCBmb3Igc2VjdGlvbiA0KSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNDQ4IFRkICgtIExpbmUgaXRlbSA1IGZvciBzZWN0aW9uIDQpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiA0MjAgVGQgKC0gTGluZSBpdGVtIDYgZm9yIHNlY3Rpb24gNCkgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDM5MiBUZCAoLSBMaW5lIGl0ZW0gNyBmb3Igc2VjdGlvbiA0KSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgMzY0IFRkICgtIExpbmUgaXRlbSA4IGZvciBzZWN0aW9uIDQpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiAzMzYgVGQgKC0gTGluZSBpdGVtIDkgZm9yIHNlY3Rpb24gNCkgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDMwOCBUZCAoLSBMaW5lIGl0ZW0gMTAgZm9yIHNlY3Rpb24gNCkgVGogRVQgQlQgL0YxIDEwIFRmIDI5MCA0MCBUZCAoNCkgVGogRVQKZW5kc3RyZWFtCmVuZG9iagoxMSAwIG9iago8PCAvVHlwZSAvUGFnZSAvUGFyZW50IDIgMCBSIC9NZWRpYUJveCBbMCAwIDYxMiA3OTJdIC9Db250ZW50cyAxMiAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgMTUgMCBSID4+ID4+ID4+CmVuZG9iagoxMiAwIG9iago8PCAvTGVuZ3RoIDc3MyA+PgpzdHJlYW0KQlQgL0YxIDMwIFRmIDcyIDcwMCBUZCAoQmlsbGluZyAtIG1vdmVkIHRvIFE0KSBUaiBFVCBCVCAvRjEgMTQgVGYgNzIgNjYwIFRkIChQYWdlIDUgb2YgNiAtIENvbWFpbCBtb2NrIFBERikgVGogRVQgMC40NCAwLjMwIDAuNzEgcmcgNzIgNjAwIDQ2OCA2IHJlIGYgQlQgL0YxIDEyIFRmIDcyIDU2MCBUZCAoLSBMaW5lIGl0ZW0gMSBmb3Igc2VjdGlvbiA1KSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNTMyIFRkICgtIExpbmUgaXRlbSAyIGZvciBzZWN0aW9uIDUpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiA1MDQgVGQgKC0gTGluZSBpdGVtIDMgZm9yIHNlY3Rpb24gNSkgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDQ3NiBUZCAoLSBMaW5lIGl0ZW0gNCBmb3Igc2VjdGlvbiA1KSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNDQ4IFRkICgtIExpbmUgaXRlbSA1IGZvciBzZWN0aW9uIDUpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiA0MjAgVGQgKC0gTGluZSBpdGVtIDYgZm9yIHNlY3Rpb24gNSkgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDM5MiBUZCAoLSBMaW5lIGl0ZW0gNyBmb3Igc2VjdGlvbiA1KSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgMzY0IFRkICgtIExpbmUgaXRlbSA4IGZvciBzZWN0aW9uIDUpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiAzMzYgVGQgKC0gTGluZSBpdGVtIDkgZm9yIHNlY3Rpb24gNSkgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDMwOCBUZCAoLSBMaW5lIGl0ZW0gMTAgZm9yIHNlY3Rpb24gNSkgVGogRVQgQlQgL0YxIDEwIFRmIDI5MCA0MCBUZCAoNSkgVGogRVQKZW5kc3RyZWFtCmVuZG9iagoxMyAwIG9iago8PCAvVHlwZSAvUGFnZSAvUGFyZW50IDIgMCBSIC9NZWRpYUJveCBbMCAwIDYxMiA3OTJdIC9Db250ZW50cyAxNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgMTUgMCBSID4+ID4+ID4+CmVuZG9iagoxNCAwIG9iago8PCAvTGVuZ3RoIDc2MiA+PgpzdHJlYW0KQlQgL0YxIDMwIFRmIDcyIDcwMCBUZCAoTmV4dCBzdGVwcykgVGogRVQgQlQgL0YxIDE0IFRmIDcyIDY2MCBUZCAoUGFnZSA2IG9mIDYgLSBDb21haWwgbW9jayBQREYpIFRqIEVUIDAuNDQgMC4zMCAwLjcxIHJnIDcyIDYwMCA0NjggNiByZSBmIEJUIC9GMSAxMiBUZiA3MiA1NjAgVGQgKC0gTGluZSBpdGVtIDEgZm9yIHNlY3Rpb24gNikgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDUzMiBUZCAoLSBMaW5lIGl0ZW0gMiBmb3Igc2VjdGlvbiA2KSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNTA0IFRkICgtIExpbmUgaXRlbSAzIGZvciBzZWN0aW9uIDYpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiA0NzYgVGQgKC0gTGluZSBpdGVtIDQgZm9yIHNlY3Rpb24gNikgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDQ0OCBUZCAoLSBMaW5lIGl0ZW0gNSBmb3Igc2VjdGlvbiA2KSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgNDIwIFRkICgtIExpbmUgaXRlbSA2IGZvciBzZWN0aW9uIDYpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiAzOTIgVGQgKC0gTGluZSBpdGVtIDcgZm9yIHNlY3Rpb24gNikgVGogRVQgQlQgL0YxIDEyIFRmIDcyIDM2NCBUZCAoLSBMaW5lIGl0ZW0gOCBmb3Igc2VjdGlvbiA2KSBUaiBFVCBCVCAvRjEgMTIgVGYgNzIgMzM2IFRkICgtIExpbmUgaXRlbSA5IGZvciBzZWN0aW9uIDYpIFRqIEVUIEJUIC9GMSAxMiBUZiA3MiAzMDggVGQgKC0gTGluZSBpdGVtIDEwIGZvciBzZWN0aW9uIDYpIFRqIEVUIEJUIC9GMSAxMCBUZiAyOTAgNDAgVGQgKDYpIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKMTUgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iagoxNiAwIG9iago8PCAvVHlwZSAvQW5ub3QgL1N1YnR5cGUgL0xpbmsgL1JlY3QgWzcwIDU1NSAyNTAgNTc0XSAvQm9yZGVyIFswIDAgMF0gL0EgPDwgL1MgL1VSSSAvVVJJIChodHRwczovL2V4YW1wbGUuY29tL3EzLXJvYWRtYXApID4+ID4+CmVuZG9iagoxNyAwIG9iago8PCAvVHlwZSAvQW5ub3QgL1N1YnR5cGUgL0xpbmsgL1JlY3QgWzcwIDUyNyAyNTAgNTQ2XSAvQm9yZGVyIFswIDAgMF0gL0Rlc3QgWzcgMCBSIC9GaXRdID4+CmVuZG9iagoxOCAwIG9iago8PCAvVHlwZSAvQW5ub3QgL1N1YnR5cGUgL1RleHQgL1JlY3QgWzUwMCA2OTIgNTIwIDcxMl0gL05hbWUgL0NvbW1lbnQgL09wZW4gZmFsc2UgL0MgWzEgMC44NSAwLjJdIC9UIChBbmEgTW9yZWF1KSAvTSAoRDoyMDI2MTEyOTEwMTUwMCkgL0NvbnRlbnRzIChDYW4gd2UgY29uZmlybSB0aGUgaGVhZGNvdW50IG51bWJlcnMgb24gc2xpZGUgMyBiZWZvcmUgVGh1cnNkYXk/KSA+PgplbmRvYmoKMTkgMCBvYmoKPDwgL1R5cGUgL0Fubm90IC9TdWJ0eXBlIC9IaWdobGlnaHQgL1JlY3QgWzcwIDQ5OSAyNTAgNTE4XSAvUXVhZFBvaW50cyBbNzAgNTE4IDI1MCA1MTggNzAgNDk5IDI1MCA0OTldIC9DIFsxIDAuODUgMC4yXSAvVCAoVG9tIE9rYWZvcikgL00gKEQ6MjAyNjExMjkxNDMwMDApIC9Db250ZW50cyAoVGhlc2UgbGF0ZW5jeSBudW1iZXJzIGFyZSBmcm9tIHRoZSBNYXJjaCBiZW5jaG1hcmsgLSBzdGlsbCBjdXJyZW50PykgPj4KZW5kb2JqCnhyZWYKMCAyMAowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMDkgMDAwMDAgbiAKMDAwMDAwMDA1OCAwMDAwMCBuIAowMDAwMDAwMTQ3IDAwMDAwIG4gCjAwMDAwMDAzMTIgMDAwMDAgbiAKMDAwMDAwMTEzMiAwMDAwMCBuIAowMDAwMDAxMjU5IDAwMDAwIG4gCjAwMDAwMDIwODQgMDAwMDAgbiAKMDAwMDAwMjIxMSAwMDAwMCBuIAowMDAwMDAzMDI3IDAwMDAwIG4gCjAwMDAwMDMxNTUgMDAwMDAgbiAKMDAwMDAwMzk3NyAwMDAwMCBuIAowMDAwMDA0MTA2IDAwMDAwIG4gCjAwMDAwMDQ5MzEgMDAwMDAgbiAKMDAwMDAwNTA2MCAwMDAwMCBuIAowMDAwMDA1ODc0IDAwMDAwIG4gCjAwMDAwMDU5NDUgMDAwMDAgbiAKMDAwMDAwNjA4OSAwMDAwMCBuIAowMDAwMDA2MTk3IDAwMDAwIG4gCjAwMDAwMDY0MjkgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSAyMCAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKNjY4NQolJUVPRgo=";
 const MOCK_PNG_B64 =
   "iVBORw0KGgoAAAANSUhEUgAAAUAAAADICAIAAAAWZq/8AAACgElEQVR4nO3VQQ2AAAADsUHQhgiEoo8nGi5pXzOw3PHc77Ztx2YYRmucA7Ku/9FAjQJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJDmAJD2AeZcwR5nq+niwAAAABJRU5ErkJggg==";
 
@@ -4247,10 +4658,12 @@ function mockPreview(attachmentId: number): AttachmentPreview {
   }
   const ext = meta?.filename?.split(".").pop()?.toLowerCase() ?? "";
   if (ext === "pdf") return { kind: "pdf", base64: MOCK_PDF_B64 };
-  if (["png", "jpg", "jpeg", "gif", "webp"].includes(ext)) {
-    return { kind: "image", dataUri: `data:image/png;base64,${MOCK_PNG_B64}` };
+  if (["png", "jpg", "jpeg", "gif", "webp", "heic", "svg"].includes(ext)) {
+    return { kind: "image", dataUri: meta?.filename ? mockImage(meta.filename) : `data:image/png;base64,${MOCK_PNG_B64}` };
   }
-  if (["csv", "tsv", "xlsx", "xls", "ods"].includes(ext)) {
+  if (["csv", "tsv", "xlsx", "xls", "ods", "numbers"].includes(ext)) {
+    const named = meta?.filename ? mockSheet(meta.filename) : null;
+    if (named) return { kind: "sheet", sheets: named };
     return {
       kind: "sheet",
       sheets: [
@@ -4277,11 +4690,8 @@ function mockPreview(attachmentId: number): AttachmentPreview {
       ],
     };
   }
-  if (["md", "markdown", "html", "htm", "docx"].includes(ext)) {
-    return {
-      kind: "html",
-      html: "<h1>Mock document</h1><p>Rendered from a <em>sanitized</em> conversion.</p><table><tr><td>cell A</td><td>cell B</td></tr></table>",
-    };
+  if (["md", "markdown", "html", "htm", "docx", "doc", "odt", "rtf", "pages"].includes(ext)) {
+    return { kind: "html", html: mockDocHtml(meta?.filename ?? "") };
   }
   if (["pptx", "ppsx"].includes(ext)) {
     return {
@@ -4300,6 +4710,8 @@ function mockPreview(attachmentId: number): AttachmentPreview {
     ["txt", "log", "json", "xml", "ics", "eml"].includes(ext) ||
     meta?.mimeType?.startsWith("text/")
   ) {
+    const named = meta?.filename ? mockText(meta.filename) : null;
+    if (named) return { kind: "text", text: named, truncated: false };
     return {
       kind: "text",
       text: Array.from({ length: 140 }, (_, i) => {

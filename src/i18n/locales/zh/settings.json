@@ -578,6 +578,14 @@
     "replace": "替换",
     "cancel": "取消"
   },
+  "betaUi": {
+    "label": "Focus 布局",
+    "hint": "一个简洁的列、邮件行直接展开为阅读视图，以及 ⌘K 命令栏。仅限本设备。",
+    "fullWidthLabel": "全宽邮件列表",
+    "fullWidthHint": "邮件列表使用整个窗口，而不是居中的一列。",
+    "readerFullWidthLabel": "全宽打开的邮件",
+    "readerFullWidthHint": "打开的邮件也使用整个窗口。关闭时保持舒适的阅读宽度。"
+  },
   "inboxUi": {
     "label": "收件箱界面",
     "hint": "选择邮件列表的显示方式。",
@@ -771,7 +779,8 @@
     "historyLabel": "搜索个性化",
     "historyHint": "搜索会根据你打开的结果进行学习，让你常找的邮件和联系人排得更靠前。仅保存在本设备上。",
     "historyClear": "清除历史",
-    "historyCleared": "已清除搜索历史"
+    "historyCleared": "已清除搜索历史",
+    "cpuWarning": "索引会在这台 Mac 上运行模型。首次索引、重建或更换模型时，完成前可能占用大量 CPU（和电量）；模型越大耗时越长。"
   },
   "voice": {
     "section": "写作风格",
@@ -791,12 +800,18 @@
     "hint": "用于选中项、链接和高亮。",
     "colors": {
       "violet": "紫罗兰",
+      "indigo": "靛蓝",
       "blue": "蓝色",
       "teal": "青色",
       "green": "绿色",
       "amber": "琥珀",
       "orange": "橙色",
       "rose": "玫红",
+      "sky": "天蓝",
+      "jade": "翡翠",
+      "crimson": "绯红",
+      "fuchsia": "品红",
+      "slate": "石板蓝",
       "graphite": "石墨"
     },
     "custom": "自定义颜色"
@@ -811,6 +826,7 @@
     "hint": "让深色背景上的文字更明亮。"
   },
   "font": {
+    "label": "字体",
     "hint": "Comail 界面使用的字体。邮件正文保留其自身字体。",
     "system": "系统",
     "custom": "自定义 Google 字体",
@@ -877,7 +893,11 @@
     "rulesGroup": "你给 AI 应用的规则",
     "rulesIntro": "comail 已告诉 AI 应用如何搜索、撰写草稿并保持安全。在这里补充你自己的要求。",
     "rulesPlaceholder": "例如：\n邮件署名为 Dean。\n用中文回复中文发件人。\n不要给 competitor.com 的任何人发邮件。",
-    "rulesHint": "对新会话生效。应用还会获得现成的提示词：速览收件箱、整理收件箱、查找邮件、总结会话、起草回复、验证码（在 Claude Code 中：/mcp__comail__catch_up）。"
+    "rulesHint": "对新会话生效。应用还会获得现成的提示词：速览收件箱、整理收件箱、查找邮件、总结会话、起草回复、验证码（在 Claude Code 中：/mcp__comail__catch_up）。",
+    "allowCalendar": "管理日历",
+    "allowCalendarHint": "在你的日历中创建、编辑和删除活动，并回复邀请。邀请和更新可能会发送给参与者。",
+    "allowSettings": "更改 comail 设置",
+    "allowSettingsHint": "编辑设置、标签、收件箱标签页、片段和自动化规则。AI 客户端永远无法更改这些权限、API 密钥或应用密钥。"
   },
   "rules": {
     "section": "规则",
@@ -991,5 +1011,65 @@
       "ComailAutoSocial": "来自社交网络和社区平台的通知。",
       "ComailAutoPitch": "陌生人发来、希望占用你时间的推销邮件。"
     }
+  },
+  "transfer": {
+    "section": "导出和导入设置",
+    "description": "把设置保存到文件作为备份，或者把你的 AI 配置分享给朋友。",
+    "what": "导出内容",
+    "whatHint": {
+      "ai": "AI 服务商、模型、决策引擎、分类和自动化规则。",
+      "all": "除签名、各账户的颜色和名称以及学到的写作风格外的所有设置。"
+    },
+    "kind": {
+      "ai": "AI 设置",
+      "all": "全部设置"
+    },
+    "includeKeys": "包含 API 密钥",
+    "includeKeysHint": {
+      "ai": "你的 AI 和决策 API 密钥会写入文件，对方可以直接使用。",
+      "all": "你的 AI 和决策 API 密钥，以及 Google 和 Microsoft 应用密钥，都会写入文件。"
+    },
+    "encrypt": "用密码加密",
+    "encryptHint": "只有输入此密码才能打开文件。请把密码和文件分开发送。",
+    "plainKeysWarning": "不加密的话，拿到文件的人都能看到并使用你的 API 密钥。",
+    "password": "密码",
+    "confirmPassword": "确认密码",
+    "passwordHint": "至少 6 个字符。密码丢失后 comail 无法找回。",
+    "mismatch": "两次输入的密码不一致",
+    "exportLabel": "导出",
+    "exportHint": "选择 .json 文件的保存位置。",
+    "export": "导出…",
+    "exported": "设置已导出",
+    "importLabel": "导入",
+    "importHint": "打开 comail 设置文件。应用前会先显示其中的内容。",
+    "chooseFile": "选择文件…",
+    "fileSummary": "{{kind}} · 导出于 {{date}} · comail {{version}}",
+    "filePassword": "文件密码",
+    "unlock": "解锁",
+    "contains_one": "包含 {{count}} 项设置。",
+    "contains_other": "包含 {{count}} 项设置。",
+    "containsKeys_one": "附带 {{count}} 个 API 密钥。",
+    "containsKeys_other": "附带 {{count}} 个 API 密钥。",
+    "importKeys": "同时导入 API 密钥",
+    "replaceWarning": {
+      "ai": "当前的 AI 设置将被此文件中的设置替换，其他设置保持不变。",
+      "all": "当前设置将被此文件中的设置替换。账户、签名和各账户颜色保持不变。"
+    },
+    "cancel": "取消",
+    "apply": "导入",
+    "imported": "已导入 {{settings}} 项设置和 {{keys}} 个 API 密钥",
+    "errors": {
+      "not_settings_file": "这不是 comail 设置文件。",
+      "newer_version": "此文件由更新版本的 comail 创建。请先更新 comail 再导入。",
+      "damaged": "此设置文件已损坏。",
+      "unknown_encryption": "此文件使用了 comail 不支持的加密方式。",
+      "password_required": "此文件已加密，请输入密码。",
+      "wrong_password": "密码错误，或文件已被修改。",
+      "incompatible": "此文件中的设置与当前版本的 comail 不兼容。"
+    }
+  },
+  "expandAllMessages": {
+    "label": "展开所有邮件",
+    "hint": "打开会话时展开每一封邮件，而不只是未读邮件和最新一封。"
   }
 }

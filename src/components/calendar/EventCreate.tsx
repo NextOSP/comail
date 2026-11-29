@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
 import { errorMessage } from "../../ipc/errors";
 import type { Address } from "../../ipc/types";
 import { call } from "../../ipc/commands";
+import { useBetaUi } from "../../lib/betaUi";
 import { parseQuickAdd } from "../../lib/quickadd";
 import { useAccounts, useCalendars, useCreateEvent, useUpdateEvent } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
@@ -12,7 +13,16 @@ import { Button, IconButton } from "../ui/Button";
 import { Toggle } from "../ui/Field";
 import { Icon, type IconName } from "../ui/Icon";
 import { Spinner } from "../ui/Spinner";
+import { DatePicker } from "../kit/date-picker/date-picker";
+import { Dialog, DialogContent } from "../kit/dialog/dialog";
+import { Input } from "../kit/input/input";
+import { Select as KitSelect } from "../kit/select/select";
+import { Switch } from "../kit/switch/switch";
+import { TagInput } from "../kit/tag-input/tag-input";
+import { Textarea } from "../kit/textarea/textarea";
+import { TimePicker } from "../kit/time-picker/time-picker";
 import { normalizeHex } from "./calendarColor";
+import bs from "./calendar-beta.module.css";
 
 const H_MS = 3_600_000;
 
@@ -61,12 +71,26 @@ function wantsOnlineMeeting(text: string): boolean {
   return false;
 }
 
-function parseAttendees(raw: string): Address[] {
+function splitAttendees(raw: string): string[] {
   return raw
     .split(/[,;\s]+/)
     .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function parseAttendees(raw: string): Address[] {
+  return splitAttendees(raw)
     .filter((s) => s.includes("@"))
     .map((email) => ({ name: null, email }));
+}
+
+/** BETA: Esc inside an open time menu, date calendar or select list closes
+ *  just that picker; the dialog stays open. */
+function pickerOwnsEscape(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest('[aria-expanded="true"], [role="listbox"], [role="option"]') != null
+  );
 }
 
 /** Create-or-edit meeting modal (`B` / palette "Create event" / popover Edit).
@@ -83,6 +107,8 @@ export function EventCreate() {
   const create = useCreateEvent();
   const update = useUpdateEvent();
   const quickRef = useRef<HTMLInputElement>(null);
+  const beta = useBetaUi();
+  const attendeesId = useId();
 
   const defaultStart = useMemo(() => {
     const d = new Date();
@@ -277,11 +303,17 @@ export function EventCreate() {
 
   const saving = create.isPending || update.isPending;
 
-  const save = () => {
+  // `pendingAttendee`: BETA attendee text typed but not yet a tag when
+  // ⌘/Ctrl+Enter fires (the tag lands in state only after this render).
+  const save = (pendingAttendee = "") => {
     if (accountId == null || !summary.trim() || saving) return;
     const startsAt = allDay ? fromInputs(date, "00:00") : fromInputs(date, time);
     const endsAt = allDay ? startsAt + 24 * H_MS : endsFromInputs(startsAt);
-    const attendees = parseAttendees(attendeesRaw);
+    const attendees = pendingAttendee.trim()
+      ? parseAttendees(`${attendeesRaw}, ${pendingAttendee}`).filter(
+          (a, i, all) => all.findIndex((b) => b.email.toLowerCase() === a.email.toLowerCase()) === i,
+        )
+      : parseAttendees(attendeesRaw);
     const args = {
       accountId,
       calendarId,
@@ -319,6 +351,268 @@ export function EventCreate() {
     "h-8 rounded-control border border-hairline bg-bg0 px-2.5 text-[13px] text-ink outline-none transition placeholder:text-ink-faint focus:border-accent/60";
   const invites = parseAttendees(attendeesRaw).length > 0;
   const startMs = fromInputs(date, time);
+  const saveLabel =
+    editingId != null
+      ? invites
+        ? t("calendar:edit.saveInvite")
+        : t("calendar:edit.save")
+      : invites
+        ? t("calendar:create.saveInvite")
+        : t("calendar:create.save");
+
+  if (beta) {
+    const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+      if (e.key === "Escape") {
+        // Never let the global esc-stack see an Esc from inside the dialog:
+        // it would close whatever sits under it as well.
+        e.stopPropagation();
+        if (!pickerOwnsEscape(e.target)) close();
+      } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        const el = e.target as HTMLElement;
+        save(el.id === attendeesId ? ((el as HTMLInputElement).value ?? "") : "");
+      }
+    };
+    const tags = splitAttendees(attendeesRaw);
+    const invalid = tags.filter((s) => !s.includes("@"));
+    const locale = i18n.language;
+    const calendarOptions = (accounts ?? []).flatMap((a) => {
+      const cals = writable.filter((c) => c.accountId === a.id);
+      const multi = (accounts?.length ?? 0) > 1;
+      const suffix = multi ? ` · ${a.email}` : "";
+      return cals.length === 0
+        ? [{ value: `acct:${a.id}`, label: `${t("calendar:create.localOnly")}${suffix}` }]
+        : cals.map((c) => ({ value: `cal:${c.id}`, label: `${c.displayName ?? c.url}${suffix}` }));
+    });
+    const title = t(editingId != null ? "calendar:edit.title" : "calendar:create.title");
+    return (
+      <Dialog open onOpenChange={(o) => !o && close()}>
+        <DialogContent
+          title={title}
+          data-testid="event-create"
+          aria-describedby={undefined}
+          style={{ width: "min(calc(100vw - 32px), 560px)" }}
+          // Esc is handled in onKeyDown (an open picker first, then this
+          // dialog), never by Radix, and never reaches the global esc-stack.
+          onEscapeKeyDown={(e) => e.preventDefault()}
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            quickRef.current?.focus();
+          }}
+          onKeyDown={onKeyDown}
+        >
+          <div className={bs.dialogBody}>
+            {/* Smart quick-add: natural language fills the form below. */}
+            <div>
+              <div className={bs.quick}>
+                <Input
+                  ref={quickRef}
+                  label={t("calendar:create.quickLabel")}
+                  className={bs.quickInput}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  name="event-quickadd"
+                  placeholder={t("calendar:create.quickPlaceholder")}
+                  value={quick}
+                  onChange={(e) => setQuick(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) {
+                      e.preventDefault();
+                      if (quickPreview) applyQuick();
+                      else void quickAi();
+                    }
+                  }}
+                />
+                <span className={bs.quickIcon} aria-hidden>
+                  <Icon name="sparkle" size={15} />
+                </span>
+                <span className={bs.quickEnd}>
+                  {quickAiPending || teamsPending ? (
+                    <Spinner />
+                  ) : (
+                    quick && (
+                      <button
+                        type="button"
+                        className={bs.quickClear}
+                        onClick={() => {
+                          setQuick("");
+                          quickRef.current?.focus();
+                        }}
+                        title={t("common:action.clear")}
+                        aria-label={t("common:action.clear")}
+                      >
+                        <Icon name="close" size={12} />
+                      </button>
+                    )
+                  )}
+                </span>
+              </div>
+              <div className={bs.quickStatus} data-quiet={!quickPreview && !quickAiPending ? "" : undefined} aria-live="polite">
+                {!quickPreview && quickAiPending && t("calendar:create.quickAiPending")}
+                {!quickPreview && !quickAiPending && quick.trim().length >= 3 && t("calendar:create.quickAiHint")}
+                {quickPreview && (
+                  <>
+                    {quickPreview.summary} ·{" "}
+                    {new Date(quickPreview.startsAt).toLocaleString(locale, {
+                      weekday: "short",
+                      month: "short",
+                      day: "numeric",
+                      ...(quickPreview.allDay ? {} : { hour: "2-digit", minute: "2-digit" }),
+                    })}
+                    {". "}
+                    {t("calendar:create.quickApply")}
+                  </>
+                )}
+              </div>
+            </div>
+
+            <Input
+              label={t("calendar:create.summary")}
+              placeholder={t("calendar:create.summaryPlaceholder")}
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+            />
+
+            <div className={bs.when} data-all-day={allDay ? "" : undefined}>
+              <DatePicker
+                label={t("calendar:create.date")}
+                locale={locale}
+                format={{ weekday: "short", month: "short", day: "numeric", year: "numeric" }}
+                showToday
+                value={new Date(`${date}T00:00`)}
+                onChange={(d) => {
+                  if (d) setDate(toDateInput(d.getTime()));
+                }}
+              />
+              {!allDay && (
+                <>
+                  <TimePicker
+                    label={t("calendar:create.start")}
+                    format="24h"
+                    value={time}
+                    onChange={changeStart}
+                  />
+                  <TimePicker
+                    label={t("calendar:create.end")}
+                    format="24h"
+                    value={endTime}
+                    onChange={setEndTime}
+                  />
+                </>
+              )}
+            </div>
+            <div className={bs.whenMeta}>
+              <Switch label={t("calendar:allDay")} checked={allDay} onCheckedChange={setAllDay} />
+              {!allDay && (
+                <span className={bs.duration}>{formatDuration(endsFromInputs(startMs) - startMs)}</span>
+              )}
+            </div>
+
+            {/* Calendar: pick the target account+calendar (create); read-only on
+                edit - moving an event between calendars isn't supported. */}
+            {editingId == null && calendarOptionCount > 1 && (
+              <KitSelect
+                label={t("calendar:create.calendar")}
+                options={calendarOptions}
+                value={selection ?? undefined}
+                onValueChange={setCalSelection}
+              />
+            )}
+            {editingId != null && editCalendar && (
+              <div className={bs.staticField}>
+                <span className={bs.staticLabel}>{t("calendar:create.calendar")}</span>
+                <div className={bs.staticValue}>
+                  <span
+                    className={bs.swatch}
+                    style={{ background: normalizeHex(editCalendar.color) ?? "var(--accent)" }}
+                  />
+                  <span>
+                    {editCalendar.displayName ?? editCalendar.url}
+                    <span className={bs.muted}>
+                      {" · "}
+                      {accounts?.find((a) => a.id === accountId)?.email ?? ""}
+                    </span>
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <TagInput
+              id={attendeesId}
+              label={t("calendar:create.attendees")}
+              placeholder={t("calendar:create.attendeesTagPlaceholder")}
+              value={tags}
+              onValueChange={(next) => {
+                const flat = next.flatMap(splitAttendees);
+                setAttendeesRaw(
+                  flat
+                    .filter((s, i) => flat.findIndex((o) => o.toLowerCase() === s.toLowerCase()) === i)
+                    .join(", "),
+                );
+              }}
+              description={
+                invalid.length > 0
+                  ? t("calendar:create.attendeesInvalid", { list: invalid.join(", "), count: invalid.length })
+                  : invites
+                    ? t("calendar:create.attendeesHint")
+                    : undefined
+              }
+            />
+
+            <Input
+              label={t("calendar:create.location")}
+              placeholder={t("calendar:create.locationPlaceholder")}
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+            />
+
+            <div className={bs.linkRow}>
+              <Input
+                label={t("calendar:create.joinUrl")}
+                placeholder="https://"
+                value={joinUrl}
+                onChange={(e) => setJoinUrl(e.target.value)}
+              />
+              {isMicrosoftAccount && (
+                <Button
+                  icon="video"
+                  busy={teamsPending}
+                  title={t("calendar:create.teamsTip")}
+                  onClick={() => void createTeamsMeeting()}
+                >
+                  {t("calendar:create.teamsMeeting")}
+                </Button>
+              )}
+            </div>
+
+            <Textarea
+              label={t("calendar:create.description")}
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+
+            <footer className={bs.footer}>
+              <span className={bs.hint}>{t("calendar:create.saveHint")}</span>
+              <Button variant="ghost" onClick={close}>
+                {t("common:action.cancel")}
+              </Button>
+              <Button
+                variant="primary"
+                disabled={!summary.trim() || accountId == null}
+                busy={saving}
+                onClick={() => save()}
+              >
+                {saveLabel}
+              </Button>
+            </footer>
+          </div>
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   return (
     <div
@@ -580,15 +874,9 @@ export function EventCreate() {
             variant="primary"
             disabled={!summary.trim() || accountId == null}
             busy={saving}
-            onClick={save}
+            onClick={() => save()}
           >
-            {editingId != null
-              ? invites
-                ? t("calendar:edit.saveInvite")
-                : t("calendar:edit.save")
-              : invites
-                ? t("calendar:create.saveInvite")
-                : t("calendar:create.save")}
+            {saveLabel}
           </Button>
         </footer>
       </div>

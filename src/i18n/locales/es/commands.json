@@ -97,7 +97,10 @@
     "calendarDay": "Calendario: vista de día",
     "calendarWeekView": "Calendario: vista de semana",
     "calendarSidebar": "Calendario: mostrar/ocultar barra lateral",
-    "discardDraft": "Descartar borrador"
+    "discardDraft": "Descartar borrador",
+    "toggleBetaUi": "Activar o desactivar la interfaz BETA",
+    "toggleBetaFullWidth": "Alternar ancho completo (BETA)",
+    "toggleExpandAll": "Expandir o contraer todos los mensajes"
   },
   "toast": {
     "noVerificationCode": "No hay códigos de verificación de los últimos 30 minutos",
