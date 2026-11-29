@@ -54,17 +54,20 @@ pub fn detect_role_with_hints(folder: &RemoteFolder, trash_hints: &[&str]) -> Op
         }
     }
 
+    // Name heuristics match the decoded (human) name; the wire name stays the
+    // folder's identity for IMAP commands.
+    let name = crate::imap::utf7::decode(&folder.name);
     let last_segment = folder
         .delimiter
         .as_deref()
-        .and_then(|d| folder.name.rsplit(d).next())
-        .unwrap_or(&folder.name)
+        .and_then(|d| name.rsplit(d).next())
+        .unwrap_or(&name)
         .to_lowercase();
-    let full = folder.name.to_lowercase();
+    let full = name.to_lowercase();
 
     if trash_hints
         .iter()
-        .any(|hint| folder.name.eq_ignore_ascii_case(hint))
+        .any(|hint| name.eq_ignore_ascii_case(hint))
     {
         return Some(DetectedRole {
             role: roles::TRASH,
@@ -91,12 +94,16 @@ pub fn detect_role_with_hints(folder: &RemoteFolder, trash_hints: &[&str]) -> Op
         });
     }
 
+    // English plus Russian (Yandex, Mail.ru and other servers without SPECIAL-USE).
     let role = match last_segment.as_str() {
-        "sent" | "sent items" | "sent messages" | "sent-mail" => Some(roles::SENT),
-        "drafts" | "draft" => Some(roles::DRAFTS),
-        "trash" | "deleted" | "deleted items" | "deleted messages" | "bin" => Some(roles::TRASH),
-        "spam" | "junk" | "junk mail" | "junk e-mail" => Some(roles::SPAM),
-        "archive" | "archives" | "all mail" => Some(roles::ARCHIVE),
+        "sent" | "sent items" | "sent messages" | "sent-mail" | "отправленные" => {
+            Some(roles::SENT)
+        }
+        "drafts" | "draft" | "черновики" => Some(roles::DRAFTS),
+        "trash" | "deleted" | "deleted items" | "deleted messages" | "bin" | "удаленные"
+        | "удалённые" | "корзина" => Some(roles::TRASH),
+        "spam" | "junk" | "junk mail" | "junk e-mail" | "спам" => Some(roles::SPAM),
+        "archive" | "archives" | "all mail" | "архив" => Some(roles::ARCHIVE),
         _ => None,
     };
     role.map(|role| DetectedRole {
@@ -206,5 +213,38 @@ mod tests {
         assert!(detect_role_with_source(&remote("Custom", &["\\trashcan"])).is_none());
         assert!(detect_role_with_source(&remote("Trash", &["noselect", "trash"])).is_none());
         assert!(detect_role_with_source(&remote("[Gmail]/Th&APk-ng r&AOE-c", &[])).is_none());
+    }
+
+    #[test]
+    fn detects_russian_names_from_modified_utf7() {
+        for (name, role) in [
+            ("&BBAEQARFBDgEMg-", roles::ARCHIVE),
+            ("&BB4EQgQ,BEAEMAQyBDsENQQ9BD0ESwQ1-", roles::SENT),
+            ("&BCcENQRABD0EPgQyBDgEOgQ4-", roles::DRAFTS),
+            ("&BCMENAQwBDsENQQ9BD0ESwQ1-", roles::TRASH),
+            ("&BCMENAQwBDsEUQQ9BD0ESwQ1-", roles::TRASH),
+            ("&BBoEPgRABDcEOAQ9BDA-", roles::TRASH),
+            ("&BCEEPwQwBDw-", roles::SPAM),
+            // Nested: only the last segment decides.
+            ("INBOX/&BBAEQARFBDgEMg-", roles::ARCHIVE),
+        ] {
+            assert_eq!(
+                detect_role_with_source(&remote(name, &[])),
+                Some(DetectedRole {
+                    role,
+                    source: RoleSource::Name
+                }),
+                "{name}"
+            );
+        }
+        // SPECIAL-USE still wins over the localized name.
+        assert_eq!(
+            detect_role_with_source(&remote("&BBAEQARFBDgEMg-", &["\\Sent"])),
+            Some(DetectedRole {
+                role: roles::SENT,
+                source: RoleSource::SpecialUse
+            })
+        );
+        assert!(detect_role_with_source(&remote("&BBAEQARFBDgEMg-/2024", &[])).is_none());
     }
 }

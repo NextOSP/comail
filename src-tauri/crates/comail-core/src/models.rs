@@ -757,7 +757,10 @@ impl SplitRule {
 pub struct FolderInfo {
     pub id: i64,
     pub account_id: i64,
+    /// Raw wire name (modified UTF-7); identity for every IMAP command.
     pub imap_name: String,
+    /// `imap_name` decoded for people (`&BBAEQARFBDgEMg-` -> `Архив`).
+    pub display_name: String,
     /// IMAP hierarchy delimiter (e.g. "/" or "."), for nesting user folders.
     pub delimiter: Option<String>,
     pub role: Option<String>,

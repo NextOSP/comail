@@ -46,6 +46,7 @@ impl Session {
 }
 
 mod identity;
+pub mod utf7;
 pub use identity::{
     FetchedIdentity, fetch_identities, fetch_stable_identities, search_remote_identities,
     uid_search_remote_key, verify_remote_key,
