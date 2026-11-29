@@ -40,6 +40,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/036_rescan_skipped_headers.sql"),
     include_str!("migrations/037_tab_override.sql"),
     include_str!("migrations/038_carddav.sql"),
+    include_str!("migrations/039_account_tls.sql"),
 ];
 
 pub fn run(conn: &mut Connection) -> Result<()> {
@@ -64,6 +65,20 @@ pub fn run(conn: &mut Connection) -> Result<()> {
 mod tests {
     use super::*;
     use rusqlite::params;
+
+    #[test]
+    fn migration_039_preserves_existing_account_security() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_through(&mut conn, 38);
+        crate::db::testutil::seed_account(&conn);
+        run(&mut conn).unwrap();
+        run(&mut conn).unwrap();
+        let existing = crate::db::repo::accounts::get_config(&conn, 1)
+            .unwrap()
+            .unwrap();
+        assert_eq!(existing.imap_security, crate::models::ImapSecurity::Tls);
+        assert!(existing.trusted_certificate.is_none());
+    }
 
     fn run_through(conn: &mut Connection, version: usize) {
         for (i, sql) in MIGRATIONS.iter().take(version).enumerate() {
