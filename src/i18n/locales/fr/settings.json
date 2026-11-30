@@ -1111,7 +1111,8 @@
       "password_required": "Ce fichier est chiffré. Saisissez son mot de passe.",
       "wrong_password": "Mot de passe incorrect, ou le fichier a été modifié.",
       "incompatible": "Les réglages de ce fichier ne conviennent pas à cette version de comail."
-    }
+    },
+    "tooShort": "Trop court : utilisez au moins 6 caractères."
   },
   "expandAllMessages": {
     "label": "Développer tous les messages",
