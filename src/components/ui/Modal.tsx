@@ -1,5 +1,6 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { useBetaUi } from "../../lib/betaUi";
+import { overlayExit } from "../../lib/exitAnimation";
 import { Dialog, DialogContent } from "../kit/dialog/dialog";
 
 /**
@@ -75,6 +76,9 @@ export function Modal({
           // closes nested overlays in order; `closeOnEsc` dialogs close
           // themselves in the capture listener above.
           onEscapeKeyDown={(e) => e.preventDefault()}
+          // The parent unmounts this whole dialog on close, so the kit's own
+          // exit never runs; leave copies of both layers to animate out.
+          layerRef={overlayExit}
           // Bare: the caller's className (Tailwind layout like `flex flex-col
           // overflow-hidden`) goes on an inner box, because the kit's unlayered
           // module CSS (overflow:auto, height:fit-content) would beat those
@@ -103,6 +107,7 @@ export function Modal({
 
   return (
     <div
+      ref={overlayExit}
       className={`co-overlay flex justify-center ${center ? "items-center" : "items-start"}`}
       style={center ? undefined : { paddingTop: top }}
       onMouseDown={onClose}

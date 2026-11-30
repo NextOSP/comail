@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { View } from "../../ipc/types";
+import { overlayExit } from "../../lib/exitAnimation";
 import { buildFolderTree, type FolderNode } from "../../lib/folders";
 import { inboxTabOrder } from "../../lib/splitOrder";
 import {
@@ -166,8 +167,8 @@ export function Sidebar({ docked = false }: { docked?: boolean }) {
   const inboxActive = view === "inbox";
 
   return (
-    <div className={docked ? "relative z-20 h-full w-[272px] shrink-0" : "absolute inset-0 z-40 overflow-hidden"} onMouseDown={docked ? undefined : close}>
-      {!docked && <div className="absolute inset-0 bg-bg0/40" />}
+    <div ref={docked ? undefined : overlayExit} className={docked ? "relative z-20 h-full w-[272px] shrink-0" : "absolute inset-0 z-40 overflow-hidden"} onMouseDown={docked ? undefined : close}>
+      {!docked && <div className="co-fade-in absolute inset-0 bg-bg0/40" />}
       <aside
         ref={asideRef}
         aria-label={t("common:topbar.menu")}
