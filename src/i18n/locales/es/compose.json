@@ -70,6 +70,7 @@
   "recipientPlaceholder": "nombre@example.com",
   "addRecipient": "Añade al menos un destinatario",
   "sent": "Enviado",
+  "queued": "En cola para el envío",
   "scheduled": "Programado. Se enviará {{date}}",
   "sendingIn": "Enviando en {s}s · {{key}} para deshacer",
   "sendingInNoKey": "Enviando en {s}s",

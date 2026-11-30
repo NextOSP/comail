@@ -85,7 +85,8 @@ pub fn queue_send(conn: &Connection, draft_id: i64, dispatch_at: i64) -> Result<
         if state == "failed" {
             return Err(crate::error::CoreError::ActionRejected(
                 "This draft is held for delivery review. Check Sent before trying again.".into(),
-            ));
+            )
+            .localized("draft_delivery_review"));
         }
         return Ok((id, account_id, scheduled.unwrap_or(dispatch_at)));
     }

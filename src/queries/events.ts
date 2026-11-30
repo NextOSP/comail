@@ -210,7 +210,7 @@ export function useBackendEvents() {
       onEvent("action:state", ({ actionId, kind, state, error, messageKey }) => {
         const ui = useUi.getState();
         if (kind === "delete_permanently") {
-          handlePermanentDeleteState({ actionId, kind, state, error });
+          handlePermanentDeleteState({ actionId, kind, state, error, messageKey });
           return;
         }
         const needsDeliveryReview = state === "unconfirmed" || state === "accepted";
@@ -243,7 +243,7 @@ export function useBackendEvents() {
               ? i18n.t("thread:sendUnconfirmedTitle")
               : state === "accepted"
                 ? i18n.t("thread:sendAcceptedTitle")
-                : kind === "send"
+                : kind === "send" && !messageKey
                   ? (error ? `Couldn't send: ${error}` : "Sending failed")
                   : i18n.t("commands:actionFailed", { detail }),
           });

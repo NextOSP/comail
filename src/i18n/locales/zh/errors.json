@@ -26,6 +26,12 @@
   "label_tab_exists": "此标签已有对应的收件箱分栏。",
   "move_copy_interrupted": "复制已中断。原邮件仍在原文件夹中。",
   "move_location_unknown": "Comail 保留了已保存的邮件，但无法确认它在服务器上的位置。",
+  "draft_content_unavailable": "Comail 无法保留此草稿的全部内容。请在邮件服务中打开草稿进行编辑。",
+  "draft_delivery_in_progress": "请先检查此草稿的投递状态，再编辑或舍弃草稿。",
+  "draft_delivery_review": "此草稿已暂停发送。重试前，请检查“已发送”文件夹以确认投递状态。",
+  "delete_location_unknown": "Comail 无法核实废纸篓中的原始邮件。",
+  "calendar_remove_guest_original_missing": "因缺少原始日历数据，Comail 无法更改来宾。请在日历服务中编辑会议。",
+  "calendar_remove_guest_series": "要更改此重复会议的来宾名单，请在日历服务中打开会议。",
   "crash": {
     "title": "出错了",
     "body": "此视图遇到意外错误。您的邮件是安全的——请重试或重新加载应用。",

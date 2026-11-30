@@ -26,6 +26,12 @@
   "label_tab_exists": "This label already has an inbox tab.",
   "move_copy_interrupted": "The copy was interrupted. The original is still in its folder.",
   "move_location_unknown": "Comail kept the saved message, but could not confirm its location on the server.",
+  "draft_content_unavailable": "Comail cannot preserve all the content in this draft. Open it in your mail provider to edit it.",
+  "draft_delivery_in_progress": "Check the delivery status of this draft before editing or discarding it.",
+  "draft_delivery_review": "This draft is on hold. Check Sent to confirm delivery before trying again.",
+  "delete_location_unknown": "Comail could not verify the original message in Trash.",
+  "calendar_remove_guest_original_missing": "Comail cannot change the guests because the original calendar data is missing. Edit the meeting in your calendar provider.",
+  "calendar_remove_guest_series": "To change the guest list for this recurring meeting, open it in your calendar provider.",
   "crash": {
     "title": "Something went wrong",
     "body": "This view hit an unexpected error. Your mail is safe — try again, or reload the app.",

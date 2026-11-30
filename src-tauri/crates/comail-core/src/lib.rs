@@ -1644,7 +1644,8 @@ impl Core {
                 if let Some(action_id) = pending
                     && !repo::actions::try_cancel(&tx, action_id)?
                 {
-                    return Err(CoreError::ActionDeferred("delivery in progress".into()));
+                    return Err(CoreError::ActionDeferred("delivery in progress".into())
+                        .localized("draft_delivery_in_progress"));
                 }
                 // An in-flight or unresolved delivery must not be edited in place.
                 let row = editable_draft(&tx, draft_id)?;
@@ -1710,7 +1711,8 @@ impl Core {
                     .optional()?;
                 let cancelled_action = if let Some((action, phase)) = sending {
                     if phase.is_some() || !repo::actions::try_cancel(&tx, action)? {
-                        return Err(CoreError::ActionDeferred("delivery in progress".into()));
+                        return Err(CoreError::ActionDeferred("delivery in progress".into())
+                            .localized("draft_delivery_in_progress"));
                     }
                     Some(action)
                 } else {
@@ -5937,7 +5939,7 @@ fn ensure_draft_content_available(conn: &rusqlite::Connection, draft_id: i64) ->
     {
         return Err(CoreError::ActionRejected(
             "This server draft has content Comail cannot preserve. Open the original draft in your mail provider to edit it with its body, recipients, and files.".into(),
-        ));
+        ).localized("draft_content_unavailable"));
     }
     Ok(())
 }
@@ -6217,7 +6219,9 @@ fn editable_draft(conn: &rusqlite::Connection, id: i64) -> Result<repo::messages
         |row| row.get(0),
     )?;
     if queued {
-        return Err(CoreError::Other("draft already queued".into()));
+        return Err(
+            CoreError::Other("draft already queued".into()).localized("draft_delivery_in_progress")
+        );
     }
     repo::messages::get_row(conn, id)?.ok_or_else(|| CoreError::NotFound("draft".into()))
 }

@@ -26,6 +26,12 @@
   "label_tab_exists": "Ce libellé a déjà un onglet dans la boîte de réception.",
   "move_copy_interrupted": "La copie a été interrompue. L’original se trouve toujours dans son dossier.",
   "move_location_unknown": "Comail a conservé le message enregistré, mais n’a pas pu confirmer son emplacement sur le serveur.",
+  "draft_content_unavailable": "Comail ne peut pas conserver tout le contenu de ce brouillon. Ouvrez-le chez votre fournisseur de messagerie pour le modifier.",
+  "draft_delivery_in_progress": "Vérifiez l’état de l’envoi de ce brouillon avant de le modifier ou de le supprimer.",
+  "draft_delivery_review": "Ce brouillon est en attente. Vérifiez le dossier Envoyés pour confirmer la livraison avant de réessayer.",
+  "delete_location_unknown": "Comail n’a pas pu vérifier le message d’origine dans la corbeille.",
+  "calendar_remove_guest_original_missing": "Comail ne peut pas modifier les invités, car les données d’origine sont manquantes. Modifiez la réunion dans votre service de calendrier.",
+  "calendar_remove_guest_series": "Pour modifier la liste des invités de cette réunion récurrente, ouvrez-la dans votre service de calendrier.",
   "crash": {
     "title": "Une erreur s’est produite",
     "body": "Cette vue a rencontré une erreur inattendue. Vos e-mails sont en sécurité : réessayez ou rechargez l’application.",
