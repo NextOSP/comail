@@ -20,6 +20,11 @@
   "calendar_event_changed": "此日程在你编辑期间已发生更改。请重新打开并查看最新详情，然后再保存。",
   "caldav": "日历服务器错误",
   "carddav": "联系人服务器错误",
+  "move_destination_unavailable": "请选择所有选中账户都可用的文件夹。",
+  "split_rule_changed": "这条收件箱规则已更改。请重新打开规则后再试一次。",
+  "label_name_exists": "同名标签已存在。",
+  "label_tab_exists": "此标签已有对应的收件箱分栏。",
+  "move_copy_interrupted": "复制已中断。原邮件仍在原文件夹中。",
   "crash": {
     "title": "出错了",
     "body": "此视图遇到意外错误。您的邮件是安全的——请重试或重新加载应用。",

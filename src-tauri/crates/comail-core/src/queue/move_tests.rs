@@ -696,12 +696,21 @@ async fn assert_source_kept(payload: Value, matches: Vec<u32>, next_uid: i64) {
     remote.matches = matches;
     remote.target_next = next_uid;
     let outcome = move_action(&fixture.ctx, &mut remote, &fixture.action).await;
-    assert!(matches!(outcome, Err(CoreError::ActionRejected(_))));
+    let error = outcome.as_ref().unwrap_err();
+    assert!(matches!(error.underlying(), CoreError::ActionRejected(_)));
+    assert_eq!(error.message_key(), Some("move_copy_interrupted"));
+    assert!(!needs_fresh_session(error));
     assert!(remote.moved.is_empty() && remote.deleted.is_empty());
     let action_id = fixture.action.id;
+    let mut events = fixture.ctx.bus.subscribe();
     record_outcomes(&fixture.ctx, &[fixture.action], &outcome)
         .await
         .unwrap();
+    assert!(
+        matches!(events.try_recv().unwrap(), CoreEvent::ActionState {
+        action_id: id, state, error: Some(detail), message_key: Some("move_copy_interrupted"), ..
+    } if id == action_id && state == "failed" && detail == error.to_string())
+    );
     fixture
         .ctx
         .db

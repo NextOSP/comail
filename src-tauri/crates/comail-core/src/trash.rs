@@ -635,6 +635,7 @@ async fn fail_target(
         kind: KIND.into(),
         state: "failed".into(),
         error: Some(reason.into()),
+        message_key: None,
     });
     ctx.bus.emit(CoreEvent::MailUpdated {
         thread_ids: thread_id.into_iter().collect(),

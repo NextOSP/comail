@@ -1031,6 +1031,7 @@ export interface ActionStateEvent {
   kind?: string;
   state: "pending" | "inflight" | "done" | "failed" | "cancelled" | "paused" | "unconfirmed" | "accepted";
   error: string | null;
+  messageKey?: string | null;
 }
 
 export interface ThreadWokeEvent {

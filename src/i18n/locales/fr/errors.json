@@ -20,6 +20,11 @@
   "calendar_event_changed": "Cet événement a changé pendant votre modification. Rouvrez-le pour vérifier les dernières informations avant d’enregistrer.",
   "caldav": "Erreur du serveur de calendrier",
   "carddav": "Erreur du serveur de contacts",
+  "move_destination_unavailable": "Choisissez un dossier disponible dans tous les comptes sélectionnés.",
+  "split_rule_changed": "Cette règle de la boîte de réception a changé. Rouvrez-la et réessayez.",
+  "label_name_exists": "Un libellé portant ce nom existe déjà.",
+  "label_tab_exists": "Ce libellé a déjà un onglet dans la boîte de réception.",
+  "move_copy_interrupted": "La copie a été interrompue. L’original se trouve toujours dans son dossier.",
   "crash": {
     "title": "Une erreur s’est produite",
     "body": "Cette vue a rencontré une erreur inattendue. Vos e-mails sont en sécurité : réessayez ou rechargez l’application.",

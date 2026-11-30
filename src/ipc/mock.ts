@@ -2531,10 +2531,14 @@ function performAction(args: PerformActionArgs): ActionResult {
   if (args.kind === "move") {
     const selected = folders.find((f) => f.id === args.params?.targetFolderId);
     const targets = args.threadIds.map((tid) => threads.find((t) => t.id === tid));
-    if (!selected || !targets.some((t) => t?.accountId === selected.accountId)) throw new Error("Invalid destination folder");
+    if (!selected || !targets.some((t) => t?.accountId === selected.accountId)) {
+      throw mockError("action_rejected", "Invalid destination folder", "move_destination_unavailable");
+    }
     for (const thread of targets) {
       const dest = thread && moveDestination(folders, selected, thread.accountId);
-      if (!thread || !dest) throw new Error("Choose a folder available in every selected account");
+      if (!thread || !dest) {
+        throw mockError("action_rejected", "Choose a folder available in every selected account", "move_destination_unavailable");
+      }
       moveTargets.set(thread.id, dest);
     }
   }
@@ -3366,9 +3370,13 @@ function suggestContacts(query: string, limit: number, accountId?: number): Cont
 
 type CmdName = keyof Commands;
 
+function mockError(code: string, message: string, messageKey?: string) {
+  return new Error(JSON.stringify({ code, message, messageKey }));
+}
+
 function checkExpectedSplit(expected: unknown, current: SplitRule | undefined) {
   if (expected && replaceEqualDeep(expected, current) !== expected) {
-    throw new Error("This inbox rule changed. Reopen it and try again.");
+    throw mockError("other", "This inbox rule changed. Reopen it and try again.", "split_rule_changed");
   }
 }
 
@@ -3703,15 +3711,17 @@ export async function mockInvoke(
 
     case "save_split": {
       const s = a.split as Omit<SplitRule, "id"> & { id: number | null };
+      const ex = splits.find((rule) => rule.id === s.id);
       if (s.id != null) {
-        const ex = splits.find((x) => x.id === s.id);
         checkExpectedSplit(a.expected, ex);
-        if (!ex) throw new Error("Inbox rule not found");
+        if (!ex) throw mockError("not_found", "Inbox rule not found");
+      }
+      if (s.query.labelTabId != null && splits.some((rule) => rule.id !== s.id && rule.query.labelTabId === s.query.labelTabId)) {
+        throw mockError("db", "This label already has an inbox tab.", "label_tab_exists");
+      }
+      if (ex && s.id != null) {
         splits[splits.indexOf(ex)] = { ...s, id: s.id };
         return delay({ ...s, id: s.id });
-      }
-      if (s.query.labelTabId != null && splits.some((rule) => rule.query.labelTabId === s.query.labelTabId)) {
-        throw new Error("This label already has an inbox tab.");
       }
       const created: SplitRule = { ...s, id: id() };
       splits.push(created);
@@ -3860,11 +3870,11 @@ export async function mockInvoke(
         id: number | null;
       };
       if (labels.some((label) => label.id !== l.id && label.name === l.name)) {
-        throw new Error("A label with that name already exists");
+        throw mockError("db", "A label with that name already exists", "label_name_exists");
       }
       if (l.id != null) {
         const existing = labels.find((label) => label.id === l.id);
-        if (!existing) throw new Error("Label no longer exists");
+        if (!existing) throw mockError("not_found", "Label no longer exists");
         existing.name = l.name;
         existing.color = l.color;
         existing.position = l.position;

@@ -1,5 +1,8 @@
 import { expect, it, vi } from "vitest";
 import { call } from "./commands";
+import { errorMessage, parseError } from "./errors";
+import { setLanguage } from "../i18n";
+import spanishErrors from "../i18n/locales/es/errors.json";
 
 vi.mock(import("./mock"), async (original) => ({ ...await original(), MOCK_MODE: true }));
 
@@ -57,4 +60,28 @@ it("assigns distinct label flags to names that normalize to the same keyword", a
   expect(first.keyword).toBe("Review_later");
   expect(second.keyword).toBe("REVIEW_later_2");
   expect((await save("Renamed review", second.id)).keyword).toBe(second.keyword);
+});
+
+it("shows the specific translated reason for label, inbox rule, and folder conflicts", async () => {
+  const label = { id: null, name: "Translation test", color: "#555", position: 0 };
+  const saved = await call("save_label", { label });
+  const split = { id: null, name: label.name, position: 0, countAll: false, query: { labelTabId: saved.id } };
+  const rule = await call("save_split", { split });
+  async function check(failed: Promise<unknown>, key: keyof typeof spanishErrors) {
+    const error = await failed.catch((err: unknown) => err);
+    expect(parseError(error).messageKey).toBe(key);
+    expect(errorMessage(error)).toBe(spanishErrors[key]);
+  }
+  try {
+    await setLanguage("es");
+    await check(call("save_label", { label }), "label_name_exists");
+    await check(call("save_split", { split }), "label_tab_exists");
+    await check(call("delete_split", { splitId: rule.id, expected: { ...rule, name: "Older" } }), "split_rule_changed");
+    await check(call("perform_action", { args: { kind: "move", threadIds: [1], params: { targetFolderId: -999 } } }), "move_destination_unavailable");
+    expect(errorMessage(new Error("Original diagnostic"))).toBe("Original diagnostic");
+  } finally {
+    await setLanguage("en");
+    await call("delete_split", { splitId: rule.id });
+    await call("delete_label", { labelId: saved.id });
+  }
 });

@@ -1658,6 +1658,7 @@ impl Core {
                 kind: "send".into(),
                 state: "cancelled".into(),
                 error: None,
+                message_key: None,
             });
         }
         if let Some(thread_id) = cancelled_thread {
@@ -1751,6 +1752,7 @@ impl Core {
                 kind: "send".into(),
                 state: "cancelled".into(),
                 error: None,
+                message_key: None,
             });
         }
         if let Some(thread_id) = thread_id {
@@ -6699,21 +6701,24 @@ fn resolve_move_targets(
         .params
         .as_ref()
         .and_then(|p| p.target_folder_id)
-        .ok_or_else(|| CoreError::ActionRejected("Choose a destination folder".into()))?;
+        .ok_or_else(|| {
+            CoreError::ActionRejected("Choose a destination folder".into())
+                .localized("move_destination_unavailable")
+        })?;
     let folders = repo::folders::list(conn, None)?;
-    let chosen = folders
-        .iter()
-        .find(|f| f.id == id)
-        .ok_or_else(|| CoreError::NotFound("destination folder".into()))?;
+    let chosen = folders.iter().find(|f| f.id == id).ok_or_else(|| {
+        CoreError::NotFound("destination folder".into()).localized("move_destination_unavailable")
+    })?;
     let mut accounts = HashMap::new();
     let mut stmt = conn.prepare("SELECT account_id FROM threads WHERE id=?1")?;
     for thread in &args.thread_ids {
         accounts.insert(*thread, stmt.query_row([thread], |r| r.get::<_, i64>(0))?);
     }
     if !accounts.values().any(|a| *a == chosen.account_id) {
-        return Err(CoreError::ActionRejected(
-            "Destination belongs to another account".into(),
-        ));
+        return Err(
+            CoreError::ActionRejected("Destination belongs to another account".into())
+                .localized("move_destination_unavailable"),
+        );
     }
     accounts
         .into_iter()
@@ -6734,6 +6739,7 @@ fn resolve_move_targets(
                     CoreError::ActionRejected(
                         "Choose a folder available in every selected account".into(),
                     )
+                    .localized("move_destination_unavailable")
                 })?;
             Ok((thread, dest.id))
         })

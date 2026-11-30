@@ -112,6 +112,7 @@ pub(crate) async fn execute_slice(
                 kind: action.kind.clone(),
                 state: "inflight".into(),
                 error: None,
+                message_key: None,
             });
         }
         let outcome = match (group[0].kind.as_str(), session.as_deref_mut()) {
@@ -128,8 +129,10 @@ pub(crate) async fn execute_slice(
         // Persist every claimed action's outcome before abandoning the stream.
         if let Err(error) = outcome
             && group[0].kind != "send"
-            && (matches!(error, CoreError::NeedsReauth | CoreError::Auth(_))
-                || needs_fresh_session(&error))
+            && (matches!(
+                error.underlying(),
+                CoreError::NeedsReauth | CoreError::Auth(_)
+            ) || needs_fresh_session(&error))
         {
             return Err(error);
         }
@@ -154,6 +157,7 @@ async fn record_outcomes(
         .first()
         .map(|action| action.account_id)
         .unwrap_or_default();
+    let message_key = outcome.as_ref().err().and_then(CoreError::message_key);
     for action in group {
         let action_id = action.id;
         if action.kind == "send" {
@@ -177,6 +181,7 @@ async fn record_outcomes(
                     kind: action.kind.clone(),
                     state: "done".into(),
                     error: None,
+                    message_key: None,
                 });
                 continue;
             }
@@ -185,9 +190,12 @@ async fn record_outcomes(
             && let Err(error) = outcome
         {
             let message = error.to_string();
-            let auth_paused = matches!(error, CoreError::NeedsReauth | CoreError::Auth(_));
+            let auth_paused = matches!(
+                error.underlying(),
+                CoreError::NeedsReauth | CoreError::Auth(_)
+            );
             let rejected = matches!(
-                error,
+                error.underlying(),
                 CoreError::DeleteRejected(_) | CoreError::ActionRejected(_)
             );
             let result = ctx
@@ -214,6 +222,7 @@ async fn record_outcomes(
                     kind: action.kind.clone(),
                     state: state.into(),
                     error: Some(message),
+                    message_key,
                 });
                 if state == "failed" {
                     ctx.bus.emit(CoreEvent::MailUpdated {
@@ -233,6 +242,7 @@ async fn record_outcomes(
                     kind: action.kind.clone(),
                     state: "done".into(),
                     error: None,
+                    message_key: None,
                 });
                 if action.kind == "file_sent"
                     && let Some(thread_id) = action.thread_id
@@ -242,7 +252,7 @@ async fn record_outcomes(
                     });
                 }
             }
-            Err(e @ (CoreError::NeedsReauth | CoreError::Auth(_))) => {
+            Err(e) if matches!(e.underlying(), CoreError::NeedsReauth | CoreError::Auth(_)) => {
                 // Leave pending; the actor will pause on reauth. Log the real
                 // cause: for SMTP this is usually the mail host rejecting auth
                 // (e.g. Office365 tenants disable SMTP AUTH by default), which
@@ -267,9 +277,13 @@ async fn record_outcomes(
                     }
                     .into(),
                     error: Some(e.to_string()),
+                    message_key,
                 });
             }
-            Err(e @ CoreError::ActionDeferred(_)) if action.kind != "file_sent" => {
+            Err(e)
+                if matches!(e.underlying(), CoreError::ActionDeferred(_))
+                    && action.kind != "file_sent" =>
+            {
                 let msg = e.to_string();
                 let deferred = ctx
                     .db
@@ -281,6 +295,7 @@ async fn record_outcomes(
                         kind: action.kind.clone(),
                         state: state.into(),
                         error: Some(error),
+                        message_key,
                     });
                     if state == "failed" && is_move_kind(&action.kind) {
                         ctx.bus.emit(CoreEvent::MailUpdated {
@@ -318,6 +333,7 @@ async fn record_outcomes(
                         kind: action.kind.clone(),
                         state: "failed".into(),
                         error: Some(msg),
+                        message_key,
                     });
                     if action.kind == crate::trash::KIND || is_move_kind(&action.kind) {
                         ctx.bus.emit(CoreEvent::MailUpdated {
@@ -338,6 +354,7 @@ async fn record_outcomes(
                         kind: action.kind.clone(),
                         state: "pending".into(),
                         error: Some(msg),
+                        message_key,
                     });
                 }
             }
@@ -352,9 +369,13 @@ async fn record_send_outcome(
     outcome: &Result<()>,
 ) -> Result<()> {
     let id = action.id;
+    let offline = matches!(outcome, Err(CoreError::Network(_)));
     let failure = outcome.as_ref().err().map(|error| {
         let attempts = action.attempts + 1;
-        let auth = matches!(error, CoreError::NeedsReauth | CoreError::Auth(_));
+        let auth = matches!(
+            error.underlying(),
+            CoreError::NeedsReauth | CoreError::Auth(_)
+        );
         let terminal = terminal_failure("send", attempts, error);
         (error.to_string(), auth, terminal, attempts)
     });
@@ -378,6 +399,17 @@ async fn record_send_outcome(
                 {
                     Some("done") => Some(("done", None)),
                     Some("inflight") => match failure {
+                        Some((message, _, _, _)) if offline => {
+                            // No message bytes were sent. Leave the draft queued
+                            // without consuming a delivery attempt during an outage.
+                            tracing::debug!(action_id = id, error = %message, "waiting for SMTP connectivity");
+                            tx.execute(
+                                "UPDATE pending_actions SET state = 'pending', not_before = ?2,
+                                 last_error = NULL WHERE id = ?1",
+                                rusqlite::params![id, now_ms() + 30_000 + id % 997],
+                            )?;
+                            Some(("pending", None))
+                        }
                         Some((message, true, _, _)) => {
                             repo::actions::bump_attempt(
                                 &tx,
@@ -415,6 +447,7 @@ async fn record_send_outcome(
             kind: "send".into(),
             state: state.into(),
             error,
+            message_key: outcome.as_ref().err().and_then(CoreError::message_key),
         });
     }
     Ok(())
@@ -654,6 +687,7 @@ fn deletion_thread_id(action: &repo::actions::PendingAction) -> Option<i64> {
 }
 
 fn terminal_failure(kind: &str, attempts: i64, error: &CoreError) -> bool {
+    let error = error.underlying();
     if kind == "file_sent" || matches!(error, CoreError::ActionDeferred(_)) {
         return false;
     }
@@ -667,6 +701,7 @@ fn terminal_failure(kind: &str, attempts: i64, error: &CoreError) -> bool {
 }
 
 fn needs_fresh_session(error: &CoreError) -> bool {
+    let error = error.underlying();
     if matches!(
         error,
         CoreError::ActionDeferred(_) | CoreError::ActionRejected(_)
@@ -1199,7 +1234,8 @@ async fn record_retained_move_source(ctx: &SyncCtx, action_id: i64) -> Result<Co
         .await?;
     Ok(CoreError::ActionRejected(
         "Copy was interrupted. The original is still in its folder.".into(),
-    ))
+    )
+    .localized("move_copy_interrupted"))
 }
 
 /// A lost reply can cover a completed MOVE or the COPY half of an older
@@ -1338,7 +1374,7 @@ async fn move_action(
             .await
         {
             Ok(uid) => uid,
-            Err(error @ CoreError::ActionRejected(_)) => {
+            Err(error) if matches!(error.underlying(), CoreError::ActionRejected(_)) => {
                 // A tagged rejection confirms that no transfer took place.
                 ctx.db.write(move |conn| {
                     conn.execute("UPDATE pending_actions SET payload=json_remove(payload,'$.movePhase') WHERE id=?1 AND state='inflight'", [id])?;
@@ -1903,7 +1939,7 @@ mod tests {
         for (action, expected) in group.into_iter().zip(["paused", "paused", "pending"]) {
             assert!(
                 matches!(events.try_recv().unwrap(), CoreEvent::ActionState {
-                action_id, kind, state, error: Some(_),
+                action_id, kind, state, error: Some(_), message_key: None,
             } if action_id == action.id && kind == action.kind && state == expected)
             );
             let stored = ctx

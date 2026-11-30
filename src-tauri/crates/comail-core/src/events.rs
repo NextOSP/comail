@@ -41,6 +41,7 @@ pub enum CoreEvent {
         kind: String,
         state: String,
         error: Option<String>,
+        message_key: Option<&'static str>,
     },
     ThreadWoke {
         thread_id: i64,

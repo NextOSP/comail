@@ -1,4 +1,4 @@
-use crate::error::Result;
+use crate::error::{CoreError, Result};
 use crate::models::Label;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -60,6 +60,7 @@ pub fn save(
     color: &str,
     position: i64,
 ) -> Result<Label> {
+    let name_error = |error| CoreError::localize_unique(error, "label_name_exists");
     let id = match id {
         // Rename/recolor: keep the existing keyword so the server mapping is
         // stable even when the display name changes.
@@ -67,7 +68,8 @@ pub fn save(
             conn.execute(
                 "UPDATE labels SET name=?2, color=?3, position=?4 WHERE id=?1",
                 params![id, name, color, position],
-            )?;
+            )
+            .map_err(name_error)?;
             id
         }
         None => {
@@ -78,8 +80,8 @@ pub fn save(
                     "INSERT INTO labels (name, color, keyword, position) VALUES (?1,?2,?3,?4)
                      ON CONFLICT(keyword COLLATE NOCASE) WHERE is_auto = 0 DO NOTHING",
                     params![name, color, keyword, position],
-                )?;
-                if inserted != 0 {
+                );
+                if inserted.map_err(name_error)? != 0 {
                     break;
                 }
                 keyword = format!("{base}_{suffix}");
@@ -244,6 +246,18 @@ mod tests {
         assert_eq!(first.keyword, "Follow_up");
         assert_eq!(second.keyword, "Follow_up_2");
         assert_eq!(third.keyword, "FOLLOW_UP_3");
+        for id in [None, Some(third.id)] {
+            let error = save(&c, id, &first.name, "", 0).unwrap_err();
+            assert_eq!(error.code(), "db");
+            assert!(matches!(error.underlying(), CoreError::Db(_)));
+            assert_eq!(error.message_key(), Some("label_name_exists"));
+        }
+        assert_eq!(
+            save(&c, Some(-1), "missing", "", 0)
+                .unwrap_err()
+                .message_key(),
+            None
+        );
         reconcile_keywords(&c, mid, &[second.keyword.to_ascii_uppercase()]).unwrap();
         assert_eq!(for_thread(&c, tid).unwrap(), vec![second.id]);
     }

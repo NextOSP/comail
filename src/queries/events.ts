@@ -207,7 +207,7 @@ export function useBackendEvents() {
         void queryClient.invalidateQueries({ queryKey: ["bundles"] });
         void queryClient.invalidateQueries({ queryKey: ["thread", threadId] });
       }),
-      onEvent("action:state", ({ actionId, kind, state, error }) => {
+      onEvent("action:state", ({ actionId, kind, state, error, messageKey }) => {
         const ui = useUi.getState();
         if (kind === "delete_permanently") {
           handlePermanentDeleteState({ actionId, kind, state, error });
@@ -234,6 +234,9 @@ export function useBackendEvents() {
           }
         }
         if (state === "failed" || needsDeliveryReview) {
+          const detail = messageKey
+            ? i18n.t(`errors:${messageKey}`, { defaultValue: error ?? i18n.t("errors:unknown") })
+            : error ?? i18n.t("errors:unknown");
           ui.pushToast({
             kind: "error",
             message: state === "unconfirmed"
@@ -242,7 +245,7 @@ export function useBackendEvents() {
                 ? i18n.t("thread:sendAcceptedTitle")
                 : kind === "send"
                   ? (error ? `Couldn't send: ${error}` : "Sending failed")
-                  : i18n.t("commands:actionFailed", { detail: error ?? i18n.t("errors:unknown") }),
+                  : i18n.t("commands:actionFailed", { detail }),
           });
           void queryClient.invalidateQueries({ queryKey: ["threads"] });
           void queryClient.invalidateQueries({ queryKey: ["bundles"] });

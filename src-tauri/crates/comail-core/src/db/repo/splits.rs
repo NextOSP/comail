@@ -1,4 +1,4 @@
-use crate::error::Result;
+use crate::error::{CoreError, Result};
 use crate::models::{AiCheck, RouteKey, RuleCondition, SplitRule, SplitRuleQuery};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -69,9 +69,10 @@ pub fn check_expected(
     if let Some(expected) = expected
         && rules.iter().find(|rule| Some(rule.id) == id) != Some(expected)
     {
-        return Err(crate::error::CoreError::Other(
-            "This inbox rule changed. Reopen it and try again.".into(),
-        ));
+        return Err(
+            CoreError::Other("This inbox rule changed. Reopen it and try again.".into())
+                .localized("split_rule_changed"),
+        );
     }
     Ok(())
 }
@@ -94,13 +95,15 @@ pub fn save(
         .map(serde_json::to_string)
         .transpose()?;
     let target = target.map(|k| k.to_string());
+    let tab_error = |error| CoreError::localize_unique(error, "label_tab_exists");
     let id = match id {
         Some(id) => {
             conn.execute(
                 "UPDATE split_rules SET name=?2, position=?3, query_json=?4, target=?5,
                  condition_json=?6, ai_json=?7, count_all=?8 WHERE id=?1",
                 params![id, name, position, qjson, target, cjson, ajson, count_all],
-            )?;
+            )
+            .map_err(tab_error)?;
             id
         }
         None => {
@@ -108,7 +111,7 @@ pub fn save(
                 "INSERT INTO split_rules (name, position, query_json, target, condition_json, ai_json,
                  count_all) VALUES (?1,?2,?3,?4,?5,?6,?7)",
                 params![name, position, qjson, target, cjson, ajson, count_all],
-            )?;
+            ).map_err(tab_error)?;
             conn.last_insert_rowid()
         }
     };
@@ -149,7 +152,9 @@ mod tests {
         )
         .unwrap();
         let rules = list(&c).unwrap();
-        assert!(check_expected(&rules, Some(rule.id), Some(&rule)).is_err());
+        let stale = check_expected(&rules, Some(rule.id), Some(&rule)).unwrap_err();
+        assert_eq!(stale.code(), "other");
+        assert_eq!(stale.message_key(), Some("split_rule_changed"));
         assert!(check_expected(&rules, Some(rule.id), Some(&modified)).is_ok());
         assert!(check_expected(&[], Some(rule.id), Some(&modified)).is_err());
     }
@@ -180,6 +185,20 @@ mod tests {
         assert_eq!(tabs.len(), 1);
         assert_eq!(tabs[0].position, 1);
         assert_eq!(tabs[0].query.label_tab_id, Some(500));
+        let error = save(
+            &c,
+            None,
+            "Duplicate",
+            5,
+            &tabs[0].query,
+            None,
+            None,
+            None,
+            false,
+        )
+        .unwrap_err();
+        assert_eq!(error.code(), "db");
+        assert_eq!(error.message_key(), Some("label_tab_exists"));
     }
 
     #[test]

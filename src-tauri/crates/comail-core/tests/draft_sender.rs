@@ -106,7 +106,7 @@ async fn changing_sender_moves_saved_reply_and_queues_under_selected_account() {
     let reopened = core.reopen_draft(draft_id).await.unwrap();
     assert!(
         matches!(events.try_recv().unwrap(), CoreEvent::ActionState {
-        action_id: id, kind, state, error: None,
+        action_id: id, kind, state, error: None, message_key: None,
     } if id == action_id && kind == "send" && state == "cancelled")
     );
     assert_eq!(core.save_draft(reopened).await.unwrap(), draft_id);
@@ -135,7 +135,7 @@ async fn changing_sender_moves_saved_reply_and_queues_under_selected_account() {
     core.delete_draft(other_draft).await.unwrap();
     assert!(
         matches!(events.try_recv().unwrap(), CoreEvent::ActionState {
-        action_id, kind, state, error: None,
+        action_id, kind, state, error: None, message_key: None,
     } if action_id == scheduled && kind == "send" && state == "cancelled")
     );
     core.db

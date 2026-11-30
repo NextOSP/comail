@@ -20,6 +20,11 @@
   "calendar_event_changed": "El evento cambió mientras lo editabas. Vuelve a abrirlo para revisar los datos más recientes antes de guardar.",
   "caldav": "Error del servidor de calendario",
   "carddav": "Error del servidor de contactos",
+  "move_destination_unavailable": "Elige una carpeta disponible en todas las cuentas seleccionadas.",
+  "split_rule_changed": "Esta regla de la bandeja de entrada ha cambiado. Vuelve a abrirla e inténtalo de nuevo.",
+  "label_name_exists": "Ya existe una etiqueta con ese nombre.",
+  "label_tab_exists": "Esta etiqueta ya tiene una pestaña en la bandeja de entrada.",
+  "move_copy_interrupted": "Se interrumpió la copia. El original sigue en su carpeta.",
   "crash": {
     "title": "Algo salió mal",
     "body": "Esta vista encontró un error inesperado. Tu correo está a salvo: inténtalo de nuevo o recarga la aplicación.",

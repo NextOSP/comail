@@ -8,6 +8,8 @@ use lettre::transport::smtp::client::{AsyncSmtpConnection, Tls};
 use lettre::transport::smtp::commands::{Data, Mail, Rcpt};
 use lettre::transport::smtp::extension::{ClientId, Extension, MailBodyParameter, MailParameter};
 use lettre::{Executor, Tokio1Executor};
+use std::error::Error as _;
+use std::io::ErrorKind;
 use tokio::time::{Duration, timeout};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -48,6 +50,32 @@ fn tls_config(cfg: &AccountConfig) -> Result<Tls> {
     })
 }
 
+/// Only failures before message bytes are sent can be retried as offline.
+fn preflight_error(err: lettre::transport::smtp::Error) -> CoreError {
+    if err.is_permanent() {
+        return CoreError::ActionRejected(err.to_string());
+    }
+    // DNS failures can have an OS-specific I/O kind. Keep invalid input,
+    // permission errors and invalid TLS data visible as configuration failures.
+    let network_unavailable = err
+        .source()
+        .and_then(|source| source.downcast_ref::<std::io::Error>())
+        .is_some_and(|io| {
+            !matches!(
+                io.kind(),
+                ErrorKind::InvalidInput
+                    | ErrorKind::InvalidData
+                    | ErrorKind::PermissionDenied
+                    | ErrorKind::Unsupported
+            )
+        });
+    if network_unavailable {
+        CoreError::Network(err.to_string())
+    } else {
+        CoreError::Smtp(err.to_string())
+    }
+}
+
 pub(crate) async fn connect(cfg: &AccountConfig, auth: &SmtpAuth) -> Result<AsyncSmtpConnection> {
     let tls = tls_config(cfg)?;
     let mut connection = timeout(
@@ -61,8 +89,8 @@ pub(crate) async fn connect(cfg: &AccountConfig, auth: &SmtpAuth) -> Result<Asyn
         ),
     )
     .await
-    .map_err(|_| CoreError::Smtp("connection timed out".into()))?
-    .map_err(|err| CoreError::Smtp(err.to_string()))?;
+    .map_err(|_| CoreError::Network("SMTP connection timed out".into()))?
+    .map_err(preflight_error)?;
     let (secret, mechanisms): (&String, &[Mechanism]) = match auth {
         SmtpAuth::Password(secret) => (secret, &[Mechanism::Plain, Mechanism::Login]),
         SmtpAuth::XOAuth2(secret) => (secret, &[Mechanism::Xoauth2]),
@@ -75,12 +103,12 @@ pub(crate) async fn connect(cfg: &AccountConfig, auth: &SmtpAuth) -> Result<Asyn
         ),
     )
     .await
-    .map_err(|_| CoreError::Smtp("authentication timed out".into()))?
+    .map_err(|_| CoreError::Network("SMTP authentication timed out".into()))?
     .map_err(|err| {
         if err.is_permanent() || err.is_client() {
             CoreError::Auth(format!("smtp auth: {err}"))
         } else {
-            CoreError::Smtp(err.to_string())
+            preflight_error(err)
         }
     })?;
     Ok(connection)
@@ -145,14 +173,8 @@ pub(crate) async fn prepare(
         connection.command(Data).await
     })
     .await
-    .map_err(|_| CoreError::Smtp("SMTP envelope negotiation timed out".into()))?
-    .map_err(|err| {
-        if err.is_permanent() {
-            CoreError::ActionRejected(err.to_string())
-        } else {
-            CoreError::Smtp(err.to_string())
-        }
-    })
+    .map_err(|_| CoreError::Network("SMTP envelope negotiation timed out".into()))?
+    .map_err(preflight_error)
     .and_then(|response| {
         if response.has_code(354) {
             Ok(())
@@ -183,7 +205,10 @@ pub(crate) async fn dispatch(
         Ok(Ok(_)) => Err(DispatchError::Unconfirmed(CoreError::Smtp(
             "unexpected final SMTP reply".into(),
         ))),
-        Ok(Err(error)) if error.is_transient() || error.is_permanent() => {
+        Ok(Err(error)) if error.is_permanent() => Err(DispatchError::Rejected(
+            CoreError::ActionRejected(error.to_string()),
+        )),
+        Ok(Err(error)) if error.is_transient() => {
             Err(DispatchError::Rejected(CoreError::Smtp(error.to_string())))
         }
         Ok(Err(error)) => Err(DispatchError::Unconfirmed(CoreError::Smtp(
@@ -244,6 +269,7 @@ mod tests {
         for (reply, expected) in [
             (Some("250 accepted\r\n"), "accepted"),
             (Some("451 retry later\r\n"), "rejected"),
+            (Some("554 transaction failed\r\n"), "permanent"),
             (None, "unconfirmed"),
             (None, "preflight"),
         ] {
@@ -308,6 +334,7 @@ mod tests {
             prepared.unwrap();
             let actual = match dispatch(&mut conn, raw).await {
                 Ok(()) => "accepted",
+                Err(DispatchError::Rejected(CoreError::ActionRejected(_))) => "permanent",
                 Err(DispatchError::Rejected(_)) => "rejected",
                 Err(DispatchError::Unconfirmed(_)) => "unconfirmed",
             };

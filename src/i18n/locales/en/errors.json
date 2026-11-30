@@ -20,6 +20,11 @@
   "calendar_event_changed": "This event changed while you were editing. Reopen it to review the latest details before saving.",
   "caldav": "Calendar server error",
   "carddav": "Contacts server error",
+  "move_destination_unavailable": "Choose a folder available in every selected account.",
+  "split_rule_changed": "This inbox rule changed. Reopen it and try again.",
+  "label_name_exists": "A label with that name already exists.",
+  "label_tab_exists": "This label already has an inbox tab.",
+  "move_copy_interrupted": "The copy was interrupted. The original is still in its folder.",
   "crash": {
     "title": "Something went wrong",
     "body": "This view hit an unexpected error. Your mail is safe — try again, or reload the app.",

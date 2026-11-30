@@ -44,6 +44,11 @@ pub enum CoreError {
     AiNotConfigured,
     #[error("{0}")]
     Other(String),
+    #[error("{source}")]
+    Localized {
+        key: &'static str,
+        source: Box<CoreError>,
+    },
 }
 
 impl CoreError {
@@ -72,13 +77,50 @@ impl CoreError {
             CoreError::ActionRejected(_) => "action_rejected",
             CoreError::AiNotConfigured => "ai_not_configured",
             CoreError::Other(_) => "other",
+            CoreError::Localized { source, .. } => source.code(),
         }
     }
 
-    /// JSON string crossing the IPC boundary: `{"code","message"}`. The
-    /// frontend parses this in src/ipc/errors.ts to localize by code.
+    pub(crate) fn localized(self, key: &'static str) -> Self {
+        Self::Localized {
+            key,
+            source: Box::new(self),
+        }
+    }
+
+    pub fn message_key(&self) -> Option<&'static str> {
+        match self {
+            Self::Localized { key, .. } => Some(key),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn underlying(&self) -> &Self {
+        match self {
+            Self::Localized { source, .. } => source.underlying(),
+            error => error,
+        }
+    }
+
+    pub(crate) fn localize_unique(error: rusqlite::Error, key: &'static str) -> Self {
+        if error
+            .sqlite_error()
+            .is_some_and(|e| e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE)
+        {
+            Self::Db(error).localized(key)
+        } else {
+            Self::Db(error)
+        }
+    }
+
+    /// More specific instructions can be translated while the public error
+    /// category and original diagnostic remain available to existing callers.
     pub fn to_ipc_json(&self) -> String {
-        serde_json::json!({ "code": self.code(), "message": self.to_string() }).to_string()
+        let mut error = serde_json::json!({ "code": self.code(), "message": self.to_string() });
+        if let Some(key) = self.message_key() {
+            error["messageKey"] = key.into();
+        }
+        error.to_string()
     }
 }
 
