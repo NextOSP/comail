@@ -140,7 +140,7 @@ export function savedComposer(draft: SaveDraftArgs, replyTo?: MessageDetail, cop
 export type Undoable =
   | { type: "action"; label: string }
   | { type: "calendarDelete"; undo: () => void }
-  | { type: "send"; actionId: number; toastId: number; reopen: { draftId: number; replyTo?: MessageDetail } };
+  | { type: "send"; actionId: number; reopen: { draftId: number; replyTo?: MessageDetail }; undo: () => void };
 
 /**
  * splitId convention: -1 implicit "Important", -2 implicit "Other",
@@ -312,8 +312,8 @@ interface UiState {
    * a different list); re-picking the current scope is a no-op.
    */
   setAccountFilter: (accountId: number | null) => void;
-  openComposer: (c: ComposerState) => void;
-  closeComposer: () => void;
+  openComposer: (next: ComposerState | (() => Promise<ComposerState | undefined>)) => void;
+  closeComposer: (confirmedDestination?: (() => void) | null) => void;
   pushToast: (t: Omit<ToastItem, "id" | "expiresAt"> & { durationMs?: number }) => number;
   /** Mutate an existing toast in place (e.g. live download progress). No-op if gone. */
   updateToast: (id: number, partial: Partial<Omit<ToastItem, "id">>) => void;
@@ -322,6 +322,7 @@ interface UiState {
 
 let toastSeq = 1;
 const toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
+let composerRequest = 0;
 
 /**
  * Preview flag: force the first-run guided setup regardless of saved accounts.
@@ -606,27 +607,53 @@ export const useUi = create<UiState>((set, get) => ({
           },
     ),
 
-  openComposer: (c) =>
-    get().set({
-      composer: c,
-      composerSession: get().composerSession + 1,
-      ...(c.replyTo && {
+  openComposer: (next) => {
+    const request = ++composerRequest;
+    const ui = get();
+    if (typeof next === "function") {
+      const open = () => {
+        const origin = get();
+        void next().then((composer) => {
+          const current = get();
+          if (
+            !composer ||
+            request !== composerRequest ||
+            current.composer !== origin.composer ||
+            current.composerConfirmOpen ||
+            current.openThreadId !== origin.openThreadId ||
+            workspaceScreen(current) !== workspaceScreen(origin)
+          ) return;
+          current.openComposer(composer);
+        });
+      };
+      if (ui.composer && (ui.composerDirty || ui.composerConfirmOpen)) {
+        ui.set({ composerConfirmOpen: true, composerDestination: open });
+      } else {
+        open();
+      }
+      return;
+    }
+    ui.set({
+      composer: next,
+      composerSession: ui.composerSession + 1,
+      ...(next.replyTo && {
         calendarScreen: false,
-        openThreadId: c.replyTo.threadId,
-        selectedThreadId: c.replyTo.threadId,
-        ...(get().openThreadId !== c.replyTo.threadId && { focusedMessageId: null }),
+        openThreadId: next.replyTo.threadId,
+        selectedThreadId: next.replyTo.threadId,
+        ...(ui.openThreadId !== next.replyTo.threadId && { focusedMessageId: null }),
       }),
       composerDirty: false,
       composerConfirmOpen: false,
-      editingDraftId: c.draftId ?? null,
-    }),
-  closeComposer: () => {
+      editingDraftId: next.draftId ?? null,
+    });
+  },
+  closeComposer: (confirmedDestination) => {
     const destination = get().composerDestination;
     set({
       composer: null, composerDirty: false, composerConfirmOpen: false, editingDraftId: null,
       composerDestination: null,
     });
-    destination?.();
+    if (destination === confirmedDestination) destination?.();
   },
 
   pushToast: ({ durationMs, ...t }) => {

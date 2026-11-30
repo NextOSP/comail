@@ -186,7 +186,7 @@ describe("leaving an unsaved reply", () => {
     const next = { mode: "new" as const, initial: { subject: "Message from a mail link" } };
     ui.openComposer(next);
     expect(useUi.getState()).toMatchObject({ composer: ui.composer, composerConfirmOpen: true });
-    ui.closeComposer();
+    ui.closeComposer(useUi.getState().composerDestination);
     expect(useUi.getState()).toMatchObject({
       composer: next, composerSession: ui.composerSession + 1, composerDirty: false,
       composerConfirmOpen: false, composerDestination: null,
@@ -212,7 +212,7 @@ describe("leaving an unsaved reply", () => {
       ui.set({ composerConfirmOpen: false });
       expect(isBetaUi()).toBe(original);
       setBetaUi(!original);
-      ui.closeComposer();
+      ui.closeComposer(useUi.getState().composerDestination);
       expect(isBetaUi()).toBe(!original);
       expect(useUi.getState().composer).toBeNull();
     } finally {
@@ -224,13 +224,13 @@ describe("leaving an unsaved reply", () => {
     const ui = useUi.getState();
     ui.openSearch({ query: "receipt" });
     expect(useUi.getState().openThreadId).toBe(10);
-    ui.closeComposer();
+    ui.closeComposer(useUi.getState().composerDestination);
     expect(useUi.getState()).toMatchObject({ openThreadId: null, searchOpen: true, searchQuery: "receipt" });
     ui.openComposer({ mode: "reply", replyTo: message });
     ui.set({ composerDirty: true });
     ui.set({ calendarScreen: true });
     expect(useUi.getState().calendarScreen).toBe(false);
-    ui.closeComposer();
+    ui.closeComposer(useUi.getState().composerDestination);
     expect(useUi.getState()).toMatchObject({ calendarScreen: true, composer: null });
   });
 });

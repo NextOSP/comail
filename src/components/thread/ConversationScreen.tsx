@@ -1,9 +1,11 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import i18n from "../../i18n";
 import { prepareComposeSource } from "../../lib/composeSource";
 import { calendarPrefill } from "../../lib/calendarSuggestion";
 import { call } from "../../ipc/commands";
 import { errorMessage } from "../../ipc/errors";
+import type { MessageDetail } from "../../ipc/types";
 import { deleteDrafts, performThreadAction } from "../../queries/actions";
 import { useSettings, useThread } from "../../queries/hooks";
 import { useBetaUi } from "../../lib/betaUi";
@@ -26,6 +28,23 @@ import st from "./thread.module.css";
 /** Any of these means the user took over scrolling, ending the on-open
  *  auto-align (wheel/trackpad, touch, keyboard nav, scrollbar drag). */
 const USER_SCROLL_EVENTS = ["wheel", "touchstart", "keydown", "mousedown"] as const;
+
+export function openConversationDraft({
+  draftId, copy, messages,
+}: { draftId: number; copy: boolean; messages: readonly MessageDetail[] }) {
+  useUi.getState().openComposer(async () => {
+    try {
+      const draft = await call(copy ? "get_draft" : "reopen_draft", { draftId });
+      const replyTo = messages.find((message) => message.id === draft.inReplyToMessageId);
+      return savedComposer(draft, replyTo, copy);
+    } catch (err) {
+      useUi.getState().pushToast({
+        kind: "error",
+        message: i18n.t("thread:draftOpenFailed", { detail: errorMessage(err) }),
+      });
+    }
+  });
+}
 
 export function ConversationScreen({ threadId }: { threadId: number }) {
   const { t } = useTranslation();
@@ -274,22 +293,6 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
     }
   };
 
-  const editDraft = async (draftId: number, copy = false) => {
-    try {
-      const draft = await call(copy ? "get_draft" : "reopen_draft", { draftId });
-      const replyTo =
-        draft.inReplyToMessageId == null
-          ? undefined
-          : data.messages.find((m) => m.id === draft.inReplyToMessageId);
-      openComposer(savedComposer(draft, replyTo, copy));
-    } catch (err) {
-      useUi.getState().pushToast({
-        kind: "error",
-        message: t("thread:draftOpenFailed", { detail: errorMessage(err) }),
-      });
-    }
-  };
-
   const deleteDraft = async (draftId: number) => {
     const ui = useUi.getState();
     try {
@@ -439,7 +442,11 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
                 expanded={isExpanded(m.id, m.isRead)}
                 onEditDraft={
                   m.isDraft && m.sendState !== "accepted"
-                    ? () => void editDraft(m.id, m.sendState === "unconfirmed")
+                    ? () => openConversationDraft({
+                      draftId: m.id,
+                      copy: m.sendState === "unconfirmed",
+                      messages: data.messages,
+                    })
                     : undefined
                 }
                 onDeleteDraft={m.isDraft ? () => void deleteDraft(m.id) : undefined}

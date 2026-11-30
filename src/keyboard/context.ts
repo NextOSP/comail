@@ -24,7 +24,7 @@ import {
 import { queryClient } from "../queries/client";
 import { updateSettings } from "../queries/settings";
 import type { ThreadDetail } from "../ipc/types";
-import { activeMailView, savedComposer, SPLIT_IMPORTANT, SPLIT_OTHER, useUi, workspaceScreen } from "../stores/ui";
+import { activeMailView, SPLIT_IMPORTANT, SPLIT_OTHER, useUi, workspaceScreen, type Undoable } from "../stores/ui";
 import { withUndoHint } from "./registry";
 
 /** Maps an action kind to its i18n key for the undo-toast label. */
@@ -234,58 +234,24 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
       if (!accepted || !label) return;
       const n = targets.length;
       const labelWithCount = n > 1 ? `${label} (${n})` : label;
-      useUi.getState().set({ lastUndo: { type: "action", label } });
+      const undo = { type: "action", label } satisfies Undoable;
+      useUi.getState().set({ lastUndo: undo });
       useUi.getState().pushToast({
         kind: "info",
         message: withUndoHint(labelWithCount),
         actionLabel: i18n.t("common:action.undo"),
-        onAction: () => void doUndo(),
+        onAction: () => void doUndo(undo),
       });
     });
   };
 
-  const doUndo = async () => {
+  const doUndo = async (undo: Undoable) => {
+    if (undo.type !== "action") {
+      undo.undo();
+      return;
+    }
     const state = useUi.getState();
-    const last = state.lastUndo;
-    if (!last) {
-      void undoLastAction();
-      return;
-    }
-    state.set({ lastUndo: null });
-    if (last.type === "calendarDelete") {
-      last.undo();
-      return;
-    }
-    if (last.type === "send") {
-      state.dismissToast(last.toastId);
-      try {
-        const { cancelled } = await call("cancel_send", {
-          actionId: last.actionId,
-        });
-        if (cancelled) {
-          try {
-            const draft = await call("get_draft", { draftId: last.reopen.draftId });
-            state.openComposer(savedComposer(draft, last.reopen.replyTo));
-          } catch (err) {
-            state.pushToast({
-              kind: "error",
-              message: i18n.t("thread:draftOpenFailed", { detail: errorMessage(err) }),
-            });
-          }
-        } else {
-          state.pushToast({
-            kind: "error",
-            message: i18n.t("commands:undo.tooLate"),
-          });
-        }
-      } catch {
-        state.pushToast({
-          kind: "error",
-          message: i18n.t("commands:undo.cancelFailed"),
-        });
-      }
-      return;
-    }
+    if (state.lastUndo === undo) state.set({ lastUndo: null });
     const undone = await undoLastAction();
     state.pushToast({
       kind: undone ? "info" : "error",
@@ -536,7 +502,11 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     act,
     toggleStar,
     toggleRead,
-    undo: () => void doUndo(),
+    undo: () => {
+      const undo = useUi.getState().lastUndo;
+      if (undo) void doUndo(undo);
+      else void undoLastAction();
+    },
     goto,
     moveCursor,
     openSelected,

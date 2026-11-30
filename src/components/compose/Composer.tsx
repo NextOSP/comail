@@ -7,7 +7,7 @@ import { errorMessage } from "../../ipc/errors";
 import { call } from "../../ipc/commands";
 import { MOCK_MODE } from "../../ipc/mock";
 import { subscribeEvent } from "../../ipc/events";
-import type { Address, AiDraftAction, DraftAttachment, MessageDetail, Snippet } from "../../ipc/types";
+import type { Address, AiDraftAction, DraftAttachment, MessageDetail, QueueSendResult, Snippet } from "../../ipc/types";
 import { RecipientField } from "./RecipientField";
 import { Checkbox } from "../ui/Field";
 import { onComposerAction } from "../../keyboard/commands";
@@ -31,7 +31,7 @@ import { RichBody, type RichBodyHandle } from "./RichBody";
 import { deleteDrafts, performThreadAction } from "../../queries/actions";
 import { queryClient } from "../../queries/client";
 import { useAccounts, useSettings, useSnippets } from "../../queries/hooks";
-import { useUi, type ComposerState } from "../../stores/ui";
+import { savedComposer, useUi, type ComposerState, type Undoable } from "../../stores/ui";
 import { TimePopover } from "../common/TimePopover";
 import { AvailabilityPicker } from "../calendar/AvailabilityPicker";
 import { Button } from "../ui/Button";
@@ -48,6 +48,71 @@ import { Select as KitSelect } from "../kit/select/select";
 import { Switch as KitSwitch } from "../kit/switch/switch";
 import { Textarea as KitTextarea } from "../kit/textarea/textarea";
 import c from "./compose.module.css";
+
+type SendUndo = Extract<Undoable, { type: "send" }>;
+
+export function showSendUndo({
+  actionId, dispatchAt, reopen,
+}: QueueSendResult & Pick<SendUndo, "reopen">) {
+  const ui = useUi.getState();
+  const undoKey = shortcutHint("undo");
+  let handled = false;
+
+  const finish = () => {
+    handled = true;
+    const current = useUi.getState();
+    if (current.lastUndo?.type === "send" && current.lastUndo.actionId === actionId) {
+      current.set({ lastUndo: null });
+    }
+    current.dismissToast(toastId);
+  };
+
+  const undo = () => {
+    if (handled) return;
+    useUi.getState().openComposer(async () => {
+      if (handled) return;
+      finish();
+      try {
+        const { cancelled } = await call("cancel_send", { actionId });
+        if (!cancelled) {
+          ui.pushToast({ kind: "error", message: i18n.t("commands:undo.tooLate") });
+          return;
+        }
+      } catch {
+        ui.pushToast({ kind: "error", message: i18n.t("commands:undo.cancelFailed") });
+        return;
+      }
+      void queryClient.invalidateQueries({ queryKey: ["threads"] });
+      void queryClient.invalidateQueries({ queryKey: ["thread"] });
+      try {
+        const draft = await call("get_draft", { draftId: reopen.draftId });
+        return savedComposer(draft, reopen.replyTo);
+      } catch (err) {
+        ui.pushToast({
+          kind: "error",
+          message: i18n.t("thread:draftOpenFailed", { detail: errorMessage(err) }),
+        });
+      }
+    });
+  };
+
+  const toastId = ui.pushToast({
+    kind: "info",
+    message: undoKey ? i18n.t("compose:sendingIn", { key: undoKey }) : i18n.t("compose:sendingInNoKey"),
+    countdown: true,
+    durationMs: Math.max(1000, dispatchAt - Date.now()),
+    secondaryLabel: i18n.t("compose:sendNow"),
+    onSecondary: () => {
+      if (handled) return;
+      finish();
+      void call("send_now", { actionId });
+      void queryClient.invalidateQueries({ queryKey: ["threads"] });
+    },
+    actionLabel: i18n.t("compose:undo"),
+    onAction: undo,
+  });
+  ui.set({ lastUndo: { type: "send", actionId, reopen, undo } });
+}
 
 function quote(m: MessageDetail): string {
   const body = (m.textBody ?? m.snippet)
@@ -185,9 +250,9 @@ function ComposerSession({ state, inline }: ComposerProps) {
   const confirmOpen = useUi((s) => s.composerConfirmOpen);
   const accountFilter = useUi((s) => s.accountFilter);
   const set = useUi((s) => s.set);
-  const closeComposer = useCallback(() => {
+  const closeComposer = useCallback((confirmedDestination?: (() => void) | null) => {
     const ui = useUi.getState();
-    if (ui.composer === state) ui.closeComposer();
+    if (ui.composer === state) ui.closeComposer(confirmedDestination);
   }, [state]);
   const pushToast = useUi((s) => s.pushToast);
   const availabilityOpen = useUi((s) => s.availabilityOpen);
@@ -506,25 +571,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
             }),
           });
         } else {
-          const durationMs = Math.max(1000, res.dispatchAt - Date.now());
-          const undoKey = shortcutHint("undo");
-          const toastId = pushToast({
-            kind: "info",
-            message: undoKey ? t("compose:sendingIn", { key: undoKey }) : t("compose:sendingInNoKey"),
-            countdown: true,
-            durationMs,
-            secondaryLabel: t("compose:sendNow"),
-            onSecondary: () => {
-              void call("send_now", { actionId: res.actionId });
-              useUi.getState().set({ lastUndo: null });
-              void queryClient.invalidateQueries({ queryKey: ["threads"] });
-            },
-            actionLabel: t("compose:undo"),
-            onAction: () => buildCommandContext().undo(),
-          });
-          useUi.getState().set({
-            lastUndo: { type: "send", actionId: res.actionId, toastId, reopen },
-          });
+          showSendUndo({ ...res, reopen });
         }
 
         if (opts.markDone && state.replyTo) {
@@ -877,13 +924,14 @@ function ComposerSession({ state, inline }: ComposerProps) {
 
   const discard = async () => {
     if (finishing.current) return;
+    const { composerDestination } = useUi.getState();
     finishing.current = true;
     setBusy(true);
     try {
       // The first autosave may still be assigning the draft its ID.
       await saves.pending?.catch(() => {});
       if (saves.id != null) await deleteDrafts([saves.id]);
-      closeComposer();
+      closeComposer(composerDestination);
     } catch (err) {
       finishing.current = false;
       setBusy(false);
@@ -896,13 +944,14 @@ function ComposerSession({ state, inline }: ComposerProps) {
 
   const saveAndClose = async () => {
     if (finishing.current) return;
+    const { composerDestination } = useUi.getState();
     finishing.current = true;
     setBusy(true);
     try {
       await saveDraft();
       void queryClient.invalidateQueries({ queryKey: ["threads"] });
       void queryClient.invalidateQueries({ queryKey: ["thread"] });
-      closeComposer();
+      closeComposer(composerDestination);
       pushToast({ kind: "info", message: t("compose:draftSaved"), durationMs: 2500 });
     } catch (err) {
       finishing.current = false;
