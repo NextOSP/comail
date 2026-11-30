@@ -85,7 +85,7 @@ export function showSendUndo({
     void queryClient.invalidateQueries({ queryKey: ["thread"] });
     const current = useUi.getState();
     if (
-      current.composerSession !== origin.composerSession ||
+      current.composerRequest !== origin.composerRequest ||
       current.composer !== origin.composer ||
       current.openThreadId !== origin.openThreadId ||
       workspaceScreen(current) !== workspaceScreen(origin)

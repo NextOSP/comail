@@ -208,3 +208,18 @@ it("leaves a newer composer open when a send cancellation finishes", async () =>
   expect(call).not.toHaveBeenCalledWith("get_draft", { draftId: queued.draftId });
   expect(ui().composer).toBe(newer);
 });
+
+it("lets a newer draft request finish while an older send cancellation is pending", async () => {
+  const queued = await queueDraft("Undo this message");
+  const scheduled = await queueDraft("Edit this scheduled message");
+  const toast = sendToast(queued);
+  toast.undo();
+  await vi.advanceTimersByTimeAsync(1);
+  openConversationDraft({ draftId: scheduled.draftId, copy: false, messages: [] });
+  await vi.advanceTimersByTimeAsync(150);
+
+  expect(call).toHaveBeenCalledWith("cancel_send", { actionId: queued.actionId });
+  expect(call).toHaveBeenCalledWith("reopen_draft", { draftId: scheduled.draftId });
+  expect(call).not.toHaveBeenCalledWith("get_draft", { draftId: queued.draftId });
+  expect(ui().composer?.draftId).toBe(scheduled.draftId);
+});

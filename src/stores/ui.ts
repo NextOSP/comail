@@ -194,6 +194,7 @@ interface UiState {
   composer: ComposerState | null;
   composerDirty: boolean;
   composerSession: number;
+  composerRequest: number;
   composerDestination: (() => void) | null;
   composerConfirmOpen: boolean;
   /** id of the draft the open composer is editing (set on first save; hides its card in the thread) */
@@ -322,7 +323,6 @@ interface UiState {
 
 let toastSeq = 1;
 const toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
-let composerRequest = 0;
 
 /**
  * Preview flag: force the first-run guided setup regardless of saved accounts.
@@ -404,6 +404,7 @@ export const useUi = create<UiState>((set, get) => ({
   composer: null,
   composerDirty: false,
   composerSession: 0,
+  composerRequest: 0,
   composerDestination: null,
   composerConfirmOpen: false,
   editingDraftId: null,
@@ -608,7 +609,8 @@ export const useUi = create<UiState>((set, get) => ({
     ),
 
   openComposer: (next) => {
-    const request = ++composerRequest;
+    const request = get().composerRequest + 1;
+    set({ composerRequest: request });
     const ui = get();
     if (typeof next === "function") {
       const open = () => {
@@ -617,7 +619,7 @@ export const useUi = create<UiState>((set, get) => ({
           const current = get();
           if (
             !composer ||
-            request !== composerRequest ||
+            request !== current.composerRequest ||
             current.composer !== origin.composer ||
             current.composerConfirmOpen ||
             current.openThreadId !== origin.openThreadId ||
