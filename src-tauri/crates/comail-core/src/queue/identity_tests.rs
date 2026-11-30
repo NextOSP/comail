@@ -89,6 +89,7 @@ struct FlagRemote {
     selected: Vec<String>,
     validity: i64,
     hits: Vec<u32>,
+    searches: usize,
 }
 
 impl MoveRemote for FlagRemote {
@@ -100,6 +101,7 @@ impl MoveRemote for FlagRemote {
         Ok(true)
     }
     async fn search_key(&mut self, _: &crate::provider::RemoteKey) -> Result<Vec<u32>> {
+        self.searches += 1;
         Ok(self.hits.clone())
     }
 
@@ -131,6 +133,7 @@ async fn actual_flag_resolution_unblocks_read_trash_delete_including_legacy_rows
         let action = db
             .write(move |conn| {
                 let (read, _, _) = read_trash_delete(conn, snapshot);
+                assert!(repo::actions::try_claim(conn, read)?);
                 Ok(repo::actions::get(conn, read)?.unwrap())
             })
             .await
@@ -145,6 +148,7 @@ async fn actual_flag_resolution_unblocks_read_trash_delete_including_legacy_rows
             selected: vec![],
             validity: 9,
             hits: vec![],
+            searches: 0,
         };
         let (folder, uid) = resolve_remote(&ctx, &mut remote, &action)
             .await
@@ -155,11 +159,45 @@ async fn actual_flag_resolution_unblocks_read_trash_delete_including_legacy_rows
         let mut changed_epoch = FlagRemote {
             selected: vec![],
             validity: 11,
-            hits: vec![],
+            hits: vec![7], // An unrelated delivery now has the reused UID and identical headers.
+            searches: 0,
         };
-        assert!(matches!(
-            resolve_remote(&ctx, &mut changed_epoch, &action).await,
-            Err(CoreError::ActionDeferred(_))
-        ));
+        let result = resolve_remote(&ctx, &mut changed_epoch, &action).await;
+        let error = result.unwrap_err();
+        assert!(matches!(error.underlying(), CoreError::ActionRejected(_)));
+        assert_eq!(error.message_key(), Some("move_location_unknown"));
+        assert_eq!(changed_epoch.searches, 0);
+        record_outcomes(&ctx, std::slice::from_ref(&action), &Err(error))
+            .await
+            .unwrap();
+
+        let (read_id, affected) = (action.id, action.message_id.unwrap());
+        let next = ctx
+            .db
+            .write(move |conn| {
+                assert_eq!(repo::actions::get(conn, read_id)?.unwrap().state, "failed");
+                // The stale read no longer holds up its successors. They still
+                // need their own proof. A separately confirmed new message has it.
+                conn.execute("UPDATE folders SET uidvalidity=11 WHERE id=1", [])?;
+                let (tid, mid) =
+                    crate::db::testutil::seed_message(conn, "other@test.dev", "new", false);
+                conn.execute("UPDATE messages SET uid=23 WHERE id=?1", [mid])?;
+                let flag = crate::apply_thread_action(conn, tid, ActionKind::Star, None)?[0].0;
+                let due = repo::actions::due(conn, 1, i64::MAX, 20)?;
+                assert!(
+                    due.iter()
+                        .any(|p| p.kind == "trash" && p.message_id == Some(affected))
+                );
+                assert!(due.iter().any(|p| p.id == flag));
+                Ok(repo::actions::get(conn, flag)?.unwrap())
+            })
+            .await
+            .unwrap();
+        let (folder, uid) = resolve_remote(&ctx, &mut changed_epoch, &next)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((folder.id, uid), (1, 23));
+        assert_eq!(changed_epoch.searches, 0);
     }
 }
