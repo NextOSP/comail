@@ -162,9 +162,10 @@ sequences like `G` then `I`, in **Settings > Shortcuts**.
   their notes, and text is selectable. Alt-click opens a file externally.
 - **One-key unsubscribe.** `Cmd+U` on any newsletter, with true one-click
   unsubscribe where the sender supports it.
-- **Verification codes, handled.** When a one-time code arrives, it appears in
-  the notification and is copied to your clipboard. On a Mac, Universal
-  Clipboard lets you paste it on your iPhone too.
+- **Verification codes.** Turn on Copy verification codes to copy incoming
+  codes to the clipboard. Desktop alerts follow your notification filters and
+  show the code only when copying is enabled. On a Mac, Universal Clipboard
+  lets you paste it on your iPhone too.
 - **Lives in the tray.** Keeps syncing after you close the window, shows an
   unread badge on the dock, and plays a short (optional) chime only for
   genuinely new mail - never for the backlog it downloads when you reopen it.
