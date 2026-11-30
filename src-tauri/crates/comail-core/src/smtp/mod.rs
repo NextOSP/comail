@@ -244,6 +244,9 @@ pub async fn test_connection(cfg: &AccountConfig, auth: &SmtpAuth) -> Result<()>
         .await
         .unwrap_or(false)
     {
+        // lettre's abort sends QUIT on a healthy connection, then shuts down
+        // the encrypted stream. The authenticated NOOP already proved access.
+        let _ = timeout(Duration::from_secs(2), connection.abort()).await;
         Ok(())
     } else {
         Err(CoreError::Smtp("connection test failed".into()))
