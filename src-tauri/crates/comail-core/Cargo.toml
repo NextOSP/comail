@@ -12,6 +12,7 @@ thiserror.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
 chrono.workspace = true
+chrono-tz = "0.10"
 
 # email protocols
 async-imap = { version = "0.11", default-features = false, features = ["runtime-tokio"] }
