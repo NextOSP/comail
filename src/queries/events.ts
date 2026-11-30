@@ -191,11 +191,12 @@ export function useBackendEvents() {
           handlePermanentDeleteState({ actionId, kind, state, error });
           return;
         }
+        const needsDeliveryReview = state === "unconfirmed" || state === "accepted";
         // Clear the send's undo state once it reaches a terminal (or paused)
         // state, so the "Sending…" badge doesn't linger after the send finished,
         // failed, or stalled waiting on re-authentication.
         if (
-          (state === "done" || state === "failed" || state === "paused") &&
+          (state === "done" || state === "failed" || state === "paused" || needsDeliveryReview) &&
           ui.lastUndo?.type === "send" &&
           ui.lastUndo.actionId === actionId
         ) {
@@ -203,19 +204,23 @@ export function useBackendEvents() {
         }
         // Once a paused send resolves (sent, gave up, or was cancelled), drop its
         // lingering "sign in again" toast.
-        if (state === "done" || state === "failed" || state === "cancelled") {
+        if (state === "done" || state === "failed" || state === "cancelled" || needsDeliveryReview) {
           const toastId = pausedSendToasts.get(actionId);
           if (toastId != null) {
             ui.dismissToast(toastId);
             pausedSendToasts.delete(actionId);
           }
         }
-        if (state === "failed") {
+        if (state === "failed" || needsDeliveryReview) {
           ui.pushToast({
             kind: "error",
-            message: kind === "send"
-              ? (error ? `Couldn't send: ${error}` : "Sending failed")
-              : i18n.t("commands:actionFailed", { detail: error ?? i18n.t("errors:unknown") }),
+            message: state === "unconfirmed"
+              ? i18n.t("thread:sendUnconfirmedTitle")
+              : state === "accepted"
+                ? i18n.t("thread:sendAcceptedTitle")
+                : kind === "send"
+                  ? (error ? `Couldn't send: ${error}` : "Sending failed")
+                  : i18n.t("commands:actionFailed", { detail: error ?? i18n.t("errors:unknown") }),
           });
           void queryClient.invalidateQueries({ queryKey: ["threads"] });
           void queryClient.invalidateQueries({ queryKey: ["bundles"] });

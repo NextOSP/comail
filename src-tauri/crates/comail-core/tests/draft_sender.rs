@@ -66,7 +66,7 @@ async fn changing_sender_moves_saved_reply_and_queues_under_selected_account() {
         send_at: Some(now_ms() + 86_400_000),
     };
     let action_id = core.queue_send(queue()).await.unwrap().action_id;
-    assert!(core.queue_send(queue()).await.is_err());
+    assert_eq!(core.queue_send(queue()).await.unwrap().action_id, action_id);
     let mut queued_draft = core.get_draft(draft_id).await.unwrap();
     queued_draft.account_id = 1;
     assert!(core.save_draft(queued_draft).await.is_err());

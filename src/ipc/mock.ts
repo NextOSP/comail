@@ -2591,6 +2591,7 @@ function performAction(args: PerformActionArgs): ActionResult {
 interface PendingSend {
   actionId: number;
   draftId: number;
+  dispatchAt: number;
   timer: ReturnType<typeof setTimeout>;
 }
 const pendingSends = new Map<number, PendingSend>();
@@ -3520,6 +3521,10 @@ export async function mockInvoke(
 
     case "queue_send": {
       const q = a.args as QueueSendArgs;
+      const existing = pendingSends.get(q.draftId);
+      if (existing) {
+        return delay<QueueSendResult>({ actionId: existing.actionId, dispatchAt: existing.dispatchAt });
+      }
       getEditableDraft(q.draftId);
       const dispatchAt =
         q.sendAt ?? Date.now() + settings.undoSendSeconds * 1000;
@@ -3531,7 +3536,7 @@ export async function mockInvoke(
         },
         Math.max(0, dispatchAt - Date.now()),
       );
-      pendingSends.set(q.draftId, { actionId, draftId: q.draftId, timer });
+      pendingSends.set(q.draftId, { actionId, draftId: q.draftId, dispatchAt, timer });
       return delay<QueueSendResult>({ actionId, dispatchAt });
     }
 

@@ -132,6 +132,10 @@ async fn record_outcomes(
         .unwrap_or_default();
     for action in group {
         let action_id = action.id;
+        if action.kind == "send" {
+            record_send_outcome(ctx, action, outcome).await?;
+            continue;
+        }
         // A batch may confirm already-absent UIDs before a later target
         // fails. Never turn that durable remote confirmation into a retry
         // or restore the successfully deleted message.
@@ -225,7 +229,7 @@ async fn record_outcomes(
                 ctx.bus.emit(CoreEvent::ActionState {
                     action_id,
                     kind: action.kind.clone(),
-                    state: if action.kind == "send" || action.kind == crate::trash::KIND {
+                    state: if action.kind == crate::trash::KIND {
                         "paused"
                     } else {
                         "pending"
@@ -307,6 +311,80 @@ async fn record_outcomes(
                 }
             }
         }
+    }
+    Ok(())
+}
+
+async fn record_send_outcome(
+    ctx: &SyncCtx,
+    action: &repo::actions::PendingAction,
+    outcome: &Result<()>,
+) -> Result<()> {
+    let id = action.id;
+    let failure = outcome.as_ref().err().map(|error| {
+        let attempts = action.attempts + 1;
+        let auth = matches!(error, CoreError::NeedsReauth | CoreError::Auth(_));
+        let terminal = terminal_failure("send", attempts, error);
+        (error.to_string(), auth, terminal, attempts)
+    });
+    let event = ctx
+        .db
+        .write(move |conn| {
+            let tx = conn.transaction()?;
+            let event = if let Some(phase) = repo::actions::settle_interrupted_send(&tx, id)? {
+                Some((
+                    if phase == "accepted" {
+                        "accepted"
+                    } else {
+                        "unconfirmed"
+                    },
+                    None,
+                ))
+            } else {
+                match repo::actions::get(&tx, id)?
+                    .as_ref()
+                    .map(|row| row.state.as_str())
+                {
+                    Some("done") => Some(("done", None)),
+                    Some("inflight") => match failure {
+                        Some((message, true, _, _)) => {
+                            repo::actions::bump_attempt(
+                                &tx,
+                                id,
+                                now_ms() + 60_000,
+                                "authentication required",
+                            )?;
+                            Some(("paused", Some(message)))
+                        }
+                        Some((message, false, true, _)) => {
+                            repo::actions::set_state(&tx, id, "failed", Some(&message))?;
+                            Some(("failed", Some(message)))
+                        }
+                        Some((message, false, false, attempts)) => {
+                            let delay = (1 << attempts.min(8)) * 1000 + id % 997;
+                            repo::actions::bump_attempt(&tx, id, now_ms() + delay, &message)?;
+                            Some(("pending", Some(message)))
+                        }
+                        None => {
+                            repo::actions::set_state(&tx, id, "cancelled", None)?;
+                            Some(("cancelled", None))
+                        }
+                    },
+                    Some("cancelled") => Some(("cancelled", None)),
+                    _ => None,
+                }
+            };
+            tx.commit()?;
+            Ok(event)
+        })
+        .await?;
+    if let Some((state, error)) = event {
+        ctx.bus.emit(CoreEvent::ActionState {
+            action_id: id,
+            kind: "send".into(),
+            state: state.into(),
+            error,
+        });
     }
     Ok(())
 }
@@ -1086,6 +1164,9 @@ async fn send_action(
     let Some(draft_id) = action.payload["draftId"].as_i64() else {
         return Err(CoreError::Other("send action without draftId".into()));
     };
+    if action.message_id != Some(draft_id) {
+        return Ok(());
+    }
     tracing::info!(account_id = config.id, draft_id, "smtp send: starting");
 
     // Load everything needed to build the message.
@@ -1119,6 +1200,10 @@ async fn send_action(
             Ok((detail, (refs, in_reply_to)))
         })
         .await?;
+
+    if !detail.is_draft {
+        return Ok(());
+    }
 
     let (refs, in_reply_to) = references;
     // The actor's config is a snapshot from when it started; read the sender
@@ -1250,39 +1335,46 @@ async fn send_action(
         recipients = recipients.len(),
         "smtp send: dispatching",
     );
-    smtp::send_raw(config, &auth, &config.email, &recipients, &raw).await?;
-    tracing::info!(account_id = config.id, "smtp send: accepted by server");
-
-    // Append to Sent (Gmail does this automatically).
-    if config.provider != Provider::Gmail {
-        let sent = ctx
-            .db
-            .read({
-                let account_id = config.id;
-                move |conn| repo::folders::by_role(conn, account_id, roles::SENT)
-            })
-            .await?;
-        if let Some(sent) = sent {
-            let copy = crate::mime::sent_copy(&raw, &bcc)?;
-            match imap::append(session, &sent.imap_name, &copy, true).await {
-                Ok(_) => tracing::debug!(
-                    account_id = config.id,
-                    folder = %sent.imap_name,
-                    "smtp send: appended copy to Sent",
-                ),
-                Err(e) => tracing::warn!("append to sent failed (message was sent): {e}"),
-            }
-        }
+    let envelope = smtp::envelope(&config.email, &recipients)?;
+    let mut connection = smtp::connect(config, &auth).await?;
+    smtp::prepare(&mut connection, &envelope, &raw).await?;
+    let id = action.id;
+    if !ctx
+        .db
+        .write(move |conn| repo::actions::begin_send(conn, id))
+        .await?
+    {
+        return Ok(());
     }
+    match smtp::dispatch(&mut connection, &raw).await {
+        Ok(()) => {
+            ctx.db
+                .write(move |conn| repo::actions::accept_send(conn, id))
+                .await?
+        }
+        Err(smtp::DispatchError::Rejected(error)) => {
+            ctx.db
+                .write(move |conn| {
+                    conn.execute(
+                        "UPDATE pending_actions SET send_phase = NULL WHERE id = ?1",
+                        [id],
+                    )?;
+                    Ok(())
+                })
+                .await?;
+            return Err(error);
+        }
+        Err(smtp::DispatchError::Unconfirmed(error)) => return Err(error),
+    }
+    drop(connection);
 
     // Flip the local draft into a sent message.
-    let sent_folder_id = ctx
+    let account_id = config.id;
+    let sent = ctx
         .db
-        .read({
-            let account_id = config.id;
-            move |conn| Ok(repo::folders::by_role(conn, account_id, roles::SENT)?.map(|f| f.id))
-        })
+        .read(move |conn| repo::folders::by_role(conn, account_id, roles::SENT))
         .await?;
+    let sent_folder_id = sent.as_ref().map(|folder| folder.id);
     // mail-parser strips angle brackets from Message-IDs; store the same form
     // so the Sent-folder sync dedupes against this row instead of duplicating.
     let msg_id_bare = msg_id.trim_matches(['<', '>']).to_string();
@@ -1301,12 +1393,19 @@ async fn send_action(
         .write(move |conn| {
             let tx = conn.transaction()?;
             let sent_at = now_ms();
-            tx.execute(
+            let updated = tx.execute(
                 "UPDATE messages SET is_draft = 0, is_outgoing = 1, is_read = 1,
                         message_id = ?2, folder_id = COALESCE(?3, folder_id), uid = NULL, date = ?4
-                 WHERE id = ?1",
-                rusqlite::params![draft_id, msg_id_bare, sent_folder_id, sent_at],
+                 WHERE id = ?1 AND is_draft = 1
+                   AND id = (SELECT message_id FROM pending_actions WHERE id = ?5)",
+                rusqlite::params![draft_id, msg_id_bare, sent_folder_id, sent_at, id],
             )?;
+            if updated == 0 {
+                // The draft was discarded while SMTP was active.
+                repo::actions::set_state(&tx, id, "done", None)?;
+                tx.commit()?;
+                return Ok(None);
+            }
             for a in &sent_to {
                 repo::contacts::harvest(&tx, account_id, a, true, sent_at)?;
             }
@@ -1320,6 +1419,7 @@ async fn send_action(
                 repo::threads::recompute(&tx, tid)?;
             }
             repo::search::index_message(&tx, draft_id)?;
+            repo::actions::set_state(&tx, id, "done", None)?;
             tx.commit()?;
             Ok(tid)
         })
@@ -1329,6 +1429,15 @@ async fn send_action(
         ctx.bus.emit(CoreEvent::MailUpdated {
             thread_ids: vec![tid],
         });
+    }
+    // Gmail creates its own copy. APPEND failure must never replay SMTP.
+    if config.provider != Provider::Gmail
+        && let Some(sent) = sent
+    {
+        let copy = crate::mime::sent_copy(&raw, &bcc)?;
+        if let Err(error) = imap::append(session, &sent.imap_name, &copy, true).await {
+            tracing::warn!("append to sent failed (message was sent): {error}");
+        }
     }
     tracing::info!(
         account_id = config.id,

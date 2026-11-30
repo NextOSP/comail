@@ -269,7 +269,7 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
     });
   };
 
-  const editDraft = async (draftId: number) => {
+  const editDraft = async (draftId: number, copy = false) => {
     try {
       const draft = await call("get_draft", { draftId });
       const mode =
@@ -284,7 +284,7 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
           : data.messages.find((m) => m.id === draft.inReplyToMessageId);
       openComposer({
         mode,
-        draftId,
+        draftId: copy ? undefined : draftId,
         accountId: draft.accountId,
         replyTo,
         initial: {
@@ -452,7 +452,11 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
                 message={m}
                 focused={selectedId === m.id}
                 expanded={isExpanded(m.id, m.isRead)}
-                onEditDraft={m.isDraft ? () => void editDraft(m.id) : undefined}
+                onEditDraft={
+                  m.isDraft && m.sendState !== "accepted"
+                    ? () => void editDraft(m.id, m.sendState === "unconfirmed")
+                    : undefined
+                }
                 onDeleteDraft={m.isDraft ? () => void deleteDraft(m.id) : undefined}
                 onToggle={() => {
                   selectMessage(m.id);

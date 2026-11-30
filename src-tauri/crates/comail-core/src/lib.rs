@@ -1804,21 +1804,13 @@ impl Core {
             .unwrap_or_else(|| now_ms() + settings.undo_send_seconds * 1000);
 
         let draft_id = args.draft_id;
-        let (action_id, account_id) = self
+        let (action_id, account_id, dispatch_at) = self
             .db
             .write(move |conn| {
-                let row = editable_draft(conn, draft_id)?;
-                let payload = serde_json::json!({ "draftId": draft_id });
-                let aid = repo::actions::enqueue(
-                    conn,
-                    row.account_id,
-                    "send",
-                    Some(draft_id),
-                    row.thread_id,
-                    &payload,
-                    Some(dispatch_at),
-                )?;
-                Ok((aid, row.account_id))
+                let tx = conn.transaction()?;
+                let result = repo::actions::queue_send(&tx, draft_id, dispatch_at)?;
+                tx.commit()?;
+                Ok(result)
             })
             .await?;
 
@@ -5862,7 +5854,7 @@ fn editable_draft(conn: &rusqlite::Connection, id: i64) -> Result<repo::messages
     }
     let queued: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM pending_actions WHERE message_id = ?1
-         AND kind = 'send' AND state IN ('pending', 'inflight'))",
+         AND kind = 'send' AND (state IN ('pending', 'inflight') OR send_phase IS NOT NULL))",
         [id],
         |row| row.get(0),
     )?;

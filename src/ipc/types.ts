@@ -125,7 +125,7 @@ export interface MessageDetail {
   /** Delivery state of a queued draft: "queued" while its send is in flight,
    *  "failed" once a dispatch attempt errored (e.g. account needs re-auth).
    *  null/undefined for received mail and drafts that were never sent. */
-  sendState?: "queued" | "failed" | null;
+  sendState?: "queued" | "failed" | "unconfirmed" | "accepted" | null;
   /** The last delivery error when `sendState` is "failed". */
   sendError?: string | null;
   /** One-time verification code found in received mail, if any. */
@@ -1019,7 +1019,7 @@ export interface MailUpdatedEvent {
 export interface ActionStateEvent {
   actionId: number;
   kind?: string;
-  state: "pending" | "inflight" | "done" | "failed" | "cancelled" | "paused";
+  state: "pending" | "inflight" | "done" | "failed" | "cancelled" | "paused" | "unconfirmed" | "accepted";
   error: string | null;
 }
 

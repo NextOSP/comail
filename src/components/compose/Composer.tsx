@@ -505,7 +505,7 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
         }
 
         if (opts.instant) {
-          pushToast({ kind: "info", message: t("compose:sent"), durationMs: 2500 });
+          pushToast({ kind: "info", message: t("compose:queued"), durationMs: 2500 });
         } else if (opts.sendAt) {
           pushToast({
             kind: "info",

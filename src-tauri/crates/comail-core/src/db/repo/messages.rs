@@ -864,17 +864,19 @@ fn detail_from_row(row: &rusqlite::Row) -> rusqlite::Result<MessageDetail> {
 /// active send action. Kept as a shared fragment so `detail` and
 /// `list_for_thread` expose the same columns `detail_from_row` reads.
 const SEND_STATE_COLS: &str = "
-    (SELECT CASE WHEN pa.state = 'failed' OR pa.last_error IS NOT NULL
+    (SELECT CASE WHEN pa.state = 'failed' AND pa.send_phase = 'dispatching' THEN 'unconfirmed'
+                 WHEN pa.state = 'failed' AND pa.send_phase = 'accepted' THEN 'accepted'
+                 WHEN pa.state = 'failed' OR pa.last_error IS NOT NULL
                  THEN 'failed' ELSE 'queued' END
      FROM pending_actions pa
      WHERE pa.message_id = m.id AND pa.kind = 'send'
        AND pa.state IN ('pending', 'inflight', 'failed')
-     ORDER BY pa.id DESC LIMIT 1) AS send_state,
+     ORDER BY (pa.state IN ('pending', 'inflight') OR pa.send_phase IS NOT NULL) DESC, pa.id DESC LIMIT 1) AS send_state,
     (SELECT pa.last_error
      FROM pending_actions pa
      WHERE pa.message_id = m.id AND pa.kind = 'send'
        AND pa.state IN ('pending', 'inflight', 'failed')
-     ORDER BY pa.id DESC LIMIT 1) AS send_error";
+     ORDER BY (pa.state IN ('pending', 'inflight') OR pa.send_phase IS NOT NULL) DESC, pa.id DESC LIMIT 1) AS send_error";
 
 fn attachment_meta_from_row(
     row: &rusqlite::Row,

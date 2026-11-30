@@ -33,8 +33,8 @@ it("sends an autosaved draft from the newly selected mock account", async () => 
     expect(await invoke("get_draft", { draftId })).toEqual(moved);
 
     const queue = { args: { draftId, sendAt: Date.now() + 1000 } };
-    await invoke("queue_send", queue);
-    await expect(mockInvoke("queue_send", queue)).rejects.toThrow("queued");
+    const receipt = await invoke("queue_send", queue);
+    expect(await invoke("queue_send", queue)).toEqual(receipt);
     await expect(mockInvoke("save_draft", { args: moved })).rejects.toThrow("queued");
     await vi.advanceTimersByTimeAsync(1000);
 

@@ -42,6 +42,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/038_carddav.sql"),
     include_str!("migrations/039_account_tls.sql"),
     include_str!("migrations/040_unread_messages_index.sql"),
+    include_str!("migrations/041_send_dispatch.sql"),
 ];
 
 pub fn run(conn: &mut Connection) -> Result<()> {
@@ -79,6 +80,62 @@ mod tests {
             .unwrap();
         assert_eq!(existing.imap_security, crate::models::ImapSecurity::Tls);
         assert!(existing.trusted_certificate.is_none());
+    }
+
+    #[test]
+    fn migration_041_keeps_one_legacy_send_and_parks_possible_delivery() {
+        use crate::db::{repo::actions, testutil};
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_through(&mut conn, 40);
+        testutil::seed_account(&conn);
+        let (_, first) = testutil::seed_message(&conn, "sender@example.test", "first", false);
+        let (_, second) = testutil::seed_message(&conn, "sender@example.test", "second", false);
+        conn.execute("UPDATE messages SET is_draft = 1", [])
+            .unwrap();
+        let seed = |draft, at| {
+            actions::enqueue(
+                &conn,
+                1,
+                "send",
+                Some(draft),
+                None,
+                &serde_json::json!({"draftId": draft}),
+                Some(at),
+            )
+            .unwrap()
+        };
+        let first_oldest = seed(first, 300);
+        let first_duplicate = seed(first, 100);
+        let second_oldest = seed(second, 100);
+        let second_inflight = seed(second, 200);
+        conn.execute(
+            "UPDATE pending_actions SET state = 'inflight' WHERE id = ?1",
+            [second_inflight],
+        )
+        .unwrap();
+
+        run(&mut conn).unwrap();
+        assert_eq!(
+            actions::queue_send(&conn, first, 999).unwrap(),
+            (first_oldest, 1, 300)
+        );
+        assert!(actions::queue_send(&conn, second, 999).is_err());
+        assert!(actions::try_cancel(&conn, first_oldest).unwrap());
+        assert!(actions::due(&conn, 1, 999, 10).unwrap().is_empty());
+        for id in [first_duplicate, second_oldest] {
+            assert_eq!(actions::get(&conn, id).unwrap().unwrap().state, "cancelled");
+        }
+        assert_eq!(
+            actions::get(&conn, second_inflight).unwrap().unwrap().state,
+            "failed"
+        );
+        assert_eq!(
+            crate::db::repo::messages::detail(&conn, second)
+                .unwrap()
+                .send_state
+                .as_deref(),
+            Some("unconfirmed")
+        );
     }
 
     fn run_through(conn: &mut Connection, version: usize) {
