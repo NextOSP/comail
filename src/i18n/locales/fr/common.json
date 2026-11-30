@@ -58,7 +58,8 @@
     "back": "Retour",
     "cancel": "Annuler",
     "dismiss": "Ignorer",
-    "undo": "Annuler"
+    "undo": "Annuler",
+    "clearSearch": "Effacer la recherche"
   },
   "topbar": {
     "search": "Rechercher",
@@ -358,7 +359,9 @@
     "manageLabels": "Gérer les libellés",
     "settings": "Paramètres",
     "accountSettings": "Paramètres du compte",
-    "calendar": "Calendrier"
+    "calendar": "Calendrier",
+    "pin": "Épingler le menu",
+    "unpin": "Désépingler le menu"
   },
   "notification": {
     "newMessages": "{{count}} nouveaux messages"

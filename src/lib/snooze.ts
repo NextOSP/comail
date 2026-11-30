@@ -7,6 +7,7 @@
  */
 
 import i18n from "../i18n";
+import { addDays, startOfDayMs } from "./calendarGrid";
 
 export interface ParsedTime {
   at: number; // ms epoch
@@ -25,9 +26,9 @@ function fmt(d: Date): string {
   const now = new Date();
   const time = d.toLocaleTimeString(i18n.language, { hour: "numeric", minute: "2-digit" });
   const startToday = at(now, 0).getTime();
-  const dayDiff = Math.floor((at(d, 0).getTime() - startToday) / DAY);
-  if (dayDiff === 0) return i18n.t("common:snoozeFmt.today", { time });
-  if (dayDiff === 1) return i18n.t("common:snoozeFmt.tomorrow", { time });
+  const day = at(d, 0).getTime();
+  if (day === startToday) return i18n.t("common:snoozeFmt.today", { time });
+  if (day === startOfDayMs(startToday, 1)) return i18n.t("common:snoozeFmt.tomorrow", { time });
   const date = d.toLocaleDateString(i18n.language, { weekday: "short", month: "short", day: "numeric" });
   return i18n.t("common:snoozeFmt.dateAt", { date, time });
 }
@@ -83,23 +84,23 @@ export function parseNaturalTime(input: string, now = new Date()): ParsedTime | 
     }
     case "tonight": {
       const t = at(now, clock?.hour ?? 19, clock?.minute ?? 0);
-      if (t.getTime() <= now.getTime()) t.setTime(t.getTime() + DAY);
+      if (t.getTime() <= now.getTime()) return apply(new Date(addDays(now.getTime(), 1)), 19);
       return { at: t.getTime(), label: fmt(t) };
     }
     case "tomorrow":
-      return apply(new Date(now.getTime() + DAY), 9);
+      return apply(new Date(addDays(now.getTime(), 1)), 9);
     case "weekend":
     case "this weekend":
     case "saturday": {
       const d = new Date(now);
-      do d.setTime(d.getTime() + DAY);
+      do d.setDate(d.getDate() + 1);
       while (d.getDay() !== 6);
       return apply(d, 9);
     }
     case "next week":
     case "monday": {
       const d = new Date(now);
-      do d.setTime(d.getTime() + DAY);
+      do d.setDate(d.getDate() + 1);
       while (d.getDay() !== 1);
       return apply(d, 9);
     }
@@ -115,7 +116,7 @@ export function parseNaturalTime(input: string, now = new Date()): ParsedTime | 
   const wd = WEEKDAYS.indexOf(word.replace(/^next\s+/, ""));
   if (wd >= 0) {
     const d = new Date(now);
-    do d.setTime(d.getTime() + DAY);
+    do d.setDate(d.getDate() + 1);
     while (d.getDay() !== wd);
     return apply(d, 9);
   }
@@ -123,8 +124,8 @@ export function parseNaturalTime(input: string, now = new Date()): ParsedTime | 
   // Bare clock time: "9am", "14:30" -> next occurrence
   const bare = parseClock(q);
   if (bare) {
-    const t = at(now, bare.hour, bare.minute);
-    if (t.getTime() <= now.getTime()) t.setTime(t.getTime() + DAY);
+    let t = at(now, bare.hour, bare.minute);
+    if (t.getTime() <= now.getTime()) t = at(new Date(addDays(now.getTime(), 1)), bare.hour, bare.minute);
     return { at: t.getTime(), label: fmt(t) };
   }
 

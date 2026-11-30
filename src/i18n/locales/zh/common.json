@@ -58,7 +58,8 @@
     "back": "返回",
     "cancel": "取消",
     "dismiss": "忽略",
-    "undo": "撤销"
+    "undo": "撤销",
+    "clearSearch": "清除搜索"
   },
   "topbar": {
     "search": "搜索",
@@ -358,7 +359,9 @@
     "manageLabels": "管理标签",
     "settings": "设置",
     "accountSettings": "账户设置",
-    "calendar": "日历"
+    "calendar": "日历",
+    "pin": "固定菜单",
+    "unpin": "取消固定菜单"
   },
   "notification": {
     "newMessages": "{{count}} 封新邮件"

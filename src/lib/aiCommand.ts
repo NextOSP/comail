@@ -39,10 +39,9 @@ export async function runAiCommand(query: string): Promise<void> {
           prefill: {
             summary: intent.summary ?? query,
             startsAt,
-            endsAt: intent.endsAt ?? startsAt + 60 * 60 * 1000,
-            description: intent.location
-              ? i18n.t("commands:aiIntent.locationNote", { location: intent.location })
-              : undefined,
+            endsAt: intent.endsAt ?? (intent.allDay ? undefined : startsAt + 60 * 60 * 1000),
+            allDay: intent.allDay === true,
+            location: intent.location ?? undefined,
           },
         },
       });

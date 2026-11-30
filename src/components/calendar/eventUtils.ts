@@ -2,8 +2,9 @@
 // month view, drawer, detail popover, invite card).
 
 import i18n from "../../i18n";
+import { calendarEditSnapshot } from "../../lib/calendarEdit";
 import type { CalendarEvent } from "../../ipc/types";
-import { DAY_MS } from "../../lib/calendarGrid";
+import { startOfDayMs } from "../../lib/calendarGrid";
 
 /** Default length of an event without an end time. */
 export const DEFAULT_EVENT_MS = 30 * 60_000;
@@ -14,11 +15,33 @@ export function isCancelled(ev: CalendarEvent): boolean {
 
 /** Local events we organize can be dragged/resized; invites are read-only. */
 export function isDraggable(ev: CalendarEvent): boolean {
-  return ev.isLocal && !isCancelled(ev) && !ev.allDay;
+  return ev.isLocal && !isCancelled(ev) && !ev.allDay && !ev.rrule && ev.seriesStartsAt == null;
 }
 
 export function eventEnd(ev: CalendarEvent): number {
   return ev.endsAt ?? ev.startsAt + DEFAULT_EVENT_MS;
+}
+
+/** A generated occurrence shares its database id with the whole series. */
+export function eventEditorState(event: CalendarEvent) {
+  const expected = calendarEditSnapshot(event);
+  return {
+    eventId: event.id,
+    expected,
+    editSeries: !!event.rrule || event.seriesStartsAt != null,
+    prefill: {
+      summary: event.summary ?? "",
+      attendees: event.attendees.map(({ name, email }) => ({ name, email })),
+      startsAt: expected.startsAt,
+      endsAt: expected.endsAt ?? undefined,
+      description: event.description ?? undefined,
+      location: event.location ?? undefined,
+      joinUrl: event.joinUrl ?? undefined,
+      allDay: event.allDay,
+      accountId: event.accountId,
+      calendarId: event.calendarId,
+    },
+  };
 }
 
 export type RsvpKind = "accepted" | "tentative" | "declined" | "needs";
@@ -55,12 +78,9 @@ export function groupByDay(
   days: readonly number[],
 ): Map<number, CalendarEvent[]> {
   const map = new Map<number, CalendarEvent[]>();
-  for (const day of days) map.set(day, []);
-  for (const ev of events) {
-    const end = eventEnd(ev);
-    for (const day of days) {
-      if (ev.startsAt < day + DAY_MS && end > day) map.get(day)!.push(ev);
-    }
+  for (const day of days) {
+    const end = startOfDayMs(day, 1);
+    map.set(day, events.filter((ev) => ev.startsAt < end && eventEnd(ev) > day));
   }
   return map;
 }

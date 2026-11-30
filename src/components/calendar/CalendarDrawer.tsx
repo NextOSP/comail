@@ -5,13 +5,14 @@ import i18n from "../../i18n";
 import type { CalendarEvent } from "../../ipc/types";
 import { useBetaUi } from "../../lib/betaUi";
 import { useVisibleCalendarEvents } from "../../queries/hooks";
-import { DAY_MS } from "../../lib/calendarGrid";
+import { startOfDayMs } from "../../lib/calendarGrid";
 import { useUi } from "../../stores/ui";
 import { Badge, type BadgeTone } from "../kit/badge/badge";
 import { Button, IconButton } from "../ui/Button";
 import bs from "./calendar-beta.module.css";
+import { CalendarEventsStatus } from "./CalendarEventsStatus";
 import { tint, useEventHex } from "./calendarColor";
-import { isCancelled, timeLabel } from "./eventUtils";
+import { eventEnd, isCancelled, timeLabel, timeRange } from "./eventUtils";
 
 function startOfToday(): number {
   const d = new Date();
@@ -21,7 +22,7 @@ function startOfToday(): number {
 
 function dayHeading(dayStart: number, todayStart: number): string {
   if (dayStart === todayStart) return i18n.t("calendar:today");
-  if (dayStart === todayStart + DAY_MS) return i18n.t("calendar:tomorrow");
+  if (dayStart === startOfDayMs(todayStart, 1)) return i18n.t("calendar:tomorrow");
   return new Date(dayStart).toLocaleDateString(i18n.language, { weekday: "long", month: "short", day: "numeric" });
 }
 
@@ -37,8 +38,9 @@ export function CalendarDrawer() {
   const todayStart = startOfToday();
   const anchor = focusDay ?? todayStart;
   const spanDays = mode === "week" ? 7 : 1;
-  const rangeEnd = anchor + spanDays * DAY_MS;
-  const { data: events, isLoading } = useVisibleCalendarEvents(anchor, rangeEnd, mode != null);
+  const rangeEnd = startOfDayMs(anchor, spanDays);
+  const query = useVisibleCalendarEvents(anchor, rangeEnd, mode != null);
+  const events = query.data;
 
   const byDay = useMemo(() => {
     const groups = new Map<number, CalendarEvent[]>();
@@ -59,14 +61,14 @@ export function CalendarDrawer() {
   if (!mode) return null;
 
   const shift = (dir: 1 | -1) =>
-    set({ calendarFocusDay: anchor + dir * spanDays * DAY_MS });
+    set({ calendarFocusDay: startOfDayMs(anchor, dir * spanDays) });
 
   const heading =
     mode === "day"
       ? dayHeading(anchor, todayStart)
       : anchor === todayStart
         ? t("calendar:thisWeek")
-        : `${new Date(anchor).toLocaleDateString(i18n.language, { month: "short", day: "numeric" })} – ${new Date(rangeEnd - DAY_MS).toLocaleDateString(i18n.language, { month: "short", day: "numeric" })}`;
+        : `${new Date(anchor).toLocaleDateString(i18n.language, { month: "short", day: "numeric" })} – ${new Date(startOfDayMs(rangeEnd, -1)).toLocaleDateString(i18n.language, { month: "short", day: "numeric" })}`;
 
   if (beta) {
     return (
@@ -96,8 +98,8 @@ export function CalendarDrawer() {
           </div>
         </header>
         <div className={bs.drawerBody}>
-          {isLoading ? (
-            <p className={bs.drawerEmpty}>{t("common:loading")}</p>
+          {!query.isSuccess ? (
+            <CalendarEventsStatus query={query} />
           ) : byDay.length === 0 ? (
             <p className={bs.drawerEmpty}>
               {mode === "day" ? t("calendar:noEventsToday") : t("calendar:noEventsWeek")}
@@ -179,8 +181,8 @@ export function CalendarDrawer() {
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-        {isLoading ? (
-          <p className="py-6 text-center text-[12.5px] text-ink-faint">{t("common:loading")}</p>
+        {!query.isSuccess ? (
+          <CalendarEventsStatus query={query} />
         ) : byDay.length === 0 ? (
           <p className="py-6 text-center text-[12.5px] text-ink-faint">
             {mode === "day" ? t("calendar:noEventsToday") : t("calendar:noEventsWeek")}
@@ -221,24 +223,35 @@ function rsvpBadge(ev: CalendarEvent): { label: string; cls: string } | null {
   }
 }
 
-function EventRow({ event }: { event: CalendarEvent }) {
+/** Cover the row with a native details button. Join is a separate focus stop. */
+function OpenAgendaEvent({ event }: { event: CalendarEvent }) {
   const { t } = useTranslation();
   const set = useUi((s) => s.set);
+  const when = event.allDay ? t("calendar:allDay") : timeRange(event.startsAt, eventEnd(event));
+  return (
+    <button
+      type="button"
+      className="absolute inset-0 cursor-pointer rounded-[inherit] focus-visible:outline-2 focus-visible:outline-accent"
+      aria-label={`${event.summary ?? t("calendar:noTitle")}, ${when}`}
+      onClick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        set({ eventDetail: { event, anchor: { x: r.x, y: r.y, w: r.width, h: r.height } } });
+      }}
+    />
+  );
+}
+
+function EventRow({ event }: { event: CalendarEvent }) {
+  const { t } = useTranslation();
   const cancelled = isCancelled(event);
   const badge = rsvpBadge(event);
-  const openDetail = (e: React.MouseEvent) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    set({
-      eventDetail: { event, anchor: { x: r.x, y: r.y, w: r.width, h: r.height } },
-    });
-  };
   return (
     <div
-      className={`flex cursor-pointer gap-3 rounded-lg border border-hairline bg-bg0 px-3 py-2 hover:bg-bg2/60 ${
+      className={`relative flex gap-3 rounded-lg border border-hairline bg-bg0 px-3 py-2 hover:bg-bg2/60 ${
         cancelled ? "opacity-60" : ""
       }`}
-      onClick={openDetail}
     >
+      <OpenAgendaEvent event={event} />
       <div className="w-[52px] shrink-0 pt-px text-right">
         {event.allDay ? (
           <span className="text-[11px] font-medium text-accent">{t("calendar:allDay")}</span>
@@ -277,11 +290,8 @@ function EventRow({ event }: { event: CalendarEvent }) {
       {event.joinUrl && !cancelled && (
         <button
           type="button"
-          className="h-fit shrink-0 self-center rounded-md border border-accent/50 px-2 py-0.5 text-[11.5px] font-medium text-accent hover:bg-accent/10"
-          onClick={(e) => {
-            e.stopPropagation();
-            void openUrl(event.joinUrl!);
-          }}
+          className="relative h-fit shrink-0 self-center rounded-md border border-accent/50 px-2 py-0.5 text-[11.5px] font-medium text-accent hover:bg-accent/10"
+          onClick={() => void openUrl(event.joinUrl!)}
         >
           {t("calendar:join")}
         </button>
@@ -296,7 +306,6 @@ const BADGE_TONE: Record<string, BadgeTone> = { ACCEPTED: "success", TENTATIVE: 
  *  calendar's colour as an edge, title and meta, and a Join button. */
 function BetaEventRow({ event }: { event: CalendarEvent }) {
   const { t } = useTranslation();
-  const set = useUi((s) => s.set);
   const hexFor = useEventHex();
   const cancelled = isCancelled(event);
   const badge = rsvpBadge(event);
@@ -305,24 +314,9 @@ function BetaEventRow({ event }: { event: CalendarEvent }) {
   const meta = [place, event.organizer ? t("calendar:byOrganizer", { organizer: event.organizer }) : null]
     .filter(Boolean)
     .join(" · ");
-  const openDetail = (el: HTMLElement) => {
-    const r = el.getBoundingClientRect();
-    set({ eventDetail: { event, anchor: { x: r.x, y: r.y, w: r.width, h: r.height } } });
-  };
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      className={bs.agendaItem}
-      data-cancelled={cancelled ? "" : undefined}
-      onClick={(e) => openDetail(e.currentTarget)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          openDetail(e.currentTarget);
-        }
-      }}
-    >
+    <div className={`relative ${bs.agendaItem}`} data-cancelled={cancelled ? "" : undefined}>
+      <OpenAgendaEvent event={event} />
       <span className={bs.agendaTime}>
         {event.allDay ? (
           <span className={bs.agendaAllDay}>{t("calendar:allDay")}</span>
@@ -354,10 +348,8 @@ function BetaEventRow({ event }: { event: CalendarEvent }) {
       {event.joinUrl && !cancelled ? (
         <Button
           size="sm"
-          onClick={(e) => {
-            e.stopPropagation();
-            void openUrl(event.joinUrl!);
-          }}
+          className="relative"
+          onClick={() => void openUrl(event.joinUrl!)}
         >
           {t("calendar:join")}
         </Button>

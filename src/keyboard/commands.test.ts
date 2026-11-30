@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { queryClient } from "../queries/client";
 import { SPLIT_IMPORTANT, useUi } from "../stores/ui";
 import { ALL_COMMANDS } from "./commands";
@@ -84,6 +84,25 @@ describe("account switch commands", () => {
 });
 
 describe("calendar to mail command navigation", () => {
+  it("closes the full calendar and its drawer when Search opens", async () => {
+    await runCommand("search");
+    expect(useUi.getState()).toMatchObject({ searchOpen: true, calendarScreen: false, calendarDrawer: null });
+  });
+
+  it("uses the visible Focus board's own page length, date and view controls", async () => {
+    const board = { previous: vi.fn(), next: vi.fn(), today: vi.fn(), setView: vi.fn() };
+    useUi.setState({ calendarDrawer: null, focusCalendarControls: board });
+    await runCommand("calendar-prev");
+    await runCommand("calendar-next");
+    await runCommand("calendar-jump-today");
+    await runCommand("calendar-day-view");
+    expect(board.previous).toHaveBeenCalledTimes(1);
+    expect(board.next).toHaveBeenCalledTimes(1);
+    expect(board.today).toHaveBeenCalledTimes(1);
+    expect(board.setView).toHaveBeenCalledWith("day");
+    expect(useUi.getState()).toMatchObject({ calendarFocusDay: null, calendarView: "day" });
+  });
+
   it.each([false, true])("cached label command (isAuto=%s) returns to mail", async (isAuto) => {
     // Slot zero must follow label position, not query-cache insertion order.
     queryClient.setQueryData(["labels"], [

@@ -17,6 +17,7 @@
   "unknown": "Une erreur s’est produite",
   "oauthFailed": "Échec de la connexion OAuth",
   "connectionFailed": "Échec de la connexion",
+  "calendar_event_changed": "Cet événement a changé pendant votre modification. Rouvrez-le pour vérifier les dernières informations avant d’enregistrer.",
   "caldav": "Erreur du serveur de calendrier",
   "carddav": "Erreur du serveur de contacts",
   "crash": {

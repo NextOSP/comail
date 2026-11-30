@@ -500,7 +500,9 @@
     "editNamed": "Modifier {{name}}",
     "deleteNamed": "Supprimer {{name}}",
     "reorderHandle": "Réorganiser {{name}}, position {{position}} sur {{total}}. Faites glisser ou utilisez les flèches haut et bas.",
-    "routesTo": "→ {{target}}"
+    "routesTo": "→ {{target}}",
+    "countAllLabel": "Compter toutes les conversations, y compris celles déjà lues",
+    "countAllHint": "L’onglet affiche normalement le nombre de conversations non lues. Activez cette option pour compter aussi les conversations lues de cette section."
   },
   "labels": {
     "title": "Libellés",
@@ -699,7 +701,7 @@
     "hint": "Synchronisation bidirectionnelle : Google et Microsoft demandent un nouveau consentement unique ; les serveurs CalDAV Fastmail/iCloud/auto-hébergés utilisent un mot de passe d’application.",
     "connected": "Calendrier connecté - première synchronisation en cours",
     "disconnected": "Calendrier déconnecté - les événements restent sur cet appareil",
-    "syncStarted": "Synchronisation du calendrier lancée",
+    "synced": "Calendrier synchronisé",
     "syncNow": "Synchroniser",
     "disconnect": "Déconnecter",
     "connectGoogle": "Connecter Google Agenda",

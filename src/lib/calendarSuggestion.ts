@@ -1,3 +1,4 @@
+import { startOfDayMs } from "./calendarGrid";
 import type { AiCalendarSuggestion } from "../ipc/types";
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -19,7 +20,7 @@ export function calendarPrefill(suggestion: AiCalendarSuggestion) {
   const parsedEnd = endText ? Date.parse(endText) : Number.NaN;
   const endsAt = Number.isFinite(parsedEnd)
     ? parsedEnd
-    : startsAt + (suggestion.allDay ? 86_400_000 : 30 * 60_000);
+    : suggestion.allDay ? startOfDayMs(startsAt, 1) : startsAt + 30 * 60_000;
   return {
     summary: suggestion.title,
     startsAt,

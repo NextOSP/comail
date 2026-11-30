@@ -20,8 +20,7 @@
 .quickStatus { min-height: 18px; margin-top: var(--space-2); color: var(--text-secondary); font-size: var(--text-xs); line-height: 18px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .quickStatus[data-quiet] { color: var(--text-muted); }
 
-.when { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: var(--space-3); }
-.when[data-all-day] { grid-template-columns: minmax(0, 1fr); }
+.when { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: var(--space-3); }
 .whenMeta { display: flex; align-items: center; gap: var(--space-4); margin-top: calc(var(--space-2) * -1); color: var(--text-secondary); font-size: var(--text-sm); }
 .duration { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 

@@ -1,9 +1,10 @@
+import { calendarEditSnapshot } from "../../lib/calendarEdit";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
 import type { CalendarEvent } from "../../ipc/types";
 import {
-  DAY_MS,
+  atLocalMinute,
   GUTTER_PX,
   HOUR_PX,
   layoutDay,
@@ -15,6 +16,7 @@ import {
 import { useMoveEvent, useVisibleCalendarEvents } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
 import { useEventHex } from "./calendarColor";
+import { CalendarEventsStatus } from "./CalendarEventsStatus";
 import { EventBlock, eventLook } from "./EventBlock";
 import {
   eventEnd,
@@ -43,6 +45,7 @@ export function TimeGrid({ days }: { days: number[] }) {
   const { t } = useTranslation();
   const set = useUi((s) => s.set);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const savedScrollTop = useRef<number | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const moveEvent = useMoveEvent();
   const now = useNow();
@@ -51,8 +54,9 @@ export function TimeGrid({ days }: { days: number[] }) {
   const single = days.length === 1;
 
   const rangeStart = days[0];
-  const rangeEnd = days[days.length - 1] + DAY_MS;
-  const { data: events } = useVisibleCalendarEvents(rangeStart, rangeEnd);
+  const rangeEnd = startOfDayMs(days[days.length - 1], 1);
+  const query = useVisibleCalendarEvents(rangeStart, rangeEnd);
+  const events = query.data;
 
   const allDaySpans = useMemo(
     () => packSpans((events ?? []).filter((e) => e.allDay), days),
@@ -73,10 +77,11 @@ export function TimeGrid({ days }: { days: number[] }) {
   // the time of day stays put while the days change.
   const showsToday = todayStart >= rangeStart && todayStart < rangeEnd;
   useEffect(() => {
-    const nowHours = (Date.now() - startOfDayMs(Date.now())) / 3_600_000;
+    const current = new Date();
+    const nowHours = current.getHours() + current.getMinutes() / 60;
     const hour = Math.max(Math.min(nowHours - 1.5, 17), 8);
-    scrollRef.current?.scrollTo({ top: hour * HOUR_PX - 12 });
-  }, []);
+    scrollRef.current?.scrollTo({ top: savedScrollTop.current ?? hour * HOUR_PX - 12 });
+  }, [query.isSuccess]);
 
   const openDetail = (ev: CalendarEvent, anchor: AnchorRect) =>
     set({ eventDetail: { event: ev, anchor } });
@@ -88,7 +93,7 @@ export function TimeGrid({ days }: { days: number[] }) {
     onCreate: (startsAt, endsAt) => set({ eventCreate: { prefill: { startsAt, endsAt } } }),
     onClickCreate: (dayStart, rawMinutes) => {
       const rounded = Math.floor(rawMinutes / 30) * 30;
-      const startsAt = dayStart + rounded * 60_000;
+      const startsAt = atLocalMinute(dayStart, rounded);
       set({ eventCreate: { prefill: { startsAt, endsAt: startsAt + 30 * 60_000 } } });
     },
     onMove: (ev, dayDelta, minuteDelta) => {
@@ -102,6 +107,8 @@ export function TimeGrid({ days }: { days: number[] }) {
   });
   const dragging = preview != null;
   const nowTop = msToY(now, todayStart);
+
+  if (!query.isSuccess) return <CalendarEventsStatus query={query} />;
 
   return (
     <>
@@ -213,7 +220,11 @@ export function TimeGrid({ days }: { days: number[] }) {
       </div>
 
       {/* time grid */}
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto pr-3">
+      <div
+        ref={scrollRef}
+        className="min-h-0 flex-1 overflow-y-auto pr-3"
+        onScroll={(e) => { savedScrollTop.current = e.currentTarget.scrollTop; }}
+      >
         <div ref={contentRef} className="relative flex" style={{ height: 24 * HOUR_PX }}>
           {/* hour gutter */}
           <div className="relative shrink-0" style={{ width: GUTTER_PX }}>
@@ -224,7 +235,7 @@ export function TimeGrid({ days }: { days: number[] }) {
                   className="absolute right-2 -translate-y-1/2 text-[11px] text-ink-faint tabular-nums"
                   style={{ top: h * HOUR_PX }}
                 >
-                  {timeLabel(todayStart + h * 3_600_000)}
+                  {new Date(h * 3_600_000).toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" })}
                 </div>
               ) : null,
             )}
@@ -331,6 +342,7 @@ export function TimeGrid({ days }: { days: number[] }) {
 function updateArgsFor(ev: CalendarEvent, startsAt: number, endsAt: number) {
   return {
     eventId: ev.id,
+    expected: calendarEditSnapshot(ev),
     accountId: ev.accountId,
     summary: ev.summary ?? "",
     description: ev.description,

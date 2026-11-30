@@ -500,7 +500,9 @@
     "editNamed": "Editar {{name}}",
     "deleteNamed": "Eliminar {{name}}",
     "reorderHandle": "Reordenar {{name}}, posición {{position}} de {{total}}. Arrastra o pulsa flecha arriba o abajo.",
-    "routesTo": "→ {{target}}"
+    "routesTo": "→ {{target}}",
+    "countAllLabel": "Contar todas las conversaciones, también las leídas",
+    "countAllHint": "La pestaña suele indicar solo las conversaciones sin leer. Activa esta opción para mostrar el número total de conversaciones de la sección."
   },
   "labels": {
     "title": "Etiquetas",
@@ -699,7 +701,7 @@
     "hint": "Sincronización bidireccional: Google y Microsoft requieren un nuevo consentimiento único; los servidores CalDAV de Fastmail/iCloud/propios usan una contraseña de aplicación.",
     "connected": "Calendario conectado - primera sincronización en curso",
     "disconnected": "Calendario desconectado - los eventos permanecen en este dispositivo",
-    "syncStarted": "Sincronización de calendario iniciada",
+    "synced": "Calendario sincronizado",
     "syncNow": "Sincronizar ahora",
     "disconnect": "Desconectar",
     "connectGoogle": "Conectar Google Calendar",

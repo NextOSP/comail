@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { call } from "../ipc/commands";
-import { errorMessage } from "../ipc/errors";
+import { errorMessage, parseError } from "../ipc/errors";
 import { onEvent } from "../ipc/events";
 import type { AskCitation, AttachmentPreview, ThreadPage, ThreadSummary, View } from "../ipc/types";
 import type { BundleTab } from "../lib/listItems";
@@ -280,21 +280,22 @@ export function useCalendarEvents(startMs: number, endMs: number, enabled = true
     queryFn: () => call("list_events", { startMs, endMs }),
     enabled,
     staleTime: 30_000,
-    // Paging weeks/months keeps the old range on screen until the new one
-    // lands, instead of flashing an empty grid.
-    placeholderData: keepPreviousData,
+    // list_events reads the local database, including when offline.
+    networkMode: "always",
   });
 }
 
-/** Calendar-view events minus the calendars hidden in the sidebar. */
+/** Visible events. An event waiting for its undo window also stays off other
+ * calendar views, while availability queries still consider that time booked. */
 export function useVisibleCalendarEvents(startMs: number, endMs: number, enabled = true) {
   const query = useCalendarEvents(startMs, endMs, enabled);
   const hidden = useUi((s) => s.calendarHidden);
+  const pendingDeletes = useUi((s) => s.pendingCalendarDeletes);
   const data = useMemo(() => {
-    if (!query.data || hidden.length === 0) return query.data;
+    if (!query.data || (!hidden.length && !pendingDeletes.length)) return query.data;
     const set = new Set(hidden);
-    return query.data.filter((ev) => !set.has(ev.calendarId ?? HIDDEN_LOCAL_CALENDAR));
-  }, [query.data, hidden]);
+    return query.data.filter((ev) => !set.has(ev.calendarId ?? HIDDEN_LOCAL_CALENDAR) && !pendingDeletes.includes(ev.id));
+  }, [query.data, hidden, pendingDeletes]);
   return { ...query, data };
 }
 
@@ -320,6 +321,12 @@ export function useUpdateEvent() {
   return useMutation({
     mutationFn: (args: import("../ipc/types").UpdateEventArgs) =>
       call("update_event", { args }),
+    onError: (err) => {
+      if (parseError(err).code === "calendar_event_changed") {
+        void queryClient.invalidateQueries({ queryKey: ["events"] });
+        void queryClient.invalidateQueries({ queryKey: ["messageEvents"] });
+      }
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["events"] });
       void queryClient.invalidateQueries({ queryKey: ["messageEvents"] });
@@ -330,10 +337,10 @@ export function useUpdateEvent() {
 export function useDeleteEvent() {
   return useMutation({
     mutationFn: (vars: { eventId: number; notify?: boolean }) => call("delete_event", vars),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["events"] });
-      void queryClient.invalidateQueries({ queryKey: ["messageEvents"] });
-    },
+    onSuccess: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["events"] }),
+      queryClient.invalidateQueries({ queryKey: ["messageEvents"] }),
+    ]),
   });
 }
 

@@ -113,6 +113,7 @@
     "unsubscribeOpenedBrowser": "Unsubscribe page opened in the browser",
     "unsubscribeFailed": "Couldn't unsubscribe: {{detail}}",
     "couldNotOpenLink": "Couldn't open link: {{detail}}",
+    "meetingLink": "Meeting link: {{url}}",
     "noMeetingToJoin": "No upcoming meeting with a join link"
   },
   "actionLabel": {

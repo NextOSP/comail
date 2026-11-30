@@ -2,6 +2,7 @@
  *  with the local calendar and emit insertable HTML/text. */
 
 import type { CalendarEvent } from "../ipc/types";
+import { atLocalMinute, startOfDayMs } from "./calendarGrid";
 
 export interface Slot {
   start: number;
@@ -11,7 +12,7 @@ export interface Slot {
 export interface SlotOptions {
   /** ms epoch to search from (slots strictly in the future of this). */
   now: number;
-  /** how many days ahead to scan */
+  /** number of eligible days, including today when eligible */
   days: number;
   /** working window, local hours */
   dayStartHour: number;
@@ -33,18 +34,21 @@ export const DEFAULT_SLOT_OPTIONS: Omit<SlotOptions, "now"> = {
   skipWeekends: true,
 };
 
-const DAY_MS = 86_400_000;
-
-function startOfDay(ms: number): number {
-  const d = new Date(ms);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
+/** The local dates the picker must check, including fully booked days. */
+export function availabilityDays({ now, days, skipWeekends }: Pick<SlotOptions, "now" | "days" | "skipWeekends">): number[] {
+  const result: number[] = [];
+  for (let day = startOfDayMs(now); result.length < days; day = startOfDayMs(day, 1)) {
+    const weekday = new Date(day).getDay();
+    if (!skipWeekends || (weekday !== 0 && weekday !== 6)) result.push(day);
+  }
+  return result;
 }
 
-/** True when [start,end) collides with any busy (non-cancelled, non-declined,
- *  non-all-day) event. */
-export function hasConflict(events: CalendarEvent[], start: number, end: number): boolean {
+/** Check [start,end) for busy events. Occurrences of a recurring series share
+ *  a row ID, so exclude the invitation only at its own start time. */
+export function hasConflict(events: CalendarEvent[], start: number, end: number, inviteId?: number): boolean {
   return events.some((ev) => {
+    if (ev.id === inviteId && ev.startsAt === start) return false;
     if (ev.allDay) return false;
     if (ev.status?.toUpperCase() === "CANCELLED") return false;
     if (ev.rsvpStatus?.toUpperCase() === "DECLINED") return false;
@@ -55,18 +59,14 @@ export function hasConflict(events: CalendarEvent[], start: number, end: number)
 
 /** Free slots over the coming days, aligned to :00/:30 boundaries. */
 export function computeFreeSlots(events: CalendarEvent[], opts: SlotOptions): Slot[] {
-  const { now, days, dayStartHour, dayEndHour, durationMin, maxPerDay, skipWeekends } = opts;
+  const { now, dayStartHour, dayEndHour, durationMin, maxPerDay } = opts;
   const out: Slot[] = [];
   const stepMs = 30 * 60_000;
   const durMs = durationMin * 60_000;
 
-  for (let d = 0; d < days; d++) {
-    const dayStart = startOfDay(now) + d * DAY_MS;
-    const weekday = new Date(dayStart).getDay();
-    if (skipWeekends && (weekday === 0 || weekday === 6)) continue;
-
-    const windowStart = dayStart + dayStartHour * 3_600_000;
-    const windowEnd = dayStart + dayEndHour * 3_600_000;
+  for (const day of availabilityDays(opts)) {
+    const windowStart = atLocalMinute(day, dayStartHour * 60);
+    const windowEnd = atLocalMinute(day, dayEndHour * 60);
     let taken = 0;
     for (let t = windowStart; t + durMs <= windowEnd && taken < maxPerDay; t += stepMs) {
       if (t <= now) continue;
@@ -81,10 +81,10 @@ export function computeFreeSlots(events: CalendarEvent[], opts: SlotOptions): Sl
   return out;
 }
 
-function groupByDay(slots: Slot[]): Map<number, Slot[]> {
+export function groupSlotsByDay(slots: Slot[]): Map<number, Slot[]> {
   const groups = new Map<number, Slot[]>();
   for (const s of slots) {
-    const key = startOfDay(s.start);
+    const key = startOfDayMs(s.start);
     const list = groups.get(key) ?? [];
     list.push(s);
     groups.set(key, list);
@@ -100,29 +100,23 @@ function fmtDay(ms: number, locale: string): string {
   });
 }
 
-function fmtTime(ms: number, locale: string): string {
-  return new Date(ms).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+function formatSlot(slot: Slot, locale: string): string {
+  const options: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
+  const start = new Date(slot.start);
+  const end = new Date(slot.end);
+  const zoned = { ...options, timeZoneName: "short" } as const;
+  const startOptions = start.getTimezoneOffset() === end.getTimezoneOffset() ? options : zoned;
+  return `${start.toLocaleTimeString(locale, startOptions)} – ${end.toLocaleTimeString(locale, zoned)}`;
 }
 
-function tzName(locale: string): string {
-  try {
-    const parts = new Intl.DateTimeFormat(locale, { timeZoneName: "short" }).formatToParts();
-    return parts.find((p) => p.type === "timeZoneName")?.value ?? "";
-  } catch {
-    return "";
-  }
-}
-
-/** "Would any of these times work? (all times CET)" + a per-day list, as
- *  email-safe HTML (inline tags only). */
+/** A per-day list of times with each slot's own timezone, as email-safe HTML. */
 export function formatSlotsHtml(slots: Slot[], locale: string, leadIn: string): string {
-  const tz = tzName(locale);
   const esc = (s: string) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  let html = `<div>${esc(leadIn)}${tz ? ` <span style="color:#888">(${esc(tz)})</span>` : ""}</div><ul>`;
-  for (const [day, list] of groupByDay(slots)) {
+  let html = `<div>${esc(leadIn)}</div><ul>`;
+  for (const [day, list] of groupSlotsByDay(slots)) {
     const times = list
-      .map((s) => `${fmtTime(s.start, locale)} – ${fmtTime(s.end, locale)}`)
+      .map((s) => formatSlot(s, locale))
       .join(", ");
     html += `<li><b>${esc(fmtDay(day, locale))}</b>: ${esc(times)}</li>`;
   }
@@ -132,11 +126,10 @@ export function formatSlotsHtml(slots: Slot[], locale: string, leadIn: string): 
 
 /** Plain-text rendering of the same list (text/plain fallback). */
 export function formatSlotsText(slots: Slot[], locale: string, leadIn: string): string {
-  const tz = tzName(locale);
-  const lines = [`${leadIn}${tz ? ` (${tz})` : ""}`, ""];
-  for (const [day, list] of groupByDay(slots)) {
+  const lines = [leadIn, ""];
+  for (const [day, list] of groupSlotsByDay(slots)) {
     const times = list
-      .map((s) => `${fmtTime(s.start, locale)} – ${fmtTime(s.end, locale)}`)
+      .map((s) => formatSlot(s, locale))
       .join(", ");
     lines.push(`- ${fmtDay(day, locale)}: ${times}`);
   }

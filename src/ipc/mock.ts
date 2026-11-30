@@ -1,6 +1,8 @@
 // In-memory mock backend so the whole app demos in a plain browser
 // (`pnpm dev` without Tauri). Implements every command in the contract.
 
+import { calendarEditSnapshot } from "../lib/calendarEdit";
+import { parseQuickAdd } from "../lib/quickadd";
 import { DEFAULT_ZOOM_PERCENT } from "../lib/zoom";
 import { emitMockEvent } from "./mockEvents";
 import { mockAvatar, mockBanner, mockDocHtml, mockImage, mockSheet, mockText } from "./mockMedia";
@@ -3918,7 +3920,8 @@ export async function mockInvoke(
       const endMs = (a.endMs as number) ?? Number.MAX_SAFE_INTEGER;
       const hits = calendarEvents
         .filter(
-          (ev) => ev.startsAt < endMs && (ev.endsAt ?? ev.startsAt) > startMs,
+          (ev) => ev.startsAt < endMs &&
+            (ev.startsAt >= startMs || (ev.endsAt ?? ev.startsAt + 30 * 60_000) > startMs),
         )
         .sort((x, y) => x.startsAt - y.startsAt)
         .map((ev) => ({ ...ev }));
@@ -3986,6 +3989,18 @@ export async function mockInvoke(
       if (!ev) throw new Error("event not found");
       if (!ev.isLocal)
         throw new Error("only events you organize can be edited");
+      if (args.expected) {
+        const current = calendarEditSnapshot(ev);
+        const expected = args.expected;
+        const changed = (Object.keys(current) as (keyof typeof current)[]).some((field) => {
+          if (field !== "attendees") return current[field] !== expected[field];
+          return current.attendees.length !== expected.attendees.length || current.attendees.some((guest, index) => {
+            const other = expected.attendees[index];
+            return guest.email !== other.email || guest.name !== other.name;
+          });
+        });
+        if (changed) throw new Error(JSON.stringify({ code: "calendar_event_changed", message: "Calendar event changed" }));
+      }
       ev.summary = args.summary;
       ev.description = args.description ?? null;
       ev.location = args.location ?? null;
@@ -4482,27 +4497,23 @@ export async function mockInvoke(
         query: null,
         view: null,
       };
-      const time = /(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i.exec(q);
       if (/meeting|event|schedule|lunch|dinner|call with/i.test(q)) {
-        const d = new Date();
-        if (time) {
-          let h = parseInt(time[1], 10) % 12;
-          if (/pm/i.test(time[3])) h += 12;
-          d.setHours(h, time[2] ? parseInt(time[2], 10) : 0, 0, 0);
-          if (d.getTime() < Date.now()) d.setDate(d.getDate() + 1);
-        } else {
-          d.setHours(d.getHours() + 1, 0, 0, 0);
-        }
-        const summary =
-          q.replace(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)/i, "").trim() ||
-          "Meeting";
+        const place = /\s+(?:at|in)\s+([a-z][^,]*)$/i.exec(q);
+        const location = place && !/^(?:noon|midnight|\d)/i.test(place[1]) ? place[1].trim() : null;
+        const text = (place && location ? q.slice(0, place.index) : q).replace(/all-day/i, "all day");
+        const parsed = parseQuickAdd(text);
+        const nextHour = new Date();
+        nextHour.setHours(nextHour.getHours() + 1, 0, 0, 0);
+        const startsAt = parsed?.startsAt ?? nextHour.getTime();
         return delay(
           {
             ...none,
             kind: "create_event",
-            summary,
-            startsAt: d.getTime(),
-            endsAt: d.getTime() + 60 * 60_000,
+            summary: parsed?.summary ?? text.trim(),
+            startsAt,
+            endsAt: parsed?.endsAt ?? startsAt + 60 * 60_000,
+            allDay: parsed?.allDay ?? false,
+            location,
           },
           500,
         );

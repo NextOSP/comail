@@ -10,7 +10,7 @@ import { errorMessage } from "../ipc/errors";
 import { subscribeEvent } from "../ipc/events";
 import { MOCK_MODE } from "../ipc/mock";
 import type { Account, Address, Settings, ThreadDetail } from "../ipc/types";
-import { addDays, addMonths, startOfMonth } from "../lib/calendarGrid";
+import { addMonths, startOfDayMs, startOfMonth } from "../lib/calendarGrid";
 import { addressName, IS_MAC, primaryCorrespondent } from "../lib/format";
 import { syncNowAndRefresh } from "../lib/syncNow";
 import { parsePartialAiSummary } from "../lib/summaryStream";
@@ -193,16 +193,26 @@ function eventPrefillFromThread(ctx: CommandCtx) {
 
 function shiftCalendar(dir: 1 | -1) {
   const s = useUi.getState();
+  if (s.calendarScreen && !s.calendarDrawer && s.focusCalendarControls) {
+    if (dir < 0) s.focusCalendarControls.previous();
+    else s.focusCalendarControls.next();
+    return;
+  }
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const anchor = s.calendarFocusDay ?? today.getTime();
-  if (s.calendarScreen && s.calendarView === "month") {
+  if (!s.calendarDrawer && s.calendarScreen && s.calendarView === "month") {
     s.set({ calendarFocusDay: addMonths(startOfMonth(anchor), dir) });
     return;
   }
-  const span =
-    s.calendarScreen ? (s.calendarView === "day" ? 1 : 7) : s.calendarDrawer === "week" ? 7 : 1;
-  s.set({ calendarFocusDay: addDays(anchor, dir * span) });
+  const span = s.calendarDrawer ? (s.calendarDrawer === "week" ? 7 : 1) : s.calendarView === "day" ? 1 : 7;
+  s.set({ calendarFocusDay: startOfDayMs(anchor, dir * span) });
+}
+
+function setCalendarView(view: "day" | "week") {
+  const s = useUi.getState();
+  if (s.focusCalendarControls) s.focusCalendarControls.setView(view);
+  s.set({ calendarView: view });
 }
 
 /** Any calendar surface (peek drawer or full-screen week) showing. */
@@ -224,7 +234,7 @@ async function joinNextMeeting() {
       return;
     }
     if (MOCK_MODE) {
-      push({ kind: "info", message: i18n.t("commands:toast.unsubscribeWouldOpen", { url: next.joinUrl! }) });
+      push({ kind: "info", message: i18n.t("commands:toast.meetingLink", { url: next.joinUrl! }) });
       return;
     }
     await openUrl(next.joinUrl!);
@@ -1020,7 +1030,7 @@ export const ALL_COMMANDS: Command[] = [
     keys: ["d"],
     section: "Calendar",
     when: (ctx) => noPanel(ctx) && ctx.ui.calendarScreen,
-    run: () => useUi.getState().set({ calendarView: "day" }),
+    run: () => setCalendarView("day"),
   },
   {
     id: "calendar-week-view",
@@ -1029,7 +1039,7 @@ export const ALL_COMMANDS: Command[] = [
     keys: ["w"],
     section: "Calendar",
     when: (ctx) => noPanel(ctx) && ctx.ui.calendarScreen,
-    run: () => useUi.getState().set({ calendarView: "week" }),
+    run: () => setCalendarView("week"),
   },
   {
     id: "calendar-month-toggle",
@@ -1099,7 +1109,11 @@ export const ALL_COMMANDS: Command[] = [
     section: "Calendar",
     hiddenInPalette: true,
     when: (ctx) => noPanel(ctx) && calendarVisible(ctx),
-    run: () => useUi.getState().set({ calendarFocusDay: null }),
+    run: () => {
+      const s = useUi.getState();
+      if (!s.calendarDrawer) s.focusCalendarControls?.today();
+      s.set({ calendarFocusDay: null });
+    },
   },
   {
     id: "join-next-meeting",

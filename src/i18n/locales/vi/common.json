@@ -58,7 +58,8 @@
     "back": "Quay lại",
     "cancel": "Hủy",
     "dismiss": "Bỏ qua",
-    "undo": "Hoàn tác"
+    "undo": "Hoàn tác",
+    "clearSearch": "Xóa nội dung tìm kiếm"
   },
   "topbar": {
     "search": "Tìm kiếm",

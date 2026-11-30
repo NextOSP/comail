@@ -252,6 +252,10 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
       return;
     }
     state.set({ lastUndo: null });
+    if (last.type === "calendarDelete") {
+      last.undo();
+      return;
+    }
     if (last.type === "send") {
       state.dismissToast(last.toastId);
       try {

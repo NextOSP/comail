@@ -12,6 +12,7 @@ import type {
   SyncStatus,
 } from "../ipc/types";
 import { parseMailto } from "../lib/mailto";
+import { handleNotificationAction, meetingReminderOptions } from "../lib/meetingReminder";
 import { extendStartupQuiet, markSoundsReady, playSound } from "../lib/sound";
 import { normalizeSyncStatus } from "../lib/syncStatus";
 import { useUi } from "../stores/ui";
@@ -77,23 +78,10 @@ async function notifyMeetingReminder(event: CalendarEvent, occurrenceStart: numb
     });
     const where = event.location && !event.location.startsWith("http") ? ` · ${event.location}` : "";
     plugin.sendNotification({
+      ...meetingReminderOptions(event.joinUrl),
       title: event.summary ?? i18n.t("calendar:noTitle"),
       body: i18n.t("calendar:reminderBody", { time }) + where,
     });
-
-    // Click-to-join (best effort: notification actions aren't supported on
-    // every platform; the meeting still shows in the calendar either way).
-    if (event.joinUrl && typeof plugin.onAction === "function") {
-      try {
-        const listener = await plugin.onAction(() => {
-          void import("@tauri-apps/plugin-opener").then(({ openUrl }) => openUrl(event.joinUrl!));
-        });
-        // The reminder is only actionable around its start; drop the listener after.
-        setTimeout(() => void listener.unregister(), 15 * 60_000);
-      } catch {
-        /* platform without notification actions */
-      }
-    }
   } catch {
     // notifications are best-effort
   }
@@ -148,7 +136,12 @@ export function useBackendEvents() {
       try {
         const { onAction } = await import("@tauri-apps/plugin-notification");
         if (typeof onAction !== "function") return;
-        const listener = await onAction(() => void focusMainWindow());
+        const listener = await onAction((action) => {
+          if (cancelled) return;
+          handleNotificationAction(action, focusMainWindow, (url) => {
+            void import("@tauri-apps/plugin-opener").then(({ openUrl }) => openUrl(url)).catch(() => {});
+          });
+        });
         if (cancelled) void listener.unregister();
         else unlisten = () => void listener.unregister();
       } catch {

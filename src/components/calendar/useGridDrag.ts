@@ -6,7 +6,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import type { CalendarEvent } from "../../ipc/types";
-import { DAY_MS, GUTTER_PX, HOUR_PX, snapMinutes, startOfDayMs } from "../../lib/calendarGrid";
+import { atLocalMinute, GUTTER_PX, HOUR_PX, shiftEvent, snapMinutes, startOfDayMs } from "../../lib/calendarGrid";
 
 const CLICK_SLOP_PX = 4;
 const EDGE_ZONE_PX = 40;
@@ -67,7 +67,10 @@ interface DragState {
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
-const wallMinutes = (ms: number) => (ms - startOfDayMs(ms)) / 60_000;
+const wallMinutes = (ms: number) => {
+  const date = new Date(ms);
+  return date.getHours() * 60 + date.getMinutes();
+};
 
 export function useGridDrag(opts: GridDragOptions) {
   const [preview, setPreview] = useState<GridDragPreview | null>(null);
@@ -107,11 +110,12 @@ export function useGridDrag(opts: GridDragOptions) {
         const start = clamp(lo, 0, 24 * 60 - MIN_EVENT_MIN);
         const end = clamp(Math.max(hi, start + MIN_EVENT_MIN), start + MIN_EVENT_MIN, 24 * 60);
         const day = days[drag.pressDayIndex];
+        const startsAt = atLocalMinute(day, start);
         drag.result = {
           dayDelta: 0,
           minuteDelta: 0,
-          startsAt: day + start * 60_000,
-          endsAt: day + end * 60_000,
+          startsAt,
+          endsAt: Math.max(atLocalMinute(day, end), startsAt + MIN_EVENT_MIN * 60_000),
         };
         setPreview({
           kind: "create",
@@ -133,21 +137,19 @@ export function useGridDrag(opts: GridDragOptions) {
         const dayDelta = at.dayIndex - drag.srcDayIndex;
         const minuteDelta = startMin - wallMinutes(ev.startsAt);
         drag.result = { dayDelta, minuteDelta, startsAt: 0, endsAt: 0 };
-        const startsAt = days[at.dayIndex] + startMin * 60_000;
         setPreview({
           kind: "move",
           ev,
           dayIndex: at.dayIndex,
-          startsAt,
-          endsAt: startsAt + durationMs,
+          ...shiftEvent(ev.startsAt, ev.startsAt + durationMs, dayDelta, minuteDelta),
         });
         return;
       }
 
       // resize: end only, clamped to the event's own day
       const dayStart = startOfDayMs(ev.startsAt);
-      const rawEnd = dayStart + snapMinutes(at.minutes) * 60_000;
-      const endsAt = clamp(rawEnd, ev.startsAt + MIN_EVENT_MIN * 60_000, dayStart + DAY_MS);
+      const rawEnd = atLocalMinute(dayStart, snapMinutes(at.minutes));
+      const endsAt = clamp(rawEnd, ev.startsAt + MIN_EVENT_MIN * 60_000, startOfDayMs(dayStart, 1));
       drag.result = { dayDelta: 0, minuteDelta: 0, startsAt: ev.startsAt, endsAt };
       const dayIndex = optsRef.current.days.indexOf(dayStart);
       setPreview({

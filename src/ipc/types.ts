@@ -694,6 +694,9 @@ export interface CalendarEvent {
   calendarId: number | null;
   /** Raw RRULE when the event repeats. */
   rrule: string | null;
+  /** Original dates when this row represents one occurrence of a series. */
+  seriesStartsAt?: number | null;
+  seriesEndsAt?: number | null;
   startsAt: number;
   endsAt: number | null;
   allDay: boolean;
@@ -794,7 +797,11 @@ export interface CreateEventArgs {
 
 export type RsvpResponse = "accepted" | "tentative" | "declined";
 
+export type CalendarEditSnapshot = Pick<CalendarEvent,
+  "summary" | "description" | "location" | "joinUrl" | "startsAt" | "endsAt" | "allDay" | "attendees"
+>;
 export interface UpdateEventArgs extends CreateEventArgs {
+  expected?: CalendarEditSnapshot;
   eventId: number;
   /** Email an updated REQUEST ICS to attendees (default true). */
   notify?: boolean;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CalendarEvent } from "../ipc/types";
-import { computeFreeSlots, formatSlotsHtml, formatSlotsText, hasConflict } from "./availability";
+import { availabilityDays, computeFreeSlots, formatSlotsHtml, formatSlotsText, hasConflict } from "./availability";
 
 // Monday 2026-07-13 08:00 local.
 const NOW = new Date(2026, 6, 13, 8, 0).getTime();
@@ -47,6 +47,18 @@ const OPTS = {
 };
 
 describe("hasConflict", () => {
+  it("sees an overnight invite's next-day conflict and excludes only the invite itself", () => {
+    const start = day(0) + 23 * H;
+    const end = day(1) + H;
+    const invite = ev({ startsAt: start, endsAt: end });
+    const afterMidnight = ev({ id: 2, startsAt: day(1) + H / 2, endsAt: end });
+    expect(hasConflict([invite], start, end, invite.id)).toBe(false);
+    expect(hasConflict([invite, afterMidnight], start, end, invite.id)).toBe(true);
+    expect(hasConflict([{ ...afterMidnight, startsAt: end }], start, end, invite.id)).toBe(false);
+    // Even with the same backing ID, a distinct occurrence can overlap.
+    expect(hasConflict([{ ...afterMidnight, id: invite.id }], start, end, invite.id)).toBe(true);
+  });
+
   it("detects overlap and ignores cancelled/declined/all-day", () => {
     const busy = ev({});
     expect(hasConflict([busy], day(0) + 9.5 * H, day(0) + 10 * H)).toBe(true);
@@ -75,11 +87,25 @@ describe("computeFreeSlots", () => {
   });
 
   it("skips weekends", () => {
-    // Friday start; 3 scanned days = Fri, Sat, Sun -> only Friday yields slots.
     const friday = new Date(2026, 6, 17, 8, 0).getTime();
     const slots = computeFreeSlots([], { ...OPTS, now: friday, days: 3 });
     const days = new Set(slots.map((s) => new Date(s.start).getDay()));
-    expect(days).toEqual(new Set([5]));
+    expect(days).toEqual(new Set([5, 1, 2]));
+  });
+
+  it("counts fully booked weekdays toward the chosen window", () => {
+    const weekdays = availabilityDays({ ...OPTS, days: 5 });
+    expect(weekdays).toEqual([day(0), day(1), day(2), day(3), day(4)]);
+    const busy = ev({ startsAt: day(1), endsAt: day(2) });
+    const slots = computeFreeSlots([busy], { ...OPTS, days: 5 });
+    const dates = new Set(slots.map((s) => new Date(s.start).getDate()));
+    expect([...dates]).toEqual([13, 15, 16, 17]);
+  });
+
+  it.each([[2, 8], [10, 1]])("uses the selected working hours when the clocks change", (month, date) => {
+    const now = new Date(2026, month, date - 1, 20).getTime();
+    const slots = computeFreeSlots([], { ...OPTS, now, days: 2, skipWeekends: false });
+    expect(slots[0].start).toBe(new Date(2026, month, date, 9).getTime());
   });
 });
 
@@ -100,5 +126,21 @@ describe("formatting", () => {
   it("renders plain text with one line per day", () => {
     const text = formatSlotsText(slots, "en-US", "Would any of these work?");
     expect(text.split("\n").filter((l) => l.startsWith("- ")).length).toBe(2);
+  });
+
+  it("labels each offered date with the timezone in effect then", () => {
+    const future = [0, 6].map((month) => ({
+      start: new Date(2027, month, 10, 10).getTime(),
+      end: new Date(2027, month, 10, 11).getTime(),
+    }));
+    for (const format of [formatSlotsText, formatSlotsHtml]) {
+      const message = format(future, "en-US", "Choose a time");
+      for (const slot of future) {
+        const time = new Date(slot.end).toLocaleTimeString("en-US", {
+          hour: "numeric", minute: "2-digit", timeZoneName: "short",
+        });
+        expect(message).toContain(time);
+      }
+    }
   });
 });

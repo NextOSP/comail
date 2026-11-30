@@ -35,6 +35,8 @@ export interface CalendarEvent {
   organizer?: CalendarAttendee;
   conference?: CalendarConference;
   description?: string;
+  /** This occurrence is displayed separately, but edits apply to its series. */
+  series?: boolean;
   /** View only, whatever its calendar allows: no drag, resize, rename or delete. An invite can still be answered. */
   readOnly?: boolean;
 }

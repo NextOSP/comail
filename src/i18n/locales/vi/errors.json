@@ -17,6 +17,7 @@
   "unknown": "Đã xảy ra lỗi",
   "oauthFailed": "Đăng nhập OAuth thất bại",
   "connectionFailed": "Kết nối thất bại",
+  "calendar_event_changed": "Sự kiện đã thay đổi trong lúc bạn chỉnh sửa. Hãy mở lại sự kiện để xem thông tin mới nhất trước khi lưu.",
   "caldav": "Lỗi máy chủ lịch",
   "carddav": "Lỗi máy chủ danh bạ",
   "crash": {

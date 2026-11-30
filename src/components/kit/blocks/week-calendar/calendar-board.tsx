@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslation } from "react-i18next";
 import { memo, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, Ref, RefObject } from "react";
 import { AnimatePresence, animate, motion, motionValue, useReducedMotion } from "motion/react";
@@ -41,6 +42,8 @@ export interface CalendarChrome {
 }
 
 export interface CalendarBoardProps {
+  /** Display the range's loading or failure message in place of its events. */
+  rangeStatus?: ReactNode;
   /** Controlled events. Pair with `onEventsChange`. */
   events?: CalendarEvent[];
   /** Starting events when uncontrolled. Without either, the calendar shows a sample week. */
@@ -49,11 +52,16 @@ export interface CalendarBoardProps {
   onEventsChange?: (events: CalendarEvent[]) => void;
   onCreate?: (event: CalendarEvent) => void;
   onUpdate?: (event: CalendarEvent, previous: CalendarEvent) => void;
+  onEditSeries?: (event: CalendarEvent) => void;
+  /** When supplied, the caller owns deletion and its undo window. */
   onDelete?: (event: CalendarEvent) => void;
   /** Calendars that color events and can be toggled. Events whose calendarId matches none render in neutral. */
   calendars?: CalendarSource[];
   /** The day to open on. Defaults to today, or to the sample week when showing sample events. */
   defaultDate?: Date;
+  /** Controlled local calendar day, using the same day index as CalendarChrome.days. Null follows today. */
+  anchorDay?: number | null;
+  onAnchorChange?: (day: number) => void;
   defaultView?: CalendarView;
   onViewChange?: (view: CalendarView) => void;
   /** 0 is Sunday, 1 is Monday. */
@@ -120,27 +128,27 @@ function rangeFor(view: CalendarView, anchor: number, weekStartsOn: number) {
   return view === "workweek" ? days.filter(day => !isWeekend(day)) : days;
 }
 
-const WIDE_VIEWS = [{ value: "week", label: "Week" }, { value: "workweek", label: "Work week" }, { value: "day", label: "Day" }];
-const COMPACT_VIEWS = [{ value: "3day", label: "3 days" }, { value: "day", label: "Day" }, { value: "agenda", label: "Agenda" }];
+const VIEW_LABEL = { week: "week", day: "day", workweek: "board.workweek", "3day": "board.threeDays", agenda: "board.agenda" } as const;
+const WIDE_VIEWS: CalendarView[] = ["week", "workweek", "day"];
+const COMPACT_VIEWS: CalendarView[] = ["3day", "day", "agenda"];
 
 type Item = { id: string; event: CalendarEvent; start: Wall; end: Wall; allDay: boolean; color: string; calendarName: string; status?: CalendarResponse; readOnly: boolean };
 type Pane = { key: string; view: CalendarView; days: number[]; x: MotionValue<number>; opacity: MotionValue<number> };
 type Drag = { kind: "create" | "move" | "resize"; id: string | null; start: Wall; end: Wall };
 type Draft = { start: Wall; end: Wall; calendarId: string };
-type PopoverState = { kind: "details"; id: string } | { kind: "create" } | { kind: "calendars" } | null;
+type PopoverState = { kind: "details"; id: string; original: CalendarEvent } | { kind: "create" } | { kind: "calendars" } | null;
 type Gesture = {
   intent: "create" | "move" | "resize" | "swipe"; id: string | null; pointerId: number; touch: boolean;
   x0: number; y0: number; x: number; y: number; t: number; vx: number;
   state: "pending" | "active" | "swipe"; timer: ReturnType<typeof setTimeout> | null;
   anchorDay: number; anchorMinute: number; grab: number; origin: { start: Wall; end: Wall };
+  original?: CalendarEvent;
   /** A swipe moves the current range from `base` and shows its neighbors `width` away on either side. */
   base?: number; width?: number; peeks?: Pane[];
   /** Pressed on a view only event: a tap opens it, a drag does nothing. */
   locked?: boolean;
 };
 type Toast = { id: number; message: string; undo?: () => void };
-
-const INSTRUCTIONS = "Drag on empty time to add an event, then name it and press Enter. Drag an event to move it, or drag its bottom edge to change its length. Arrow keys move between days, T goes to today, N adds an event, Delete removes the selected event, and Escape closes. With an event focused, Alt and an arrow key move it by a day or 15 minutes, and Alt Shift Up or Down changes its length.";
 
 /**
  * The calendar board behind the week calendar screen, usable on its own: a week calendar with the feel of a native app. Drag on empty time to draw an event, drag events between days and
@@ -149,10 +157,12 @@ const INSTRUCTIONS = "Drag on empty time to add an event, then name it and press
  * swipes, long press to drag, and an agenda list.
  */
 export function CalendarBoard({
-  events: controlled, defaultEvents, onEventsChange, onCreate, onUpdate, onDelete, calendars: calendarsProp, defaultDate, defaultView = "week", onViewChange,
-  weekStartsOn = 1, startHour = 0, endHour = 24, timeZone, locale = "en-US", className,
-  chrome = "standalone", hidden: hiddenProp, onHiddenChange, controllerRef, onChromeChange, fill,
+  events: controlled, defaultEvents, onEventsChange, onCreate, onUpdate, onDelete, onEditSeries, calendars: calendarsProp, defaultDate, anchorDay, onAnchorChange, defaultView = "week", onViewChange,
+  weekStartsOn = 1, startHour = 0, endHour = 24, timeZone, locale: formatLocale, className,
+  chrome = "standalone", hidden: hiddenProp, onHiddenChange, controllerRef, onChromeChange, fill, rangeStatus,
 }: CalendarBoardProps) {
+  const { t, i18n } = useTranslation("calendar");
+  const locale = formatLocale ?? i18n.language;
   const sample = controlled === undefined && defaultEvents === undefined;
   const reduced = !!useReducedMotion();
   const fmt = useMemo(() => createFormat(locale), [locale]);
@@ -173,7 +183,7 @@ export function CalendarBoard({
   const [zone, setZone] = useState("");
 
   const [anchorState, setAnchor] = useState<number | null>(() => defaultDate ? dayOf(toWall(defaultDate, timeZone)) : sample ? dayOf(toWall(SAMPLE_DATE, timeZone)) : null);
-  const anchor = anchorState ?? today ?? dayOf(toWall(SAMPLE_DATE, timeZone));
+  const anchor = (anchorDay === undefined ? anchorState : anchorDay) ?? today ?? dayOf(toWall(SAMPLE_DATE, timeZone));
   const [viewPref, setViewPref] = useState<CalendarView>(defaultView);
   const [size, setSize] = useState<Size>("regular");
   const view = effectiveView(viewPref, size);
@@ -243,19 +253,20 @@ export function CalendarBoard({
     let start = toWall(event.start, timeZone), end = toWall(event.end, timeZone);
     if (event.allDay) { start = dayOf(start) * DAY; end = Math.max(start + DAY, Math.ceil(end / DAY) * DAY); }
     else end = Math.max(end, start + SNAP);
-    return [{ id: event.id, event, start, end, allDay: !!event.allDay, color: colorOf(calendar), calendarName: calendar?.name ?? "Calendar", status: event.rsvp, readOnly: !!calendar?.readOnly || !!event.readOnly }];
-  }), [events, hidden, calendarById, timeZone]);
+    return [{ id: event.id, event, start, end, allDay: !!event.allDay, color: colorOf(calendar), calendarName: calendar?.name ?? t("create.calendar"), status: event.rsvp, readOnly: !!calendar?.readOnly || !!event.readOnly }];
+  }), [events, hidden, calendarById, timeZone, t]);
   const itemById = useMemo(() => new Map(items.map(item => [item.id, item])), [items]);
 
   const writable = useMemo(() => calendars.filter(c => !c.readOnly), [calendars]);
   const defaultCalendar = writable.find(c => !hidden.has(c.id))?.id ?? writable[0]?.id ?? calendars.find(c => !hidden.has(c.id))?.id ?? calendars[0]?.id ?? "default";
   const rangeTitle = fmt.dayRange(days[0], days[days.length - 1]);
   const isAgenda = view === "agenda";
+  const rangeUnavailable = !!rangeStatus;
 
   // Open on the working day, or on the now line when today is in view; again whenever the grid remounts.
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
-    if (!scroller || isAgenda) return;
+    if (!scroller || isAgenda || rangeUnavailable) return;
     const fresh = scrolledFor.current !== scroller;
     if (!fresh && scroller.dataset.now) return;
     scrolledFor.current = scroller;
@@ -265,7 +276,7 @@ export function CalendarBoard({
       const morning = (8 * 60 - dayStart) * PX - 8, now = (minuteOf(nowWall) - dayStart) * PX, head = headRef.current?.offsetHeight ?? 0;
       scroller.scrollTop = Math.max(0, now < morning + (scroller.clientHeight - head) * .8 ? Math.min(morning, now - 24) : now - (scroller.clientHeight - head) * .3);
     } else if (fresh) scroller.scrollTop = Math.max(0, (8 * 60 - dayStart) * PX - 8);
-  }, [nowWall, days, dayStart, isAgenda]);
+  }, [nowWall, days, dayStart, isAgenda, rangeUnavailable]);
 
   // Moves keyboard focus to the chosen day once its page is on screen.
   useEffect(() => {
@@ -288,7 +299,8 @@ export function CalendarBoard({
     const nextAnchor = next.anchor ?? anchor;
     const nextDays = rangeFor(nextView, nextAnchor, weekStartsOn);
     const nextKey = `${nextView}:${nextDays[0]}:${nextDays.length}`;
-    setAnchor(nextAnchor);
+    if (anchorDay === undefined) setAnchor(nextAnchor);
+    if (nextAnchor !== anchor) onAnchorChange?.(nextAnchor);
     setMonth(null);
     if (next.cursor !== undefined) setCursor(next.cursor);
     if (next.view && next.view !== viewPref) { setViewPref(next.view); onViewChange?.(nextView); }
@@ -306,7 +318,7 @@ export function CalendarBoard({
       done.then(() => setLeaving(list => list.filter(pane => pane !== outgoing)));
     } else setLeaving([]);
     const label = nextView === "day" ? fmt.longDate(nextDays[0]) : fmt.dayRange(nextDays[0], nextDays[nextDays.length - 1]);
-    setAnnouncement(nextView === view ? label : `${nextView === "agenda" ? "Agenda" : nextView === "day" ? "Day view" : nextView === "3day" ? "Three days" : nextView === "workweek" ? "Work week" : "Week"}, ${label}`);
+    setAnnouncement(nextView === view ? label : `${t(VIEW_LABEL[nextView])}, ${label}`);
   };
   const navigate = (dir: number, offset = 0) => {
     const step = stepOf(view);
@@ -330,55 +342,65 @@ export function CalendarBoard({
     onEventsChange?.(next);
   };
   const notify = (message: string, undo?: () => void) => setToast({ id: ++serial.current, message, undo });
-  const update = (id: string, patch: Partial<CalendarEvent>, message: string) => {
-    const list = latestEvents.current, previous = list.find(e => e.id === id);
+  const update = (id: string, patch: Partial<CalendarEvent>, message: string, original?: CalendarEvent) => {
+    const list = latestEvents.current;
+    const previous = original ?? (popover?.kind === "details" && popover.id === id ? popover.original : list.find(e => e.id === id));
     if (!previous) return null;
     const next = { ...previous, ...patch };
     apply(list.map(e => e.id === id ? next : e));
     onUpdate?.(next, previous);
+    setPopover(p => p?.kind === "details" && p.id === id ? { ...p, original: next } : p);
     setAnnouncement(message);
     return { previous, next };
   };
-  const updateWithUndo = (id: string, patch: Partial<CalendarEvent>, message: string) => {
-    const change = update(id, patch, message);
+  const updateWithUndo = (id: string, patch: Partial<CalendarEvent>, message: string, original?: CalendarEvent) => {
+    const change = update(id, patch, message, original);
     if (!change) return;
     notify(message, () => {
       apply(latestEvents.current.map(e => e.id === id ? change.previous : e));
       onUpdate?.(change.previous, change.next);
-      setAnnouncement(`Undone: ${message}`);
+      setPopover(p => p?.kind === "details" && p.id === id ? { ...p, original: change.previous } : p);
+      setAnnouncement(t("board.undone", { message }));
       setToast(null);
     });
   };
-  const remove = (id: string) => {
+  const remove = (id: string, wholeSeries = false) => {
     const list = latestEvents.current, index = list.findIndex(e => e.id === id);
     if (index < 0 || itemById.get(id)?.readOnly) return;
     const event = list[index];
-    apply(list.filter(e => e.id !== id));
-    onDelete?.(event);
+    if (event.series && !wholeSeries) {
+      openDetails(id);
+      return;
+    }
     setSelectedId(null); setPopover(null);
     requestAnimationFrame(() => surfaceRef.current?.querySelector<HTMLElement>(`[data-current] [data-day-cell="${dayOf(toWall(event.start, timeZone))}"]`)?.focus({ preventScroll: true }));
-    const message = `Deleted ${event.title}`;
+    if (onDelete) {
+      setToast(null);
+      onDelete(event);
+      return;
+    }
+    apply(list.filter(e => e.id !== id));
+    const message = t("board.deleted", { title: event.title });
     setAnnouncement(message);
     notify(message, () => {
       const restored = [...latestEvents.current];
       restored.splice(Math.min(index, restored.length), 0, event);
       apply(restored);
-      onCreate?.(event);
       setSelectedId(event.id);
-      setAnnouncement(`Restored ${event.title}`);
+      setAnnouncement(t("board.restored", { title: event.title }));
       setToast(null);
     });
   };
   const create = (title: string) => {
     if (!draft) return;
     const event: CalendarEvent = {
-      id: `event-${Date.now().toString(36)}-${++serial.current}`, title: title.trim() || "Untitled event",
+      id: `event-${Date.now().toString(36)}-${++serial.current}`, title: title.trim() || t("board.untitled"),
       start: fromWall(draft.start, timeZone), end: fromWall(draft.end, timeZone), calendarId: draft.calendarId,
     };
     apply([...latestEvents.current, event]);
     onCreate?.(event);
     setDraft(null); setPopover(null); setSelectedId(event.id);
-    setAnnouncement(`Created ${event.title}, ${fmt.longDate(dayOf(draft.start))}, ${fmt.spoken(draft.start, draft.end)}`);
+    setAnnouncement(t("board.created", { title: event.title, date: fmt.longDate(dayOf(draft.start)), time: fmt.spoken(draft.start, draft.end) }));
     requestAnimationFrame(() => nodes.current.get(event.id)?.focus({ preventScroll: true }));
   };
   const timePatch = (start: Wall, end: Wall) => ({ start: fromWall(start, timeZone), end: fromWall(end, timeZone) });
@@ -408,7 +430,14 @@ export function CalendarBoard({
     const start = freeSlot(cursor);
     startDraft(start, start + 60);
   };
-  const openDetails = (id: string, node?: HTMLElement) => { anchorNode.current = node ?? null; setDraft(null); setSelectedId(id); setPopover({ kind: "details", id }); };
+  const openDetails = (id: string, node?: HTMLElement) => {
+    const original = latestEvents.current.find(event => event.id === id);
+    if (!original) return;
+    anchorNode.current = node ?? null;
+    setDraft(null);
+    setSelectedId(id);
+    setPopover({ kind: "details", id, original });
+  };
 
   const closePopover = () => {
     const open = popover;
@@ -488,7 +517,8 @@ export function CalendarBoard({
       x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t: e.timeStamp, vx: 0, state: "pending", timer: null,
       anchorDay: day, anchorMinute, grab: item ? day * DAY + minute - item.start : 0,
       origin: item ? { start: item.start, end: item.end } : { start: day * DAY + anchorMinute, end: day * DAY + anchorMinute + SNAP },
-      locked: item?.readOnly,
+      original: item?.event,
+      locked: item?.readOnly || item?.event.series,
     };
     gesture.current = g;
     // Keep keyboard shortcuts working after a click: focus the event, or the day cell under the pointer.
@@ -574,9 +604,9 @@ export function CalendarBoard({
     const item = done.id ? itemById.get(done.id) : undefined;
     if (!item || (item.start === done.start && item.end === done.end)) return;
     const message = done.kind === "move"
-      ? `Moved ${item.event.title} to ${fmt.shortDate(dayOf(done.start))}, ${fmt.time(done.start)}`
-      : `${item.event.title} now ${fmt.range(done.start, done.end)}`;
-    updateWithUndo(item.id, timePatch(done.start, done.end), message);
+      ? t("board.moved", { title: item.event.title, when: `${fmt.shortDate(dayOf(done.start))}, ${fmt.time(done.start)}` })
+      : t("board.rescheduled", { title: item.event.title, when: fmt.range(done.start, done.end) });
+    updateWithUndo(item.id, timePatch(done.start, done.end), message, g.original);
   };
 
   // Agenda rows are ordinary buttons; the list only listens for a horizontal swipe.
@@ -647,11 +677,11 @@ export function CalendarBoard({
       e.preventDefault(); e.stopPropagation();
       gesture.current = null;
       setDrag(null);
-      setAnnouncement("Drag cancelled");
+      setAnnouncement(t("board.dragCancelled"));
     };
     window.addEventListener("keydown", onKey, true);
     return () => { cancelAnimationFrame(frame); window.removeEventListener("keydown", onKey, true); };
-  }, [dragging]);
+  }, [dragging, t]);
 
   const onEventKey = (id: string, e: ReactKeyboardEvent<HTMLElement>) => {
     const item = itemById.get(id);
@@ -664,7 +694,7 @@ export function CalendarBoard({
       return;
     }
     e.preventDefault(); e.stopPropagation();
-    if (item.allDay || item.readOnly) return;
+    if (item.allDay || item.readOnly || item.event.series) return;
     const span = item.end - item.start;
     let { start, end } = item;
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -700,14 +730,14 @@ export function CalendarBoard({
     const target = e.target as HTMLElement;
     if (target.closest("input, textarea, [contenteditable='true'], [role='dialog'], [role='listbox']")) return;
     if (e.metaKey || e.ctrlKey) {
-      if (e.key.toLowerCase() === "z" && toast?.undo) { e.preventDefault(); toast.undo(); }
+      if (e.key.toLowerCase() === "z" && toast?.undo) { e.preventDefault(); e.stopPropagation(); toast.undo(); }
       return;
     }
     if (e.altKey) return;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (key === "Escape") {
       if (popover) closePopover();
-      else if (selectedId) { setSelectedId(null); setAnnouncement("Selection cleared"); }
+      else if (selectedId) { setSelectedId(null); setAnnouncement(t("board.selectionCleared")); }
       else return;
     } else if (key === "t") goToday();
     else if (key === "n") newEvent();
@@ -721,6 +751,7 @@ export function CalendarBoard({
     else if (key === "Enter" && target.dataset.dayCell) newEvent();
     else return;
     e.preventDefault();
+    e.stopPropagation();
   };
 
   const toggleCalendar = (id: string) => {
@@ -729,7 +760,7 @@ export function CalendarBoard({
     if (next.has(id)) next.delete(id); else next.add(id);
     if (hiddenProp === undefined) setHidden(next);
     onHiddenChange?.(next);
-    if (calendar) setAnnouncement(`${calendar.name} ${hidden.has(id) ? "shown" : "hidden"}`);
+    if (calendar) setAnnouncement(t(hidden.has(id) ? "board.shown" : "board.hidden", { name: calendar.name }));
   };
 
 
@@ -779,12 +810,14 @@ export function CalendarBoard({
   const panes = [...leaving.filter(pane => (pane.view === "agenda") === isAgenda && !peeks.some(peek => peek.key === pane.key)), ...peeks.filter(peek => peek.key !== current.key), current];
   const nowIndex = nowWall === null ? -1 : days.indexOf(dayOf(nowWall));
   const hourMarks = useMemo(() => Array.from({ length: lastHour - firstHour }, (_, i) => (firstHour + i) * 60), [firstHour, lastHour]);
-  const views = size === "compact" ? COMPACT_VIEWS : WIDE_VIEWS;
+  const views = useMemo(() => (size === "compact" ? COMPACT_VIEWS : WIDE_VIEWS)
+    .map(value => ({ value, label: t(VIEW_LABEL[value]) })), [size, t]);
 
   const canToday = today !== null && !days.includes(today);
   const title = view === "day" ? fmt.longDate(days[0]) : rangeTitle;
   const monthTitle = fmt.monthYear(days[Math.floor(days.length / 2)]);
-  const stepLabel = view === "day" ? "day" : view === "3day" ? "three days" : "week";
+  const step = view === "day" ? "day" : view === "3day" ? "3day" : "week";
+  const stepLabel = t(VIEW_LABEL[step]);
   const chromeRef = useRef(onChromeChange);
   useLayoutEffect(() => { chromeRef.current = onChromeChange; });
   useEffect(() => {
@@ -805,10 +838,10 @@ export function CalendarBoard({
 
   return <div ref={rootRef} className={[styles.root, className].filter(Boolean).join(" ")} data-size={size} data-chrome={chrome} data-fill={fill || undefined} data-dragging={dragging || undefined} onKeyDown={onKeyDown}>
     {!screen && <header className={styles.toolbar} data-toolbar="">
-      <button type="button" className={`${styles.button} ${styles.today}`} onClick={goToday} disabled={today === null || days.includes(today)} aria-keyshortcuts="T">Today</button>
+      <button type="button" className={`${styles.button} ${styles.today}`} onClick={goToday} disabled={today === null || days.includes(today)} aria-keyshortcuts="T">{t("today")}</button>
       <div className={styles.stepper}>
-        <button type="button" className={styles.iconButton} onClick={() => navigate(-1)} aria-label={view === "day" ? "Previous day" : view === "3day" ? "Previous three days" : "Previous week"}><ChevronLeft size={18} strokeWidth={1.75} aria-hidden="true" /></button>
-        <button type="button" className={styles.iconButton} onClick={() => navigate(1)} aria-label={view === "day" ? "Next day" : view === "3day" ? "Next three days" : "Next week"}><ChevronRight size={18} strokeWidth={1.75} aria-hidden="true" /></button>
+        <button type="button" className={styles.iconButton} onClick={() => navigate(-1)} aria-label={t(`board.previous_${step}`)}><ChevronLeft size={18} strokeWidth={1.75} aria-hidden="true" /></button>
+        <button type="button" className={styles.iconButton} onClick={() => navigate(1)} aria-label={t(`board.next_${step}`)}><ChevronRight size={18} strokeWidth={1.75} aria-hidden="true" /></button>
       </div>
       <h2 className={styles.title}>{view === "day" ? fmt.longDate(days[0]) : rangeTitle}</h2>
       <div className={styles.views}>
@@ -817,28 +850,29 @@ export function CalendarBoard({
       {size !== "wide" && <button ref={calendarsButtonRef} type="button" className={styles.button} data-open={popover?.kind === "calendars" || undefined}
           aria-haspopup="dialog" aria-expanded={popover?.kind === "calendars"} onClick={() => setPopover(open => open?.kind === "calendars" ? null : { kind: "calendars" })}>
           <span className={styles.swatches} aria-hidden="true">{calendars.map(c => <span key={c.id} className={styles.swatch} data-off={hidden.has(c.id) || undefined} style={tint(colorOf(c))} />)}</span>
-          <span className={styles.buttonLabel}>Calendars</span>
+          <span className={styles.buttonLabel}>{t("calendars")}</span>
         </button>}
-      <button ref={newButtonRef} type="button" className={styles.primary} onClick={newEvent} aria-keyshortcuts="N" aria-label="New event">
-        <Plus size={16} strokeWidth={1.75} aria-hidden="true" /><span className={styles.primaryLabel}>New event</span>
+      <button ref={newButtonRef} type="button" className={styles.primary} onClick={newEvent} aria-keyshortcuts="N" aria-label={t("newEvent")}>
+        <Plus size={16} strokeWidth={1.75} aria-hidden="true" /><span className={styles.primaryLabel}>{t("newEvent")}</span>
       </button>
     </header>}
 
     <div className={styles.frame}>
-      {size === "wide" && !screen && <aside className={styles.sidebar} aria-label="Calendar navigation">
+      {size === "wide" && !screen && <aside className={styles.sidebar} aria-label={t("board.navigation")}>
         <MiniMonth fmt={fmt} month={month} weekStartsOn={weekStartsOn} today={today} range={days} onMonth={setMonth} onPick={stableDay} />
         <div className={styles.sideSection}>
-          <p className={styles.sideTitle}>Calendars</p>
+          <p className={styles.sideTitle}>{t("calendars")}</p>
           <CalendarList calendars={calendars} hidden={hidden} onToggle={stableToggle} />
         </div>
       </aside>}
 
       <div className={styles.main}>
+        {rangeStatus}
         {isAgenda
-          ? <div ref={agendaRef} className={styles.agendaScroller} onPointerDown={onAgendaPointerDown} onPointerMove={onPointerMove} onPointerUp={e => finish(e, false)} onPointerCancel={e => finish(e, true)}>
+          ? <div ref={agendaRef} hidden={rangeUnavailable} className={styles.agendaScroller} onPointerDown={onAgendaPointerDown} onPointerMove={onPointerMove} onPointerUp={e => finish(e, false)} onPointerCancel={e => finish(e, true)}>
             {panes.map(pane => <AgendaPane key={pane.key} pane={pane} current={pane === current} items={items} fmt={fmt} today={today} selectedId={selectedId} register={register} onOpen={stableOpen} />)}
           </div>
-          : <div ref={scrollerRef} className={styles.scroller} style={{ ["--hour" as string]: `${HOUR}px` }}>
+          : <div ref={scrollerRef} hidden={rangeUnavailable} className={styles.scroller} style={{ ["--hour" as string]: `${HOUR}px` }}>
             <div ref={headRef} className={styles.head}>
               <div className={styles.headRow}>
                 <div className={styles.corner} aria-hidden="true">{zone}</div>
@@ -849,10 +883,10 @@ export function CalendarBoard({
               <div className={styles.allDayRow} style={{ height: allDayRows * LANE + 8 }}>
                 <div className={styles.allDayGutter}>
                   {collapsible
-                    ? <button type="button" className={styles.allDayToggle} aria-expanded={expanded} onClick={() => setExpanded(open => !open)} aria-label={expanded ? "Collapse all day events" : "Show all all day events"}>
-                      <span>All day</span><ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" data-open={expanded || undefined} />
+                    ? <button type="button" className={styles.allDayToggle} aria-expanded={expanded} onClick={() => setExpanded(open => !open)} aria-label={t(expanded ? "board.collapseAllDay" : "board.expandAllDay")}>
+                      <span>{t("allDay")}</span><ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" data-open={expanded || undefined} />
                     </button>
-                    : <span className={styles.allDayLabel}>All day</span>}
+                    : <span className={styles.allDayLabel}>{t("allDay")}</span>}
                 </div>
                 <div className={styles.headViewport}>
                   {panes.map(pane => <AllDayPane key={pane.key} pane={pane} current={pane === current} items={items} fmt={fmt} expanded={expanded} selectedId={selectedId}
@@ -889,27 +923,28 @@ export function CalendarBoard({
       </AnimatePresence>
     </div>
 
-    <p id={instructionsId} className={styles.srOnly}>{INSTRUCTIONS}</p>
+    <p id={instructionsId} className={styles.srOnly}>{t("board.instructions")}</p>
     <p className={styles.srOnly} aria-live="polite">{announcement}</p>
 
     <AnimatePresence>
       {popover?.kind === "details" && detailItem && <CalendarPopover key={`details-${popover.id}`} anchor={detailAnchor} rootRef={rootRef} scrollerRef={scrollerRef} reduced={reduced}
-        label="Event details" width={360} onClose={stableClose}>
-        <EventDetails key={popover.id} fmt={fmt} event={detailItem.event} start={detailItem.start} end={detailItem.end} calendars={writable}
+        label={t("board.details")} width={360} onClose={stableClose}>
+        <EventDetails key={popover.id} fmt={fmt} event={popover.original} start={toWall(popover.original.start, timeZone)} end={toWall(popover.original.end, timeZone)} calendars={writable}
           readOnly={detailItem.readOnly} calendarName={detailItem.calendarName}
-          onTitle={title => update(detailItem.id, { title }, `Renamed to ${title}`)}
-          onTime={(start, end) => updateWithUndo(detailItem.id, timePatch(start, end), `${detailItem.event.title} now ${fmt.shortDate(dayOf(start))}, ${fmt.range(start, end)}`)}
-          onCalendar={calendarId => update(detailItem.id, { calendarId }, `Moved to ${calendarById.get(calendarId)?.name ?? "calendar"}`)}
-          onRsvp={rsvp => update(detailItem.id, { rsvp }, rsvp === "yes" ? `Going to ${detailItem.event.title}` : rsvp === "maybe" ? `Maybe going to ${detailItem.event.title}` : `Declined ${detailItem.event.title}`)}
-          onDelete={() => remove(detailItem.id)} onClose={closePopover} />
+          onTitle={title => update(detailItem.id, { title }, t("board.renamed", { title }))}
+          onTime={(start, end) => updateWithUndo(detailItem.id, timePatch(start, end), t("board.rescheduled", { title: detailItem.event.title, when: `${fmt.shortDate(dayOf(start))}, ${fmt.range(start, end)}` }))}
+          onCalendar={calendarId => update(detailItem.id, { calendarId }, t("board.changedCalendar", { name: calendarById.get(calendarId)?.name ?? t("create.calendar") }))}
+          onRsvp={rsvp => update(detailItem.id, { rsvp }, t(`board.answered_${rsvp}`, { title: detailItem.event.title }))}
+          onEditSeries={() => { closePopover(); onEditSeries?.(detailItem.event); }}
+          onDelete={() => remove(detailItem.id, true)} onClose={closePopover} />
       </CalendarPopover>}
       {popover?.kind === "create" && draft && <CalendarPopover key="create" anchor={ghostAnchor} rootRef={rootRef} scrollerRef={scrollerRef} reduced={reduced} width={320}
-        label="New event" onClose={stableClose}>
+        label={t("newEvent")} onClose={stableClose}>
         <QuickCreate fmt={fmt} start={draft.start} end={draft.end} calendars={writable.filter(c => !hidden.has(c.id))} calendarId={draft.calendarId}
           onCalendar={calendarId => setDraft(d => d && { ...d, calendarId })} onSave={create} onCancel={closePopover} />
       </CalendarPopover>}
       {popover?.kind === "calendars" && <CalendarPopover key="calendars" anchor={calendarsAnchor} ignore={calendarsAnchor} rootRef={rootRef} placement="below" width={240} reduced={reduced}
-        label="Calendars" onClose={stableClose}>
+        label={t("calendars")} onClose={stableClose}>
         <div className={styles.popBody}><CalendarList calendars={calendars} hidden={hidden} onToggle={stableToggle} /></div>
       </CalendarPopover>}
     </AnimatePresence>
@@ -918,7 +953,8 @@ export function CalendarBoard({
 
 /** The view switch, memoized so a drag never re-measures its shared highlight. */
 const ViewSwitch = memo(function ViewSwitch({ views, value, onChange }: { views: { value: string; label: string }[]; value: string; onChange: (value: string) => void }) {
-  return <SegmentedControl options={views} value={value} onValueChange={onChange} label="View" />;
+  const { t } = useTranslation("calendar");
+  return <SegmentedControl options={views} value={value} onValueChange={onChange} label={t("board.view")} />;
 });
 
 /** All day bars for a range: each bar covers the visible days it spans and takes the first free lane. */
@@ -944,9 +980,10 @@ type PaneStyle = { pane: Pane; current: boolean };
 const paneStyle = (pane: Pane, columns: number): MotionStyle => ({ x: pane.x, opacity: pane.opacity, ["--columns" as string]: columns });
 
 const HeadPane = memo(function HeadPane({ pane, current, today, cursor, fmt, onDay }: PaneStyle & { today: number | null; cursor: number; fmt: CalendarFormat; onDay: (day: number) => void }) {
+  const { t } = useTranslation("calendar");
   return <motion.div className={styles.headPane} style={paneStyle(pane, pane.days.length)} aria-hidden={!current || undefined} data-current={current || undefined}>
     {pane.days.map(day => <button key={day} type="button" tabIndex={-1} className={styles.headDay} data-today={day === today || undefined} data-weekend={isWeekend(day) || undefined}
-      data-cursor={day === cursor || undefined} onClick={() => onDay(day)} aria-label={`Show ${fmt.longDate(day)}`}>
+      data-cursor={day === cursor || undefined} onClick={() => onDay(day)} aria-label={t("board.showDay", { date: fmt.longDate(day) })}>
       <span className={styles.weekday}>{fmt.weekdayShort(day)}</span>
       <span className={styles.date}>{fmt.date(day)}</span>
     </button>)}
@@ -959,6 +996,7 @@ type AllDayProps = PaneStyle & {
 };
 
 const AllDayPane = memo(function AllDayPane({ pane, current, items, fmt, expanded, selectedId, register, onOpen, onMore }: AllDayProps) {
+  const { t } = useTranslation("calendar");
   const { days } = pane, n = days.length;
   const { bars, count } = useMemo(() => allDayLayout(items, days), [items, days]);
   const shown = count > MAX_LANES + 1 && !expanded ? MAX_LANES : count;
@@ -971,14 +1009,14 @@ const AllDayPane = memo(function AllDayPane({ pane, current, items, fmt, expande
         className={styles.allDay} data-event-id={item.id} data-status={item.status} data-selected={item.id === selectedId || undefined}
         data-cut-start={first < days[from] || undefined} data-cut-end={last > days[to] || undefined}
         style={{ left: `${from / n * 100}%`, width: `${(to - from + 1) / n * 100}%`, top: lane * LANE + 4, ...tint(item.color) }}
-        aria-label={`${item.event.title}, all day, ${first === last ? fmt.longDate(first) : `${fmt.longDate(first)} to ${fmt.longDate(last)}`}, ${item.calendarName}`}
+        aria-label={`${item.event.title}, ${t("allDay")}, ${first === last ? fmt.longDate(first) : fmt.dayRange(first, last)}, ${item.calendarName}`}
         aria-haspopup="dialog" onClick={e => onOpen(item.id, e.currentTarget)}>
         <span className={styles.allDayTitle}>{item.event.title}</span>
       </button>;
     })}
     {more.map((hiddenCount, i) => hiddenCount > 0 && <button key={`more-${days[i]}`} type="button" tabIndex={current ? 0 : -1} className={styles.more}
-      style={{ left: `${i / n * 100}%`, width: `${100 / n}%`, top: shown * LANE + 4 }} onClick={onMore} aria-label={`${hiddenCount} more all day events on ${fmt.longDate(days[i])}`}>
-      {hiddenCount} more
+      style={{ left: `${i / n * 100}%`, width: `${100 / n}%`, top: shown * LANE + 4 }} onClick={onMore} aria-label={t("board.moreAllDay", { count: hiddenCount, date: fmt.longDate(days[i]) })}>
+      {t("moreEvents", { count: hiddenCount })}
     </button>)}
   </motion.div>;
 });
@@ -1008,6 +1046,7 @@ type BodyProps = PaneStyle & {
 
 /** One range of day columns. The grid cells carry the dates for assistive technology; events float above them as buttons. */
 function BodyPane({ pane, current, items, drag, draft, draftColor, selectedId, nowWall, today, cursor, dayStart, dayEnd, fmt, reduced, label, describedBy, register, paneWidth, onEventKey, onEventClick, ghostRef }: BodyProps) {
+  const { t } = useTranslation("calendar");
   const { days } = pane, n = days.length;
   const first = days[0], last = days[n - 1];
   const laidOut = useMemo(() => {
@@ -1030,16 +1069,16 @@ function BodyPane({ pane, current, items, drag, draft, draftColor, selectedId, n
       if (map.has(item.id)) continue;
       const { title, location } = item.event;
       map.set(item.id, {
-        label: `${title}, ${fmt.longDate(dayOf(item.start))}, ${fmt.spoken(item.start, item.end)}, ${item.calendarName}${location ? `, ${location}` : ""}${item.status === "pending" ? ", invite not answered" : item.status === "no" ? ", declined" : ""}`,
+        label: `${title}, ${fmt.longDate(dayOf(item.start))}, ${fmt.spoken(item.start, item.end)}, ${item.calendarName}${location ? `, ${location}` : ""}${item.status === "pending" || item.status === "no" ? `, ${t(`board.status_${item.status}`)}` : ""}`,
         range: fmt.range(item.start, item.end), time: fmt.time(item.start),
       });
     }
     return map;
-  }, [laidOut, fmt]);
+  }, [laidOut, fmt, t]);
   const cellLabels = useMemo(() => days.map(day => {
     const count = items.filter(item => item.start < (day + 1) * DAY && item.end > day * DAY).length;
-    return `${fmt.longDate(day)}${day === today ? ", today" : ""}, ${count === 0 ? "no events" : count === 1 ? "1 event" : `${count} events`}`;
-  }), [items, days, today, fmt]);
+    return `${fmt.longDate(day)}${day === today ? `, ${t("today")}` : ""}, ${t("nEvents", { count })}`;
+  }), [items, days, today, fmt, t]);
   const moving = drag && drag.id ? drag : null;
   const movingItem = moving ? laidOut.find(entry => entry.segment.item.id === moving.id)?.segment.item ?? items.find(item => item.id === moving.id) : undefined;
   const movingParts = moving && movingItem ? segmentsOf(movingItem, moving.start, moving.end, days, dayStart, dayEnd) : [];
@@ -1059,7 +1098,7 @@ function BodyPane({ pane, current, items, drag, draft, draftColor, selectedId, n
       title={item.event.title} color={item.color} location={item.event.location} attendees={item.event.attendees}
       top={segmentTop} height={segmentHeight} left={left} width={width}
       time={extra.dragging ? fmt.range(start, end) : segmentHeight < 30 ? text.time : text.range} label={text.label}
-      status={item.status} conference={!!item.event.conference} readOnly={item.readOnly}
+      status={item.status} conference={!!item.event.conference} readOnly={item.readOnly || !!item.event.series}
       past={nowWall !== null && item.end <= nowWall} selected={item.id === selectedId} dragging={!!extra.dragging} placeholder={!!extra.placeholder}
       head={segment.head} tail={segment.tail} interactive={current} reduced={reduced} paneWidth={paneWidth} onEventKey={onEventKey} onEventClick={onEventClick} />;
   };
@@ -1103,7 +1142,7 @@ function BodyPane({ pane, current, items, drag, draft, draftColor, selectedId, n
     {ghost && dayOf(ghost.start) >= first && dayOf(ghost.start) <= last && <div ref={current ? ghostRef : undefined} className={styles.ghost} data-drawing={drag?.kind === "create" || undefined}
       style={{ top: top(ghost.start), height: Math.max(18, height(ghost.start, ghost.end) - 2), left: `${days.indexOf(dayOf(ghost.start)) / n * 100}%`, width: `${100 / n}%`, ...tint(draftColor) }} aria-hidden="true">
       <span className={styles.ghostInner}>
-        <span className={styles.ghostTitle}>New event</span>
+        <span className={styles.ghostTitle}>{t("newEvent")}</span>
         <span className={styles.ghostTime}>{fmt.range(ghost.start, ghost.end)}</span>
       </span>
     </div>}
@@ -1177,6 +1216,7 @@ type AgendaProps = PaneStyle & {
 
 /** The phone list: each day of the range with its events in order, all day first. */
 const AgendaPane = memo(function AgendaPane({ pane, current, items, fmt, today, selectedId, register, onOpen }: AgendaProps) {
+  const { t } = useTranslation("calendar");
   const { days } = pane;
   const byDay = useMemo(() => days.map(day => items
     .filter(item => item.start < (day + 1) * DAY && item.end > day * DAY)
@@ -1186,16 +1226,16 @@ const AgendaPane = memo(function AgendaPane({ pane, current, items, fmt, today, 
       <h3 className={styles.agendaHead} data-today={day === today || undefined}>
         <span className={styles.agendaDate}>{fmt.date(day)}</span>
         <span className={styles.agendaWeekday}>{fmt.weekdayLong(day)}<span className={styles.muted}>{fmt.monthDay(day)}</span></span>
-        {day === today && <span className={styles.todayTag}>Today</span>}
+        {day === today && <span className={styles.todayTag}>{t("today")}</span>}
       </h3>
       {byDay[i].length === 0
-        ? <p className={styles.agendaEmpty}>Nothing planned</p>
+        ? <p className={styles.agendaEmpty}>{t("board.nothingPlanned")}</p>
         : <ul className={styles.agendaList}>
           {byDay[i].map(item => <li key={item.id}>
             <button ref={current && Math.max(dayOf(item.start), days[0]) === day ? node => node ? register(item.id, node) : undefined : undefined} type="button" tabIndex={current ? 0 : -1} className={styles.agendaItem}
               data-event-id={item.id} data-status={item.status} data-selected={item.id === selectedId || undefined} style={tint(item.color)} aria-haspopup="dialog" onClick={e => onOpen(item.id, e.currentTarget)}
-              aria-label={`${item.event.title}, ${item.allDay ? "all day" : fmt.spoken(item.start, item.end)}, ${item.calendarName}${item.event.location ? `, ${item.event.location}` : ""}`}>
-              <span className={styles.agendaTime}>{item.allDay ? "All day" : <>{fmt.time(item.start)}<span className={styles.muted}>{fmt.time(item.end)}</span></>}</span>
+              aria-label={`${item.event.title}, ${item.allDay ? t("allDay") : fmt.spoken(item.start, item.end)}, ${item.calendarName}${item.event.location ? `, ${item.event.location}` : ""}`}>
+              <span className={styles.agendaTime}>{item.allDay ? t("allDay") : <>{fmt.time(item.start)}<span className={styles.muted}>{fmt.time(item.end)}</span></>}</span>
               <span className={styles.agendaBar} aria-hidden="true" />
               <span className={styles.agendaText}>
                 <span className={styles.agendaTitle}>{item.event.title}</span>

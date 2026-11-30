@@ -2,19 +2,22 @@ import { useMemo, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
 import {
+  availabilityDays,
   computeFreeSlots,
   DEFAULT_SLOT_OPTIONS,
   formatSlotsHtml,
+  groupSlotsByDay,
   type Slot,
 } from "../../lib/availability";
 import { useBetaUi } from "../../lib/betaUi";
+import { startOfDayMs } from "../../lib/calendarGrid";
 import { useCalendarEvents } from "../../queries/hooks";
 import { Dialog, DialogContent } from "../kit/dialog/dialog";
 import { Select as KitSelect } from "../kit/select/select";
 import { Button } from "../ui/Button";
 import bs from "./calendar-beta.module.css";
-
-const DAY_MS = 86_400_000;
+import { CalendarEventsStatus } from "./CalendarEventsStatus";
+import { useNow } from "./useNow";
 
 function slotKey(s: Slot): string {
   return `${s.start}`;
@@ -35,25 +38,17 @@ export function AvailabilityPicker({
   const [days, setDays] = useState(5);
   const beta = useBetaUi();
 
-  const now = useMemo(() => Date.now(), []);
-  const rangeStart = useMemo(() => {
-    const d = new Date(now);
-    d.setHours(0, 0, 0, 0);
-    return d.getTime();
-  }, [now]);
-  // Scan a bit past the visible window so weekend-skipping still fills `days`.
-  const { data: events } = useCalendarEvents(rangeStart, rangeStart + (days + 3) * DAY_MS);
-
-  const slots = useMemo(
-    () =>
-      computeFreeSlots(events ?? [], {
-        ...DEFAULT_SLOT_OPTIONS,
-        now,
-        days: days + 3,
-        durationMin,
-      }),
-    [events, now, days, durationMin],
+  const now = useNow();
+  const dates = useMemo(
+    () => availabilityDays({ now, days, skipWeekends: DEFAULT_SLOT_OPTIONS.skipWeekends }),
+    [now, days],
   );
+  const query = useCalendarEvents(dates[0], startOfDayMs(dates[dates.length - 1], 1));
+  const events = query.isSuccess && !query.isPlaceholderData && query.fetchStatus === "idle"
+    ? query.data : undefined;
+  const slots = useMemo(() => events
+    ? computeFreeSlots(events, { ...DEFAULT_SLOT_OPTIONS, now, days, durationMin })
+    : [], [events, now, days, durationMin]);
 
   const [deselected, setDeselected] = useState<Set<string>>(new Set());
   const chosen = slots.filter((s) => !deselected.has(slotKey(s)));
@@ -68,17 +63,7 @@ export function AvailabilityPicker({
     });
   };
 
-  const byDay = useMemo(() => {
-    const groups = new Map<number, Slot[]>();
-    for (const s of slots) {
-      const d = new Date(s.start);
-      d.setHours(0, 0, 0, 0);
-      const list = groups.get(d.getTime()) ?? [];
-      list.push(s);
-      groups.set(d.getTime(), list);
-    }
-    return [...groups.entries()].sort((a, b) => a[0] - b[0]);
-  }, [slots]);
+  const byDay = useMemo(() => [...groupSlotsByDay(slots)], [slots]);
 
   const insert = () => {
     if (chosen.length === 0) return;
@@ -133,7 +118,7 @@ export function AvailabilityPicker({
               />
             </div>
             <div className={bs.availList}>
-              {byDay.length === 0 ? (
+              {!events ? <CalendarEventsStatus query={query} /> : byDay.length === 0 ? (
                 <p className={bs.drawerEmpty}>{t("calendar:availability.none")}</p>
               ) : (
                 byDay.map(([day, list]) => (
@@ -231,7 +216,7 @@ export function AvailabilityPicker({
         <p className="mb-2 text-[11.5px] text-ink-faint">{t("calendar:availability.hint")}</p>
 
         <div className="max-h-[46vh] overflow-y-auto">
-          {byDay.length === 0 ? (
+          {!events ? <CalendarEventsStatus query={query} /> : byDay.length === 0 ? (
             <p className="py-6 text-center text-[12.5px] text-ink-faint">
               {t("calendar:availability.none")}
             </p>
@@ -252,6 +237,7 @@ export function AvailabilityPicker({
                       <button
                         key={slotKey(s)}
                         type="button"
+                        aria-pressed={!off}
                         className={`rounded-md border px-2.5 py-1 text-[12px] tabular-nums transition-colors ${
                           off
                             ? "border-hairline text-ink-faint line-through opacity-60"

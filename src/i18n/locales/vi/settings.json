@@ -500,7 +500,9 @@
     "editNamed": "Sửa {{name}}",
     "deleteNamed": "Xóa {{name}}",
     "reorderHandle": "Sắp xếp {{name}}, vị trí {{position}}/{{total}}. Kéo thả hoặc nhấn phím mũi tên lên/xuống.",
-    "routesTo": "→ {{target}}"
+    "routesTo": "→ {{target}}",
+    "countAllLabel": "Đếm cả những cuộc trò chuyện đã đọc",
+    "countAllHint": "Thông thường thẻ chỉ hiển thị số cuộc trò chuyện chưa đọc. Bật tùy chọn này để hiển thị tổng số cuộc trò chuyện trong mục."
   },
   "labels": {
     "title": "Nhãn",
@@ -699,7 +701,7 @@
     "hint": "Đồng bộ hai chiều: Google và Microsoft cần cấp quyền lại một lần; máy chủ CalDAV Fastmail/iCloud/tự vận hành dùng mật khẩu ứng dụng.",
     "connected": "Đã kết nối lịch - đang đồng bộ lần đầu",
     "disconnected": "Đã ngắt kết nối lịch - sự kiện vẫn ở trên thiết bị này",
-    "syncStarted": "Đã bắt đầu đồng bộ lịch",
+    "synced": "Đã đồng bộ lịch",
     "syncNow": "Đồng bộ ngay",
     "disconnect": "Ngắt kết nối",
     "connectGoogle": "Kết nối Google Calendar",

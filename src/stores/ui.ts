@@ -4,6 +4,7 @@ import type {
   AiThreadSummary,
   AttachmentMeta,
   CalendarEvent,
+  CalendarEditSnapshot,
   ComposeMode,
   DraftAttachment,
   MessageDetail,
@@ -116,6 +117,7 @@ export interface ComposerState {
 /** What Z undoes next. */
 export type Undoable =
   | { type: "action"; label: string }
+  | { type: "calendarDelete"; undo: () => void }
   | { type: "send"; actionId: number; toastId: number; reopen: ComposerState };
 
 /**
@@ -195,6 +197,8 @@ interface UiState {
   calendarScreen: boolean;
   /** layout of the full-screen calendar (`d` / `w` / `m`) */
   calendarView: CalendarView;
+  focusCalendarControls: { previous(): void; next(): void; today(): void; setView(view: "day" | "week"): void } | null;
+  pendingCalendarDeletes: number[];
   /** full-screen calendar's left sidebar (mini month + calendar list), `\` */
   calendarSidebar: boolean;
   /** calendar ids hidden from the calendar views (view-only, not sync);
@@ -208,6 +212,8 @@ interface UiState {
    *  `eventId` switches it into edit mode for that event */
   eventCreate: {
     eventId?: number;
+    editSeries?: boolean;
+    expected?: CalendarEditSnapshot;
     prefill?: {
       summary?: string;
       attendees?: Address[];
@@ -357,6 +363,8 @@ export const useUi = create<UiState>((set, get) => ({
   calendarDrawer: null,
   calendarScreen: false,
   calendarView: "week",
+  focusCalendarControls: null,
+  pendingCalendarDeletes: [],
   calendarSidebar: loadCalendarPref("comail.calendarSidebar", true),
   calendarHidden: loadCalendarPref<number[]>("comail.calendarHidden", []),
   calendarDayList: null,
@@ -402,6 +410,7 @@ export const useUi = create<UiState>((set, get) => ({
   openSearch: ({ mode = "search", query, focusList = false } = {}) =>
     set((state) => ({
       calendarScreen: false,
+      calendarDrawer: null,
       paletteOpen: false,
       searchOpen: true,
       searchMode: mode,

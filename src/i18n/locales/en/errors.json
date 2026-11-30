@@ -17,6 +17,7 @@
   "unknown": "Something went wrong",
   "oauthFailed": "OAuth sign-in failed",
   "connectionFailed": "Connection failed",
+  "calendar_event_changed": "This event changed while you were editing. Reopen it to review the latest details before saving.",
   "caldav": "Calendar server error",
   "carddav": "Contacts server error",
   "crash": {

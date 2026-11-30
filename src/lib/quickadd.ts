@@ -1,3 +1,5 @@
+import { startOfDayMs } from "./calendarGrid";
+
 /** Natural-language quick-add for events: "lunch with bob tomorrow 1pm 45m",
  *  "standup mon 9:30 15min", "offsite friday all day", "call sam 3pm london".
  *  Whatever isn't a recognized date/time/duration/timezone token becomes the
@@ -10,7 +12,6 @@ export interface QuickAddResult {
   allDay: boolean;
 }
 
-const DAY_MS = 86_400_000;
 const DEFAULT_DURATION_MIN = 30;
 /** When no time is given, events start at the next full hour. */
 
@@ -90,12 +91,6 @@ interface Parts {
   titleWords: string[];
 }
 
-function startOfDay(d: Date): number {
-  const c = new Date(d);
-  c.setHours(0, 0, 0, 0);
-  return c.getTime();
-}
-
 /** "3pm" | "3:30pm" | "15:00" | "9.30" -> [hour, minute] */
 function parseTimeToken(tok: string): [number, number] | null {
   const m = /^(\d{1,2})(?:[:.](\d{2}))?(am|pm)?$/i.exec(tok);
@@ -134,7 +129,7 @@ export function parseQuickAdd(input: string, now: Date = new Date()): QuickAddRe
     zone: null,
     titleWords: [],
   };
-  const today = startOfDay(now);
+  const today = startOfDayMs(now.getTime());
   const clean = (w: string | undefined) => (w ?? "").toLowerCase().replace(/[,]$/, "");
 
   let i = 0;
@@ -174,7 +169,7 @@ export function parseQuickAdd(input: string, now: Date = new Date()): QuickAddRe
       const target = WEEKDAYS[words[i + 1].toLowerCase()];
       const cur = new Date(today).getDay();
       const delta = ((target - cur + 7) % 7) + 7;
-      p.dayStart = today + delta * DAY_MS;
+      p.dayStart = startOfDayMs(today, delta);
       i += 2;
       continue;
     }
@@ -184,14 +179,14 @@ export function parseQuickAdd(input: string, now: Date = new Date()): QuickAddRe
       continue;
     }
     if (word === "tomorrow" || word === "tmrw") {
-      p.dayStart = today + DAY_MS;
+      p.dayStart = startOfDayMs(today, 1);
       i++;
       continue;
     }
     if (WEEKDAYS[word] != null && p.dayStart == null) {
       const cur = new Date(today).getDay();
       const delta = (WEEKDAYS[word] - cur + 7) % 7 || 7; // next occurrence
-      p.dayStart = today + delta * DAY_MS;
+      p.dayStart = startOfDayMs(today, delta);
       i++;
       continue;
     }
@@ -251,9 +246,9 @@ export function parseQuickAdd(input: string, now: Date = new Date()): QuickAddRe
   // Nothing schedulable recognized -> not a quick-add.
   if (p.dayStart == null && p.hour == null && !p.allDay) return null;
 
-  let dayStart = p.dayStart ?? today;
+  const dayStart = p.dayStart ?? today;
   if (p.allDay) {
-    return { summary, startsAt: dayStart, endsAt: dayStart + DAY_MS, allDay: true };
+    return { summary, startsAt: dayStart, endsAt: startOfDayMs(dayStart, 1), allDay: true };
   }
 
   let startsAt: number;
@@ -263,13 +258,15 @@ export function parseQuickAdd(input: string, now: Date = new Date()): QuickAddRe
       const d = new Date(dayStart);
       startsAt = zonedTimeToEpoch(d.getFullYear(), d.getMonth(), d.getDate(), p.hour, p.minute, p.zone);
       if (p.dayStart == null && startsAt <= now.getTime()) {
-        const nx = new Date(dayStart + DAY_MS);
+        const nx = new Date(startOfDayMs(dayStart, 1));
         startsAt = zonedTimeToEpoch(nx.getFullYear(), nx.getMonth(), nx.getDate(), p.hour, p.minute, p.zone);
       }
     } else {
-      startsAt = dayStart + (p.hour * 60 + p.minute) * 60_000;
+      startsAt = new Date(dayStart).setHours(p.hour, p.minute, 0, 0);
       // A time today that already passed (and no explicit day) means tomorrow.
-      if (p.dayStart == null && startsAt <= now.getTime()) startsAt += DAY_MS;
+      if (p.dayStart == null && startsAt <= now.getTime()) {
+        startsAt = new Date(startOfDayMs(dayStart, 1)).setHours(p.hour, p.minute, 0, 0);
+      }
     }
   } else {
     // No time: next full hour (or 9:00 on a future day).
@@ -279,7 +276,7 @@ export function parseQuickAdd(input: string, now: Date = new Date()): QuickAddRe
       next.setHours(next.getHours() + 1);
       startsAt = next.getTime();
     } else {
-      startsAt = dayStart + 9 * 3_600_000;
+      startsAt = new Date(dayStart).setHours(9, 0, 0, 0);
     }
   }
   const endsAt = startsAt + (p.durationMin ?? DEFAULT_DURATION_MIN) * 60_000;
@@ -290,6 +287,6 @@ export function parseQuickAdd(input: string, now: Date = new Date()): QuickAddRe
 function monthDay(now: Date, month: number, day: number): number {
   const d = new Date(now.getFullYear(), month, day);
   d.setHours(0, 0, 0, 0);
-  if (d.getTime() < startOfDay(now)) d.setFullYear(d.getFullYear() + 1);
+  if (d.getTime() < startOfDayMs(now.getTime())) d.setFullYear(d.getFullYear() + 1);
   return d.getTime();
 }

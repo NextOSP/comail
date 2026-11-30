@@ -17,6 +17,7 @@
   "unknown": "出错了",
   "oauthFailed": "OAuth 登录失败",
   "connectionFailed": "连接失败",
+  "calendar_event_changed": "此日程在你编辑期间已发生更改。请重新打开并查看最新详情，然后再保存。",
   "caldav": "日历服务器错误",
   "carddav": "联系人服务器错误",
   "crash": {

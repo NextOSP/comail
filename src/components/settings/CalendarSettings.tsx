@@ -104,7 +104,7 @@ function AccountCalendarCard({
     setSyncing(true);
     try {
       await call("calendar_sync_now", { accountId: account.id });
-      pushToast({ kind: "info", message: t("settings:calendar.syncStarted") });
+      pushToast({ kind: "info", message: t("settings:calendar.synced") });
     } catch (err) {
       pushToast({ kind: "error", message: errorMessage(err) });
     } finally {

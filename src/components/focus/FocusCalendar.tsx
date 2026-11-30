@@ -2,7 +2,9 @@ import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
 import type { CalendarEvent as RawEvent } from "../../ipc/types";
-import { errorMessage } from "../../ipc/errors";
+import { errorMessage, parseError } from "../../ipc/errors";
+import { calendarEditSnapshot } from "../../lib/calendarEdit";
+import { scheduleCalendarDelete } from "../../queries/calendarDelete";
 import {
   useAccounts,
   useCalendarEvents,
@@ -18,17 +20,20 @@ import { HIDDEN_LOCAL_CALENDAR, useUi } from "../../stores/ui";
 import {
   CalendarBoard,
   type CalendarChrome,
+  type CalendarController,
   type CalendarEvent,
   type CalendarResponse,
   type CalendarSource,
 } from "../kit/blocks/week-calendar/week-calendar";
 import { DAY, dayOf, fromWall, toWall } from "../kit/blocks/week-calendar/calendar-time";
 import { normalizeHex } from "../calendar/calendarColor";
-import { eventEnd, isCancelled, rsvpKind, withoutShadowedCancels } from "../calendar/eventUtils";
+import { CalendarEventsStatus } from "../calendar/CalendarEventsStatus";
+import { eventEditorState, eventEnd, isCancelled, rsvpKind, withoutShadowedCancels } from "../calendar/eventUtils";
 import s from "./focus.module.css";
 
 /** Board id for events on no calendar (invites, local-only), matching the classic sidebar's toggle. */
 const LOCAL_ID = String(HIDDEN_LOCAL_CALENDAR);
+const registerControls = (controls: CalendarController | null) => useUi.getState().set({ focusCalendarControls: controls });
 
 const RSVP_IN: Record<string, CalendarResponse> = {
   accepted: "yes",
@@ -48,15 +53,26 @@ function conferenceOf(url: string | null) {
   return undefined;
 }
 
+// Recurring occurrences share their server-side series ID, but occupy different
+// slots on the board and must open the details for the date actually clicked.
+function boardId(ev: RawEvent) {
+  return ev.seriesStartsAt != null || ev.rrule ? `${ev.id}:${ev.startsAt}` : String(ev.id);
+}
+
+// Keep the actual displayed event for optimistic edits and undo, even if a sync
+// refreshes the list while the user is typing a title or dragging a block.
+const originalEvents = new WeakMap<CalendarEvent, RawEvent>();
+
 function toBoard(ev: RawEvent, untitled: string): CalendarEvent {
   const rsvp = rsvpKind(ev);
   const conference = conferenceOf(ev.joinUrl);
-  return {
-    id: String(ev.id),
+  const event: CalendarEvent = {
+    id: boardId(ev),
     title: ev.summary?.trim() || untitled,
     start: new Date(ev.startsAt),
     end: new Date(eventEnd(ev)),
     allDay: ev.allDay,
+    series: ev.seriesStartsAt != null || !!ev.rrule,
     calendarId: ev.calendarId != null ? String(ev.calendarId) : LOCAL_ID,
     location: ev.location ?? (conference ? undefined : (ev.joinUrl ?? undefined)),
     description: ev.description ?? undefined,
@@ -71,6 +87,8 @@ function toBoard(ev: RawEvent, untitled: string): CalendarEvent {
     // Invites belong to their organizer: answer them, but never move or delete.
     readOnly: !ev.isLocal || isCancelled(ev),
   };
+  originalEvents.set(event, ev);
+  return event;
 }
 
 /**
@@ -88,23 +106,20 @@ export function FocusCalendar() {
   const accountFilter = useUi((st) => st.accountFilter);
   const focusDay = useUi((st) => st.calendarFocusDay);
   const storedView = useUi((st) => st.calendarView);
+  const pendingDeletes = useUi((st) => st.pendingCalendarDeletes);
   const { data: settings } = useSettings();
   const { data: accounts } = useAccounts();
   const { data: rawCalendars } = useCalendars();
 
-  // Mount-time choices: the board owns its date and view from then on.
-  const [defaultDate] = useState(() => (focusDay != null ? new Date(focusDay) : undefined));
-  const [defaultView] = useState<"day" | "week">(() => (storedView === "day" ? "day" : "week"));
-
   // The visible days, plus a week either side so swiping shows filled neighbors.
-  const today = dayOf(toWall(defaultDate ?? new Date()));
-  const [span, setSpan] = useState<[number, number]>([today - 7, today + 7]);
+  const anchor = dayOf(toWall(new Date(focusDay ?? Date.now())));
+  const [span, setSpan] = useState<[number, number]>([anchor - 7, anchor + 7]);
   const onChrome = (chrome: CalendarChrome) => {
     const from = chrome.days[0] - 7;
     const to = chrome.days[chrome.days.length - 1] + 8;
     setSpan((prev) => (prev[0] === from && prev[1] === to ? prev : [from, to]));
   };
-  const { data: rawEvents } = useCalendarEvents(
+  const eventQuery = useCalendarEvents(
     fromWall(span[0] * DAY).getTime(),
     fromWall(span[1] * DAY).getTime(),
   );
@@ -125,8 +140,9 @@ export function FocusCalendar() {
     return [...list, { id: LOCAL_ID, name: t("calendar:invitesLocal"), color: "var(--accent)" }];
   }, [rawCalendars, accounts, t]);
 
+  const rawEvents = eventQuery.data;
   const raw = useMemo(() => withoutShadowedCancels(rawEvents ?? []), [rawEvents]);
-  const rawById = useMemo(() => new Map(raw.map((ev) => [String(ev.id), ev])), [raw]);
+  const rawById = useMemo(() => new Map(raw.map((ev) => [boardId(ev), ev])), [raw]);
   const mapped = useMemo(() => raw.map((ev) => toBoard(ev, untitled)), [raw, untitled]);
 
   // The board edits optimistically; hold its list until the next fetch lands.
@@ -156,29 +172,26 @@ export function FocusCalendar() {
   const calendarArg = (calendarId: string) => (calendarId === LOCAL_ID ? null : Number(calendarId));
 
   const onCreate = (ev: CalendarEvent) => {
-    // Undoing a delete hands back the original event: recreate it with its details.
-    const prior = rawById.get(ev.id);
-    const accountId = prior?.accountId ?? accountFor(ev.calendarId);
+    const accountId = accountFor(ev.calendarId);
     if (accountId == null) return;
     create.mutate(
       {
         accountId,
         calendarId: calendarArg(ev.calendarId),
         summary: ev.title,
-        description: prior?.description ?? null,
-        location: prior?.location ?? null,
-        joinUrl: prior?.joinUrl ?? null,
+        description: null,
+        location: null,
+        joinUrl: null,
         startsAt: ev.start.getTime(),
         endsAt: ev.end.getTime(),
         allDay: !!ev.allDay,
-        attendees: prior?.attendees.map((a) => ({ name: a.name, email: a.email })),
       },
       { onError: failed },
     );
   };
 
   const onUpdate = (next: CalendarEvent, previous: CalendarEvent) => {
-    const ev = rawById.get(next.id);
+    const ev = originalEvents.get(previous) ?? rawById.get(next.id);
     if (!ev) return;
     if (next.rsvp !== previous.rsvp) {
       if (next.rsvp && next.rsvp !== "pending") {
@@ -186,11 +199,12 @@ export function FocusCalendar() {
       }
       return;
     }
-    if (!ev.isLocal) return;
+    if (!ev.isLocal || next.series) return;
     const args = {
       eventId: ev.id,
+      expected: calendarEditSnapshot(ev),
       accountId: ev.accountId,
-      summary: next.title,
+      summary: next.title === previous.title ? ev.summary ?? next.title : next.title,
       description: ev.description,
       location: ev.location,
       joinUrl: ev.joinUrl,
@@ -203,13 +217,25 @@ export function FocusCalendar() {
     };
     // Time-only changes patch the cache so the block stays where it was dropped.
     const timeOnly = next.title === previous.title && next.calendarId === previous.calendarId;
-    (timeOnly ? move : update).mutate(args, { onError: failed });
+    const submitted = { ...ev, summary: args.summary, startsAt: args.startsAt, endsAt: args.endsAt };
+    originalEvents.set(next, submitted);
+    (timeOnly ? move : update).mutate(args, {
+      onError: (error) => {
+        if (timeOnly) setOverlay(null); // useMoveEvent already shows the error.
+        else failed(error);
+        if (!timeOnly && parseError(error).code === "calendar_event_changed") {
+          const editor = eventEditorState(ev);
+          set({ eventCreate: { ...editor, prefill: { ...editor.prefill, summary: args.summary } } });
+        }
+      },
+    });
   };
 
   const onDelete = (ev: CalendarEvent) => {
     const prior = rawById.get(ev.id);
     if (!prior) return;
-    del.mutate({ eventId: prior.id, notify: prior.isLocal }, { onError: failed });
+    const message = t(ev.series ? "calendar:board.deletedSeries" : "calendar:board.deleted", { title: ev.title });
+    scheduleCalendarDelete(prior.id, message, () => del.mutateAsync({ eventId: prior.id, notify: prior.isLocal }));
   };
 
   // "New event" (the toolbar button or N) opens comail's full event window,
@@ -236,16 +262,26 @@ export function FocusCalendar() {
     <div className={s.calendar} onClickCapture={onClickCapture} onKeyDownCapture={onKeyDownCapture}>
       <CalendarBoard
         fill
-        events={events}
+        rangeStatus={!eventQuery.isSuccess && <CalendarEventsStatus query={eventQuery} />}
+        events={pendingDeletes.length ? events.filter((ev) => {
+          const rawEvent = rawById.get(ev.id);
+          return !rawEvent || !pendingDeletes.includes(rawEvent.id);
+        }) : events}
         onEventsChange={(list) => setOverlay({ base: mappedRef.current, list })}
         onCreate={onCreate}
         onUpdate={onUpdate}
         onDelete={onDelete}
+        onEditSeries={(item) => {
+          const series = rawById.get(item.id);
+          if (series?.isLocal) set({ eventCreate: eventEditorState(series) });
+        }}
         calendars={calendars}
         hidden={hidden}
         onHiddenChange={(next) => set({ calendarHidden: [...next].map(Number) })}
-        defaultDate={defaultDate}
-        defaultView={defaultView}
+        controllerRef={registerControls}
+        anchorDay={focusDay == null ? null : anchor}
+        onAnchorChange={(day) => set({ calendarFocusDay: fromWall(day * DAY).getTime() })}
+        defaultView={storedView === "day" ? "day" : "week"}
         onViewChange={(v) => {
           if (v === "day" || v === "week") set({ calendarView: v });
         }}

@@ -701,7 +701,7 @@
     "hint": "Two-way sync: Google and Microsoft need a one-time re-consent; Fastmail/iCloud/self-hosted CalDAV servers use an app password.",
     "connected": "Calendar connected - first sync running",
     "disconnected": "Calendar disconnected - events stay on this device",
-    "syncStarted": "Calendar sync started",
+    "synced": "Calendar synced",
     "syncNow": "Sync now",
     "disconnect": "Disconnect",
     "connectGoogle": "Connect Google Calendar",

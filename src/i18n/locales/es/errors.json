@@ -17,6 +17,7 @@
   "unknown": "Algo salió mal",
   "oauthFailed": "Error al iniciar sesión con OAuth",
   "connectionFailed": "Error de conexión",
+  "calendar_event_changed": "El evento cambió mientras lo editabas. Vuelve a abrirlo para revisar los datos más recientes antes de guardar.",
   "caldav": "Error del servidor de calendario",
   "carddav": "Error del servidor de contactos",
   "crash": {

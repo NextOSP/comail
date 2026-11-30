@@ -500,7 +500,9 @@
     "editNamed": "编辑 {{name}}",
     "deleteNamed": "删除 {{name}}",
     "reorderHandle": "调整 {{name}} 的顺序，第 {{position}} 个，共 {{total}} 个。拖动或按上下方向键。",
-    "routesTo": "→ {{target}}"
+    "routesTo": "→ {{target}}",
+    "countAllLabel": "统计所有会话，包括已读会话",
+    "countAllHint": "标签页通常只显示未读会话数。开启后会显示该分组的会话总数。"
   },
   "labels": {
     "title": "标签",
@@ -699,7 +701,7 @@
     "hint": "双向同步：Google 和 Microsoft 需要一次性重新授权；Fastmail/iCloud/自建 CalDAV 服务器使用应用专用密码。",
     "connected": "日历已连接 - 正在进行首次同步",
     "disconnected": "日历已断开 - 日程保留在本设备上",
-    "syncStarted": "日历同步已开始",
+    "synced": "日历已同步",
     "syncNow": "立即同步",
     "disconnect": "断开连接",
     "connectGoogle": "连接 Google 日历",
