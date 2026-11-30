@@ -329,6 +329,12 @@ textarea {
 [data-co-leaving] .co-pop-in {
   animation: co-pop-out 150ms ease-out forwards;
 }
+/* A popover that is itself the copy (no backdrop around it). */
+.co-pop-in[data-co-leaving][data-co-leaving] {
+  animation:
+    co-fade-out 150ms ease-out forwards,
+    co-pop-out 150ms ease-out forwards;
+}
 [data-co-leaving] .co-sidebar {
   animation: co-sidebar-exit 160ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }

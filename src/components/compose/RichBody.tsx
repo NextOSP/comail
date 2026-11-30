@@ -15,6 +15,7 @@ import { call } from "../../ipc/commands";
 import type { Address } from "../../ipc/types";
 import { Button } from "../ui/Button";
 import { useBetaUi } from "../../lib/betaUi";
+import { overlayExit } from "../../lib/exitAnimation";
 import { Button as KitButton } from "../kit/button/button";
 import { Input as KitInput } from "../kit/input/input";
 import { Tooltip as KitTooltip } from "../kit/tooltip/tooltip";
@@ -833,6 +834,7 @@ export const RichBody = forwardRef<
 
         {linkOpen && (
           <div
+            ref={overlayExit}
             className="co-pop-in absolute top-9 left-0 z-20 flex items-center gap-1.5 rounded-card border border-hairline bg-bg1 p-1 shadow-elev-2"
             data-testid="link-popover"
             onMouseDown={(e) => e.stopPropagation()}
@@ -996,6 +998,7 @@ export const RichBody = forwardRef<
           container can't clip it). mousedown commits before the editor blurs. */}
       {mentionOpen && mention && beta && (
         <div
+          ref={overlayExit}
           className={`co-pop-in ${cm.menu} ${cm.menuFixed}`}
           style={{ left: mention.left, top: mention.top }}
           data-testid="mention-menu"
@@ -1024,6 +1027,7 @@ export const RichBody = forwardRef<
       )}
       {mentionOpen && mention && !beta && (
         <div
+          ref={overlayExit}
           className="co-pop-in fixed z-30 min-w-64 rounded-card border border-hairline bg-bg1 p-1 shadow-elev-2"
           style={{ left: mention.left, top: mention.top }}
           data-testid="mention-menu"

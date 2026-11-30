@@ -14,6 +14,7 @@ import {
   useSettings,
 } from "../../queries/hooks";
 import { useBetaUi } from "../../lib/betaUi";
+import { overlayExit } from "../../lib/exitAnimation";
 import { useModHeld } from "../../lib/useModHeld";
 import { MOD_LABEL } from "../../lib/format";
 import { useUi } from "../../stores/ui";
@@ -926,7 +927,7 @@ export function SearchScreen() {
                       className="co-no-drag fixed inset-0 z-20"
                       onClick={() => setShowHelp(false)}
                     />
-                    <div className="co-pop-in absolute right-0 top-full z-30 mt-2 w-[340px] overflow-hidden rounded-card border border-hairline bg-bg1 shadow-elev-2">
+                    <div ref={overlayExit} className="co-pop-in absolute right-0 top-full z-30 mt-2 w-[340px] overflow-hidden rounded-card border border-hairline bg-bg1 shadow-elev-2">
                       <div className="border-b border-hairline px-3 py-2 text-xs font-medium uppercase tracking-wide text-ink-faint">
                         {t("common:search.help.title")}
                       </div>
@@ -1079,7 +1080,7 @@ export function SearchScreen() {
                 // colour). The first is active - Tab/Enter (or a click)
                 // accepts it. Absolute so it overlays the row below without
                 // nudging the results as it appears.
-                <div className="co-pop-in absolute left-0 top-0 z-20 w-[380px] max-w-full overflow-hidden rounded-card border border-hairline bg-bg1 py-1 shadow-elev-2">
+                <div ref={overlayExit} className="co-pop-in absolute left-0 top-0 z-20 w-[380px] max-w-full overflow-hidden rounded-card border border-hairline bg-bg1 py-1 shadow-elev-2">
                   {suggestions.slice(0, 8).map((sg) => {
                     const active = sg === activeSuggestion;
                     return (
