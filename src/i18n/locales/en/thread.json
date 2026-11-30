@@ -42,6 +42,7 @@
   },
   "draftBadge": "Draft",
   "editDraft": "Edit draft",
+  "editQueuedDraft": "Cancel send and edit",
   "draftOpenFailed": "Couldn’t open draft: {{detail}}",
   "sendingBadge": "Sending…",
   "copyDraft": "Copy to new draft",

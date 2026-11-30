@@ -95,8 +95,8 @@ export function MessageCard({
   const isSendPending =
     message.isDraft &&
     !showSendNotice &&
-    lastUndo?.type === "send" &&
-    lastUndo.reopen.draftId === message.id;
+    (message.sendState === "sending" ||
+      (lastUndo?.type === "send" && lastUndo.reopen.draftId === message.id));
   const draftBadge = sendUnconfirmed || sendAccepted
     ? sendTitle
     : showSendNotice
@@ -125,8 +125,11 @@ export function MessageCard({
   const beta = useBetaUi();
   const betaPhotos = useSettings().data?.showSenderPhotos ?? true;
   const draftTone: BadgeTone = showSendNotice ? "danger" : isSendPending ? "info" : "neutral";
+  const editLabel = sendUnconfirmed
+    ? "thread:copyDraft"
+    : message.sendState === "queued" ? "thread:editQueuedDraft" : "thread:editDraft";
   const onCollapsedClick =
-    message.isDraft && !isSendPending && !sendUnconfirmed ? onEditDraft ?? onToggle : onToggle;
+    message.isDraft && !isSendPending && !message.sendState ? onEditDraft ?? onToggle : onToggle;
   if (!expanded && beta) {
     // BETA: the collapsed message is its own kit card (thread.module.css).
     return (
@@ -241,7 +244,7 @@ export function MessageCard({
                   onEditDraft();
                 }}
               >
-                {t(sendUnconfirmed ? "thread:copyDraft" : "thread:editDraft")}
+                {t(editLabel)}
               </Button>
             )}
             {message.isDraft && !isSendPending && onDeleteDraft && (
@@ -403,7 +406,7 @@ export function MessageCard({
                 onEditDraft();
               }}
             >
-              {t(sendUnconfirmed ? "thread:copyDraft" : "thread:editDraft")}
+              {t(editLabel)}
             </button>
           )}
           {message.isDraft && !isSendPending && onDeleteDraft && (

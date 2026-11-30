@@ -125,7 +125,7 @@ export interface MessageDetail {
   /** Delivery state of a queued draft: "queued" while its send is in flight,
    *  "failed" once a dispatch attempt errored (e.g. account needs re-auth).
    *  null/undefined for received mail and drafts that were never sent. */
-  sendState?: "queued" | "failed" | "unconfirmed" | "accepted" | null;
+  sendState?: "queued" | "sending" | "failed" | "unconfirmed" | "accepted" | null;
   /** The last delivery error when `sendState` is "failed". */
   sendError?: string | null;
   /** One-time verification code found in received mail, if any. */
@@ -1244,6 +1244,7 @@ export interface Commands {
 
   save_draft(args: { args: SaveDraftArgs }): Promise<{ draftId: number }>;
   get_draft(args: { draftId: number }): Promise<SaveDraftArgs>;
+  reopen_draft(args: { draftId: number }): Promise<SaveDraftArgs>;
   delete_draft(args: { draftId: number }): Promise<void>;
   queue_send(args: { args: QueueSendArgs }): Promise<QueueSendResult>;
   list_contacts(args: {

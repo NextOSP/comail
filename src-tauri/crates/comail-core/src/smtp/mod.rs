@@ -169,11 +169,16 @@ pub(crate) enum DispatchError {
     Unconfirmed(CoreError),
 }
 
+fn upload_timeout(bytes: usize) -> Duration {
+    // Allow slow uploads alongside the time reserved for the relay's final reply.
+    TIMEOUT + Duration::from_secs((bytes as u64).div_ceil(8 * 1024))
+}
+
 pub(crate) async fn dispatch(
     connection: &mut AsyncSmtpConnection,
     raw: &[u8],
 ) -> std::result::Result<(), DispatchError> {
-    match timeout(TIMEOUT, connection.message(raw)).await {
+    match timeout(upload_timeout(raw.len()), connection.message(raw)).await {
         Ok(Ok(response)) if response.has_code(250) => Ok(()),
         Ok(Ok(_)) => Err(DispatchError::Unconfirmed(CoreError::Smtp(
             "unexpected final SMTP reply".into(),
@@ -225,6 +230,14 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::net::TcpListener;
+
+    #[test]
+    fn large_messages_can_take_longer_than_the_handshake_timeout() {
+        assert_eq!(upload_timeout(0), TIMEOUT);
+        let twenty_mib = 20 * 1024 * 1024;
+        let slow_upload = Duration::from_secs(20 * 1024 * 1024 * 8 / 1_000_000);
+        assert!(upload_timeout(twenty_mib) >= slow_upload + TIMEOUT);
+    }
 
     #[tokio::test]
     async fn final_reply_distinguishes_acceptance_rejection_and_lost_confirmation() {

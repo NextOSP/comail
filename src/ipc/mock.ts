@@ -2329,6 +2329,7 @@ function toDetail(m: MockMessage): MessageDetail {
     isRead: m.isRead,
     isStarred: m.isStarred,
     isDraft: m.isDraft,
+    sendState: pendingSends.has(m.id) ? "queued" : null,
     isOutgoing: m.isOutgoing,
     snippet: snippetOf(m.textBody),
     bodyState: "cached",
@@ -2744,6 +2745,11 @@ function dispatchSend(draftId: number) {
 }
 
 function deleteDraft(draftId: number) {
+  const queued = pendingSends.get(draftId);
+  if (queued) {
+    clearTimeout(queued.timer);
+    pendingSends.delete(draftId);
+  }
   const loc =
     draftIndex.get(draftId) ??
     threads
@@ -3514,6 +3520,17 @@ export async function mockInvoke(
 
     case "get_draft":
       return delay(getDraft(a.draftId as number));
+
+    case "reopen_draft": {
+      const draftId = a.draftId as number;
+      const draft = getDraft(draftId);
+      const pending = pendingSends.get(draftId);
+      if (pending) {
+        clearTimeout(pending.timer);
+        pendingSends.delete(draftId);
+      }
+      return delay(draft);
+    }
 
     case "delete_draft":
       deleteDraft(a.draftId as number);

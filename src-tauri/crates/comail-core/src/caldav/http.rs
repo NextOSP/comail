@@ -121,9 +121,11 @@ impl Transport for HttpTransport {
         let mut redirects = 0;
         let resp = loop {
             if !trusted_destination(&self.base, &target, matches!(self.auth, DavAuth::Basic(..))) {
-                return Err(CoreError::CalDav(
-                    "DAV destination is outside the configured server".into(),
-                ));
+                return Err(CoreError::CalDav(format!(
+                    "DAV destination {} differs from the configured server {}. To trust that destination, enter its address in settings.",
+                    target.origin().ascii_serialization(),
+                    self.base.origin().ascii_serialization()
+                )));
             }
             let mut req = self.client.request(method.clone(), target.clone());
             req = match &self.auth {

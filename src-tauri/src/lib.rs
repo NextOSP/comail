@@ -394,6 +394,7 @@ pub fn run() {
             commands::send_now,
             commands::save_draft,
             commands::get_draft,
+            commands::reopen_draft,
             commands::delete_draft,
             commands::queue_send,
             commands::list_contacts,

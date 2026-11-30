@@ -271,7 +271,7 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
 
   const editDraft = async (draftId: number, copy = false) => {
     try {
-      const draft = await call("get_draft", { draftId });
+      const draft = await call(copy ? "get_draft" : "reopen_draft", { draftId });
       const mode =
         draft.mode === "reply" ||
         draft.mode === "reply_all" ||

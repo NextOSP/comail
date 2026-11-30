@@ -1529,7 +1529,7 @@ impl Core {
                 filename: att.filename.clone(),
             });
         }
-        let (draft_id, thread_ids) = self
+        let (draft_id, thread_ids, moved_account) = self
             .db
             .write(move |conn| {
                 let tx = conn.transaction()?;
@@ -1569,7 +1569,40 @@ impl Core {
                     |row| row.get(0),
                 )?;
 
-                let draft_id = match previous {
+                let mut moved_account = None;
+                let mut copy_source = None;
+                if let Some(row) = previous.as_ref().filter(|row| row.account_id != args.account_id) {
+                    if row.uid.is_some() {
+                        copy_source = Some(row.id);
+                        let source = row.folder_id
+                            .map(|id| repo::folders::get(&tx, id))
+                            .transpose()?.flatten()
+                            .filter(|folder| folder.account_id == row.account_id)
+                            .ok_or_else(|| CoreError::NotFound("draft source folder".into()))?;
+
+                        // Header sync dedupes by account and Message-ID. Without that
+                        // header it could reinsert the old UID while a move is pending.
+                        // Keep the original server draft in place in that case.
+                        let trash = repo::folders::by_role(&tx, row.account_id, roles::TRASH)?;
+                        if let Some(trash) = trash.filter(|f| {
+                            f.id != source.id && row.message_id.as_deref().is_some_and(|id| !id.trim().is_empty())
+                        }) {
+                            let old_thread = row.thread_id
+                                .ok_or_else(|| CoreError::NotFound("draft source thread".into()))?;
+                            enqueue_move(
+                                &tx, row.account_id, old_thread, row.id, row.folder_id, row.uid,
+                                trash.id, "trash",
+                            )?;
+                            moved_account = Some(row.account_id);
+                        }
+                    } else if repo::actions::has_pending_for_message(&tx, row.id)? {
+                        return Err(CoreError::ActionDeferred(
+                            "draft has a pending action in the original account".into(),
+                        ));
+                    }
+                }
+
+                let draft_id = match previous.filter(|_| copy_source.is_none()) {
                     Some(row) => {
                         tx.execute(
                             "UPDATE messages SET subject = ?2, to_json = ?3, cc_json = ?4,
@@ -1620,6 +1653,13 @@ impl Core {
                         repo::messages::insert(&tx, &nm, tid)?
                     }
                 };
+                if let Some(source_id) = copy_source {
+                    tx.execute(
+                        "INSERT INTO message_refs (message_id, ref_message_id)
+                         SELECT ?1, ref_message_id FROM message_refs WHERE message_id = ?2",
+                        rusqlite::params![draft_id, source_id],
+                    )?;
+                }
                 tx.execute(
                     "INSERT INTO drafts_meta (message_id, mode, in_reply_to_message_id)
                      VALUES (?1, ?2, ?3)
@@ -1659,10 +1699,13 @@ impl Core {
                     thread_ids.push(old);
                 }
                 tx.commit()?;
-                Ok((draft_id, thread_ids))
+                Ok((draft_id, thread_ids, moved_account))
             })
             .await?;
         self.bus.emit(CoreEvent::MailUpdated { thread_ids });
+        if let Some(account_id) = moved_account {
+            self.nudge(Some(account_id), || SyncCmd::RunActions).await;
+        }
         Ok(draft_id)
     }
 
@@ -1670,70 +1713,47 @@ impl Core {
     /// Bcc and app-managed attachment paths, so reopening from the rendered
     /// message alone would silently lose both on the next save.
     pub async fn get_draft(&self, draft_id: i64) -> Result<SaveDraftArgs> {
-        self.db
-            .read(move |conn| {
-                let mut draft = conn
-                    .query_row(
-                        "SELECT m.account_id, m.to_json, m.cc_json, m.bcc_json, m.subject,
-                                COALESCE(b.text_body, ''), b.html_body,
-                                COALESCE(dm.mode, 'new'), dm.in_reply_to_message_id,
-                                m.is_draft
-                         FROM messages m
-                         LEFT JOIN message_bodies b ON b.message_id = m.id
-                         LEFT JOIN drafts_meta dm ON dm.message_id = m.id
-                         WHERE m.id = ?1",
-                        rusqlite::params![draft_id],
-                        |row| {
-                            let is_draft = row.get::<_, i64>(9)? != 0;
-                            Ok((
-                                SaveDraftArgs {
-                                    draft_id: Some(draft_id),
-                                    account_id: row.get(0)?,
-                                    to: serde_json::from_str(&row.get::<_, String>(1)?)
-                                        .unwrap_or_default(),
-                                    cc: serde_json::from_str(&row.get::<_, String>(2)?)
-                                        .unwrap_or_default(),
-                                    bcc: serde_json::from_str(&row.get::<_, String>(3)?)
-                                        .unwrap_or_default(),
-                                    subject: row.get(4)?,
-                                    body_text: row.get(5)?,
-                                    body_html: row.get(6)?,
-                                    mode: row.get(7)?,
-                                    in_reply_to_message_id: row.get(8)?,
-                                    attachments: Vec::new(),
-                                },
-                                is_draft,
-                            ))
-                        },
-                    )
-                    .optional()?
-                    .ok_or_else(|| CoreError::NotFound("draft".into()))?;
-                if !draft.1 {
-                    return Err(CoreError::NotFound("draft".into()));
-                }
+        self.db.read(move |conn| load_draft(conn, draft_id)).await
+    }
 
-                let mut stmt = conn.prepare(
-                    "SELECT file_path, filename
-                     FROM draft_attachments WHERE draft_id = ?1 ORDER BY id",
-                )?;
-                draft.0.attachments = stmt
-                    .query_map(rusqlite::params![draft_id], |row| {
-                        Ok(crate::models::DraftAttachmentIn {
-                            file_path: row.get(0)?,
-                            filename: row.get(1)?,
-                        })
-                    })?
-                    .collect::<rusqlite::Result<Vec<_>>>()?;
-                Ok(draft.0)
+    /// Opening for editing explicitly withdraws a scheduled send while SMTP can still be cancelled.
+    pub async fn reopen_draft(&self, draft_id: i64) -> Result<SaveDraftArgs> {
+        let (draft, cancelled_thread) = self
+            .db
+            .write(move |conn| {
+                let tx = conn.transaction()?;
+                let draft = load_draft(&tx, draft_id)?;
+                let pending = tx
+                    .query_row(
+                        "SELECT id FROM pending_actions WHERE kind = 'send' AND message_id = ?1
+                 AND state IN ('pending', 'inflight') AND send_phase IS NULL",
+                        [draft_id],
+                        |row| row.get::<_, i64>(0),
+                    )
+                    .optional()?;
+                if let Some(action_id) = pending {
+                    repo::actions::try_cancel(&tx, action_id)?;
+                }
+                // An in-flight or unresolved delivery must not be edited in place.
+                let row = editable_draft(&tx, draft_id)?;
+                tx.commit()?;
+                Ok((draft, pending.and(row.thread_id)))
             })
-            .await
+            .await?;
+        if let Some(thread_id) = cancelled_thread {
+            self.bus.emit(CoreEvent::MailUpdated {
+                thread_ids: vec![thread_id],
+            });
+        }
+        Ok(draft)
     }
 
     pub async fn delete_draft(&self, draft_id: i64) -> Result<()> {
         let (thread_id, nudge_account) = self
             .db
             .write(move |conn| {
-                let row = conn
+                let tx = conn.transaction()?;
+                let row = tx
                     .query_row(
                         "SELECT m.account_id, m.thread_id, m.folder_id, m.uid, m.is_draft,
                                 COALESCE(f.role, '')
@@ -1757,17 +1777,32 @@ impl Core {
                     return Err(CoreError::NotFound("draft".into()));
                 }
 
+                // A discard may withdraw a queued send, but must not erase the
+                // draft while the server is receiving or acknowledging its bytes.
+                let sending = tx
+                    .query_row(
+                        "SELECT id, send_phase FROM pending_actions WHERE message_id = ?1
+                     AND kind = 'send' AND state IN ('pending', 'inflight')",
+                        [draft_id],
+                        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?)),
+                    )
+                    .optional()?;
+                if let Some((action, phase)) = sending {
+                    if phase.is_some() || !repo::actions::try_cancel(&tx, action)? {
+                        return Err(CoreError::ActionDeferred("delivery in progress".into()));
+                    }
+                }
                 let mut nudge_account = None;
                 if row.3.is_some() && row.5 != roles::TRASH {
                     // This draft exists on IMAP. Move it optimistically and
                     // queue the matching remote move so the next sync cannot
                     // resurrect the local row in Drafts.
-                    let trash = repo::folders::by_role(conn, row.0, roles::TRASH)?
+                    let trash = repo::folders::by_role(&tx, row.0, roles::TRASH)?
                         .ok_or_else(|| CoreError::NotFound("no trash folder".into()))?;
-                    let payload = move_identity_payload(conn, draft_id, row.2, row.3, trash.id)?;
-                    repo::messages::set_uid_and_folder(conn, draft_id, trash.id, None)?;
+                    let payload = move_identity_payload(&tx, draft_id, row.2, row.3, trash.id)?;
+                    repo::messages::set_uid_and_folder(&tx, draft_id, trash.id, None)?;
                     repo::actions::enqueue(
-                        conn,
+                        &tx,
                         row.0,
                         "trash",
                         Some(draft_id),
@@ -1778,11 +1813,12 @@ impl Core {
                     nudge_account = Some(row.0);
                 } else {
                     // Purely local drafts have no remote copy to preserve.
-                    repo::messages::delete(conn, draft_id)?;
+                    repo::messages::delete(&tx, draft_id)?;
                 }
                 if let Some(tid) = row.1 {
-                    repo::threads::recompute(conn, tid)?;
+                    repo::threads::recompute(&tx, tid)?;
                 }
+                tx.commit()?;
                 Ok((row.1, nudge_account))
             })
             .await?;
@@ -5841,6 +5877,59 @@ fn safe_filename(name: &str) -> String {
     } else {
         base.to_string()
     }
+}
+
+fn load_draft(conn: &rusqlite::Connection, draft_id: i64) -> Result<SaveDraftArgs> {
+    let mut draft = conn
+        .query_row(
+            "SELECT m.account_id, m.to_json, m.cc_json, m.bcc_json, m.subject,
+                    COALESCE(b.text_body, ''), b.html_body,
+                    COALESCE(dm.mode, 'new'), dm.in_reply_to_message_id,
+                    m.is_draft
+             FROM messages m
+             LEFT JOIN message_bodies b ON b.message_id = m.id
+             LEFT JOIN drafts_meta dm ON dm.message_id = m.id
+             WHERE m.id = ?1",
+            rusqlite::params![draft_id],
+            |row| {
+                let is_draft = row.get::<_, i64>(9)? != 0;
+                Ok((
+                    SaveDraftArgs {
+                        draft_id: Some(draft_id),
+                        account_id: row.get(0)?,
+                        to: serde_json::from_str(&row.get::<_, String>(1)?).unwrap_or_default(),
+                        cc: serde_json::from_str(&row.get::<_, String>(2)?).unwrap_or_default(),
+                        bcc: serde_json::from_str(&row.get::<_, String>(3)?).unwrap_or_default(),
+                        subject: row.get(4)?,
+                        body_text: row.get(5)?,
+                        body_html: row.get(6)?,
+                        mode: row.get(7)?,
+                        in_reply_to_message_id: row.get(8)?,
+                        attachments: Vec::new(),
+                    },
+                    is_draft,
+                ))
+            },
+        )
+        .optional()?
+        .ok_or_else(|| CoreError::NotFound("draft".into()))?;
+    if !draft.1 {
+        return Err(CoreError::NotFound("draft".into()));
+    }
+
+    let mut stmt = conn.prepare(
+        "SELECT file_path, filename
+         FROM draft_attachments WHERE draft_id = ?1 ORDER BY id",
+    )?;
+    draft.0.attachments = stmt
+        .query_map(rusqlite::params![draft_id], |row| {
+            Ok(crate::models::DraftAttachmentIn {
+                file_path: row.get(0)?,
+                filename: row.get(1)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(draft.0)
 }
 
 fn editable_draft(conn: &rusqlite::Connection, id: i64) -> Result<repo::messages::MessageRow> {

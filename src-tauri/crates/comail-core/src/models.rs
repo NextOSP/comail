@@ -201,7 +201,7 @@ pub struct MessageDetail {
     /// doesn't align with `from` - mailing lists, ESPs, spoofed From:.
     /// Email address or bare domain; the UI shows it as "via <domain>".
     pub via: Option<String>,
-    /// Delivery state for a local draft: queued, failed, unconfirmed, or
+    /// Delivery state for a local draft: queued, sending, failed, unconfirmed, or
     /// accepted (SMTP accepted the message, but local bookkeeping failed).
     pub send_state: Option<String>,
     /// The last delivery error when `send_state` is `"failed"`.

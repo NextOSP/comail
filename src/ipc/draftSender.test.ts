@@ -36,6 +36,9 @@ it("sends an autosaved draft from the newly selected mock account", async () => 
     const receipt = await invoke("queue_send", queue);
     expect(await invoke("queue_send", queue)).toEqual(receipt);
     await expect(mockInvoke("save_draft", { args: moved })).rejects.toThrow("queued");
+    expect(await invoke("reopen_draft", { draftId })).toEqual(moved);
+    expect(await invoke("save_draft", { args: moved })).toEqual({ draftId });
+    expect(await invoke("queue_send", queue)).not.toEqual(receipt);
     await vi.advanceTimersByTimeAsync(1000);
 
     const page = await invoke("list_threads", { view: "sent", accountId: 2 }) as ThreadPage;
