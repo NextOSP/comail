@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useReducer, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Label } from "../../ipc/types";
 import { call } from "../../ipc/commands";
@@ -28,24 +28,26 @@ function LabelPicker({ target }: { target: number[] }) {
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const [saving, setSaving] = useState(false);
-  // Toggles made while the popover is open (the cached summaries don't trigger
-  // a re-render), keyed by label id.
-  const [override, setOverride] = useState<Record<number, boolean>>({});
+  // A category change can move a thread out of every cached list. Remember
+  // its last confirmed toggle until its summary is available again.
+  const [confirmed, setConfirmed] = useState<Record<number, boolean>>({});
+  const [revision, refresh] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const unsubscribe = queryClient.getQueryCache().subscribe(({ type, query }) => {
+      const group = query.queryKey[0];
+      if (type === "updated" && (group === "threads" || group === "thread" || group === "search")) refresh();
+    });
+    refresh();
+    return unsubscribe;
+  }, []);
+  const applied = useMemo(() => {
+    const summaries = target.map(findCachedSummary);
+    if (!summaries.length || summaries.some((thread) => !thread)) return null;
+    return new Set(summaries[0]?.labels.filter((id) =>
+      summaries.every((thread) => thread?.labels.includes(id))));
+  }, [target, revision]);
 
-  // A label is "applied" when it is present on every targeted thread.
-  const baseApplied = useMemo(() => {
-    const ids = target;
-    if (ids.length === 0) return new Set<number>();
-    const perThread = ids.map((id) => new Set(findCachedSummary(id)?.labels ?? []));
-    const first = perThread[0] ?? new Set<number>();
-    const common = new Set<number>();
-    for (const l of first) {
-      if (perThread.every((s) => s.has(l))) common.add(l);
-    }
-    return common;
-  }, [target]);
-
-  const isApplied = (id: number) => override[id] ?? baseApplied.has(id);
+  const isApplied = (id: number) => applied?.has(id) ?? confirmed[id] ?? false;
 
   const filtered = useMemo(() => {
     const all = labels ?? [];
@@ -74,7 +76,7 @@ function LabelPicker({ target }: { target: number[] }) {
     try {
       const saved = await performThreadAction(applied ? "remove_label" : "add_label",
         target, { labelId: label.id });
-      setOverride((o) => ({ ...o, [label.id]: saved ? !applied : applied }));
+      setConfirmed((o) => ({ ...o, [label.id]: saved ? !applied : applied }));
     } finally {
       setSaving(false);
     }
@@ -91,7 +93,7 @@ function LabelPicker({ target }: { target: number[] }) {
       });
       await queryClient.invalidateQueries({ queryKey: ["labels"] });
       const applied = await performThreadAction("add_label", target, { labelId: label.id });
-      setOverride((o) => ({ ...o, [label.id]: applied }));
+      setConfirmed((o) => ({ ...o, [label.id]: applied }));
       setQuery((current) => current.trim() === name ? "" : current);
       setCursor(0);
     } catch {
