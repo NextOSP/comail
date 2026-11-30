@@ -1284,43 +1284,49 @@ mod tests {
 
     #[tokio::test]
     async fn caldav_delete_after_default_change_cancels_for_previous_guests() {
-        let (_temp, core, _) = fixture(TWO_GUESTS.into(), "generic", false).await;
-        let created = core.create_event(new_guests()).await.unwrap();
-        assert!(created.calendar_id.is_none());
-        let id = created.id;
-        core.update_event(edit_args(created, Vec::new(), true))
-            .await
-            .unwrap();
-        core.db
-            .write(|conn| {
-                let calendar_id = repo::caldav::upsert_calendar(
-                    conn,
-                    1,
-                    "https://dav.sample.invalid/other/",
-                    None,
-                    None,
-                    false,
-                )?;
-                conn.execute(
-                    "UPDATE calendars SET auto_schedules = 0 WHERE id = ?1",
-                    [calendar_id],
-                )?;
-                repo::caldav::set_default_calendar(conn, 1, calendar_id)
-            })
-            .await
-            .unwrap();
+        for auto_schedules in [false, true] {
+            let (_temp, core, _) = fixture(TWO_GUESTS.into(), "generic", false).await;
+            let created = core.create_event(new_guests()).await.unwrap();
+            assert!(created.calendar_id.is_none());
+            let id = created.id;
+            core.update_event(edit_args(created, Vec::new(), true))
+                .await
+                .unwrap();
+            core.db
+                .write(move |conn| {
+                    let calendar_id = repo::caldav::upsert_calendar(
+                        conn,
+                        1,
+                        "https://dav.sample.invalid/other/",
+                        None,
+                        None,
+                        false,
+                    )?;
+                    conn.execute(
+                        "UPDATE calendars SET auto_schedules = ?1 WHERE id = ?2",
+                        params![auto_schedules, calendar_id],
+                    )?;
+                    repo::caldav::set_default_calendar(conn, 1, calendar_id)
+                })
+                .await
+                .unwrap();
 
-        core.delete_event(id, true).await.unwrap();
+            core.delete_event(id, true).await.unwrap();
 
-        let notices = mail(&core).await;
-        assert_eq!(notices.len(), 2);
-        assert!(notices[0].contains("METHOD:REQUEST"));
-        for expected in [
-            "METHOD:CANCEL",
-            "SUMMARY:New guest meeting",
-            "mailto:guest@sample.invalid",
-        ] {
-            assert!(notices[1].contains(expected));
+            let notices = mail(&core).await;
+            assert_eq!(
+                notices.len(),
+                2,
+                "new default auto-schedules: {auto_schedules}"
+            );
+            assert!(notices[0].contains("METHOD:REQUEST"));
+            for expected in [
+                "METHOD:CANCEL",
+                "SUMMARY:New guest meeting",
+                "mailto:guest@sample.invalid",
+            ] {
+                assert!(notices[1].contains(expected));
+            }
         }
     }
 

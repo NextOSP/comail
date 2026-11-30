@@ -2445,7 +2445,7 @@ impl Core {
     pub async fn delete_event(&self, event_id: i64, notify: bool) -> Result<()> {
         use calendar::scheduling::ClientNotices;
 
-        let (stored, has_guests) = self
+        let (stored, has_held_notices) = self
             .db
             .read(move |conn| {
                 let Some(row) =
@@ -2453,13 +2453,17 @@ impl Core {
                 else {
                     return Err(CoreError::NotFound("event".into()));
                 };
-                let has_guests = !row.event.attendees.is_empty()
-                    || calendar::scheduling::has_held_guest_notices(conn, &row)?;
-                Ok((row, has_guests))
+                let held = calendar::scheduling::has_held_guest_notices(conn, &row)?;
+                Ok((row, held))
             })
             .await?;
         let ev = &stored.event;
-        let delivery = if ev.is_local && has_guests {
+        let delivery = if !ev.is_local {
+            ClientNotices::None
+        } else if notify && has_held_notices && stored.caldav_href.is_none() {
+            // A calendar without the event cannot cancel Comail's invitation.
+            ClientNotices::Local
+        } else if has_held_notices || !ev.attendees.is_empty() {
             calendar::scheduling::client_notifies(
                 self,
                 ev.account_id,
