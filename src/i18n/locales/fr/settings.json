@@ -990,8 +990,9 @@
     "webhookTokenPlaceholder": "Jeton Bearer (facultatif)",
     "webhookTokenSaved": "Jeton enregistré. Saisissez-en un pour le remplacer",
     "webhookTokenForget": "Supprimer le jeton",
+    "webhookTokenMoved": "Le jeton enregistré reste avec l’ancien hôte. Saisissez-en un pour cet hôte s’il en demande un.",
     "webhookHint": "Envoie à cette URL, en JSON, l’expéditeur, les destinataires, l’objet et le texte de chaque nouveau message correspondant. Les pièces jointes ne sont pas envoyées. Le courrier déjà dans votre boîte de réception n’est pas envoyé, même avec Exécuter les automatisations. Le jeton est envoyé dans un en-tête Authorization: Bearer et stocké dans le trousseau système.",
-    "needWebhookUrl": "Saisissez l’URL complète du webhook, commençant par https:// ou http://.",
+    "needWebhookUrl": "Saisissez l’URL complète du webhook, commençant par https://. http:// ne fonctionne que pour cet ordinateur (localhost).",
     "oneWebhook": "Une règle ne peut envoyer qu’à un seul webhook. Ajoutez une autre règle pour un second.",
     "badWebhookToken": "Le jeton ne peut contenir ni espaces ni caractères non ASCII."
   },

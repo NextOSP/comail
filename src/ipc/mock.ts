@@ -1,6 +1,7 @@
 // In-memory mock backend so the whole app demos in a plain browser
 // (`pnpm dev` without Tauri). Implements every command in the contract.
 
+import { webhookOrigin } from "../lib/webhook";
 import { DEFAULT_ZOOM_PERCENT } from "../lib/zoom";
 import { emitMockEvent } from "./mockEvents";
 import { mockAvatar, mockBanner, mockDocHtml, mockImage, mockSheet, mockText } from "./mockMedia";
@@ -15,6 +16,7 @@ import type {
   Address,
   AddPasswordAccountArgs,
   AiAutomationPlan,
+  AiAutomationRule,
   AiStatus,
   AiUsageStats,
   McpCall,
@@ -1669,6 +1671,22 @@ function applyMockAutomations() {
 /** Rule ids whose webhook has a token. The demo keeps no token and never
  *  posts anywhere. */
 const mockWebhookTokens = new Set<string>();
+
+/** As comail-core's store_settings: a token goes with its rule, or when the
+ *  rule's webhook goes to another origin. */
+function forgetMockWebhookTokens(before: AiAutomationRule[], after: AiAutomationRule[]) {
+  const origin = (rule: AiAutomationRule | undefined) => {
+    const hook = rule?.actions.find((x) => x.kind === "webhook");
+    return hook ? webhookOrigin(hook.value) : "";
+  };
+  for (const old of before) {
+    if (!old.actions.some((x) => x.kind === "webhook")) continue;
+    const was = origin(old);
+    if (was === "" || origin(after.find((r) => r.id === old.id)) !== was) {
+      mockWebhookTokens.delete(old.id);
+    }
+  }
+}
 
 /** Browser-demo planner for the prompt-first automation editor. The desktop
  * app uses the configured AI model and validates the same structured result. */
@@ -3863,7 +3881,9 @@ export async function mockInvoke(
       return delay({ ...settings });
 
     case "set_settings": {
-      settings = { ...(a.settings as Settings) };
+      const next = a.settings as Settings;
+      forgetMockWebhookTokens(settings.aiAutomationRules, next.aiAutomationRules);
+      settings = { ...next };
       try {
         localStorage.setItem("comail:mock-settings", JSON.stringify(settings));
       } catch {

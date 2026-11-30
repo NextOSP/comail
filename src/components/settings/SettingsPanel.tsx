@@ -1301,7 +1301,7 @@ export function SettingsPanel() {
           <LabelsSection
             settings={s}
             commitRules={(aiAutomationRules) =>
-              void updateSettings({ aiAutomationRules })
+              updateSettings({ aiAutomationRules })
             }
           />
         )}
@@ -2613,7 +2613,7 @@ function AiSection({
             <RulesEditor
               settings={settings}
               commit={(aiAutomationRules) =>
-                void updateSettings({ aiAutomationRules })
+                updateSettings({ aiAutomationRules })
               }
             />
           </SettingsGroup>

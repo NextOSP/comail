@@ -4,11 +4,13 @@
 //! It is the one automation action that sends mail data off the device, so it
 //! is deliberately narrow. The target is always typed by the user (the AI
 //! planner cannot propose one, see [`crate::route::AUTOMATION_ACTION_KINDS`]),
-//! it fires for newly received mail only, no redirect is followed, and neither
-//! the URL, the token nor the payload ever reaches the log. A rule that posts
-//! is bound to the machine where its URL was typed: it travels in no settings
-//! file ([`unbound`], [`keep_local`]) and other programs see its host only
-//! ([`redacted_rules`]).
+//! it is `https` unless it is this computer ([`parse_url`]), it fires for
+//! newly received mail only, no redirect is followed, a token goes to the
+//! origin it was entered for only ([`orphaned_tokens`], [`token_goes_to`]),
+//! and neither the URL, the token nor the payload ever reaches the log. A
+//! rule that posts is bound to the machine where its URL was typed: it
+//! travels in no settings file ([`unbound`], [`keep_local`]) and other
+//! programs see its host only ([`redacted_rules`]).
 
 use crate::error::{CoreError, Result};
 use crate::models::{Address, AiAutomationRule};
@@ -33,15 +35,31 @@ const TIMEOUT: Duration = Duration::from_secs(15);
 /// Waits before the second and the third attempt.
 const RETRY_DELAYS: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(10)];
 
-/// Parse a webhook target: an absolute http(s) URL with a host.
+/// Parse a webhook target: an absolute `https` URL with a host, or plain
+/// `http` to this computer only. Mail and its token never cross a network
+/// unencrypted.
 pub fn parse_url(raw: &str) -> Option<url::Url> {
     let raw = raw.trim();
     if raw.is_empty() || raw.len() > MAX_URL_LEN {
         return None;
     }
     let url = url::Url::parse(raw).ok()?;
-    let web = matches!(url.scheme(), "http" | "https");
-    (web && url.host_str().is_some_and(|host| !host.is_empty())).then_some(url)
+    let allowed = match url.scheme() {
+        "https" => url.host_str().is_some_and(|host| !host.is_empty()),
+        "http" => is_loopback(&url),
+        _ => false,
+    };
+    allowed.then_some(url)
+}
+
+/// Whether a URL points at this computer: `localhost`, `127.0.0.0/8` or `::1`.
+fn is_loopback(url: &url::Url) -> bool {
+    match url.host() {
+        Some(url::Host::Domain(name)) => name == "localhost",
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    }
 }
 
 /// Whether a rule posts to a webhook.
@@ -73,15 +91,39 @@ pub fn valid_token(token: &str) -> bool {
     sendable && !token.is_empty() && token.len() <= MAX_TOKEN_LEN
 }
 
-/// Rules whose stored token a settings change orphans: they had a webhook
-/// before and are now gone or no longer send to one.
+/// Whether two rules post to the same origin (scheme, host and port).
+fn same_origin(a: &AiAutomationRule, b: &AiAutomationRule) -> bool {
+    match (rule_target(a), rule_target(b)) {
+        (Some(a), Some(b)) => a.origin() == b.origin(),
+        _ => false,
+    }
+}
+
+/// Rules whose stored token a settings change orphans. A token belongs to a
+/// rule and to the origin it posts to: deleting the rule, removing its
+/// webhook or pointing it at another scheme, host or port drops the token,
+/// while a new path or query keeps it.
 pub fn orphaned_tokens(before: &[AiAutomationRule], after: &[AiAutomationRule]) -> Vec<String> {
     before
         .iter()
         .filter(|old| has_webhook(old))
-        .filter(|old| !after.iter().any(|new| new.id == old.id && has_webhook(new)))
+        .filter(|old| {
+            let new = after.iter().find(|new| new.id == old.id);
+            !new.is_some_and(|new| same_origin(old, new))
+        })
         .map(|old| old.id.clone())
         .collect()
+}
+
+/// Whether a delivery prepared for `url` may carry its rule's token: only
+/// while the rule still posts to that origin. A rule edited while its message
+/// waited for the body leaves the token behind.
+pub fn token_goes_to(rules: &[AiAutomationRule], rule_id: &str, url: &url::Url) -> bool {
+    rules
+        .iter()
+        .find(|rule| rule.id == rule_id)
+        .and_then(rule_target)
+        .is_some_and(|target| target.origin() == url.origin())
 }
 
 /// The rules a settings file may carry: none that posts to a webhook. The
@@ -314,15 +356,22 @@ mod tests {
     }
 
     #[test]
-    fn only_absolute_web_urls_are_targets() {
+    fn targets_are_https_or_this_computer() {
         let ok = |raw: &str| parse_url(raw).map(|url| url.to_string());
         assert_eq!(
             ok(" https://hooks.example.com/a/b?key=1 ").as_deref(),
             Some("https://hooks.example.com/a/b?key=1")
         );
+        for local in [
+            "http://127.0.0.1:5678/webhook/mail",
+            "http://localhost:5678/webhook/mail",
+            "http://[::1]:5678/webhook/mail",
+        ] {
+            assert_eq!(ok(local).as_deref(), Some(local));
+        }
         assert_eq!(
-            ok("http://127.0.0.1:5678/webhook/mail").as_deref(),
-            Some("http://127.0.0.1:5678/webhook/mail")
+            ok("http://LocalHost/hook").as_deref(),
+            Some("http://localhost/hook")
         );
         for bad in [
             "",
@@ -334,6 +383,13 @@ mod tests {
             "javascript:alert(1)",
             "mailto:me@example.com",
             "https://",
+            // Plain http that leaves this computer: the mail and the token
+            // would cross the network unencrypted.
+            "http://hooks.example.com/a",
+            "http://192.168.1.20:5678/webhook/mail",
+            "http://10.0.0.1/hook",
+            "http://localhost.example.com/hook",
+            "http://[::ffff:127.0.0.1]/hook",
         ] {
             assert_eq!(ok(bad), None, "{bad:?}");
         }
@@ -384,25 +440,49 @@ mod tests {
     }
 
     #[test]
-    fn tokens_are_orphaned_when_the_rule_or_its_webhook_goes() {
+    fn tokens_are_orphaned_when_the_rule_or_its_origin_goes() {
         let hook = ("webhook", "https://one.example/hook");
+        let local = ("webhook", "http://127.0.0.1:5678/hook");
         let before = vec![
-            rule("kept", &[hook]),
+            rule("repathed", &[hook]),
+            rule("new_host", &[hook]),
+            rule("new_port", &[local]),
+            rule("new_scheme", &[local]),
             rule("deleted", &[hook]),
             rule("unhooked", &[hook, ("star", "")]),
             rule("never", &[("star", "")]),
         ];
         let after = vec![
-            rule("kept", &[("webhook", "https://moved.example/hook")]),
+            // Same origin, new path and query: the token stays.
+            rule("repathed", &[("webhook", "https://one.example:443/v2?k=1")]),
+            // Another host, port or scheme: the token must not follow.
+            rule("new_host", &[("webhook", "https://moved.example/hook")]),
+            rule("new_port", &[("webhook", "http://127.0.0.1:9999/hook")]),
+            rule("new_scheme", &[("webhook", "https://127.0.0.1:5678/hook")]),
             rule("unhooked", &[("star", "")]),
             rule("never", &[("star", "")]),
             rule("new", &[hook]),
         ];
         assert_eq!(
             orphaned_tokens(&before, &after),
-            vec!["deleted", "unhooked"]
+            vec!["new_host", "new_port", "new_scheme", "deleted", "unhooked"]
         );
         assert!(orphaned_tokens(&after, &after).is_empty());
+    }
+
+    #[test]
+    fn a_token_only_goes_where_its_rule_posts_now() {
+        let rules = vec![
+            rule("r", &[("webhook", "https://one.example/hook")]),
+            rule("unhooked", &[("star", "")]),
+        ];
+        let goes = |id: &str, raw: &str| token_goes_to(&rules, id, &parse_url(raw).unwrap());
+        assert!(goes("r", "https://one.example/hook"));
+        assert!(goes("r", "https://one.example/old"));
+        // The rule moved, lost its webhook or is gone while a delivery waited.
+        assert!(!goes("r", "https://two.example/hook"));
+        assert!(!goes("unhooked", "https://one.example/hook"));
+        assert!(!goes("gone", "https://one.example/hook"));
     }
 
     #[test]

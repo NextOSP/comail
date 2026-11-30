@@ -12,7 +12,12 @@ import type {
   Settings,
 } from "../../ipc/types";
 import { conditionProblems, simplify } from "../../lib/ruleCondition";
-import { isWebhookToken, isWebhookUrl, webhookHost } from "../../lib/webhook";
+import {
+  isWebhookToken,
+  isWebhookUrl,
+  webhookHost,
+  webhookOrigin,
+} from "../../lib/webhook";
 import { useAiStatus, useLabels, useSplits } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
 import { AiBadge } from "../ui/Ai";
@@ -32,8 +37,9 @@ import {
 import { asGroup, useConditionPreview } from "./SplitsPanel";
 import { FxFormField, FxInput, FxTextarea } from "./betaKit";
 
-/** Saves the rule list; SettingsPanel owns the settings mutation. */
-type Commit = (rules: AiAutomationRule[]) => void;
+/** Saves the rule list; SettingsPanel owns the settings mutation. Resolves
+ *  to whether the rules were stored. */
+type Commit = (rules: AiAutomationRule[]) => Promise<boolean>;
 
 const ACTION_KINDS: readonly AiAutomationActionKind[] = [
   "add_label",
@@ -260,7 +266,18 @@ export function RuleForm({
     staleTime: 0,
     gcTime: 0,
   });
-  const hasToken = storedToken === true && !forgetToken;
+  // A token belongs to the origin (scheme, host and port) it was entered
+  // for. Pointing the rule elsewhere leaves it behind: comail-core drops it
+  // when the rule is saved, so a new one is stored after the rule.
+  const savedHook = rules
+    .find((r) => r.id === rule.id)
+    ?.actions.find((a) => a.kind === "webhook");
+  const moved =
+    savedHook != null &&
+    hooks.length === 1 &&
+    webhookOrigin(hooks[0].value) !== webhookOrigin(savedHook.value);
+  const hasToken = storedToken === true && !forgetToken && !moved;
+  const tokenLeftBehind = storedToken === true && !forgetToken && moved;
   const newToken = token.trim();
 
   const condition: RuleCondition | null = useCondition ? simplify(tree) : null;
@@ -329,15 +346,33 @@ export function RuleForm({
       instruction: rule.instruction.trim(),
       condition,
     };
+    const next = exists
+      ? rules.map((r) => (r.id === saved.id ? saved : r))
+      : [...rules, saved];
+    const storeToken = () =>
+      call("set_rule_webhook_token", { ruleId: saved.id, token: newToken });
+    if (moved) {
+      // After the rule: saving it drops the old origin's token, which must
+      // not take the new one with it.
+      setSaving(true);
+      try {
+        if (!(await commit(next))) return;
+        if (newToken !== "") await storeToken();
+      } catch (err) {
+        pushToast({ kind: "error", message: errorMessage(err) });
+        return;
+      } finally {
+        setSaving(false);
+      }
+      onDone();
+      return;
+    }
     if (hooks.length === 1 && (newToken !== "" || forgetToken)) {
       // Before the rule itself, so it never runs without its token. An
       // empty token forgets the stored one.
       setSaving(true);
       try {
-        await call("set_rule_webhook_token", {
-          ruleId: saved.id,
-          token: newToken,
-        });
+        await storeToken();
       } catch (err) {
         pushToast({ kind: "error", message: errorMessage(err) });
         return;
@@ -345,11 +380,7 @@ export function RuleForm({
         setSaving(false);
       }
     }
-    commit(
-      exists
-        ? rules.map((r) => (r.id === saved.id ? saved : r))
-        : [...rules, saved],
-    );
+    void commit(next);
     onDone();
   };
 
@@ -628,6 +659,11 @@ export function RuleForm({
                     >
                       {t("settings:rules.webhookTokenForget")}
                     </Button>
+                  )}
+                  {tokenLeftBehind && token === "" && (
+                    <span className="text-xs text-ink-faint">
+                      {t("settings:rules.webhookTokenMoved")}
+                    </span>
                   )}
                 </div>
               )}

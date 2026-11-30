@@ -5356,7 +5356,15 @@ impl Core {
         let Some(message) = message else {
             return Ok(());
         };
+        // The token belongs to the origin the rule posts to now. If the user
+        // pointed the rule elsewhere while this message waited, it stays home.
+        let rules = self
+            .db
+            .read(|conn| repo::settings::get(conn))
+            .await?
+            .ai_automation_rules;
         let token = match tokens.get(&hook.rule_id) {
+            _ if !webhook::token_goes_to(&rules, &hook.rule_id, &hook.url) => None,
             Some(token) => token.clone(),
             None => {
                 let token = Self::rule_webhook_token(&hook.rule_id).await;

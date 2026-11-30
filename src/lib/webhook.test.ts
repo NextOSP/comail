@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { isWebhookToken, isWebhookUrl, webhookHost } from "./webhook";
+import { isWebhookToken, isWebhookUrl, webhookHost, webhookOrigin } from "./webhook";
 
 describe("webhook rule action", () => {
-  it("accepts absolute http(s) URLs only", () => {
+  it("accepts https URLs, and http to this computer only", () => {
     expect(isWebhookUrl(" https://hooks.example.com/a/b?key=1 ")).toBe(true);
-    expect(isWebhookUrl("http://127.0.0.1:5678/webhook/mail")).toBe(true);
+    for (const local of [
+      "http://127.0.0.1:5678/webhook/mail",
+      "http://localhost:5678/webhook/mail",
+      "http://LocalHost/hook",
+      "http://[::1]:5678/webhook/mail",
+    ]) {
+      expect(isWebhookUrl(local), local).toBe(true);
+    }
     for (const bad of [
       "",
       "   ",
@@ -16,6 +23,12 @@ describe("webhook rule action", () => {
       "mailto:me@example.com",
       "https://",
       `https://example.com/${"a".repeat(2048)}`,
+      // Plain http that leaves this computer.
+      "http://hooks.example.com/a",
+      "http://192.168.1.20:5678/webhook/mail",
+      "http://10.0.0.1/hook",
+      "http://localhost.example.com/hook",
+      "http://[::ffff:127.0.0.1]/hook",
     ]) {
       expect(isWebhookUrl(bad), bad).toBe(false);
     }
@@ -25,6 +38,20 @@ describe("webhook rule action", () => {
     expect(webhookHost("https://hooks.example.com/services/T0/B0/s3cret?key=1")).toBe("hooks.example.com");
     expect(webhookHost("http://localhost:5678/webhook/abc")).toBe("localhost:5678");
     expect(webhookHost("not a url")).toBe("");
+  });
+
+  it("keys a token to the scheme, host and port, not the path", () => {
+    const origin = webhookOrigin("https://one.example/hook?key=1");
+    expect(origin).toBe("https://one.example");
+    expect(webhookOrigin("https://one.example:443/v2")).toBe(origin);
+    for (const moved of [
+      "https://two.example/hook",
+      "https://one.example:8443/hook",
+      "http://localhost/hook",
+    ]) {
+      expect(webhookOrigin(moved), moved).not.toBe(origin);
+    }
+    expect(webhookOrigin("http://hooks.example.com/a")).toBe("");
   });
 
   it("accepts tokens that can travel in a header", () => {

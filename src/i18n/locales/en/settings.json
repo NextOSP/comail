@@ -992,8 +992,9 @@
     "webhookTokenPlaceholder": "Bearer token (optional)",
     "webhookTokenSaved": "Token saved. Type to replace",
     "webhookTokenForget": "Remove token",
+    "webhookTokenMoved": "The saved token stays with the old host. Enter one for this host if it needs it.",
     "webhookHint": "Posts the sender, recipients, subject and text of each new matching email to this URL as JSON. Attachments are not sent. Mail already in your inbox is not sent, even with Run automations. A token is sent as an Authorization: Bearer header and kept in the system keychain.",
-    "needWebhookUrl": "Enter the full webhook URL, starting with https:// or http://.",
+    "needWebhookUrl": "Enter the full webhook URL, starting with https://. Plain http:// works for this computer (localhost) only.",
     "oneWebhook": "A rule can send to one webhook. Add another rule for a second one.",
     "badWebhookToken": "A token cannot contain spaces or non-ASCII characters."
   },

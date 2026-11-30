@@ -12,17 +12,25 @@ narrow on purpose:
 - You type the URL. The "describe it in plain language" drafting never proposes
   a webhook, so a model cannot choose where your mail goes.
 - It sends the headers and the text of the email, never its attachments.
+- It uses `https`. Plain `http` works only for a receiver on this computer
+  (`localhost`, `127.0.0.1` or `[::1]`), so mail and its token never cross a
+  network unencrypted.
 - It fires for newly received mail only.
 
 ## Setting one up
 
 1. Open **Settings > Rules** and add or edit a rule.
 2. Give it a condition, an AI check, or both, as for any rule.
-3. Under **Then**, add **Send to webhook** and enter the URL (`https://` or
-   `http://`).
+3. Under **Then**, add **Send to webhook** and enter the URL. It starts with
+   `https://`, or with `http://` for a receiver on this computer only.
 4. If the receiver needs a key, enter it as the bearer token. Comail sends it as
    `Authorization: Bearer <token>`. It is kept in the system keychain, not in
    the rule, and is never shown again.
+
+The token belongs to the URL's host. Point the rule at another host (or a
+different scheme or port) and Comail removes the saved token, so it never
+reaches the new host; enter it again if the new one needs it. A new path or
+query on the same host keeps it.
 
 A rule sends to one webhook. To notify two endpoints, make two rules.
 

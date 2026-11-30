@@ -797,8 +797,8 @@ async fn received(seen: &Posts, count: usize) -> Vec<(String, String)> {
 
 /// A `webhook` action announces a newly received message once, with its
 /// text and the rule's bearer token, and stays quiet when "Run automations"
-/// re-applies the rule to mail already in the inbox. The token goes when the
-/// webhook does.
+/// re-applies the rule to mail already in the inbox. The token stays with the
+/// webhook's origin.
 #[tokio::test(flavor = "multi_thread")]
 async fn webhook_announces_new_mail_once_with_the_rule_token() {
     insecure_creds();
@@ -880,8 +880,27 @@ async fn webhook_announces_new_mail_once_with_the_rule_token() {
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     assert_eq!(seen.lock().unwrap().len(), 1, "existing mail stays quiet");
 
-    // The token belongs to the rule's webhook and goes when it does.
+    // The token belongs to the rule's webhook and its origin: a new path
+    // keeps it, another host drops it, and so does removing the webhook.
+    let retarget = |settings: &mut Settings, url: String| {
+        let hook = settings.ai_automation_rules[0]
+            .actions
+            .iter_mut()
+            .find(|action| action.kind == "webhook")
+            .unwrap();
+        hook.value = url;
+    };
     assert!(core.has_rule_webhook_token(id.into()).await.unwrap());
+    let mut settings = core.get_settings().await.unwrap();
+    retarget(&mut settings, format!("http://127.0.0.1:{port}/hooks/v2"));
+    core.set_settings(settings).await.unwrap();
+    assert!(core.has_rule_webhook_token(id.into()).await.unwrap());
+    let mut settings = core.get_settings().await.unwrap();
+    retarget(&mut settings, format!("http://localhost:{port}/hooks/v2"));
+    core.set_settings(settings).await.unwrap();
+    assert!(!core.has_rule_webhook_token(id.into()).await.unwrap());
+
+    credentials::store(0, Slot::WebhookToken(id.into()), "s3cret-key").unwrap();
     let mut settings = core.get_settings().await.unwrap();
     settings.ai_automation_rules[0]
         .actions

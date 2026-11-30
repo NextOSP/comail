@@ -4,19 +4,31 @@
 const MAX_URL_LENGTH = 2048;
 const MAX_TOKEN_LENGTH = 4096;
 
+/** `localhost`, 127.0.0.0/8 or ::1. URL has already normalized the host. */
+function isLoopback(url: URL): boolean {
+  const host = url.hostname;
+  return (
+    host === "localhost" || host === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(host)
+  );
+}
+
 function parse(value: string): URL | null {
   const raw = value.trim();
   if (raw === "" || raw.length > MAX_URL_LENGTH) return null;
   try {
     const url = new URL(raw);
-    const web = url.protocol === "http:" || url.protocol === "https:";
-    return web && url.hostname !== "" ? url : null;
+    if (url.hostname === "") return null;
+    // Plain http only to this computer: anywhere else the mail and the token
+    // would cross the network unencrypted.
+    if (url.protocol === "https:") return url;
+    return url.protocol === "http:" && isLoopback(url) ? url : null;
   } catch {
     return null;
   }
 }
 
-/** An absolute http(s) URL with a host: what a webhook action may post to. */
+/** An absolute https URL, or http to this computer: what a webhook action may
+ *  post to. */
 export function isWebhookUrl(value: string): boolean {
   return parse(value) !== null;
 }
@@ -25,6 +37,12 @@ export function isWebhookUrl(value: string): boolean {
  *  secret (many services put a key in the path), so it is never shown. */
 export function webhookHost(value: string): string {
   return parse(value)?.host ?? "";
+}
+
+/** The origin (scheme, host and port) a webhook posts to, or "" when it is
+ *  not a valid target. A stored token belongs to this origin. */
+export function webhookOrigin(value: string): string {
+  return parse(value)?.origin ?? "";
 }
 
 /** A bearer token that can be sent as a header value: visible ASCII only. */

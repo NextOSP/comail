@@ -990,8 +990,9 @@
     "webhookTokenPlaceholder": "Bearer 令牌（可选）",
     "webhookTokenSaved": "令牌已保存。输入新令牌即可替换",
     "webhookTokenForget": "移除令牌",
+    "webhookTokenMoved": "已保存的令牌仍归原来的主机。如果这个主机需要令牌，请重新输入。",
     "webhookHint": "将每封匹配的新邮件的发件人、收件人、主题和正文文本以 JSON 形式发送到此 URL。附件不会发送。收件箱中已有的邮件不会发送，即使使用“运行自动化”也不会。令牌通过 Authorization: Bearer 请求头发送，并存储在系统密钥链中。",
-    "needWebhookUrl": "请输入完整的 Webhook URL，以 https:// 或 http:// 开头。",
+    "needWebhookUrl": "请输入完整的 Webhook URL，以 https:// 开头。http:// 仅可用于本机（localhost）。",
     "oneWebhook": "一条规则只能发送到一个 Webhook。如需第二个，请再添加一条规则。",
     "badWebhookToken": "令牌不能包含空格或非 ASCII 字符。"
   },

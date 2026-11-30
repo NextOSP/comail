@@ -990,8 +990,9 @@
     "webhookTokenPlaceholder": "Bearer token (không bắt buộc)",
     "webhookTokenSaved": "Đã lưu token. Nhập để thay thế",
     "webhookTokenForget": "Xóa token",
+    "webhookTokenMoved": "Token đã lưu vẫn thuộc về host cũ. Nhập token cho host này nếu cần.",
     "webhookHint": "Gửi người gửi, người nhận, chủ đề và nội dung văn bản của mỗi email mới khớp quy tắc tới URL này dưới dạng JSON. Tệp đính kèm không được gửi. Thư đã có trong hộp thư đến không được gửi, kể cả khi dùng Chạy tự động hóa. Token được gửi trong header Authorization: Bearer và được lưu trong keychain hệ thống.",
-    "needWebhookUrl": "Nhập URL webhook đầy đủ, bắt đầu bằng https:// hoặc http://.",
+    "needWebhookUrl": "Nhập URL webhook đầy đủ, bắt đầu bằng https://. http:// chỉ dùng được cho chính máy này (localhost).",
     "oneWebhook": "Mỗi quy tắc chỉ gửi tới một webhook. Hãy thêm quy tắc khác cho webhook thứ hai.",
     "badWebhookToken": "Token không được chứa khoảng trắng hoặc ký tự ngoài ASCII."
   },

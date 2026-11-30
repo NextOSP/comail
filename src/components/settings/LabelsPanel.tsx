@@ -64,7 +64,7 @@ export function LabelsSection({
   commitRules,
 }: {
   settings: Settings;
-  commitRules: (rules: AiAutomationRule[]) => void;
+  commitRules: (rules: AiAutomationRule[]) => Promise<boolean>;
 }) {
   const { t } = useTranslation();
   const pushToast = useUi((s) => s.pushToast);
