@@ -618,6 +618,11 @@ async fn old_sent_snapshot_remains_private_when_an_indistinguishable_header_retu
             )
             .unwrap();
             let fid = repo::folders::upsert(&c, 1, "Sent", None, Some("sent")).unwrap();
+            c.execute(
+                "UPDATE folders SET role_source='special_use' WHERE id=?1",
+                [fid],
+            )
+            .unwrap();
             let (thread, id) = testutil::seed_message(&c, "me@test.dev", "Original", false);
             let local_reply =
                 serde_json::json!([{"email":"owner@test.dev","name":null}]).to_string();

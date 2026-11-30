@@ -769,6 +769,37 @@ async fn immutable_provider_id_can_relink_an_unconfirmed_move_after_source_disap
 }
 
 #[tokio::test]
+async fn confirmed_destination_receipt_survives_a_later_source_reset() {
+    let fixture = fixture(json!({"srcUid":7,"srcUidValidity":8,"movePhase":"copied",
+        "moveTargetUidValidity":9,"moveTargetUidNext":50,"moveCopiedUid":501,"moveCopiedUidValidity":9})).await;
+    let mid = fixture.message_id;
+    fixture
+        .ctx
+        .db
+        .write(move |c| {
+            c.execute("UPDATE messages SET uid=NULL WHERE id=?1", [mid])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let mut remote = FakeRemote::new(&fixture);
+    move_action(&fixture.ctx, &mut remote, &fixture.action)
+        .await
+        .unwrap();
+    assert!(remote.checked.is_empty() && remote.deleted.is_empty() && remote.moved.is_empty());
+    fixture
+        .ctx
+        .db
+        .read(move |c| {
+            let row = repo::messages::get_row(c, mid)?.unwrap();
+            assert_eq!((row.folder_id, row.uid), (Some(2), Some(501)));
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn fallback_retries_source_cleanup_without_repeating_copy() {
     let fixture = fixture(json!({"srcUid":7,"srcUidValidity":9})).await;
     let mut remote = FakeRemote::new(&fixture);

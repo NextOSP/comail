@@ -1321,14 +1321,26 @@ async fn recover_move(
     let source_exists = if phase == "moved" {
         false
     } else {
-        let selected = remote.select_source(&identity.source.imap_name).await?;
-        if selected.is_some() && source_epoch.is_some() && selected != source_epoch {
-            return legacy_move::reconcile(ctx, remote, action, identity).await;
+        let selected = remote
+            .select_source(&identity.source.imap_name)
+            .await?
+            .ok_or_else(|| {
+                CoreError::Imap("Source SELECT returned no mailbox generation".into())
+            })?;
+        if source_epoch.is_some_and(|old| old != selected) {
+            if phase == "copied" && payload_uid(&action.payload, "moveCopiedUid")?.is_some() {
+                // The old source UID cannot be used after a reset. Its COPYUID
+                // may still prove the destination in that folder's own epoch.
+                false
+            } else {
+                return legacy_move::reconcile(ctx, remote, action, identity).await;
+            }
+        } else {
+            if source_epoch.is_none() {
+                return Err(uncertain());
+            }
+            remote.uid_exists(source_uid.ok_or_else(uncertain)?).await?
         }
-        if selected.is_none() || selected != source_epoch {
-            return Err(uncertain());
-        }
-        remote.uid_exists(source_uid.ok_or_else(uncertain)?).await?
     };
     if source_exists && matches!(phase, "copying" | "legacy" | "source_retained") {
         // Without a tagged reply, even a byte-identical target may be a
