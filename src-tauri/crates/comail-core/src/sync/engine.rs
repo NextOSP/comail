@@ -1888,6 +1888,7 @@ async fn sync_folder(
                 session,
                 &fresh_folder,
                 config.provider == Provider::Gmail,
+                selected.exists,
             )
             .await?;
         }
@@ -3661,8 +3662,14 @@ async fn reconcile_expunges(
     session: &mut Session,
     folder: &Folder,
     gmail: bool,
+    expected_count: u32,
 ) -> Result<()> {
     let remote_uids = imap::uid_search_all(session).await?;
+    if remote_uids.len() != expected_count as usize {
+        // SEARCH and SELECT disagree. A concurrent arrival, expunge or an
+        // incomplete listing can all produce this. Try again on the next pass.
+        return Ok(());
+    }
     let folder_id = folder.id;
     let cursor = folder.backfill_cursor.unwrap_or(i64::MAX);
     let newest = folder.last_seen_uid;
