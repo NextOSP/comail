@@ -2852,6 +2852,7 @@ function searchThreads(args: SearchArgs): ThreadSummary[] {
   );
   for (const t of sorted) {
     if (exact.length >= limit) break;
+    if (args.accountId != null && t.accountId !== args.accountId) continue;
     if (viewFilter && !inView(t, viewFilter)) continue;
     if (!viewFilter && (t.folder === "trash" || t.folder === "spam")) continue;
     const lastDate = t.messages[t.messages.length - 1]?.date ?? 0;

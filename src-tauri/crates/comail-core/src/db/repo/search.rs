@@ -265,22 +265,28 @@ fn structured_message_ids(conn: &Connection, q: &ParsedQuery, cap: i64) -> Resul
     let mut bind: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
 
     let (cte, fts_join) = if q.fts.is_empty() {
-        ("", "")
+        (String::new(), "")
     } else {
         bind.push(Box::new(q.fts.clone()));
+        let fts_account = if let Some(account_id) = q.account_id {
+            bind.push(Box::new(account_id));
+            "AND vm.account_id = ?2"
+        } else {
+            ""
+        };
         (
-            "WITH f AS MATERIALIZED (
+            format!("WITH f AS MATERIALIZED (
                 SELECT rowid AS mid, bm25(messages_fts, 4.0, 2.0, 2.0, 1.0) AS fts_rank
                 FROM messages_fts WHERE messages_fts MATCH ?1
-                  AND EXISTS (SELECT 1 FROM visible_messages vm WHERE vm.id = messages_fts.rowid)
-                ORDER BY fts_rank LIMIT 2000)",
+                  AND EXISTS (SELECT 1 FROM visible_messages vm WHERE vm.id = messages_fts.rowid {fts_account})
+                ORDER BY fts_rank LIMIT 2000)"),
             "JOIN f ON f.mid = m.id",
         )
     };
 
     append_operator_clauses(conn, q, &mut where_clauses, &mut bind)?;
 
-    if where_clauses.is_empty() && q.fts.is_empty() {
+    if where_clauses.len() == usize::from(q.account_id.is_some()) && q.fts.is_empty() {
         return Ok(Vec::new());
     }
 
@@ -322,6 +328,12 @@ fn allowed_message_ids(conn: &Connection, q: &ParsedQuery, ids: &[i64]) -> Resul
         .copied()
         .filter(|id| allowed.contains_key(id))
         .collect())
+}
+
+pub(crate) fn account_message_ids(conn: &Connection, account_id: i64) -> Result<HashSet<i64>> {
+    let mut stmt = conn.prepare("SELECT id FROM visible_messages WHERE account_id = ?1")?;
+    let ids = stmt.query_map([account_id], |row| row.get(0))?;
+    Ok(ids.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Message-level hybrid retrieval for RAG / agentic tools: fuse operator-aware
@@ -1243,7 +1255,7 @@ mod tests {
     }
 
     #[test]
-    fn account_id_scopes_results_to_one_account() {
+    fn account_scope_applies_to_search_ask_retrieval_and_source_reads() {
         let c = testutil::conn();
         testutil::seed_account(&c);
         // Account 1: a thread matching "sharedterm".
@@ -1291,6 +1303,47 @@ mod tests {
         // Scoped: only the selected account's thread.
         assert_eq!(ids(Some(1)), vec![t1]);
         assert_eq!(ids(Some(2)), vec![99]);
+
+        let mut index = crate::embed::store::VectorIndex::new(2, "test");
+        index.push(m1, 0, &[0.8, 0.6]);
+        index.push(m2, 0, &[1.0, 0.0]);
+        let vector_hits = index.search(&[1.0, 0.0], 2);
+        assert_eq!(index.search(&[1.0, 0.0], 1), vec![(m2, 1.0)]);
+        let account_ids = account_message_ids(&c, 1).unwrap();
+        assert_eq!(
+            index.search_where(&[1.0, 0.0], 1, |id| account_ids.contains(&id)),
+            vec![(m1, 0.8)]
+        );
+
+        for (query, vectors) in [
+            ("sharedterm", &[][..]),
+            ("is:unread", &[][..]),
+            ("differentterm", vector_hits.as_slice()),
+            ("sharedterm", vector_hits.as_slice()),
+        ] {
+            let mut q = crate::search::parse(query);
+            let mut global = message_hits(&c, &q, vectors, 8).unwrap();
+            global.sort_unstable();
+            assert_eq!(global, vec![m1, m2]);
+            for (account_id, message_id) in [(1, m1), (2, m2)] {
+                q.account_id = Some(account_id);
+                assert_eq!(message_hits(&c, &q, vectors, 8).unwrap(), vec![message_id]);
+            }
+            q.account_id = Some(999);
+            assert!(message_hits(&c, &q, vectors, 8).unwrap().is_empty());
+        }
+
+        // The source reader applies account scope to every message in a thread.
+        assert_eq!(messages::list_for_thread(&c, 99).unwrap()[0].id, m2);
+        assert!(
+            messages::list_for_thread_scoped(&c, 99, Some(1))
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            messages::list_for_thread_scoped(&c, 99, Some(2)).unwrap()[0].id,
+            m2
+        );
     }
 
     #[test]

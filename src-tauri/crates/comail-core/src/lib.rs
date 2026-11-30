@@ -3746,7 +3746,7 @@ impl Core {
     /// most relevant to `query`, for few-shot voice imitation. Prefers semantic
     /// retrieval; falls back to recent sent mail when the index is empty.
     async fn voice_examples(&self, query: &str, k: usize) -> Result<Vec<(String, String)>> {
-        let hits = self.vector_hits(query, 40).await.unwrap_or_default();
+        let hits = self.vector_hits(query, 40, None).await.unwrap_or_default();
         let hit_ids: Vec<i64> = hits.iter().map(|(id, _)| *id).collect();
         self.db
             .read(move |conn| {
@@ -3802,7 +3802,7 @@ impl Core {
             if parsed.text.chars().count() < 3 {
                 Vec::new()
             } else {
-                self.vector_hits(&parsed.text, 200)
+                self.vector_hits(&parsed.text, 200, None)
                     .await
                     .unwrap_or_default()
             }
@@ -3866,7 +3866,12 @@ impl Core {
     /// from the in-memory index. Empty when no local model is loaded. Query
     /// embeddings are cached, so repeated or backspaced-over queries skip the
     /// model forward pass entirely.
-    async fn vector_hits(&self, text: &str, k: usize) -> Result<Vec<(i64, f32)>> {
+    async fn vector_hits(
+        &self,
+        text: &str,
+        k: usize,
+        account_id: Option<i64>,
+    ) -> Result<Vec<(i64, f32)>> {
         let Some(embedder) = self.embed.embedder().await else {
             return Ok(Vec::new());
         };
@@ -3881,8 +3886,19 @@ impl Core {
                 v
             }
         };
+        let scoped_ids = match account_id {
+            Some(account_id) => Some(
+                self.db
+                    .read(move |conn| repo::search::account_message_ids(conn, account_id))
+                    .await?,
+            ),
+            None => None,
+        };
         let idx = self.embed.index.read().await;
-        Ok(idx.search(&qv, k))
+        Ok(match scoped_ids {
+            Some(ids) => idx.search_where(&qv, k, |id| ids.contains(&id)),
+            None => idx.search(&qv, k),
+        })
     }
 
     /// Pre-compute and cache the query embedding for `query` while the user is
@@ -3947,6 +3963,15 @@ impl Core {
     /// streams. Falls back to a plain
     /// one-shot RAG answer if the model/endpoint doesn't support tool calling.
     pub async fn ai_ask(&self, question: String, request_id: String) -> Result<AskResult> {
+        self.ai_ask_scoped(question, request_id, None).await
+    }
+
+    pub async fn ai_ask_scoped(
+        &self,
+        question: String,
+        request_id: String,
+        account_id: Option<i64>,
+    ) -> Result<AskResult> {
         const MAX_ROUNDS: usize = 6;
         let cfg = self.ai_config(Scenario::Ask).await?;
 
@@ -3956,7 +3981,7 @@ impl Core {
 
         // RAG seed: the model always starts from the best hybrid matches.
         let seed = if on_device { 4 } else { 8 };
-        let sources = self.retrieve_search(&question, seed).await?;
+        let sources = self.retrieve_search(&question, seed, account_id).await?;
         if sources.is_empty() {
             return Ok(AskResult {
                 answer: "I couldn't find anything relevant in your mailbox. \
@@ -4048,12 +4073,22 @@ impl Core {
                     for call in calls {
                         let (result, added) = match call.name.as_str() {
                             "search_inbox" => {
-                                self.run_search_inbox(&call.arguments, &mut sources, &reasoning)
-                                    .await
+                                self.run_search_inbox(
+                                    &call.arguments,
+                                    &mut sources,
+                                    account_id,
+                                    &reasoning,
+                                )
+                                .await
                             }
                             "read_email" => (
-                                self.run_read_email(&call.arguments, &sources, &reasoning)
-                                    .await,
+                                self.run_read_email(
+                                    &call.arguments,
+                                    &sources,
+                                    account_id,
+                                    &reasoning,
+                                )
+                                .await,
                                 0,
                             ),
                             other => (format!("Unknown tool: {other}"), 0),
@@ -4141,11 +4176,17 @@ impl Core {
     /// `subject:`/`is:`/`has:` keyword filters) hydrated to message details for
     /// citation. Powers both the Ask RAG seed and the agentic `search_inbox`
     /// tool, so the model can search by meaning, sender, recipient, and more.
-    async fn retrieve_search(&self, query: &str, k: usize) -> Result<Vec<MessageDetail>> {
-        let parsed = crate::search::parse(query);
+    async fn retrieve_search(
+        &self,
+        query: &str,
+        k: usize,
+        account_id: Option<i64>,
+    ) -> Result<Vec<MessageDetail>> {
+        let mut parsed = crate::search::parse(query);
+        parsed.account_id = account_id;
         // Semantic branch only carries meaning for queries of a few chars+.
         let vec_hits = if parsed.text.chars().count() >= 3 {
-            self.vector_hits(&parsed.text, 200)
+            self.vector_hits(&parsed.text, 200, account_id)
                 .await
                 .unwrap_or_default()
         } else {
@@ -4173,6 +4214,7 @@ impl Core {
         &self,
         arguments: &str,
         sources: &mut Vec<MessageDetail>,
+        account_id: Option<i64>,
         progress: &impl Fn(String),
     ) -> (String, usize) {
         let args: serde_json::Value =
@@ -4190,7 +4232,7 @@ impl Core {
         progress(format!("\nSearching \u{201c}{query}\u{201d}\n"));
         let limit = args["limit"].as_u64().unwrap_or(6).clamp(1, 8) as usize;
         let details = self
-            .retrieve_search(&query, limit)
+            .retrieve_search(&query, limit, account_id)
             .await
             .unwrap_or_default();
         let details: Vec<MessageDetail> = details
@@ -4226,6 +4268,7 @@ impl Core {
         &self,
         arguments: &str,
         sources: &[MessageDetail],
+        account_id: Option<i64>,
         progress: &impl Fn(String),
     ) -> String {
         let args: serde_json::Value =
@@ -4238,14 +4281,18 @@ impl Core {
                     .and_then(|s| s.trim_matches(['[', ']']).parse().ok())
             })
             .unwrap_or(0) as usize;
-        let Some(src) = n.checked_sub(1).and_then(|i| sources.get(i)) else {
+        let Some(src) = n
+            .checked_sub(1)
+            .and_then(|i| sources.get(i))
+            .filter(|src| account_id.is_none_or(|id| src.account_id == id))
+        else {
             return format!("No excerpt [{n}]. Valid numbers are 1-{}.", sources.len());
         };
         progress(format!("\nReading \u{201c}{}\u{201d}\n", src.subject));
         let thread_id = src.thread_id;
         let messages = match self
             .db
-            .read(move |conn| repo::messages::list_for_thread(conn, thread_id))
+            .read(move |conn| repo::messages::list_for_thread_scoped(conn, thread_id, account_id))
             .await
         {
             Ok(m) if !m.is_empty() => m,

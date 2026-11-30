@@ -918,15 +918,23 @@ pub fn detail(conn: &Connection, id: i64) -> Result<MessageDetail> {
 }
 
 pub fn list_for_thread(conn: &Connection, thread_id: i64) -> Result<Vec<MessageDetail>> {
+    list_for_thread_scoped(conn, thread_id, None)
+}
+
+pub(crate) fn list_for_thread_scoped(
+    conn: &Connection,
+    thread_id: i64,
+    account_id: Option<i64>,
+) -> Result<Vec<MessageDetail>> {
     let sql = format!(
         "SELECT m.*, b.text_body, b.html_body, {SEND_STATE_COLS}
          FROM visible_messages m LEFT JOIN message_bodies b ON b.message_id = m.id
-         WHERE m.thread_id = ?1
+         WHERE m.thread_id = ?1 AND (?2 IS NULL OR m.account_id = ?2)
          ORDER BY m.date ASC"
     );
     let mut stmt = conn.prepare(&sql)?;
     let mut out = stmt
-        .query_map(params![thread_id], detail_from_row)?
+        .query_map(params![thread_id, account_id], detail_from_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     if out.is_empty() {
         return Ok(out);
@@ -935,11 +943,11 @@ pub fn list_for_thread(conn: &Connection, thread_id: i64) -> Result<Vec<MessageD
     let mut astmt = conn.prepare(
         "SELECT a.message_id, a.id, a.filename, a.mime_type, a.size, a.is_inline
          FROM attachments a JOIN visible_messages m ON m.id = a.message_id
-         WHERE m.thread_id = ?1",
+         WHERE m.thread_id = ?1 AND (?2 IS NULL OR m.account_id = ?2)",
     )?;
     let mut by_message: std::collections::HashMap<i64, Vec<AttachmentMeta>> =
         std::collections::HashMap::new();
-    let atts = astmt.query_map(params![thread_id], |row| {
+    let atts = astmt.query_map(params![thread_id, account_id], |row| {
         Ok((row.get::<_, i64>(0)?, attachment_meta_from_row(row, 1)?))
     })?;
     for a in atts {

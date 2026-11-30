@@ -99,11 +99,23 @@ impl VectorIndex {
     /// normalized and of matching dimension. Returns (message_id, score),
     /// best first, deduplicated to one entry per message.
     pub fn search(&self, query: &[f32], top_k: usize) -> Vec<(i64, f32)> {
+        self.search_where(query, top_k, |_| true)
+    }
+
+    pub fn search_where(
+        &self,
+        query: &[f32],
+        top_k: usize,
+        includes: impl Fn(i64) -> bool,
+    ) -> Vec<(i64, f32)> {
         if query.len() != self.dim || self.entries.is_empty() || top_k == 0 {
             return Vec::new();
         }
         let mut best: HashMap<i64, f32> = HashMap::new();
         for (i, e) in self.entries.iter().enumerate() {
+            if !includes(e.message_id) {
+                continue;
+            }
             let row = &self.data[i * self.dim..(i + 1) * self.dim];
             let mut dot = 0.0f32;
             for (a, b) in row.iter().zip(query) {
