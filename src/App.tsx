@@ -296,10 +296,19 @@ function ThreadOrderSync() {
   }, [searchOpen, searchQuery, searchResults.data, threadsQuery.data, inline, bundles, expandedBundles]);
 
   useEffect(() => {
-    const cur = useUi.getState().visibleThreadIds;
+    const { visibleThreadIds: cur, selection, selectAnchorId } = useUi.getState();
     if (cur.length === ids.length && cur.every((v, i) => v === ids[i])) return;
-    set({ visibleThreadIds: ids });
-  }, [ids, set]);
+    if (searchOpen && (selection.length > 0 || selectAnchorId != null)) {
+      const visible = new Set(ids);
+      set({
+        visibleThreadIds: ids,
+        selection: selection.filter((id) => visible.has(id)),
+        selectAnchorId: selectAnchorId != null && visible.has(selectAnchorId) ? selectAnchorId : null,
+      });
+    } else {
+      set({ visibleThreadIds: ids });
+    }
+  }, [ids, searchOpen, set]);
 
   return null;
 }
