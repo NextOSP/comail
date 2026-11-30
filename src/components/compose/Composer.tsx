@@ -67,23 +67,22 @@ export function showSendUndo({
     current.dismissToast(toastId);
   };
 
-  const undo = () => {
+  const undo = async () => {
     if (handled) return;
-    useUi.getState().openComposer(async () => {
-      if (handled) return;
-      finish();
-      try {
-        const { cancelled } = await call("cancel_send", { actionId });
-        if (!cancelled) {
-          ui.pushToast({ kind: "error", message: i18n.t("commands:undo.tooLate") });
-          return;
-        }
-      } catch {
-        ui.pushToast({ kind: "error", message: i18n.t("commands:undo.cancelFailed") });
+    finish();
+    try {
+      const { cancelled } = await call("cancel_send", { actionId });
+      if (!cancelled) {
+        ui.pushToast({ kind: "error", message: i18n.t("commands:undo.tooLate") });
         return;
       }
-      void queryClient.invalidateQueries({ queryKey: ["threads"] });
-      void queryClient.invalidateQueries({ queryKey: ["thread"] });
+    } catch {
+      ui.pushToast({ kind: "error", message: i18n.t("commands:undo.cancelFailed") });
+      return;
+    }
+    void queryClient.invalidateQueries({ queryKey: ["threads"] });
+    void queryClient.invalidateQueries({ queryKey: ["thread"] });
+    useUi.getState().openComposer(async () => {
       try {
         const draft = await call("get_draft", { draftId: reopen.draftId });
         return savedComposer(draft, reopen.replyTo);

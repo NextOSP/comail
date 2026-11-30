@@ -24,7 +24,7 @@ import {
 import { queryClient } from "../queries/client";
 import { updateSettings } from "../queries/settings";
 import type { ThreadDetail } from "../ipc/types";
-import { activeMailView, SPLIT_IMPORTANT, SPLIT_OTHER, useUi, workspaceScreen, type Undoable } from "../stores/ui";
+import { activeMailView, SPLIT_IMPORTANT, SPLIT_OTHER, useUi, workspaceScreen } from "../stores/ui";
 import { withUndoHint } from "./registry";
 
 /** Maps an action kind to its i18n key for the undo-toast label. */
@@ -234,24 +234,28 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
       if (!accepted || !label) return;
       const n = targets.length;
       const labelWithCount = n > 1 ? `${label} (${n})` : label;
-      const undo = { type: "action", label } satisfies Undoable;
-      useUi.getState().set({ lastUndo: undo });
+      useUi.getState().set({ lastUndo: { type: "action", label } });
       useUi.getState().pushToast({
         kind: "info",
         message: withUndoHint(labelWithCount),
         actionLabel: i18n.t("common:action.undo"),
-        onAction: () => void doUndo(undo),
+        onAction: () => void doUndo(),
       });
     });
   };
 
-  const doUndo = async (undo: Undoable) => {
+  const doUndo = async () => {
+    const state = useUi.getState();
+    const undo = state.lastUndo;
+    if (!undo) {
+      void undoLastAction();
+      return;
+    }
     if (undo.type !== "action") {
       undo.undo();
       return;
     }
-    const state = useUi.getState();
-    if (state.lastUndo === undo) state.set({ lastUndo: null });
+    state.set({ lastUndo: null });
     const undone = await undoLastAction();
     state.pushToast({
       kind: undone ? "info" : "error",
@@ -502,11 +506,7 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     act,
     toggleStar,
     toggleRead,
-    undo: () => {
-      const undo = useUi.getState().lastUndo;
-      if (undo) void doUndo(undo);
-      else void undoLastAction();
-    },
+    undo: () => void doUndo(),
     goto,
     moveCursor,
     openSelected,

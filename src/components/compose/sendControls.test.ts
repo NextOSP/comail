@@ -162,28 +162,21 @@ it("undoes the send on the clicked toast and leaves the newer send for keyboard 
   expect(ui().lastUndo).toBeNull();
 });
 
-it("holds Undo until confirmation and leaves the send pending after Keep Writing", async () => {
-  const queued = await queueDraft("Wait for Undo");
+it("cancels the send even when Keep Writing declines to reopen its draft", async () => {
+  const queued = await queueDraft("Undo without replacing the reply");
   const toast = sendToast(queued);
   const composer = startWriting();
 
+  toast.undo();
   toast.undo();
   await vi.advanceTimersByTimeAsync(150);
   expect(ui().composerConfirmOpen).toBe(true);
   ui().set({ composerConfirmOpen: false });
   expect(ui().composer).toBe(composer);
-  expect(ui().lastUndo).toMatchObject({ type: "send", actionId: queued.actionId });
-  expect(call).not.toHaveBeenCalledWith("cancel_send", { actionId: queued.actionId });
-
-  keyboardUndo();
-  toast.undo();
-  expect(call).not.toHaveBeenCalledWith("cancel_send", { actionId: queued.actionId });
-  ui().closeComposer(ui().composerDestination);
-  await vi.advanceTimersByTimeAsync(150);
   expect(vi.mocked(call).mock.calls.filter(([cmd]) => cmd === "cancel_send")).toEqual([
     ["cancel_send", { actionId: queued.actionId }],
   ]);
-  expect(ui().composer?.draftId).toBe(queued.draftId);
+  expect(call).not.toHaveBeenCalledWith("get_draft", { draftId: queued.draftId });
   expect(ui().lastUndo).toBeNull();
 });
 
