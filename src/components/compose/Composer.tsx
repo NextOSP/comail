@@ -13,6 +13,7 @@ import { Checkbox } from "../ui/Field";
 import { onComposerAction } from "../../keyboard/commands";
 import { advanceAfter, buildCommandContext } from "../../keyboard/context";
 import { shortcutHint, useShortcutHint, withShortcut } from "../../keyboard/registry";
+import { DraftSaves } from "../../lib/draftSaves";
 import { calendarPrefill } from "../../lib/calendarSuggestion";
 import { addressName, longTime, MOD_LABEL } from "../../lib/format";
 import { stripQuoteMarkers } from "../../lib/quotes";
@@ -227,11 +228,12 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
   /** rich HTML body (plain-text fallback is derived at save/send time) */
   const [body, setBody] = useState(init.bodyHtml);
   const [showCc, setShowCc] = useState(init.cc.length > 0 || init.bcc.length > 0);
-  const [draftId, setDraftId] = useState<number | null>(state.draftId ?? null);
+  const [saves] = useState(() => new DraftSaves(state.draftId ?? null));
+  const finishing = useRef(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [sendLaterOpen, setSendLaterOpen] = useState(false);
   const [snippetOpen, setSnippetOpen] = useState(false);
-  const [sending, setSending] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [attachments, setAttachments] = useState<DraftAttachment[]>(
     state.initial?.attachments ?? [],
   );
@@ -308,13 +310,12 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
   }, [state.mode, state.replyTo?.threadId, aiQuickReplies]);
 
   const bodyRef = useRef<RichBodyHandle>(null);
-  const dirtyRef = useRef(false);
   const fieldsRef = useRef({
-    accountId, to, cc, bcc, subject, body, draftId, attachments,
+    accountId, to, cc, bcc, subject, body, attachments,
     quote: init.quote, quoteRemoved,
   });
   fieldsRef.current = {
-    accountId, to, cc, bcc, subject, body, draftId, attachments,
+    accountId, to, cc, bcc, subject, body, attachments,
     quote: init.quote, quoteRemoved,
   };
 
@@ -409,10 +410,8 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
   }, []);
 
   const markDirty = () => {
-    if (!dirtyRef.current) {
-      dirtyRef.current = true;
-      set({ composerDirty: true });
-    }
+    if (!saves.dirty) set({ composerDirty: true });
+    saves.markDirty();
   };
 
   const saveDraft = useCallback(async (): Promise<number> => {
@@ -421,36 +420,41 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
     const withQuote = f.quote !== "" && !f.quoteRemoved;
     const fullBody = withQuote ? `${plain.replace(/\s+$/, "")}\n\n${f.quote}` : plain;
     const fullHtml = withQuote ? `${f.body}<br><br>${quoteToHtml(f.quote)}` : f.body;
-    const { draftId: newId } = await call("save_draft", {
-      args: {
-        draftId: f.draftId,
-        accountId: f.accountId,
-        to: f.to,
-        cc: f.cc,
-        bcc: f.bcc,
-        subject: f.subject,
-        bodyText: fullBody,
-        bodyHtml: fullHtml,
-        mode: state.mode,
-        inReplyToMessageId: state.replyTo?.id ?? null,
-        attachments: f.attachments,
-      },
+    const newId = await saves.save(async (draftId) => {
+      const result = await call("save_draft", {
+        args: {
+          draftId,
+          accountId: f.accountId,
+          to: f.to,
+          cc: f.cc,
+          bcc: f.bcc,
+          subject: f.subject,
+          bodyText: fullBody,
+          bodyHtml: fullHtml,
+          mode: state.mode,
+          inReplyToMessageId: state.replyTo?.id ?? null,
+          attachments: f.attachments,
+        },
+      });
+      return result.draftId;
     });
-    setDraftId(newId);
-    fieldsRef.current.draftId = newId;
-    setSavedAt(Date.now());
-    dirtyRef.current = false;
-    set({ composerDirty: false, editingDraftId: newId });
+    if (useUi.getState().composer === state) {
+      setSavedAt(Date.now());
+      set({ composerDirty: saves.dirty, editingDraftId: newId });
+    }
     return newId;
-  }, [state.mode, state.replyTo, set]);
+  }, [saves, state, set]);
 
   // Auto-save every 3s while dirty.
   useEffect(() => {
     const t = setInterval(() => {
-      if (dirtyRef.current && !sending) void saveDraft();
+      if (saves.dirty && !saves.pending && !finishing.current) {
+        // Keep failed saves dirty so the next tick can retry.
+        void saveDraft().catch(() => {});
+      }
     }, 3000);
     return () => clearInterval(t);
-  }, [saveDraft, sending]);
+  }, [saves, saveDraft]);
 
   // Focus: recipients for new/forward, body for replies.
   useEffect(() => {
@@ -472,8 +476,9 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
         pushToast({ kind: "info", message: t("compose:forwardAttaching"), durationMs: 3000 });
         return;
       }
-      if (sending) return;
-      setSending(true);
+      if (finishing.current) return;
+      finishing.current = true;
+      setBusy(true);
       // Play the "whoosh" synchronously on the user's send gesture - webviews
       // block audio started later from an async callback (no user activation).
       playSound("send");
@@ -557,11 +562,11 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
           kind: "error",
           message: t("compose:couldntSend", { error: errorMessage(err) }),
         });
-      } finally {
-        setSending(false);
+        finishing.current = false;
+        setBusy(false);
       }
     },
-    [saveDraft, sending, state.mode, state.replyTo, closeComposer, pushToast, t],
+    [saveDraft, state.mode, state.replyTo, closeComposer, pushToast, t],
   );
 
   // Merge picked/dropped paths into the attachment list, skipping dupes.
@@ -821,6 +826,7 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
   // Keyboard bridge: Cmd+Enter etc. arrive via the shared command registry.
   useEffect(() => {
     return onComposerAction((action, text) => {
+      if (finishing.current) return;
       if (action === "send") void doSend();
       else if (action === "send_done") void doSend({ markDone: true });
       else if (action === "send_later") setSendLaterOpen(true);
@@ -887,26 +893,39 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
   };
 
   const discard = async () => {
-    if (draftId != null) {
-      try {
-        await deleteDrafts([draftId]);
-      } catch (err) {
-        pushToast({
-          kind: "error",
-          message: t("compose:discardFailed", { detail: errorMessage(err) }),
-        });
-        return;
-      }
+    if (finishing.current) return;
+    finishing.current = true;
+    setBusy(true);
+    try {
+      // The first autosave may still be assigning the draft its ID.
+      await saves.pending?.catch(() => {});
+      if (saves.id != null) await deleteDrafts([saves.id]);
+      closeComposer();
+    } catch (err) {
+      finishing.current = false;
+      setBusy(false);
+      pushToast({
+        kind: "error",
+        message: t("compose:discardFailed", { detail: errorMessage(err) }),
+      });
     }
-    closeComposer();
   };
 
   const saveAndClose = async () => {
-    await saveDraft();
-    void queryClient.invalidateQueries({ queryKey: ["threads"] });
-    void queryClient.invalidateQueries({ queryKey: ["thread"] });
-    closeComposer();
-    pushToast({ kind: "info", message: t("compose:draftSaved"), durationMs: 2500 });
+    if (finishing.current) return;
+    finishing.current = true;
+    setBusy(true);
+    try {
+      await saveDraft();
+      void queryClient.invalidateQueries({ queryKey: ["threads"] });
+      void queryClient.invalidateQueries({ queryKey: ["thread"] });
+      closeComposer();
+      pushToast({ kind: "info", message: t("compose:draftSaved"), durationMs: 2500 });
+    } catch (err) {
+      finishing.current = false;
+      setBusy(false);
+      pushToast({ kind: "error", message: errorMessage(err) });
+    }
   };
 
   const accountSelect = (
@@ -956,7 +975,7 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
       </div>
     );
     return (
-      <div className={inline ? `co-composer co-fade-in ${c.inline}` : `co-composer co-fade-in ${c.page}`}>
+      <div inert={busy} className={inline ? `co-composer co-fade-in ${c.inline}` : `co-composer co-fade-in ${c.page}`}>
         <div className={inline ? c.inlineInner : c.sheet}>
           {!inline && (
             <header className={c.top}>
@@ -1287,7 +1306,7 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
           </div>
 
           <div className={c.foot}>
-            <Button variant="primary" onClick={() => void doSend()} disabled={sending}>
+            <Button variant="primary" onClick={() => void doSend()} disabled={busy}>
               {t("compose:send")}
             </Button>
             <Button
@@ -1378,7 +1397,7 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
               </Popover>
             )}
             <span className={c.saved}>
-              {savedAt ? t("compose:draftSaved") : dirtyRef.current ? t("compose:unsaved") : ""}
+              {saves.dirty ? t("compose:unsaved") : savedAt ? t("compose:draftSaved") : ""}
             </span>
           </div>
 
@@ -1437,6 +1456,7 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
 
   return (
     <div
+      inert={busy}
       className={
         inline
           ? "co-composer co-fade-in border border-hairline bg-bg1"
@@ -1801,7 +1821,7 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
 
         {/* footer */}
         <div className="mt-1 flex shrink-0 items-center gap-3 border-t border-hairline pt-3">
-          <Button variant="primary" className="px-4" onClick={() => void doSend()} disabled={sending}>
+          <Button variant="primary" className="px-4" onClick={() => void doSend()} disabled={busy}>
             {t("compose:send")}
           </Button>
           <Button
@@ -1894,7 +1914,7 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
             </Popover>
           )}
           <span className="shrink-0 whitespace-nowrap text-xs text-ink-faint">
-            {savedAt ? t("compose:draftSaved") : dirtyRef.current ? t("compose:unsaved") : ""}
+            {saves.dirty ? t("compose:unsaved") : savedAt ? t("compose:draftSaved") : ""}
           </span>
         </div>
 
