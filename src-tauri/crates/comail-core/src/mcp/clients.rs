@@ -556,20 +556,44 @@ pub(crate) fn merge_codex_config(file: &Path, conn: &Conn) -> Result<()> {
 }
 
 fn write_with_backup(file: &Path, contents: &str) -> Result<()> {
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    if file.exists() {
+    use std::io::Write;
+
+    let dir = file
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let old = match std::fs::File::open(file) {
+        Ok(old) => Some(old),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => return Err(err.into()),
+    };
+    // NamedTempFile creates a fresh, owner-only file. Never write the token
+    // through an existing temporary or backup path.
+    let private_temp = || -> std::io::Result<tempfile::NamedTempFile> {
+        let tmp = tempfile::NamedTempFile::new_in(dir)?;
+        #[cfg(unix)]
+        if let Some(old) = &old {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = old.metadata()?.permissions().mode() & 0o600;
+            tmp.as_file()
+                .set_permissions(std::fs::Permissions::from_mode(mode))?;
+        }
+        Ok(tmp)
+    };
+    let mut updated = private_temp()?;
+    updated.write_all(contents.as_bytes())?;
+    updated.as_file().sync_all()?;
+    if let Some(mut previous) = old.as_ref() {
+        let mut backup = private_temp()?;
+        std::io::copy(&mut previous, &mut backup)?;
+        backup.as_file().sync_all()?;
         let mut bak = file.as_os_str().to_owned();
         bak.push(".bak");
-        std::fs::copy(file, PathBuf::from(bak))?;
+        backup.persist(PathBuf::from(bak)).map_err(|e| e.error)?;
     }
-    // Write-then-rename so a crash never leaves a half-written config.
-    let mut tmp = file.as_os_str().to_owned();
-    tmp.push(".comail-tmp");
-    let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, contents)?;
-    std::fs::rename(&tmp, file)?;
+    drop(old);
+    updated.persist(file).map_err(|e| e.error)?;
     Ok(())
 }
 
@@ -707,6 +731,27 @@ mod tests {
             "Bearer tok"
         );
         assert!(dir.path().join("mcp.json.bak").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn token_and_backup_are_private_on_create_and_replacement() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config.toml");
+        let backup = dir.path().join("config.toml.bak");
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        merge_codex_config(&file, &conn()).unwrap();
+        assert_eq!(mode(&file), 0o600);
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let original = std::fs::read(&file).unwrap();
+        merge_codex_config(&file, &conn()).unwrap();
+        assert_eq!(std::fs::read(&backup).unwrap(), original);
+        assert_eq!((mode(&file), mode(&backup)), (0o600, 0o600));
+
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o400)).unwrap();
+        merge_codex_config(&file, &conn()).unwrap();
+        assert_eq!((mode(&file), mode(&backup)), (0o400, 0o400));
     }
 
     #[test]

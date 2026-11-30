@@ -8,7 +8,7 @@ fn parse_copyuid(response: &[u8], source: u32) -> Option<u32> {
         }
         | Response::Data {
             code: Some(code), ..
-        } => copyuid_destination(&code, source),
+        } => copyuid_destination(&code, source).map(|copy| copy.uid),
         _ => None,
     }
 }
@@ -314,7 +314,10 @@ async fn fake_protocol_copyuid_survives_tagged_and_untagged_responses() {
                 copy_or_move(&mut session, operation, "5", "Trash")
                     .await
                     .unwrap(),
-                Some(42)
+                Some(CopiedUid {
+                    validity: 99,
+                    uid: 42
+                })
             );
             task.await.unwrap();
         }

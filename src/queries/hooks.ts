@@ -460,14 +460,9 @@ export function useAsk() {
   const [status, setStatus] = useState<AskStatus>("idle");
   const [error, setError] = useState("");
   const activeId = useRef<string>("");
-  // Tracks streamed answer text so a late failure (e.g. the endpoint dropping
-  // the connection after the answer completed) doesn't discard a good answer.
-  const streamed = useRef("");
-
   const run = useCallback((question: string, accountId: number | null = null) => {
     const requestId = crypto.randomUUID();
     activeId.current = requestId;
-    streamed.current = "";
     setAnswer("");
     setReasoning("");
     setCitations([]);
@@ -481,7 +476,6 @@ export function useAsk() {
     });
     const offToken = onEvent("ai:ask:token", (p) => {
       if (!isCurrent(p.requestId)) return;
-      streamed.current += p.delta;
       setStatus("streaming");
       setAnswer((prev) => prev + p.delta);
     });
@@ -491,7 +485,6 @@ export function useAsk() {
     // Text streamed as an answer was a preamble to a tool call: drop it.
     const offReset = onEvent("ai:ask:reset", (p) => {
       if (!isCurrent(p.requestId)) return;
-      streamed.current = "";
       setAnswer("");
       setStatus("pending");
     });
@@ -499,18 +492,14 @@ export function useAsk() {
     call("ai_ask", { question, requestId, accountId })
       .then((res) => {
         if (activeId.current !== requestId) return;
+        activeId.current = "";
         setAnswer(res.answer);
         setCitations(res.citations);
         setStatus("done");
       })
       .catch((e) => {
         if (activeId.current !== requestId) return;
-        // If the answer already streamed in, keep it - a failure on the final
-        // response shouldn't erase a complete, visible answer.
-        if (streamed.current.trim() !== "") {
-          setStatus("done");
-          return;
-        }
+        activeId.current = "";
         setError(errorMessage(e));
         setStatus("error");
       })

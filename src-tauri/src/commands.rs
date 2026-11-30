@@ -133,6 +133,19 @@ pub async fn get_thread(state: State<'_, AppState>, thread_id: i64) -> CmdResult
 }
 
 #[tauri::command]
+pub async fn prepare_compose_source(
+    state: State<'_, AppState>,
+    message_id: i64,
+    forward: bool,
+) -> CmdResult<MessageDetail> {
+    state
+        .core
+        .prepare_compose_source(message_id, forward)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
 pub async fn get_body(state: State<'_, AppState>, message_id: i64) -> CmdResult<MessageDetail> {
     state.core.get_body(message_id).await.map_err(err)
 }
@@ -947,10 +960,11 @@ pub async fn save_split(
     state: State<'_, AppState>,
     split: SplitInput,
     apply_existing: Option<bool>,
+    expected: Option<SplitRule>,
 ) -> CmdResult<SplitRule> {
     state
         .core
-        .save_split(
+        .save_split_if_current(
             split.id,
             split.name,
             split.position,
@@ -960,6 +974,7 @@ pub async fn save_split(
             split.ai,
             split.count_all,
             apply_existing.unwrap_or(true),
+            expected,
         )
         .await
         .map_err(err)
@@ -972,10 +987,11 @@ pub async fn delete_split(
     state: State<'_, AppState>,
     split_id: i64,
     apply_existing: Option<bool>,
+    expected: Option<SplitRule>,
 ) -> CmdResult<()> {
     state
         .core
-        .delete_split(split_id, apply_existing.unwrap_or(true))
+        .delete_split_if_current(split_id, apply_existing.unwrap_or(true), expected)
         .await
         .map_err(err)
 }

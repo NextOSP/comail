@@ -9,7 +9,7 @@ There are two independent tracks.
 
 ---
 
-## 1. Local development (already set up)
+## 1. Local development
 
 Run once per machine:
 
@@ -26,8 +26,14 @@ On the first launch afterward you'll get **one** keychain prompt (the old ad-hoc
 grant doesn't match the new stable signature) - click **Always Allow**. You
 won't be asked again on subsequent rebuilds.
 
-Revert: delete `src-tauri/.cargo/config.toml` and remove the `comail-dev`
-certificate from Keychain Access.
+Setup preserves other Cargo settings. Merging into an existing configuration
+uses Python’s TOML reader (built into Python 3.11+, or supplied by tomli
+on older installations). If you already have a macOS runner, setup
+displays the proposed setting for you to review. Cargo also supports the
+legacy `src-tauri/.cargo/config` filename.
+
+To revert, remove the signing runner setting from that file and remove the
+`comail-dev` certificate from Keychain Access.
 
 Verify the current dev build carries the stable requirement:
 

@@ -95,11 +95,11 @@ function Viewer({ state }: { state: AttachmentViewerState }) {
 
   const openExternally = async () => {
     try {
+      await call("open_attachment", { attachmentId: attachment.id });
       if (MOCK_MODE) {
-        pushToast({ kind: "info", message: t("thread:attachment.savedMock", { name }) });
+        pushToast({ kind: "info", message: t("thread:attachment.openMock", { name }) });
         return;
       }
-      await call("open_attachment", { attachmentId: attachment.id });
     } catch (e) {
       pushToast({ kind: "error", message: t("thread:attachment.openFailed", { detail: errorMessage(e) }) });
     }

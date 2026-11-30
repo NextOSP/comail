@@ -2,6 +2,8 @@ import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plug
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { call } from "../../ipc/commands";
+import { MOCK_MODE } from "../../ipc/mock";
+import { MOCK_SETTINGS_PATH } from "../../ipc/mockTransfer";
 import { parseError } from "../../ipc/errors";
 import type { SettingsFileInfo, SettingsTransferKind } from "../../ipc/types";
 import { queryClient } from "../../queries/client";
@@ -54,7 +56,7 @@ export function TransferSettings() {
 
   async function onExport() {
     if (exportBlocked) return;
-    const dest = await saveFileDialog({
+    const dest = MOCK_MODE ? MOCK_SETTINGS_PATH : await saveFileDialog({
       defaultPath: kind === "ai" ? "comail-ai-settings.json" : "comail-settings.json",
       filters: [{ name: "JSON", extensions: ["json"] }],
     });
@@ -67,7 +69,7 @@ export function TransferSettings() {
         password: encrypt ? pw : null,
         path: dest,
       });
-      pushToast({ kind: "info", message: t("settings:transfer.exported") });
+      pushToast({ kind: "info", message: t(MOCK_MODE ? "settings:transfer.exportedDemo" : "settings:transfer.exported") });
       setPw("");
       setPw2("");
     } catch (err) {
@@ -86,7 +88,7 @@ export function TransferSettings() {
   const unlocked = file != null && file.info.settingCount != null;
 
   async function onPick() {
-    const picked = await openFileDialog({
+    const picked = MOCK_MODE ? MOCK_SETTINGS_PATH : await openFileDialog({
       multiple: false,
       directory: false,
       filters: [{ name: "JSON", extensions: ["json"] }],
@@ -153,7 +155,7 @@ export function TransferSettings() {
   return (
     <SettingsGroup
       title={t("settings:transfer.section")}
-      description={t("settings:transfer.description")}
+      description={t(MOCK_MODE ? "settings:transfer.descriptionDemo" : "settings:transfer.description")}
     >
       <SettingRow label={t("settings:transfer.what")} hint={t(`settings:transfer.whatHint.${kind}`)}>
         <Segmented<SettingsTransferKind>

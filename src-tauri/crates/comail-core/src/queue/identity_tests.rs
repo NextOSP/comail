@@ -105,7 +105,21 @@ impl MoveRemote for FlagRemote {
     async fn verify_key(&mut self, _: u32, _: &crate::provider::RemoteKey) -> Result<bool> {
         Ok(true)
     }
-    async fn move_uid(&mut self, _: u32, _: &str) -> Result<Option<u32>> {
+    async fn move_plan(&mut self) -> Result<imap::MovePlan> {
+        unreachable!()
+    }
+    async fn target_status(&mut self, _: &str) -> Result<(Option<i64>, Option<i64>)> {
+        unreachable!()
+    }
+    async fn delete_copied_source(&mut self, _: u32) -> Result<()> {
+        unreachable!()
+    }
+    async fn transfer_uid(
+        &mut self,
+        _: imap::MovePlan,
+        _: u32,
+        _: &str,
+    ) -> Result<Option<imap::CopiedUid>> {
         unreachable!()
     }
 }

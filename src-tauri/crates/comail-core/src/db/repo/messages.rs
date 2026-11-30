@@ -100,6 +100,19 @@ pub fn by_message_id(
         .optional()?)
 }
 
+/// Header sync must consider all candidates: Message-ID alone is not a
+/// mailbox identity and may be shared by independent messages or copies.
+pub(crate) fn message_id_candidates(
+    conn: &Connection,
+    account_id: i64,
+    message_id: &str,
+) -> Result<Vec<MessageRow>> {
+    let mut stmt = conn.prepare("SELECT * FROM messages WHERE account_id=?1 AND message_id=?2")?;
+    Ok(stmt
+        .query_map(params![account_id, message_id], row_basic)?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
 pub fn insert(conn: &Connection, m: &NewMessage, thread_id: i64) -> Result<i64> {
     conn.execute(
         "INSERT INTO messages (account_id, thread_id, folder_id, uid, message_id, gm_msgid, gm_thrid,
@@ -144,6 +157,14 @@ pub fn insert(conn: &Connection, m: &NewMessage, thread_id: i64) -> Result<i64> 
         )?;
     }
     Ok(id)
+}
+
+pub fn set_reply_to(conn: &Connection, id: i64, addresses: &[Address]) -> Result<()> {
+    conn.execute(
+        "UPDATE messages SET reply_to_json = ?2 WHERE id = ?1",
+        params![id, serde_json::to_string(addresses)?],
+    )?;
+    Ok(())
 }
 
 pub fn set_uid_and_folder(
@@ -831,6 +852,9 @@ fn detail_from_row(row: &rusqlite::Row) -> rusqlite::Result<MessageDetail> {
                 .get::<_, Option<String>>("from_addr")?
                 .unwrap_or_default(),
         },
+        reply_to: row
+            .get::<_, Option<String>>("reply_to_json")?
+            .and_then(|json| serde_json::from_str(&json).ok()),
         to: parse_addrs(&row.get::<_, String>("to_json")?),
         cc: parse_addrs(&row.get::<_, String>("cc_json")?),
         subject: if prefix.is_empty() {
@@ -864,14 +888,16 @@ fn detail_from_row(row: &rusqlite::Row) -> rusqlite::Result<MessageDetail> {
 /// active send action. Kept as a shared fragment so `detail` and
 /// `list_for_thread` expose the same columns `detail_from_row` reads.
 const SEND_STATE_COLS: &str = "
-    (SELECT CASE WHEN pa.state = 'inflight' AND pa.send_phase IS NOT NULL THEN 'sending'
+    (SELECT CASE WHEN pa.kind = 'file_sent' THEN 'filing'
+                 WHEN pa.state = 'inflight' AND pa.send_phase IS NOT NULL THEN 'sending'
                  WHEN pa.state = 'failed' AND pa.send_phase = 'dispatching' THEN 'unconfirmed'
                  WHEN pa.state = 'failed' AND pa.send_phase = 'accepted' THEN 'accepted'
                  WHEN pa.state = 'failed' OR pa.last_error IS NOT NULL
                  THEN 'failed' ELSE 'queued' END
      FROM pending_actions pa
-     WHERE pa.message_id = m.id AND pa.kind = 'send'
-       AND pa.state IN ('pending', 'inflight', 'failed')
+     WHERE pa.message_id = m.id AND ((m.is_draft = 1 AND pa.kind = 'send'
+       AND pa.state IN ('pending', 'inflight', 'failed')) OR (m.is_draft = 0 AND pa.kind = 'file_sent'
+       AND pa.state IN ('pending', 'inflight')))
      ORDER BY (pa.state IN ('pending', 'inflight') OR pa.send_phase IS NOT NULL) DESC, pa.id DESC LIMIT 1) AS send_state,
     (SELECT pa.last_error
      FROM pending_actions pa

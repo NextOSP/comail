@@ -27,6 +27,10 @@ use rusqlite::OptionalExtension;
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot};
 
+#[cfg(test)]
+#[path = "header_sync_tests.rs"]
+mod header_sync_tests;
+
 const BACKFILL_DAYS: i64 = 90;
 const HEADER_CHUNK: usize = 200;
 /// Priority reads stay small so opening one thread never monopolizes the
@@ -52,7 +56,7 @@ const IDLE_FALLBACK_SECS: u64 = 20;
 /// Re-issue IDLE at least this often (RFC 2177 recommends < 29 min) to keep the
 /// connection alive through NAT/firewall idle timeouts.
 const IDLE_MAX_SECS: u64 = 300;
-const FLAG_WINDOW: i64 = 1000; // most recent N UIDs get flag reconciliation
+const FLAG_WINDOW: i64 = 1000; // maximum cached messages per reconciliation pass
 
 #[derive(Debug, Clone, Copy)]
 struct InboxBaseline {
@@ -88,6 +92,11 @@ pub struct AccountHandle {
 #[derive(Debug)]
 enum PriorityFetchCmd {
     Body(i64),
+    ComposeSource {
+        message_id: i64,
+        forward: bool,
+        complete: oneshot::Sender<Result<()>>,
+    },
     Attachment {
         attachment_id: i64,
         complete: oneshot::Sender<std::result::Result<Vec<u8>, String>>,
@@ -123,6 +132,21 @@ impl AccountHandle {
         let (tx, rx) = oneshot::channel();
         let _ = self.tx.send(SyncCmd::SyncNow { complete: Some(tx) });
         rx
+    }
+
+    pub async fn prepare_compose_source(&self, message_id: i64, forward: bool) -> Result<()> {
+        let (complete, result) = oneshot::channel();
+        self.body_tx
+            .send(PriorityFetchCmd::ComposeSource {
+                message_id,
+                forward,
+                complete,
+            })
+            .map_err(|_| CoreError::Other("message reader stopped".into()))?;
+        tokio::time::timeout(imap::ATTACHMENT_TIMEOUT, result)
+            .await
+            .map_err(|_| CoreError::Imap("original message request timed out".into()))?
+            .map_err(|_| CoreError::Other("message reader stopped".into()))?
     }
 
     pub async fn fetch_attachment(&self, attachment_id: i64) -> Result<Vec<u8>> {
@@ -374,7 +398,7 @@ mod mutation_worker_tests {
                 for (folder, mid) in [(2, "canon@test.dev"), (3, "other@test.dev")] {
                     let (_, id) = crate::db::testutil::seed_message(conn, "a@test.dev", mid, false);
                     conn.execute(
-                        "UPDATE messages SET folder_id = ?2, uid = NULL, message_id = ?3 WHERE id = ?1",
+                        "UPDATE messages SET folder_id = ?2, uid = NULL, internal_date=1000, size=50, message_id = ?3 WHERE id = ?1",
                         rusqlite::params![id, folder, mid],
                     )?;
                     ids.push(id);
@@ -398,9 +422,9 @@ mod mutation_worker_tests {
                 flags: Default::default(),
                 internal_date_ms: Some(1_000),
                 gm_msgid: Some("123".into()),
-                size: None,
+                size: Some(50),
                 header_bytes: format!(
-                    "Message-ID: <{mid}>\r\nFrom: a@test.dev\r\nSubject: s\r\nDate: Mon, 1 Jan 2024 00:00:00 +0000\r\n\r\n"
+                    "Message-ID: <{mid}>\r\nFrom: a@test.dev\r\nReply-To: helpdesk@test.dev\r\nSubject: s\r\nDate: Mon, 1 Jan 2024 00:00:00 +0000\r\n\r\n"
                 )
                 .into_bytes(),
                 has_attachments: false,
@@ -423,6 +447,8 @@ mod mutation_worker_tests {
         db.read(move |conn| {
             let row = repo::messages::get_row(conn, canonical_msg)?.unwrap();
             assert_eq!(row.gm_msgid.as_deref(), Some("123"));
+            let detail = repo::messages::detail(conn, canonical_msg)?;
+            assert_eq!(detail.reply_to.unwrap()[0].email, "helpdesk@test.dev");
             Ok(())
         })
         .await
@@ -637,18 +663,17 @@ async fn run_mutation_worker(
         if *stopped.borrow() || rx.is_closed() {
             break;
         }
-        if auth_blocked {
+        if !immediate {
             tokio::select! {
                 _ = stopped.changed() => break,
-                nudge = rx.recv() => if nudge.is_none() { break; },
-            }
-            auth_blocked = false;
-            retry_at = tokio::time::Instant::now();
-            backoff = 1;
-        } else if !immediate {
-            tokio::select! {
-                _ = stopped.changed() => break,
-                nudge = rx.recv() => if nudge.is_none() { break; },
+                nudge = rx.recv() => {
+                    if nudge.is_none() { break; }
+                    if auth_blocked {
+                        auth_blocked = false;
+                        retry_at = tokio::time::Instant::now();
+                        backoff = 1;
+                    }
+                },
                 _ = tokio::time::sleep(std::time::Duration::from_secs(1)) => {},
             }
         }
@@ -658,9 +683,6 @@ async fn run_mutation_worker(
             break;
         }
         immediate = false;
-        if tokio::time::Instant::now() < retry_at {
-            continue;
-        }
         match queue_poll.has_due(&ctx.db, account_id).await {
             Ok(true) => {}
             Ok(false) => continue,
@@ -670,6 +692,28 @@ async fn run_mutation_worker(
             }
         }
         if session.is_none() {
+            // Even an empty/paused incoming mailbox can have a working SMTP
+            // server. Check the send queue before connecting or waiting on IMAP.
+            let sent = queue::execute_slice(&ctx, &config, None).await;
+            match sent {
+                Ok(slice) => {
+                    if slice.processed > 0 {
+                        queue_poll.slice_finished();
+                        immediate = slice.due_remaining;
+                    }
+                    if !slice.due_remaining {
+                        continue;
+                    }
+                }
+                Err(error) => {
+                    queue_poll.slice_finished();
+                    tracing::warn!(account_id, %error, "SMTP queue processing failed");
+                    continue;
+                }
+            }
+            if auth_blocked || tokio::time::Instant::now() < retry_at {
+                continue;
+            }
             match connect(&ctx, &config).await {
                 Ok(value) => {
                     session = Some(value);
@@ -741,6 +785,29 @@ async fn run_body_fetcher(
             },
         };
         let first = match command {
+            PriorityFetchCmd::ComposeSource {
+                message_id,
+                forward,
+                complete,
+            } => {
+                let result = async {
+                    if session.is_none() {
+                        session = Some(connect(&ctx, &config).await?);
+                    }
+                    let s = session.as_mut().expect("connected message reader");
+                    if forward {
+                        fetch_one_body(&ctx, &config, s, message_id).await
+                    } else {
+                        fetch_reply_to(&ctx, &config, s, message_id).await
+                    }
+                }
+                .await;
+                if result.is_err() {
+                    session.take();
+                }
+                let _ = complete.send(result);
+                continue;
+            }
             PriorityFetchCmd::Attachment {
                 attachment_id,
                 complete,
@@ -844,15 +911,24 @@ async fn fetch_attachment_bytes(
     session: &mut Session,
     attachment_id: i64,
 ) -> Result<Vec<u8>> {
-    let (message_id, section) = ctx
+    let (message_id, section, mut planned) = ctx
         .db
         .read(move |conn| {
-            conn.query_row(
-                "SELECT message_id, imap_section FROM attachments WHERE id = ?1",
+            let (message_id, section, json) = conn.query_row(
+                "SELECT a.message_id, a.imap_section, m.mime_plan_json
+                 FROM attachments a JOIN messages m ON m.id = a.message_id WHERE a.id = ?1",
                 rusqlite::params![attachment_id],
-                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?)),
-            )
-            .map_err(Into::into)
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                    ))
+                },
+            )?;
+            let planned =
+                crate::mime::MimePlan::cached_attachment(json.as_deref(), section.as_deref());
+            Ok((message_id, section, planned))
         })
         .await?;
     let section = section.ok_or_else(|| CoreError::NotFound("attachment IMAP section".into()))?;
@@ -879,7 +955,16 @@ async fn fetch_attachment_bytes(
     let fetched = imap::fetch_attachment_section(session, uid as u32, &section)
         .await?
         .ok_or_else(|| CoreError::NotFound(format!("attachment section {section}")))?;
-    crate::mime::decode_attachment_section(&fetched.mime_header, &fetched.body)
+    if planned.is_none()
+        && crate::mime::attachment_transfer_encoding(&fetched.mime_header).is_none()
+    {
+        planned = imap::fetch_mime_plans_batch(session, &[uid as u32])
+            .await?
+            .into_iter()
+            .find(|item| i64::from(item.uid) == uid)
+            .and_then(|item| item.plan.into_attachment(&section));
+    }
+    crate::mime::decode_fetched_attachment(&fetched.mime_header, &fetched.body, planned.as_ref())
 }
 
 /// Fetch bodies for a set of messages, grouping by folder so each folder's UIDs
@@ -976,6 +1061,9 @@ async fn select_folder_for_remote_read(
     folder: &Folder,
 ) -> Result<()> {
     let selected = imap::select(session, &folder.imap_name).await?;
+    if selected.uid_validity.is_none() {
+        return Err(CoreError::Imap("server omitted mailbox UIDVALIDITY".into()));
+    }
     if selected.uid_validity != folder.uidvalidity {
         let folder_id = folder.id;
         let folder_name = folder.imap_name.clone();
@@ -1671,46 +1759,44 @@ async fn sync_folder(
 ) -> Result<bool> {
     let account_id = config.id;
     let selected = imap::select(session, &folder.imap_name).await?;
+    if selected.uid_validity.is_none() {
+        return Err(CoreError::Imap("server omitted mailbox UIDVALIDITY".into()));
+    }
     let is_inbox = folder.role.as_deref() == Some(roles::INBOX);
 
-    // UIDVALIDITY handling.
-    if let (Some(stored), Some(remote)) = (folder.uidvalidity, selected.uid_validity) {
-        if stored != remote {
-            tracing::warn!(folder = %folder.imap_name, "UIDVALIDITY changed; resetting uid map");
-            let fid = folder.id;
-            ctx.db
-                .write(move |conn| repo::folders::reset_uid_mappings(conn, fid))
-                .await?;
-            if is_inbox {
-                *inbox_baseline = None;
+    let fid = folder.id;
+    let expected = folder.uidvalidity;
+    let observed = selected.uid_validity;
+    let next = selected.uid_next;
+    let fresh_folder = ctx
+        .db
+        .write(move |conn| {
+            let tx = conn.transaction()?;
+            let current = repo::folders::get(&tx, fid)?
+                .ok_or_else(|| CoreError::NotFound("folder".into()))?;
+            if current.uidvalidity != observed {
+                require_epoch(&tx, fid, expected)?;
+                if current.uidvalidity.is_some() || current.last_seen_uid > 0 {
+                    repo::folders::reset_uid_mappings(&tx, fid)?;
+                }
             }
-        }
-    }
+            repo::folders::set_uid_state(&tx, fid, observed, next, None)?;
+            let fresh = repo::folders::get(&tx, fid)?.unwrap();
+            tx.commit()?;
+            Ok(fresh)
+        })
+        .await?;
 
     if is_inbox
         && inbox_baseline
             .as_ref()
-            .is_none_or(|b| b.uid_validity != selected.uid_validity)
+            .is_none_or(|b| b.uid_validity != observed)
     {
         *inbox_baseline = Some(InboxBaseline {
-            uid_validity: selected.uid_validity,
-            first_live_uid: selected.uid_next.unwrap_or(1).max(1) as u32,
+            uid_validity: observed,
+            first_live_uid: next.unwrap_or(1).max(1) as u32,
         });
     }
-    {
-        let (fid, uv, un) = (folder.id, selected.uid_validity, selected.uid_next);
-        ctx.db
-            .write(move |conn| repo::folders::set_uid_state(conn, fid, uv, un, None))
-            .await?;
-    }
-
-    let fresh_folder = {
-        let fid = folder.id;
-        ctx.db
-            .read(move |conn| repo::folders::get(conn, fid))
-            .await?
-            .ok_or_else(|| CoreError::NotFound("folder".into()))?
-    };
 
     // Identity bookkeeping is best effort and must never abort a sync cycle.
     if fresh_folder.role.as_deref() == Some(roles::TRASH) {
@@ -1739,12 +1825,11 @@ async fn sync_folder(
         let live_high = selected.uid_next.unwrap_or(1).saturating_sub(1).max(0);
         let history_cursor = live_high.saturating_add(1).max(1);
         let fid = fresh_folder.id;
-        ctx.db
-            .write(move |conn| {
-                repo::folders::set_last_seen_uid(conn, fid, live_high)?;
-                repo::folders::set_backfill(conn, fid, Some(history_cursor), live_high == 0)
-            })
-            .await?;
+        write_folder_epoch(ctx, &fresh_folder, move |conn| {
+            repo::folders::set_last_seen_uid(conn, fid, live_high)?;
+            repo::folders::set_backfill(conn, fid, Some(history_cursor), live_high == 0)
+        })
+        .await?;
         let _ = hist_tx.send(());
     } else {
         // New mail since last seen UID.
@@ -1754,22 +1839,15 @@ async fn sync_folder(
             let range_end =
                 ((last_seen as u64) + HEADER_CHUNK as u64).min((uid_next - 1).max(0) as u64) as u32;
             forward_remaining = (range_end as i64) < uid_next.saturating_sub(1);
-            let set = format!("{}:{range_end}", last_seen + 1);
+            let uids: Vec<_> = (last_seen + 1..=range_end).collect();
             let notify_min_uid = if is_inbox {
                 inbox_baseline.as_ref().map(|b| b.first_live_uid)
             } else {
                 None
             };
-            let (thread_ids, fresh, count) = fetch_and_store_headers(
-                ctx,
-                config,
-                session,
-                &fresh_folder,
-                &set,
-                |h| h.uid > last_seen && h.uid <= range_end,
-                notify_min_uid,
-            )
-            .await?;
+            let (thread_ids, fresh, count) =
+                fetch_and_store_headers(ctx, config, session, &fresh_folder, &uids, notify_min_uid)
+                    .await?;
             if count > 0 {
                 tracing::info!(
                     account_id,
@@ -1799,9 +1877,10 @@ async fn sync_folder(
             // the scan watermark even when UIDs are sparse or every row was a
             // duplicate; parse failures are persisted separately for retry.
             let fid = fresh_folder.id;
-            ctx.db
-                .write(move |conn| repo::folders::set_last_seen_uid(conn, fid, range_end as i64))
-                .await?;
+            write_folder_epoch(ctx, &fresh_folder, move |conn| {
+                repo::folders::set_last_seen_uid(conn, fid, range_end as i64)
+            })
+            .await?;
         }
         if heavy {
             reconcile_flags(ctx, session, &fresh_folder).await?;
@@ -2139,7 +2218,7 @@ async fn run_history_backfill(
                 }
                 let s = session.as_mut().unwrap();
                 let step = async {
-                    imap::select(s, &folder.imap_name).await?;
+                    let selected = imap::select(s, &folder.imap_name).await?;
                     // Re-read: the sync actor may have advanced this folder.
                     let fid = folder.id;
                     let fresh = ctx
@@ -2147,6 +2226,12 @@ async fn run_history_backfill(
                         .read(move |conn| repo::folders::get(conn, fid))
                         .await?
                         .ok_or_else(|| CoreError::NotFound("folder".into()))?;
+                    if selected.uid_validity.is_none() || selected.uid_validity != fresh.uidvalidity
+                    {
+                        return Err(CoreError::Imap(
+                            "mailbox changed before history fetch".into(),
+                        ));
+                    }
                     if fresh.backfill_cursor.is_none() {
                         initial_backfill(&ctx, &config, s, &fresh).await?;
                     } else if !fresh.backfill_done {
@@ -2227,11 +2312,12 @@ async fn retry_one_header_failure(
         // Push this retry back before the caller drops the session, so one
         // message that keeps failing can't hold up every later history pass.
         let detail = error.to_string();
+        let failure_id = failure.id;
         let _ = ctx
             .db
             .write(move |conn| {
                 let retry_at = header_retry_at(conn, folder_id, uid)?;
-                if repo::folders::get(conn, folder_id)?.is_some() {
+                if repo::sync_failures::get(conn, failure_id)?.is_some() {
                     repo::sync_failures::record_header(
                         conn,
                         folder_id,
@@ -2272,20 +2358,25 @@ async fn retry_header(
         *session = Some(connect(ctx, config).await?);
     }
     let s = session.as_mut().unwrap();
-    imap::select(s, &folder.imap_name).await?;
-    let fetched = fetch_headers_tolerant(ctx, config, s, &folder, &uid.to_string()).await?;
+    select_folder_for_remote_read(ctx, s, &folder).await?;
+    let fetched = fetch_headers_tolerant(
+        ctx,
+        config,
+        s,
+        &folder,
+        &[u32::try_from(uid).map_err(|_| CoreError::Imap("invalid header retry UID".into()))?],
+    )
+    .await?;
     if !fetched.unreadable.is_empty() {
-        return ledger_unreadable_headers(ctx, folder_id, fetched.unreadable).await;
+        return ledger_unreadable_headers(ctx, &folder, fetched.unreadable).await;
     }
     if fetched.headers.is_empty() {
-        let error = "server no longer returns this UID";
-        ctx.db
-            .write(move |conn| {
-                let retry_at = header_retry_at(conn, folder_id, uid)?;
-                repo::sync_failures::record_header(conn, folder_id, uid, Some(retry_at), error)?;
-                Ok(())
-            })
-            .await?;
+        // The same selected mailbox confirmed that this UID is no longer present.
+        write_folder_epoch(ctx, &folder, move |conn| {
+            repo::sync_failures::clear_header(conn, folder_id, uid)?;
+            Ok(())
+        })
+        .await?;
         return Ok(());
     }
     let (thread_ids, _) = store_headers(ctx, config, &folder, fetched.headers, None).await?;
@@ -2328,12 +2419,8 @@ async fn initial_backfill(
     // Newest chunks first: the top of the inbox fills in immediately instead
     // of after the whole window has downloaded.
     for chunk in missing.chunks(HEADER_CHUNK).rev() {
-        let set = imap::uid_set(chunk);
-        if set.is_empty() {
-            continue;
-        }
         let (thread_ids, _, count) =
-            fetch_and_store_headers(ctx, config, session, folder, &set, |_| true, None).await?;
+            fetch_and_store_headers(ctx, config, session, folder, chunk, None).await?;
         done += count as u64;
         if !thread_ids.is_empty() {
             // Let the UI fill in live while the backfill runs.
@@ -2348,9 +2435,10 @@ async fn initial_backfill(
         // throttling) made every launch re-sync thousands of headers forever.
         let ck = chunk.first().copied().unwrap_or(1) as i64;
         let fid = folder.id;
-        ctx.db
-            .write(move |conn| repo::folders::set_backfill(conn, fid, Some(ck), ck <= 1))
-            .await?;
+        write_folder_epoch(ctx, folder, move |conn| {
+            repo::folders::set_backfill(conn, fid, Some(ck), ck <= 1)
+        })
+        .await?;
         ctx.bus.emit(CoreEvent::SyncProgress(SyncProgress {
             account_id,
             folder: folder.imap_name.clone(),
@@ -2365,12 +2453,11 @@ async fn initial_backfill(
     let min_uid = uids.first().copied().unwrap_or(1) as i64;
     let max_uid = uids.last().copied().unwrap_or(0) as i64;
     let fid = folder.id;
-    ctx.db
-        .write(move |conn| {
-            repo::folders::set_backfill(conn, fid, Some(min_uid), min_uid <= 1)?;
-            repo::folders::set_last_seen_uid(conn, fid, max_uid)
-        })
-        .await?;
+    write_folder_epoch(ctx, folder, move |conn| {
+        repo::folders::set_backfill(conn, fid, Some(min_uid), min_uid <= 1)?;
+        repo::folders::set_last_seen_uid(conn, fid, max_uid)
+    })
+    .await?;
     Ok(())
 }
 
@@ -2385,7 +2472,7 @@ async fn reopen_folder(
     // Dropping the old session closes it; LOGOUT over it would fail anyway.
     *session = connect(ctx, config).await?;
     let selected = imap::select(session, &folder.imap_name).await?;
-    if folder.uidvalidity.is_some() && selected.uid_validity != folder.uidvalidity {
+    if selected.uid_validity != folder.uidvalidity {
         return Err(CoreError::Imap(format!(
             "UIDVALIDITY of {} changed while reconnecting",
             folder.imap_name
@@ -2400,6 +2487,16 @@ struct HeaderFetch {
     headers: Vec<FetchedHeader>,
     /// UIDs whose FETCH response can't be parsed even without BODYSTRUCTURE.
     unreadable: Vec<u32>,
+}
+
+impl HeaderFetch {
+    fn check_completeness(&mut self, expected: &[u32]) {
+        let mut missing: std::collections::BTreeSet<_> = expected.iter().copied().collect();
+        // Some servers also emit unsolicited FLAGS-only FETCH responses.
+        self.headers
+            .retain(|h| !h.header_bytes.is_empty() && missing.remove(&h.uid));
+        self.unreadable = missing.into_iter().collect();
+    }
 }
 
 /// UIDs still to fetch in [`isolate_unparseable`]; `named` marks a message
@@ -2447,38 +2544,42 @@ async fn fetch_headers_tolerant(
     config: &AccountConfig,
     session: &mut Session,
     folder: &Folder,
-    set: &str,
+    uids: &[u32],
 ) -> Result<HeaderFetch> {
     let caps = session.server_caps().await?;
     let behavior = crate::provider::behavior_for(config.provider, &caps);
-    let error = match imap::fetch_headers(session, set, behavior.as_ref()).await {
-        Ok(headers) => {
-            return Ok(HeaderFetch {
-                headers,
-                unreadable: Vec::new(),
-            });
+    // SEARCH distinguishes live UIDs from ordinary gaps in sparse UID ranges.
+    // FETCH may succeed while omitting some of those UIDs (or their headers).
+    if uids.is_empty() {
+        return Ok(HeaderFetch::default());
+    }
+    let set = imap::uid_set(uids);
+    let mut batch = match imap::fetch_headers(session, &set, behavior.as_ref()).await {
+        Ok(headers) => HeaderFetch {
+            headers,
+            unreadable: Vec::new(),
+        },
+        Err(error) => {
+            let Some(rejected) = imap::unparseable_response(&error) else {
+                return Err(error);
+            };
+            reopen_folder(ctx, config, session, folder).await?;
+            let extant = imap::uid_search_in(session, &set).await?;
+            let mut source = SessionHeaders {
+                ctx,
+                config,
+                session,
+                folder,
+                behavior: behavior.as_ref(),
+            };
+            isolate_unparseable(&mut source, extant, rejected).await?
         }
-        Err(error) => error,
     };
-    let Some(rejected) = imap::unparseable_response(&error) else {
-        return Err(error);
-    };
-    tracing::warn!(
-        account_id = config.id,
-        folder = %folder.imap_name,
-        %error,
-        "header fetch: server response can't be parsed; setting the message aside",
-    );
-    reopen_folder(ctx, config, session, folder).await?;
-    let uids = imap::uid_search_in(session, set).await?;
-    let mut source = SessionHeaders {
-        ctx,
-        config,
-        session,
-        folder,
-        behavior: behavior.as_ref(),
-    };
-    isolate_unparseable(&mut source, uids, rejected).await
+    batch.check_completeness(uids);
+    if !batch.unreadable.is_empty() {
+        batch.unreadable = imap::uid_search_in(session, &imap::uid_set(&batch.unreadable)).await?;
+    }
+    Ok(batch)
 }
 
 /// What [`isolate_unparseable`] needs from an IMAP session.
@@ -2729,33 +2830,58 @@ fn header_retry_at(conn: &rusqlite::Connection, folder_id: i64, uid: i64) -> Res
     Ok(now_ms() + content_retry_delay_ms(attempts))
 }
 
+fn require_epoch(conn: &rusqlite::Connection, folder_id: i64, epoch: Option<i64>) -> Result<()> {
+    if repo::folders::get(conn, folder_id)?.is_some_and(|folder| folder.uidvalidity == epoch) {
+        Ok(())
+    } else {
+        Err(CoreError::Imap("mailbox changed during sync".into()))
+    }
+}
+
+async fn write_folder_epoch<T: Send + 'static>(
+    ctx: &SyncCtx,
+    folder: &Folder,
+    write: impl FnOnce(&rusqlite::Transaction) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let (id, epoch) = (folder.id, folder.uidvalidity);
+    ctx.db
+        .write(move |conn| {
+            let tx = conn.transaction()?;
+            require_epoch(&tx, id, epoch)?;
+            let result = write(&tx)?;
+            tx.commit()?;
+            Ok(result)
+        })
+        .await
+}
+
 /// Put messages whose FETCH response can't be read at all in the failure
 /// ledger, so the window moves past them and they're retried with back-off.
-async fn ledger_unreadable_headers(ctx: &SyncCtx, folder_id: i64, uids: Vec<u32>) -> Result<()> {
+async fn ledger_unreadable_headers(ctx: &SyncCtx, folder: &Folder, uids: Vec<u32>) -> Result<()> {
     if uids.is_empty() {
         return Ok(());
     }
-    ctx.db
-        .write(move |conn| {
-            for uid in uids {
-                let uid = i64::from(uid);
-                let retry_at = header_retry_at(conn, folder_id, uid)?;
-                repo::sync_failures::record_header(
-                    conn,
-                    folder_id,
-                    uid,
-                    Some(retry_at),
-                    "server response for this message can't be read",
-                )?;
-                tracing::warn!(
-                    folder_id,
-                    uid,
-                    "header fetch: message unreadable; queued for retry"
-                );
-            }
-            Ok(())
-        })
-        .await
+    let folder_id = folder.id;
+    write_folder_epoch(ctx, folder, move |conn| {
+        for uid in uids {
+            let uid = i64::from(uid);
+            let retry_at = header_retry_at(conn, folder_id, uid)?;
+            repo::sync_failures::record_header(
+                conn,
+                folder_id,
+                uid,
+                Some(retry_at),
+                "server response for this message can't be read",
+            )?;
+            tracing::warn!(
+                folder_id,
+                uid,
+                "header fetch: message unreadable; queued for retry"
+            );
+        }
+        Ok(())
+    })
+    .await
 }
 
 /// Fetch and store headers for `set` in `folder`, putting unreadable messages
@@ -2766,13 +2892,12 @@ async fn fetch_and_store_headers(
     config: &AccountConfig,
     session: &mut Session,
     folder: &Folder,
-    set: &str,
-    keep: impl Fn(&FetchedHeader) -> bool,
+    uids: &[u32],
     notify_min_uid: Option<u32>,
 ) -> Result<(Vec<i64>, Vec<i64>, usize)> {
-    let fetched = fetch_headers_tolerant(ctx, config, session, folder, set).await?;
-    ledger_unreadable_headers(ctx, folder.id, fetched.unreadable).await?;
-    let headers: Vec<FetchedHeader> = fetched.headers.into_iter().filter(keep).collect();
+    let fetched = fetch_headers_tolerant(ctx, config, session, folder, uids).await?;
+    ledger_unreadable_headers(ctx, folder, fetched.unreadable).await?;
+    let headers = fetched.headers;
     let count = headers.len();
     if headers.is_empty() {
         return Ok((Vec::new(), Vec::new(), 0));
@@ -2792,26 +2917,26 @@ async fn extend_history(
     };
     if cursor <= 1 {
         let fid = folder.id;
-        ctx.db
-            .write(move |conn| repo::folders::set_backfill(conn, fid, Some(1), true))
-            .await?;
+        write_folder_epoch(ctx, folder, move |conn| {
+            repo::folders::set_backfill(conn, fid, Some(1), true)
+        })
+        .await?;
         return Ok(());
     }
     let hi = (cursor - 1).max(1) as u32;
     let lo = hi.saturating_sub(HISTORY_CHUNK - 1).max(1);
-    let set = format!("{lo}:{hi}");
+    let uids: Vec<_> = (lo..=hi).collect();
     let (thread_ids, _, _) =
-        fetch_and_store_headers(ctx, config, session, folder, &set, |_| true, None).await?;
+        fetch_and_store_headers(ctx, config, session, folder, &uids, None).await?;
     if !thread_ids.is_empty() {
         ctx.bus.emit(CoreEvent::MailUpdated { thread_ids });
     }
     let fid = folder.id;
     let new_cursor = lo as i64;
-    ctx.db
-        .write(move |conn| {
-            repo::folders::set_backfill(conn, fid, Some(new_cursor), new_cursor <= 1)
-        })
-        .await?;
+    write_folder_epoch(ctx, folder, move |conn| {
+        repo::folders::set_backfill(conn, fid, Some(new_cursor), new_cursor <= 1)
+    })
+    .await?;
     ctx.bus.emit(CoreEvent::SyncProgress(SyncProgress {
         account_id: config.id,
         folder: folder.imap_name.clone(),
@@ -2902,7 +3027,16 @@ fn relink_allowed(
     existing: &repo::messages::MessageRow,
     folder_id: i64,
 ) -> Result<bool> {
-    if existing.uid.is_some() || existing.folder_id != Some(folder_id) {
+    let sent_unfiled: bool = existing.folder_id.is_none()
+        && conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM folders f JOIN messages m ON m.account_id=f.account_id
+                        WHERE f.id=?1 AND f.role='sent' AND m.id=?2 AND m.is_outgoing=1
+                          AND m.is_draft=0 AND EXISTS (SELECT 1 FROM pending_actions
+                             WHERE kind='send' AND state='done' AND message_id=m.id))",
+            rusqlite::params![folder_id, existing.id],
+            |row| row.get(0),
+        )?;
+    if existing.uid.is_some() || (existing.folder_id != Some(folder_id) && !sent_unfiled) {
         return Ok(false);
     }
     if repo::folders::is_permanent_delete_trash(conn, folder_id)?
@@ -2920,7 +3054,7 @@ fn relink_allowed(
     }
     let active: i64 = conn.query_row(
         "SELECT COUNT(*) FROM pending_actions
-         WHERE message_id = ?1 AND state IN ('pending','inflight')",
+         WHERE message_id = ?1 AND kind <> 'file_sent' AND state IN ('pending','inflight')",
         rusqlite::params![existing.id],
         |row| row.get(0),
     )?;
@@ -2932,10 +3066,140 @@ fn persist_remote_identity(
     id: i64,
     header: &FetchedHeader,
 ) -> Result<()> {
+    let reply_to = crate::mime::parse_header_block(&header.header_bytes)
+        .ok()
+        .map(|parsed| serde_json::to_string(&parsed.reply_to))
+        .transpose()?;
     conn.execute(
-        "UPDATE messages SET gm_msgid=COALESCE(gm_msgid,?2) WHERE id=?1",
-        rusqlite::params![id, header.gm_msgid],
+        "UPDATE messages SET gm_msgid=COALESCE(gm_msgid,?2), reply_to_json=COALESCE(?3,reply_to_json) WHERE id=?1",
+        rusqlite::params![id, header.gm_msgid, reply_to],
     )?;
+    Ok(())
+}
+
+/// Keep optimistic moves visible only at their intended destination. The
+/// queue owns ambiguous destination matches and verifies them before adoption.
+fn header_during_move(
+    tx: &rusqlite::Transaction,
+    row_id: i64,
+    folder_id: i64,
+    validity: Option<i64>,
+    uid: i64,
+    identity_matches: bool,
+) -> Result<bool> {
+    let Some(validity) = validity else {
+        return Ok(false);
+    };
+    let mut stmt = tx.prepare(
+        "SELECT payload FROM pending_actions WHERE message_id=?1
+         AND kind IN ('archive','unarchive','trash','spam','not_spam','move')
+         AND state IN ('pending','inflight')",
+    )?;
+    for payload in stmt.query_map([row_id], |r| r.get::<_, String>(0))? {
+        let data: serde_json::Value = serde_json::from_str(&payload?)?;
+        if data["srcFolderId"].as_i64() == Some(folder_id)
+            && data["srcUidValidity"].as_i64() == Some(validity)
+            && data["srcUid"].as_i64() == Some(uid)
+        {
+            repo::sync_failures::clear_header(tx, folder_id, uid)?;
+            return Ok(true);
+        }
+        if identity_matches
+            && data["targetFolderId"].as_i64() == Some(folder_id)
+            && !data["movePhase"].is_null()
+            && data["moveTargetUidValidity"].as_i64() == Some(validity)
+            && data["moveTargetUidNext"]
+                .as_i64()
+                .is_some_and(|floor| uid >= floor)
+        {
+            let at = header_retry_at(tx, folder_id, uid)?;
+            repo::sync_failures::record_header(
+                tx,
+                folder_id,
+                uid,
+                Some(at),
+                "awaiting move confirmation",
+            )?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn reuse_header(
+    tx: &rusqlite::Transaction,
+    folder: &Folder,
+    gmail: bool,
+    mid: &str,
+    fh: &FetchedHeader,
+) -> Result<bool> {
+    let (account_id, folder_id) = (folder.account_id, folder.id);
+    let identity = imap::FetchedIdentity {
+        uid: fh.uid,
+        gm_msgid: fh.gm_msgid.clone(),
+        header_fetched: true,
+        message_id: Some(mid.to_owned()),
+        internal_date: fh.internal_date_ms.map(|ms| ms.div_euclid(1000)),
+        size: fh.size.map(i64::from),
+    };
+    for existing in repo::messages::message_id_candidates(tx, account_id, mid)? {
+        let key = crate::provider::remote_key(&existing);
+        let matches = key.as_ref().is_some_and(|key| identity.matches(key));
+        if header_during_move(
+            tx,
+            existing.id,
+            folder_id,
+            folder.uidvalidity,
+            fh.uid.into(),
+            matches,
+        )? {
+            return Ok(true);
+        }
+        let local_sent: bool = folder.role.as_deref() == Some(roles::SENT)
+            && tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pending_actions WHERE message_id=?1
+                              AND kind='send' AND state='done')",
+                [existing.id],
+                |r| r.get(0),
+            )?;
+        let stable = key.as_ref().is_some_and(|key| key.is_stable());
+        if matches
+            && (stable
+                || (existing.internal_date.is_some() && existing.size.is_some())
+                || local_sent)
+            && relink_allowed(tx, account_id, mid, &existing, folder_id)?
+        {
+            repo::messages::set_uid_and_folder(tx, existing.id, folder_id, Some(fh.uid.into()))?;
+            update_fetched_metadata(tx, existing.id, folder_id, fh)?;
+            return Ok(true);
+        }
+        // Gmail exposes labels as mailboxes for the very same
+        // provider object. A matching Gmail ID proves that alias.
+        if gmail
+            && stable
+            && matches
+            && existing.uid.is_some()
+            && existing.folder_id != Some(folder_id)
+        {
+            repo::sync_failures::clear_header(tx, folder_id, fh.uid.into())?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn update_fetched_metadata(
+    tx: &rusqlite::Transaction,
+    id: i64,
+    folder_id: i64,
+    header: &FetchedHeader,
+) -> Result<()> {
+    persist_remote_identity(tx, id, header)?;
+    if let Some(plan) = header.mime_plan.as_ref() {
+        repo::messages::set_mime_plan(tx, id, Some(plan))?;
+        repo::messages::upsert_planned_attachments(tx, id, &plan.attachments)?;
+    }
+    repo::sync_failures::clear_header(tx, folder_id, header.uid.into())?;
     Ok(())
 }
 
@@ -2954,10 +3218,13 @@ async fn store_headers(
     let account_email = config.email.to_lowercase();
     let folder_id = folder.id;
     let folder_role = folder.role.clone();
+    let folder = folder.clone();
+    let gmail = config.provider == Provider::Gmail;
 
     ctx.db
         .write(move |conn| {
             let tx = conn.transaction()?;
+            require_epoch(&tx, folder_id, folder.uidvalidity)?;
             let settings = repo::settings::get(&tx)?;
             let auto_labels = settings.auto_labels_enabled;
             let ai_categorize = settings.ai_categorize;
@@ -2966,26 +3233,14 @@ async fn store_headers(
             // Threads already enqueued for a desktop notification this batch, so
             // a thread that gains several messages in one fetch notifies once.
             let mut enqueued_threads: Vec<i64> = Vec::new();
-            let mut max_uid: i64 = 0;
             let mut inserted = 0u32;
 
             for fh in &headers {
-                max_uid = max_uid.max(fh.uid as i64);
-
                 // Already have this UID?
                 if let Some(existing) =
                     repo::messages::by_folder_uid(&tx, folder_id, fh.uid as i64)?
                 {
-                    persist_remote_identity(&tx, existing.id, fh)?;
-                    if let Some(plan) = fh.mime_plan.as_ref() {
-                        repo::messages::set_mime_plan(&tx, existing.id, Some(plan))?;
-                        repo::messages::upsert_planned_attachments(
-                            &tx,
-                            existing.id,
-                            &plan.attachments,
-                        )?;
-                    }
-                    let _ = repo::sync_failures::clear_header(&tx, folder_id, fh.uid as i64);
+                    update_fetched_metadata(&tx, existing.id, folder_id, fh)?;
                     continue;
                 }
 
@@ -3011,46 +3266,11 @@ async fn store_headers(
                     }
                 };
 
-                // Dedupe: same Message-ID already stored (e.g. our own sent
-                // message APPENDed earlier, or Gmail label duplication).
                 if let Some(mid) = &parsed.message_id
-                    && let Some(existing) = repo::messages::by_message_id(&tx, account_id, mid)?
+                    && reuse_header(&tx, &folder, gmail, mid, fh)?
                 {
-                    let identity_matches =
-                        crate::provider::remote_key(&existing).is_some_and(|key| {
-                            imap::FetchedIdentity {
-                                uid: fh.uid,
-                                gm_msgid: fh.gm_msgid.clone(),
-                                header_fetched: true,
-                                message_id: parsed.message_id.clone(),
-                                internal_date: fh.internal_date_ms.map(|ms| ms.div_euclid(1000)),
-                                size: fh.size.map(i64::from),
-                            }
-                            .matches(&key)
-                        });
-                    if identity_matches
-                        && relink_allowed(&tx, account_id, mid, &existing, folder_id)?
-                    {
-                        repo::messages::set_uid_and_folder(
-                            &tx,
-                            existing.id,
-                            folder_id,
-                            Some(fh.uid as i64),
-                        )?;
-                        persist_remote_identity(&tx, existing.id, fh)?;
-                    }
-                    if let Some(plan) = fh.mime_plan.as_ref() {
-                        repo::messages::set_mime_plan(&tx, existing.id, Some(plan))?;
-                        repo::messages::upsert_planned_attachments(
-                            &tx,
-                            existing.id,
-                            &plan.attachments,
-                        )?;
-                    }
-                    let _ = repo::sync_failures::clear_header(&tx, folder_id, fh.uid as i64);
                     continue;
                 }
-
                 let date_ms = sane_date_ms(parsed.date_ms, fh.internal_date_ms, now_ms());
 
                 let from_email = parsed
@@ -3092,6 +3312,7 @@ async fn store_headers(
                     sender_addr: parsed.via.clone(),
                 };
                 let msg_id = repo::messages::insert(&tx, &nm, thread_id)?;
+                repo::messages::set_reply_to(&tx, msg_id, &parsed.reply_to)?;
                 if let Some(plan) = fh.mime_plan.as_ref() {
                     repo::messages::set_mime_plan(&tx, msg_id, Some(plan))?;
                     repo::messages::upsert_planned_attachments(&tx, msg_id, &plan.attachments)?;
@@ -3146,9 +3367,6 @@ async fn store_headers(
                 }
             }
 
-            if max_uid > 0 {
-                repo::folders::set_last_seen_uid(&tx, folder_id, max_uid)?;
-            }
             // Resolve each touched thread to a single tab (rules + heuristic, or
             // mark it 'pending' for the async AI pass). Runs once per thread with
             // all its messages in place. See crate::route.
@@ -3159,7 +3377,6 @@ async fn store_headers(
                     crate::route::route_thread_deterministic(&tx, &splits, fallback, tid)?;
                 }
             }
-            tx.commit()?;
             if inserted > 0 {
                 tracing::info!(
                     account_id,
@@ -3170,57 +3387,97 @@ async fn store_headers(
                     "receive: stored new message headers",
                 );
             }
+            tx.commit()?;
             Ok((thread_ids, fresh_ids))
         })
         .await
 }
 
-/// Reconcile read/star flags for the most recent window of UIDs.
+/// Keep recent mail fresh on every pass, and advance a second window through
+/// older cached messages. Both windows count real UIDs, even in sparse folders.
+fn flag_page(conn: &rusqlite::Connection, folder_id: i64) -> Result<(Vec<u32>, u32)> {
+    let cursor: u32 = conn.query_row(
+        "SELECT flag_cursor FROM folders WHERE id=?1",
+        [folder_id],
+        |r| r.get(0),
+    )?;
+    let mut stmt = conn.prepare_cached(
+        "SELECT uid FROM messages WHERE folder_id=?1 AND uid>0 AND uid<?2
+         ORDER BY uid DESC LIMIT ?3",
+    )?;
+    let mut page = |before: i64| -> Result<Vec<u32>> {
+        Ok(stmt
+            .query_map(rusqlite::params![folder_id, before, FLAG_WINDOW], |r| {
+                r.get(0)
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    };
+    let mut uids = page(i64::from(u32::MAX) + 1)?;
+    let mut next = 0;
+    if uids.len() == FLAG_WINDOW as usize {
+        let newest_floor = *uids.last().unwrap();
+        let before = if cursor == 0 {
+            newest_floor
+        } else {
+            cursor.min(newest_floor)
+        };
+        let older = page(before.into())?;
+        if older.len() == FLAG_WINDOW as usize {
+            next = *older.last().unwrap();
+        }
+        uids.extend(older);
+    }
+    uids.reverse();
+    Ok((uids, next))
+}
+
 async fn reconcile_flags(ctx: &SyncCtx, session: &mut Session, folder: &Folder) -> Result<()> {
     let folder_id = folder.id;
-    let max_uid = ctx
-        .db
-        .read(move |conn| repo::messages::max_uid_in_folder(conn, folder_id))
-        .await?;
-    if max_uid == 0 {
+    let (uids, next) = ctx.db.read(move |conn| flag_page(conn, folder_id)).await?;
+    if uids.is_empty() {
         return Ok(());
     }
-    let lo = (max_uid - FLAG_WINDOW).max(1);
-    let set = format!("{lo}:{max_uid}");
-    let remote_flags = imap::fetch_flags(session, &set).await?;
-
-    let changed = ctx
-        .db
-        .write(move |conn| {
-            let tx = conn.transaction()?;
-            let mut changed_threads: Vec<i64> = Vec::new();
-            for (uid, flags) in &remote_flags {
-                if let Some(row) = repo::messages::by_folder_uid(&tx, folder_id, *uid as i64)? {
-                    // Local pending intent wins over remote state.
-                    if repo::actions::has_pending_for_message(&tx, row.id)? {
-                        continue;
-                    }
-                    let flags_changed =
-                        row.is_read != flags.seen || row.is_starred != flags.flagged;
-                    if flags_changed {
-                        repo::messages::set_flags(&tx, row.id, flags.seen, flags.flagged)?;
-                    }
-                    let labels_changed =
-                        repo::labels::reconcile_keywords(&tx, row.id, &flags.keywords)?;
-                    if flags_changed || labels_changed {
-                        if let Some(tid) = row.thread_id {
-                            repo::threads::recompute(&tx, tid)?;
-                            if !changed_threads.contains(&tid) {
-                                changed_threads.push(tid);
-                            }
+    let set = imap::uid_set(&uids);
+    let remote_flags = if set.len() < 3000 {
+        imap::fetch_flags(session, &set).await?
+    } else {
+        // Sparse UIDs can exceed a server's command line limit.
+        let mut flags = Vec::new();
+        for chunk in uids.chunks(200) {
+            flags.extend(imap::fetch_flags(session, &imap::uid_set(chunk)).await?);
+        }
+        flags
+    };
+    let changed = write_folder_epoch(ctx, folder, move |tx| {
+        let mut changed_threads: Vec<i64> = Vec::new();
+        for (uid, flags) in &remote_flags {
+            if let Some(row) = repo::messages::by_folder_uid(tx, folder_id, *uid as i64)? {
+                // Local pending intent wins over remote state.
+                if repo::actions::has_pending_for_message(tx, row.id)? {
+                    continue;
+                }
+                let flags_changed = row.is_read != flags.seen || row.is_starred != flags.flagged;
+                if flags_changed {
+                    repo::messages::set_flags(tx, row.id, flags.seen, flags.flagged)?;
+                }
+                let labels_changed = repo::labels::reconcile_keywords(tx, row.id, &flags.keywords)?;
+                if flags_changed || labels_changed {
+                    if let Some(tid) = row.thread_id {
+                        repo::threads::recompute(tx, tid)?;
+                        if !changed_threads.contains(&tid) {
+                            changed_threads.push(tid);
                         }
                     }
                 }
             }
-            tx.commit()?;
-            Ok(changed_threads)
-        })
-        .await?;
+        }
+        tx.execute(
+            "UPDATE folders SET flag_cursor=?2 WHERE id=?1",
+            rusqlite::params![folder_id, next],
+        )?;
+        Ok(changed_threads)
+    })
+    .await?;
 
     if !changed.is_empty() {
         ctx.bus.emit(CoreEvent::MailUpdated {
@@ -3230,43 +3487,96 @@ async fn reconcile_flags(ctx: &SyncCtx, session: &mut Session, folder: &Folder) 
     Ok(())
 }
 
+/// Upgrade repair reuses the normal UID listing. Only headers missing from
+/// the previously scanned window need a fetch, no matter how sparse its UIDs.
+fn repair_skipped_headers(
+    tx: &rusqlite::Transaction,
+    folder_id: i64,
+    remote: &[u32],
+    local: &[(i64, i64)],
+    oldest_scanned: i64,
+    newest_scanned: i64,
+) -> Result<()> {
+    let after: Option<i64> = tx.query_row(
+        "SELECT header_repair_after FROM folders WHERE id=?1",
+        [folder_id],
+        |r| r.get(0),
+    )?;
+    let Some(after) = after else { return Ok(()) };
+    let stored: std::collections::HashSet<_> = local.iter().map(|(_, uid)| *uid).collect();
+    // uid_search_all returns sorted UIDs.
+    let mut missing = remote
+        .iter()
+        .map(|uid| i64::from(*uid))
+        .filter(|uid| {
+            *uid > after
+                && *uid >= oldest_scanned
+                && *uid <= newest_scanned
+                && !stored.contains(uid)
+        })
+        .peekable();
+    let mut last = after;
+    for uid in missing.by_ref().take(HEADER_CHUNK) {
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sync_failures
+            WHERE folder_id=?1 AND stage='header' AND uid=?2)",
+            rusqlite::params![folder_id, uid],
+            |r| r.get(0),
+        )?;
+        if !exists {
+            repo::sync_failures::record_header(
+                tx,
+                folder_id,
+                uid,
+                None,
+                "recovering a previously skipped header",
+            )?;
+        }
+        last = uid;
+    }
+    let next = missing.peek().map(|_| last);
+    tx.execute(
+        "UPDATE folders SET header_repair_after=?2 WHERE id=?1",
+        rusqlite::params![folder_id, next],
+    )?;
+    Ok(())
+}
+
 /// Remove local messages whose UIDs vanished from the server (within the
 /// synced window).
 async fn reconcile_expunges(ctx: &SyncCtx, session: &mut Session, folder: &Folder) -> Result<()> {
     let remote_uids = imap::uid_search_all(session).await?;
     let folder_id = folder.id;
     let cursor = folder.backfill_cursor.unwrap_or(i64::MAX);
+    let newest = folder.last_seen_uid;
 
-    let changed = ctx
-        .db
-        .write(move |conn| {
-            let remote: std::collections::HashSet<i64> =
-                remote_uids.iter().map(|u| *u as i64).collect();
-            let local = repo::messages::uids_in_folder(conn, folder_id)?;
-            let tx = conn.transaction()?;
-            let mut changed_threads: Vec<i64> = Vec::new();
-            for (id, uid) in local {
-                if uid >= cursor && !remote.contains(&uid) {
-                    if let Some(row) = repo::messages::get_row(&tx, id)? {
-                        // Skip if a pending action is mid-flight for it (a
-                        // local move produces exactly this state).
-                        if repo::actions::has_pending_for_message(&tx, id)? {
-                            continue;
-                        }
-                        repo::messages::delete(&tx, id)?;
-                        if let Some(tid) = row.thread_id {
-                            repo::threads::recompute(&tx, tid)?;
-                            if !changed_threads.contains(&tid) {
-                                changed_threads.push(tid);
-                            }
+    let changed = write_folder_epoch(ctx, folder, move |tx| {
+        let remote: std::collections::HashSet<i64> =
+            remote_uids.iter().map(|u| *u as i64).collect();
+        let local = repo::messages::uids_in_folder(tx, folder_id)?;
+        repair_skipped_headers(tx, folder_id, &remote_uids, &local, cursor, newest)?;
+        let mut changed_threads: Vec<i64> = Vec::new();
+        for (id, uid) in local {
+            if uid >= cursor && !remote.contains(&uid) {
+                if let Some(row) = repo::messages::get_row(tx, id)? {
+                    // Skip if a pending action is mid-flight for it (a
+                    // local move produces exactly this state).
+                    if repo::actions::has_pending_for_message(tx, id)? {
+                        continue;
+                    }
+                    repo::messages::delete(tx, id)?;
+                    if let Some(tid) = row.thread_id {
+                        repo::threads::recompute(tx, tid)?;
+                        if !changed_threads.contains(&tid) {
+                            changed_threads.push(tid);
                         }
                     }
                 }
             }
-            tx.commit()?;
-            Ok(changed_threads)
-        })
-        .await?;
+        }
+        Ok(changed_threads)
+    })
+    .await?;
 
     if !changed.is_empty() {
         ctx.bus.emit(CoreEvent::MailUpdated {
@@ -4488,6 +4798,58 @@ async fn revalidate_background_fetches(
         .await
 }
 
+/// Older selective caches kept body sections but did not save Reply-To.
+async fn fetch_reply_to(
+    ctx: &SyncCtx,
+    config: &AccountConfig,
+    session: &mut Session,
+    message_id: i64,
+) -> Result<()> {
+    let (folder, uid) = ctx
+        .db
+        .read(move |conn| {
+            let message = repo::messages::get_row(conn, message_id)?
+                .ok_or_else(|| CoreError::NotFound("original message".into()))?;
+            let (folder_id, uid) = message
+                .folder_id
+                .zip(message.uid)
+                .ok_or_else(|| CoreError::NotFound("original message location".into()))?;
+            let folder = repo::folders::get(conn, folder_id)?
+                .ok_or_else(|| CoreError::NotFound("original folder".into()))?;
+            Ok((folder, uid))
+        })
+        .await?;
+    select_folder_for_remote_read(ctx, session, &folder).await?;
+    let caps = session.server_caps().await?;
+    let behavior = crate::provider::behavior_for(config.provider, &caps);
+    let header =
+        imap::fetch_headers_without_structure(session, &uid.to_string(), behavior.as_ref())
+            .await?
+            .into_iter()
+            .find(|h| i64::from(h.uid) == uid && !h.header_bytes.is_empty())
+            .ok_or_else(|| CoreError::NotFound("reply headers".into()))?;
+    let parsed = crate::mime::parse_header_block(&header.header_bytes)?;
+    ctx.db
+        .write(move |conn| {
+            let changed = conn.execute(
+                "UPDATE messages SET reply_to_json=?2 WHERE id=?1 AND folder_id=?3 AND uid=?4
+             AND EXISTS (SELECT 1 FROM folders f WHERE f.id=?3 AND f.uidvalidity IS ?5)",
+                rusqlite::params![
+                    message_id,
+                    serde_json::to_string(&parsed.reply_to)?,
+                    folder.id,
+                    uid,
+                    folder.uidvalidity
+                ],
+            )?;
+            if changed == 0 {
+                return Err(CoreError::NotFound("original message moved".into()));
+            }
+            Ok(())
+        })
+        .await
+}
+
 /// Priority fetch of a single message body (user opened it).
 async fn fetch_one_body(
     ctx: &SyncCtx,
@@ -5032,6 +5394,7 @@ async fn persist_body(
                 parsed.attachments.iter().any(|a| !a.is_inline),
                 Some(&parsed.snippet),
             )?;
+            repo::messages::set_reply_to(&tx, message_id, &parsed.headers.reply_to)?;
             let atts: Vec<repo::messages::NewAttachment> = parsed
                 .attachments
                 .iter()

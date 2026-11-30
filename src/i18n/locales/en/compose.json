@@ -1,4 +1,5 @@
 {
+  "sourceUnavailable": "Couldn't load the original message. Try again. {{detail}}",
   "draftLabel": "Draft",
   "draftTo": "to {{names}}",
   "modeTitles": {

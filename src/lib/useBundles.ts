@@ -11,6 +11,7 @@ import {
 } from "../queries/hooks";
 import { SPLIT_IMPORTANT, SPLIT_OTHER, useUi } from "../stores/ui";
 import type { Bundle, BundleTab } from "./listItems";
+import { useBetaUi } from "./betaUi";
 import { inboxTabOrder } from "./splitOrder";
 
 /**
@@ -31,7 +32,9 @@ export function useBundles(): { bundles: Bundle[]; show: boolean; inline: boolea
   const { data: splits } = useSplits();
   const { data: labels } = useLabels();
 
+  const beta = useBetaUi();
   const show =
+    !beta &&
     settings?.inboxUi === "avatar" &&
     settings?.showBundles !== false &&
     view === "inbox" &&

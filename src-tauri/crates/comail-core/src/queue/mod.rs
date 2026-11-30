@@ -40,11 +40,29 @@ pub async fn execute_due(
     config: &AccountConfig,
     session: &mut Session,
 ) -> Result<ActionSliceResult> {
+    execute_slice(ctx, config, Some(session)).await
+}
+
+/// Without an IMAP session, dispatch only independently deliverable SMTP mail.
+pub(crate) async fn execute_slice(
+    ctx: &SyncCtx,
+    config: &AccountConfig,
+    mut session: Option<&mut Session>,
+) -> Result<ActionSliceResult> {
+    let smtp_only = session.is_none();
     let account_id = config.id;
     let started = Instant::now();
     let due = ctx
         .db
-        .read(move |conn| repo::actions::due(conn, account_id, now_ms(), MAX_ACTIONS_PER_SLICE))
+        .read(move |conn| {
+            repo::actions::due_mail_actions(
+                conn,
+                account_id,
+                now_ms(),
+                MAX_ACTIONS_PER_SLICE,
+                smtp_only,
+            )
+        })
         .await?;
     let mut processed = 0;
 
@@ -96,14 +114,20 @@ pub async fn execute_due(
                 error: None,
             });
         }
-        let outcome = if group[0].kind == crate::trash::KIND {
-            crate::trash::execute_batch(ctx, session, &group).await
-        } else {
-            execute_one(ctx, config, session, &group[0]).await
+        let outcome = match (group[0].kind.as_str(), session.as_deref_mut()) {
+            ("send", _) => send_action(ctx, config, &group[0]).await,
+            (crate::trash::KIND, Some(session)) => {
+                crate::trash::execute_batch(ctx, session, &group).await
+            }
+            (_, Some(session)) => execute_one(ctx, config, session, &group[0]).await,
+            (_, None) => Err(CoreError::Other(
+                "IMAP action claimed without a session".into(),
+            )),
         };
         record_outcomes(ctx, &group, &outcome).await?;
         // Persist every claimed action's outcome before abandoning the stream.
         if let Err(error) = outcome
+            && group[0].kind != "send"
             && (matches!(error, CoreError::NeedsReauth | CoreError::Auth(_))
                 || needs_fresh_session(&error))
         {
@@ -210,6 +234,13 @@ async fn record_outcomes(
                     state: "done".into(),
                     error: None,
                 });
+                if action.kind == "file_sent"
+                    && let Some(thread_id) = action.thread_id
+                {
+                    ctx.bus.emit(CoreEvent::MailUpdated {
+                        thread_ids: vec![thread_id],
+                    });
+                }
             }
             Err(e @ (CoreError::NeedsReauth | CoreError::Auth(_))) => {
                 // Leave pending; the actor will pause on reauth. Log the real
@@ -238,7 +269,7 @@ async fn record_outcomes(
                     error: Some(e.to_string()),
                 });
             }
-            Err(e @ CoreError::ActionDeferred(_)) => {
+            Err(e @ CoreError::ActionDeferred(_)) if action.kind != "file_sent" => {
                 let msg = e.to_string();
                 let deferred = ctx
                     .db
@@ -570,6 +601,15 @@ fn rollback_failed_move(conn: &rusqlite::Connection, action_id: i64) -> Result<(
     if !is_move_kind(&action.kind) {
         return Ok(());
     }
+    if !action.payload["movePhase"].is_null() {
+        // The earlier scan may have passed the destination while this move
+        // owned the cached row. Revisit the folders without restoring a guess.
+        conn.execute("UPDATE folders SET backfill_cursor=NULL,backfill_done=0 WHERE account_id=?1 AND id IN (?2,?3)",
+            rusqlite::params![action.account_id, action.payload["srcFolderId"].as_i64(), action.payload["targetFolderId"].as_i64()])?;
+        if action.payload["movePhase"] != "source_retained" {
+            return Ok(());
+        }
+    }
     let Some(message_id) = action.message_id else {
         return Ok(());
     };
@@ -586,14 +626,17 @@ fn rollback_failed_move(conn: &rusqlite::Connection, action_id: i64) -> Result<(
         return Ok(());
     };
     // A later optimistic move owns a different destination; do not undo it.
-    if row.folder_id != action.payload["targetFolderId"].as_i64() {
+    if row.uid.is_some() || row.folder_id != action.payload["targetFolderId"].as_i64() {
         return Ok(());
     }
     conn.execute(
         "UPDATE messages SET folder_id=?1, uid=?2 WHERE id=?3 AND account_id=?4",
         rusqlite::params![
             source_id,
-            action.payload["srcUid"].as_i64(),
+            action.payload["srcUid"]
+                .as_i64()
+                .filter(|_| source.uidvalidity.is_some()
+                    && source.uidvalidity == action.payload["srcUidValidity"].as_i64()),
             message_id,
             action.account_id
         ],
@@ -611,7 +654,7 @@ fn deletion_thread_id(action: &repo::actions::PendingAction) -> Option<i64> {
 }
 
 fn terminal_failure(kind: &str, attempts: i64, error: &CoreError) -> bool {
-    if matches!(error, CoreError::ActionDeferred(_)) {
+    if kind == "file_sent" || matches!(error, CoreError::ActionDeferred(_)) {
         return false;
     }
     if matches!(error, CoreError::ActionRejected(_)) {
@@ -672,7 +715,7 @@ async fn execute_one(
         }
         "add_label" => keyword_action(ctx, config, session, action, true).await,
         "remove_label" => keyword_action(ctx, config, session, action, false).await,
-        "send" => send_action(ctx, config, session, action).await,
+        "file_sent" => file_sent(ctx, session, action).await,
         // Local-only kinds recorded for undo history.
         "snooze" | "unsnooze" => Ok(()),
         other => {
@@ -816,11 +859,21 @@ trait MoveRemote {
         uid: u32,
         key: &crate::provider::RemoteKey,
     ) -> impl std::future::Future<Output = Result<bool>> + Send;
-    fn move_uid(
+    fn move_plan(&mut self) -> impl std::future::Future<Output = Result<imap::MovePlan>> + Send;
+    fn target_status(
         &mut self,
+        folder: &str,
+    ) -> impl std::future::Future<Output = Result<(Option<i64>, Option<i64>)>> + Send;
+    fn transfer_uid(
+        &mut self,
+        plan: imap::MovePlan,
         uid: u32,
         target: &str,
-    ) -> impl std::future::Future<Output = Result<Option<u32>>> + Send;
+    ) -> impl std::future::Future<Output = Result<Option<imap::CopiedUid>>> + Send;
+    fn delete_copied_source(
+        &mut self,
+        uid: u32,
+    ) -> impl std::future::Future<Output = Result<()>> + Send;
 }
 
 struct SessionRemote<'a> {
@@ -847,8 +900,27 @@ impl MoveRemote for SessionRemote<'_> {
         imap::verify_remote_key(self.session, uid, key, self.behavior).await
     }
 
-    async fn move_uid(&mut self, uid: u32, target: &str) -> Result<Option<u32>> {
-        imap::uid_move(self.session, uid, target).await
+    async fn move_plan(&mut self) -> Result<imap::MovePlan> {
+        let caps = self.session.server_caps().await?;
+        imap::plan_move(caps.move_, caps.uidplus)
+    }
+    async fn target_status(&mut self, folder: &str) -> Result<(Option<i64>, Option<i64>)> {
+        let selected = imap::select(self.session, folder).await?;
+        Ok((selected.uid_validity, selected.uid_next))
+    }
+    async fn transfer_uid(
+        &mut self,
+        plan: imap::MovePlan,
+        uid: u32,
+        target: &str,
+    ) -> Result<Option<imap::CopiedUid>> {
+        imap::transfer_uid(self.session, plan, uid, target).await
+    }
+    async fn delete_copied_source(&mut self, uid: u32) -> Result<()> {
+        imap::prepare_uid_delete(self.session, &[uid])
+            .await?
+            .execute(self.session)
+            .await
     }
 }
 
@@ -1082,6 +1154,143 @@ async fn keyword_action(
     }
 }
 
+async fn move_destination_uid(
+    remote: &mut impl MoveRemote,
+    identity: &MoveIdentity,
+    reported: Option<u32>,
+    next_uid: Option<i64>,
+) -> Result<Option<u32>> {
+    let fresh = |uid: &u32| next_uid.is_none_or(|floor| i64::from(*uid) >= floor);
+    if let Some(uid) = reported.filter(fresh) {
+        // The server supplied this exact UID in its tagged COPYUID epoch.
+        let present = match &identity.key {
+            Some(key) => remote.verify_key(uid, key).await?,
+            None => remote.uid_exists(uid).await?,
+        };
+        if present {
+            return Ok(Some(uid));
+        }
+    }
+    let Some(key) = &identity.key else {
+        return Ok(None);
+    };
+    let hits: Vec<_> = remote
+        .search_key(key)
+        .await?
+        .into_iter()
+        .filter(fresh)
+        .collect();
+    Ok(match hits.as_slice() {
+        [uid] => Some(*uid),
+        _ => None,
+    })
+}
+
+/// A lost reply can cover a completed MOVE or the COPY half of an older
+/// server's move. Never issue another COPY while its outcome is unknown.
+async fn recover_move(
+    ctx: &SyncCtx,
+    remote: &mut impl MoveRemote,
+    action: &repo::actions::PendingAction,
+    identity: &MoveIdentity,
+    phase: &str,
+) -> Result<(Option<u32>, Option<i64>)> {
+    let uncertain = || {
+        CoreError::ActionDeferred(
+            "The earlier move could not yet be verified in both folders".into(),
+        )
+    };
+    let (target_epoch, target_next_uid) = remote.target_status(&identity.target.imap_name).await?;
+    let recorded_epoch = action.payload["moveTargetUidValidity"].as_i64();
+    let same_epoch = recorded_epoch.is_some() && recorded_epoch == target_epoch;
+    let floor = same_epoch
+        .then(|| action.payload["moveTargetUidNext"].as_i64())
+        .flatten();
+    let copied_epoch = action.payload["moveCopiedUidValidity"].as_i64();
+    let reported = if copied_epoch.is_some() && copied_epoch == target_epoch {
+        payload_uid(&action.payload, "moveCopiedUid")?
+    } else {
+        None
+    };
+    let destination = move_destination_uid(remote, identity, reported, floor).await?;
+    if phase == "moved" {
+        return Ok((destination, target_epoch));
+    }
+    let source_epoch = remote.select_source(&identity.source.imap_name).await?;
+    let source_uid = identity.uid.ok_or_else(uncertain)?;
+    if source_epoch.is_none() || source_epoch != identity.uid_validity.map(i64::from) {
+        return Err(uncertain());
+    }
+    let exists = remote.uid_exists(source_uid).await?;
+    if phase == "moving"
+        && exists
+        && destination.is_none()
+        && same_epoch
+        && remote.move_plan().await? == imap::MovePlan::Move
+    {
+        // A captured UID identifies one message for the life of its mailbox
+        // epoch. Atomic MOVE cannot copy it twice, even if two retries overlap.
+        let result = remote
+            .transfer_uid(imap::MovePlan::Move, source_uid, &identity.target.imap_name)
+            .await?;
+        let validity = remote.select_source(&identity.target.imap_name).await?;
+        if validity != target_epoch {
+            return Err(uncertain());
+        }
+        return Ok((
+            move_destination_uid(
+                remote,
+                identity,
+                result
+                    .filter(|c| Some(i64::from(c.validity)) == validity)
+                    .map(|c| c.uid),
+                floor,
+            )
+            .await?,
+            validity,
+        ));
+    }
+    if phase == "copying" && exists && floor.is_some() && floor == target_next_uid {
+        // No new target UID has been allocated since dispatch. Keep the
+        // verified source mapping and require a new user request to try again.
+        let id = action.id;
+        ctx.db.write(move |conn| {
+            conn.execute("UPDATE pending_actions SET payload=json_set(payload,'$.movePhase','source_retained') WHERE id=?1 AND state='inflight'", [id])?;
+            Ok(())
+        }).await?;
+        return Err(CoreError::ActionRejected(
+            "Copy was interrupted. The original is still in its folder.".into(),
+        ));
+    }
+    if phase == "source_retained" && exists {
+        return Err(CoreError::ActionRejected(
+            "Copy was interrupted. The original is still in its folder.".into(),
+        ));
+    }
+    let destination_uid = destination.ok_or_else(uncertain)?;
+    if exists {
+        // Only remove the original after a confirmed COPY or a new, verified
+        // copy with matching immutable metadata. Legacy attempts have no
+        // destination watermark and cannot distinguish a pre-existing copy.
+        let strong_key = match identity.key.as_ref() {
+            Some(crate::provider::RemoteKey::Header {
+                size,
+                internal_date,
+                ..
+            }) => size.is_some() && internal_date.is_some(),
+            Some(_) => true,
+            None => false,
+        };
+        if !same_epoch
+            || (phase != "copied" && !(phase == "copying" && floor.is_some() && strong_key))
+        {
+            return Err(uncertain());
+        }
+        remote.delete_copied_source(source_uid).await?;
+    }
+    Ok((Some(destination_uid), target_epoch))
+}
+
 async fn move_action(
     ctx: &SyncCtx,
     remote: &mut impl MoveRemote,
@@ -1092,40 +1301,70 @@ async fn move_action(
         .db
         .read(move |conn| load_move_identity(conn, &snapshot))
         .await?;
-    let uid = resolve_source(ctx, remote, action, &identity).await?;
-    // Sync may have relinked a later destination meanwhile; never clear or
-    // overwrite its UID after the remote move.
-    let copied_uid = remote.move_uid(uid, &identity.target.imap_name).await?;
-    // COPYUID carries a target epoch that Option<u32> cannot preserve. Select
-    // and verify identity in the current namespace before adopting its UID.
-    let lookup: Result<(Option<u32>, Option<i64>)> = async {
-        let validity = remote.select_source(&identity.target.imap_name).await?;
-        let Some(key) = identity.key.as_ref() else {
-            return Ok((None, validity));
+    let (destination, validity) = if let Some(phase) = action.payload["movePhase"].as_str() {
+        recover_move(ctx, remote, action, &identity, phase).await?
+    } else {
+        let plan = remote.move_plan().await?;
+        let (target_epoch, next_uid) = remote.target_status(&identity.target.imap_name).await?;
+        let uid = resolve_source(ctx, remote, action, &identity).await?;
+        let phase = if plan == imap::MovePlan::Move {
+            "moving"
+        } else {
+            "copying"
         };
-        if let Some(uid) = copied_uid
-            && remote.verify_key(uid, key).await?
+        let id = action.id;
+        ctx.db
+            .write(move |conn| {
+                let changed = conn.execute(
+                    "UPDATE pending_actions SET payload=json_set(payload,'$.movePhase',?2,
+                '$.moveTargetUidValidity',?3,'$.moveTargetUidNext',?4)
+                WHERE id=?1 AND state='inflight'",
+                    rusqlite::params![id, phase, target_epoch, next_uid],
+                )?;
+                if changed == 0 {
+                    return Err(CoreError::ActionDeferred("Move no longer claimed".into()));
+                }
+                Ok(())
+            })
+            .await?;
+        let copied_uid = match remote
+            .transfer_uid(plan, uid, &identity.target.imap_name)
+            .await
         {
-            return Ok((Some(uid), validity));
+            Ok(uid) => uid,
+            Err(error @ CoreError::ActionRejected(_)) => {
+                // A tagged rejection confirms that no transfer took place.
+                ctx.db.write(move |conn| {
+                    conn.execute("UPDATE pending_actions SET payload=json_remove(payload,'$.movePhase') WHERE id=?1 AND state='inflight'", [id])?;
+                    Ok(())
+                }).await?;
+                return Err(error);
+            }
+            Err(error) => return Err(error),
+        };
+        ctx.db.write(move |conn| {
+            conn.execute("UPDATE pending_actions SET payload=json_set(payload,'$.movePhase',?2,'$.moveCopiedUid',?3,'$.moveCopiedUidValidity',?4) WHERE id=?1 AND state='inflight'",
+                rusqlite::params![id, if plan == imap::MovePlan::Move {"moved"} else {"copied"}, copied_uid.map(|c|c.uid), copied_uid.map(|c|c.validity)])?;
+            Ok(())
+        }).await?;
+        if plan == imap::MovePlan::CopyDeleteExpunge {
+            remote.delete_copied_source(uid).await?;
         }
-        let hits = remote.search_key(key).await?;
-        Ok((
-            if let [uid] = hits.as_slice() {
-                Some(*uid)
+        let validity = remote.select_source(&identity.target.imap_name).await?;
+        let destination = move_destination_uid(
+            remote,
+            &identity,
+            copied_uid
+                .filter(|c| Some(i64::from(c.validity)) == validity)
+                .map(|c| c.uid),
+            if validity == target_epoch {
+                next_uid
             } else {
                 None
             },
-            validity,
-        ))
-    }
-    .await;
-    let (destination, validity) = match lookup {
-        Ok(result) => result,
-        Err(error) => {
-            // Never replay a confirmed move after identity bookkeeping fails.
-            tracing::warn!(action_id = action.id, %error, "move completed; destination lookup deferred to sync");
-            return Ok(());
-        }
+        )
+        .await?;
+        (destination, validity)
     };
     let Some(validity) = validity.filter(|v| *v > 0 && u32::try_from(*v).is_ok()) else {
         return Ok(());
@@ -1155,10 +1394,57 @@ async fn move_action(
         .await
 }
 
+/// IMAP filing is a separate action from SMTP delivery. Search before every
+/// APPEND so a lost APPEND acknowledgment can be reconciled after reconnect.
+async fn file_sent(
+    ctx: &SyncCtx,
+    session: &mut Session,
+    action: &repo::actions::PendingAction,
+) -> Result<()> {
+    let account_id = action.account_id;
+    let id = action.id;
+    let message = action.message_id;
+    let message_id = action.payload["messageId"]
+        .as_str()
+        .ok_or_else(|| CoreError::Other("Sent copy has no Message-ID".into()))?
+        .to_owned();
+    let sent = ctx
+        .db
+        .write(move |conn| {
+            let sent = repo::folders::by_role(conn, account_id, roles::SENT)?.ok_or_else(|| {
+                CoreError::Other("Waiting for discovery of the Sent mailbox".into())
+            })?;
+            conn.execute(
+                "UPDATE messages SET folder_id = ?1 WHERE id = ?2 AND account_id = ?3
+            AND uid IS NULL AND folder_id IS NULL AND is_outgoing = 1 AND is_draft = 0",
+                rusqlite::params![sent.id, message, account_id],
+            )?;
+            Ok(sent)
+        })
+        .await?;
+    imap::select(session, &sent.imap_name).await?;
+    if imap::uid_search_message_id(session, &message_id)
+        .await?
+        .is_empty()
+    {
+        let raw: Vec<u8> = ctx
+            .db
+            .read(move |conn| {
+                Ok(conn.query_row(
+                    "SELECT mime FROM pending_sent_copies WHERE action_id = ?1",
+                    [id],
+                    |r| r.get(0),
+                )?)
+            })
+            .await?;
+        imap::append(session, &sent.imap_name, &raw, true).await?;
+    }
+    Ok(())
+}
+
 async fn send_action(
     ctx: &SyncCtx,
     config: &AccountConfig,
-    session: &mut Session,
     action: &repo::actions::PendingAction,
 ) -> Result<()> {
     let Some(draft_id) = action.payload["draftId"].as_i64() else {
@@ -1339,6 +1625,11 @@ async fn send_action(
     let envelope = smtp::envelope(&config.email, &recipients)?;
     let mut connection = smtp::connect(config, &auth).await?;
     smtp::prepare(&mut connection, &envelope, &raw).await?;
+    let needs_private_copy = config.provider != Provider::Gmail;
+    let with_bcc = (needs_private_copy && !bcc.is_empty())
+        .then(|| crate::mime::sent_copy(&raw, &bcc).map(|mime| mime.into_owned()))
+        .transpose()?;
+    let filing_message_id = msg_id.trim_matches(['<', '>']).to_owned();
     let id = action.id;
     if !ctx
         .db
@@ -1349,8 +1640,17 @@ async fn send_action(
     }
     match smtp::dispatch(&mut connection, &raw).await {
         Ok(()) => {
+            let private_copy = needs_private_copy.then(|| with_bcc.unwrap_or(raw));
             ctx.db
-                .write(move |conn| repo::actions::accept_send(conn, id))
+                .write(move |conn| {
+                    repo::actions::accept_send(
+                        conn,
+                        id,
+                        private_copy
+                            .as_deref()
+                            .map(|copy| (filing_message_id.as_str(), copy)),
+                    )
+                })
                 .await?
         }
         Err(smtp::DispatchError::Rejected(error)) => {
@@ -1396,7 +1696,7 @@ async fn send_action(
             let sent_at = now_ms();
             let updated = tx.execute(
                 "UPDATE messages SET is_draft = 0, is_outgoing = 1, is_read = 1,
-                        message_id = ?2, folder_id = COALESCE(?3, folder_id), uid = NULL, date = ?4
+                        message_id = ?2, folder_id = ?3, uid = NULL, date = ?4
                  WHERE id = ?1 AND is_draft = 1
                    AND id = (SELECT message_id FROM pending_actions WHERE id = ?5)",
                 rusqlite::params![draft_id, msg_id_bare, sent_folder_id, sent_at, id],
@@ -1430,15 +1730,6 @@ async fn send_action(
         ctx.bus.emit(CoreEvent::MailUpdated {
             thread_ids: vec![tid],
         });
-    }
-    // Gmail creates its own copy. APPEND failure must never replay SMTP.
-    if config.provider != Provider::Gmail
-        && let Some(sent) = sent
-    {
-        let copy = crate::mime::sent_copy(&raw, &bcc)?;
-        if let Err(error) = imap::append(session, &sent.imap_name, &copy, true).await {
-            tracing::warn!("append to sent failed (message was sent): {error}");
-        }
     }
     tracing::info!(
         account_id = config.id,

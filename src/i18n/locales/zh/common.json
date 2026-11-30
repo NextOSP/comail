@@ -119,6 +119,7 @@
     "searchingMailbox": "正在搜索你的邮箱…",
     "readingSources_one": "正在阅读 {{count}} 个来源…",
     "readingSources_other": "正在阅读 {{count}} 个来源…",
+    "askInterrupted": "回答已中断。",
     "askFailed": "提问失败。请确认已在设置中配置 AI。",
     "previewFallbackTitle": "会话",
     "openFull": "完整打开",

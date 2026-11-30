@@ -1,4 +1,5 @@
 {
+  "sentCopyPending": "Đã gửi · đang chờ đồng bộ bản sao",
   "verificationCode": {
     "found": "Mã xác minh",
     "copy": "Sao chép mã",
@@ -72,6 +73,7 @@
   },
   "attachment": {
     "fallbackName": "tệp đính kèm",
+    "openMock": "Đã mở {{name}} (mô phỏng)",
     "savedMock": "Đã lưu {{name}} (mock)",
     "view": "Xem tệp",
     "openExternalHint": "Alt-click để mở bằng ứng dụng mặc định",

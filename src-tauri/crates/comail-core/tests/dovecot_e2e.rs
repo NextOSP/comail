@@ -5,6 +5,8 @@
 //!
 //! Gated: runs only when COMAIL_TEST_IMAP=1.
 
+mod support;
+
 use comail_core::Core;
 use comail_core::config::Paths;
 use comail_core::models::*;
@@ -179,11 +181,9 @@ async fn full_sync_triage_and_search() {
         eprintln!("skipping (set COMAIL_TEST_IMAP=1 to run)");
         return;
     }
-    // SAFETY: single-threaded test setup, before any threads read the env.
-    unsafe { std::env::set_var("COMAIL_TLS_INSECURE", "1") };
-    let creds_file =
-        std::env::temp_dir().join(format!("comail-test-creds-{}.json", std::process::id()));
-    unsafe { std::env::set_var("COMAIL_CREDENTIALS_INSECURE_FILE", &creds_file) };
+    if !support::in_test_process(full_sync_triage_and_search, true) {
+        return;
+    }
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()

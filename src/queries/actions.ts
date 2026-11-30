@@ -129,8 +129,10 @@ export function applyOptimistic(
     };
   });
 
-  for (const id of threadIds) {
-    queryClient.setQueryData<ThreadDetail>(["thread", id], (d) => {
+  return [...ids].map((id) => {
+    const key = ["thread", id] as const;
+    const before = queryClient.getQueryData<ThreadDetail>(key);
+    const optimistic = queryClient.setQueryData<ThreadDetail>(key, (d) => {
       if (!d) return d;
       const thread = patch(d.thread);
       const messages =
@@ -139,7 +141,8 @@ export function applyOptimistic(
           : d.messages;
       return { ...d, thread, messages };
     });
-  }
+    return { key, before, optimistic };
+  });
 }
 
 function refetchLists() {
@@ -164,7 +167,7 @@ export function performThreadAction(
   }
   // A category label moves threads between inbox tabs.
   const movesTab = labelTab(kind, params?.labelId) != null;
-  applyOptimistic(kind, threadIds, params);
+  const patches = applyOptimistic(kind, threadIds, params);
   return call("perform_action", { args: { kind, threadIds, params } })
     .then(() => {
       // reconcile in the background: labels/counts may have shifted, and
@@ -182,6 +185,12 @@ export function performThreadAction(
         message: i18n.t("commands:actionFailed", { detail: errorMessage(err) }),
       });
       refetchLists();
+      for (const { key, before, optimistic } of patches) {
+        // Restore immediately when this is still our patch, even if the read
+        // also fails. A newer action or arriving mail keeps its cache entry.
+        if (before && queryClient.getQueryData(key) === optimistic) queryClient.setQueryData(key, before);
+        void queryClient.invalidateQueries({ queryKey: key, exact: true });
+      }
     });
 }
 
@@ -239,9 +248,12 @@ export async function undoLastAction(): Promise<boolean> {
  */
 export async function deleteDrafts(draftIds: number[]): Promise<void> {
   if (draftIds.length === 0) return;
-  const gone = new Set(draftIds);
+  const gone = new Set<number>();
   try {
-    for (const draftId of draftIds) await call("delete_draft", { draftId });
+    for (const draftId of draftIds) {
+      await call("delete_draft", { draftId });
+      gone.add(draftId);
+    }
   } finally {
     queryClient.setQueriesData<ThreadDetail>({ queryKey: ["thread"] }, (detail) =>
       detail

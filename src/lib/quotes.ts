@@ -1,3 +1,17 @@
+import { textToHtml } from "./richtext";
+
+/** A saved draft owns its quote. Collapse an intact suffix, leaving edits
+ *  (including removing the entire original) exactly as the writer saved them. */
+export function restoreDraftBody({ text, html, quote, quoteHtml }: {
+  text: string; html?: string; quote: string; quoteHtml: string;
+}): { bodyHtml: string; quote: string } {
+  const suffix = html != null ? `<br><br>${quoteHtml}` : `\n\n${quote}`;
+  const saved = html ?? text;
+  const intact = quote !== "" && saved.endsWith(suffix);
+  const editable = intact ? saved.slice(0, -suffix.length) : saved;
+  return { bodyHtml: html != null ? editable : textToHtml(editable), quote: intact ? quote : "" };
+}
+
 /** Split a plain-text body into [visible, quoted-tail]. The tail is the
  *  trailing run of "> " lines plus the "On ... wrote:" attribution line
  *  above it. Used to collapse quote trails in the thread view. */

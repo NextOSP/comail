@@ -119,6 +119,7 @@
     "searchingMailbox": "Đang tìm trong hộp thư…",
     "readingSources_one": "Đang đọc {{count}} nguồn…",
     "readingSources_other": "Đang đọc {{count}} nguồn…",
+    "askInterrupted": "Câu trả lời đã bị gián đoạn.",
     "askFailed": "Hỏi thất bại. Hãy đảm bảo AI đã được cấu hình trong Cài đặt.",
     "previewFallbackTitle": "Cuộc hội thoại",
     "openFull": "Mở đầy đủ",

@@ -14,7 +14,7 @@ sudo apt-get install -y build-essential pkg-config libssl-dev libgtk-3-dev \
   libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libdbus-1-dev
 ```
 
-Toolchain: Rust (rustup, stable), Node 20+, pnpm.
+Toolchain: Rust (rustup, stable), Node 24, pnpm.
 
 ```bash
 pnpm install

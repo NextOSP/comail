@@ -119,6 +119,7 @@
     "searchingMailbox": "Buscando en tu correo…",
     "readingSources_one": "Leyendo {{count}} fuente…",
     "readingSources_other": "Leyendo {{count}} fuentes…",
+    "askInterrupted": "La respuesta se interrumpió.",
     "askFailed": "La pregunta falló. Asegúrate de que la IA esté configurada en Ajustes.",
     "previewFallbackTitle": "Conversación",
     "openFull": "Abrir completa",

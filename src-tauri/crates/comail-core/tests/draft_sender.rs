@@ -151,7 +151,17 @@ async fn changing_sender_moves_saved_reply_and_queues_under_selected_account() {
         .await
         .unwrap();
 
-    for stale_id in [1, 999] {
+    core.db.write(|conn| {
+        conn.execute_batch(
+            "INSERT INTO messages (id, account_id, thread_id, subject, date, is_outgoing)
+             VALUES (990, 1, 1, 'sent original', 0, 1);
+             INSERT INTO message_bodies (message_id, text_body) VALUES (1, 'received body'), (990, 'sent body');
+             INSERT INTO attachments (message_id, part_id, filename)
+             VALUES (1, '2', 'received.txt'), (990, '2', 'sent.txt');",
+        )?;
+        Ok(())
+    }).await.unwrap();
+    for stale_id in [1, 990, 999] {
         let mut args = draft_args(2);
         args.draft_id = Some(stale_id);
         assert!(core.save_draft(args).await.is_err());
@@ -164,6 +174,24 @@ async fn changing_sender_moves_saved_reply_and_queues_under_selected_account() {
             .is_err()
         );
     }
+    core.db
+        .read(|conn| {
+            for (id, body, filename) in [
+                (1, "received body", "received.txt"),
+                (990, "sent body", "sent.txt"),
+            ] {
+                let stored: (String, String) = conn.query_row(
+                    "SELECT b.text_body, a.filename FROM message_bodies b
+                 JOIN attachments a ON a.message_id = b.message_id WHERE b.message_id = ?1",
+                    [id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )?;
+                assert_eq!(stored, (body.to_owned(), filename.to_owned()));
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
 }
 
 #[tokio::test]

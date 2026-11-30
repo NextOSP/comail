@@ -229,7 +229,7 @@ pub struct Core {
     /// Read-only CardDAV contact sync tasks, one per connected account.
     contacts_handles: Arc<RwLock<HashMap<i64, carddav::task::ContactsTaskHandle>>>,
     /// Per-attachment single-flight locks. Concurrent preview/open/save calls
-    /// share one remote fetch and cannot race the same `.download.part` file.
+    /// share one remote fetch and cache update.
     attachment_locks:
         Arc<tokio::sync::Mutex<HashMap<i64, std::sync::Weak<tokio::sync::Mutex<()>>>>>,
     embed: Arc<embed::EmbedState>,
@@ -499,9 +499,6 @@ impl Core {
     async fn provision_bundled_model(&self) {
         let models_dir = self.paths.models_dir();
         let spec = embed::spec_or_default(embed::DEFAULT_MODEL);
-        if embed::model_present(&models_dir, spec.key) {
-            return;
-        }
         if let Some(src) = bundled_model_dir(spec.key) {
             let dst = embed::model_dir(&models_dir, spec.key);
             if let Err(e) = copy_model_files(&src, &dst).await {
@@ -1029,6 +1026,82 @@ impl Core {
             .await;
     }
 
+    /// Recover the original addressing or complete forward before a draft is opened.
+    pub async fn prepare_compose_source(
+        &self,
+        message_id: i64,
+        forward: bool,
+    ) -> Result<MessageDetail> {
+        let mut detail = self
+            .db
+            .read(move |conn| repo::messages::detail(conn, message_id))
+            .await?;
+        let needs_reply_to = !forward && !detail.is_outgoing && detail.reply_to.is_none();
+        if needs_reply_to {
+            let row = self
+                .db
+                .read(move |conn| repo::messages::get_row(conn, message_id))
+                .await?;
+            if let Some(path) = row.and_then(|r| r.raw_path)
+                && let Ok(raw) = tokio::fs::read(&path).await
+                && let Ok(headers) = crate::mime::parse_header_block(&raw)
+            {
+                self.db
+                    .write(move |conn| {
+                        conn.execute(
+                            "UPDATE messages SET reply_to_json=?2 WHERE id=?1 AND raw_path=?3",
+                            rusqlite::params![
+                                message_id,
+                                serde_json::to_string(&headers.reply_to)?,
+                                path
+                            ],
+                        )?;
+                        Ok(())
+                    })
+                    .await?;
+                detail = self
+                    .db
+                    .read(move |conn| repo::messages::detail(conn, message_id))
+                    .await?;
+            }
+        }
+        if (needs_reply_to && detail.reply_to.is_none())
+            || (forward && detail.body_state != "cached")
+        {
+            let handle = self
+                .handles
+                .read()
+                .await
+                .get(&detail.account_id)
+                .cloned()
+                .ok_or_else(|| {
+                    CoreError::NotFound("original message is unavailable offline".into())
+                })?;
+            handle.prepare_compose_source(message_id, forward).await?;
+            detail = self
+                .db
+                .read(move |conn| repo::messages::detail(conn, message_id))
+                .await?;
+        }
+        if forward {
+            if detail.body_state != "cached" {
+                return Err(CoreError::NotFound("original body".into()));
+            }
+            if let Some(html) = detail.html_body.take() {
+                let html = self.inline_cid_images(message_id, html).await;
+                if crate::mime::has_cid_src(&html) {
+                    return Err(CoreError::NotFound(
+                        "an embedded image in the original message is unavailable".into(),
+                    ));
+                }
+                detail.html_body = Some(html);
+            }
+        } else if !detail.is_outgoing && detail.reply_to.is_none() {
+            return Err(CoreError::NotFound("original reply headers".into()));
+        }
+        Ok(detail)
+    }
+
     pub async fn get_body(&self, message_id: i64) -> Result<MessageDetail> {
         let mut detail = self
             .db
@@ -1285,8 +1358,10 @@ impl Core {
             .read(move |conn| {
                 let placeholders = ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
                 let sql = format!(
-                    "SELECT message_id, id, content_id, mime_type, file_path FROM attachments
-                     WHERE message_id IN ({placeholders}) AND content_id IS NOT NULL
+                    "SELECT a.message_id, a.id, a.content_id, a.mime_type, a.file_path,
+                            a.imap_section, m.mime_plan_json FROM attachments a
+                     JOIN messages m ON m.id = a.message_id
+                     WHERE a.message_id IN ({placeholders}) AND content_id IS NOT NULL
                        AND (part_id IS NOT NULL OR imap_section IS NOT NULL)"
                 );
                 let mut stmt = conn.prepare(&sql)?;
@@ -1298,6 +1373,8 @@ impl Core {
                             r.get::<_, String>(2)?,
                             r.get::<_, Option<String>>(3)?,
                             r.get::<_, Option<String>>(4)?,
+                            r.get::<_, Option<String>>(5)?,
+                            r.get::<_, Option<String>>(6)?,
                         ))
                     })?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1312,9 +1389,19 @@ impl Core {
 
         let mut fetched: Vec<(i64, String, Option<String>, Vec<u8>)> = Vec::new();
         let mut missing: Vec<i64> = Vec::new();
-        for (message_id, attachment_id, content_id, mime, file_path) in atts {
+        for (message_id, attachment_id, content_id, mime, file_path, section, plan) in atts {
             let bytes = match file_path {
-                Some(path) => tokio::fs::read(path).await.ok(),
+                Some(path) => {
+                    let bytes = tokio::fs::read(&path).await.ok();
+                    bytes.and_then(|bytes| {
+                        let Some(part) =
+                            legacy_attachment_plan(&path, section.as_deref(), plan.as_deref())
+                        else {
+                            return Some(bytes);
+                        };
+                        Some(part.recover_cached_bytes(&bytes).ok()?.unwrap_or(bytes))
+                    })
+                }
                 None => None,
             };
             match bytes {
@@ -1385,58 +1472,38 @@ impl Core {
         let mut action_ids: Vec<i64> = Vec::new();
         let mut touched_accounts: Vec<i64> = Vec::new();
 
-        for thread_id in args.thread_ids.clone() {
-            let kind = args.kind;
-            let params = args.params.clone();
-            let ids = self
-                .db
-                .write(move |conn| apply_thread_action(conn, thread_id, kind, params.as_ref()))
-                .await?;
-            for (aid, account_id) in ids {
-                action_ids.push(aid);
-                if !touched_accounts.contains(&account_id) {
-                    touched_accounts.push(account_id);
+        let request = args.clone();
+        let queued = self
+            .db
+            .write(move |conn| {
+                let tx = conn.transaction()?;
+                let moves = if request.kind == ActionKind::Move {
+                    Some(resolve_move_targets(&tx, &request)?)
+                } else {
+                    None
+                };
+                let mut queued = Vec::new();
+                for thread_id in request.thread_ids {
+                    let mut params = request.params.clone();
+                    if let (Some(targets), Some(params)) = (&moves, params.as_mut()) {
+                        params.target_folder_id = Some(targets[&thread_id]);
+                    }
+                    queued.extend(apply_thread_action_tx(
+                        &tx,
+                        thread_id,
+                        request.kind,
+                        params.as_ref(),
+                    )?);
                 }
+                tx.commit()?;
+                Ok(queued)
+            })
+            .await?;
+        for (aid, account_id) in queued {
+            action_ids.push(aid);
+            if !touched_accounts.contains(&account_id) {
+                touched_accounts.push(account_id);
             }
-        }
-
-        // A category is an inbox tab and its label is the tab: adding it files
-        // the thread there, removing it sends the thread back. Any other label
-        // can satisfy a label split ("has label Invoices"), which must follow
-        // manual labelling straight away, not only on the next full re-sort.
-        if matches!(args.kind, ActionKind::AddLabel | ActionKind::RemoveLabel) {
-            let thread_ids = args.thread_ids.clone();
-            let label_id = args.params.as_ref().and_then(|p| p.label_id);
-            let added = args.kind == ActionKind::AddLabel;
-            self.db
-                .write(move |conn| {
-                    let splits = repo::splits::list(conn)?;
-                    let s = repo::settings::get(conn)?;
-                    // With category tabs off, adding one is a plain tag, but
-                    // taking it off still releases a thread filed under it.
-                    let tab_label = match label_id {
-                        Some(id) if s.auto_labels_enabled || !added => {
-                            repo::labels::get(conn, id)?.filter(|l| l.is_auto)
-                        }
-                        _ => None,
-                    };
-                    if let Some(label) = tab_label {
-                        for tid in thread_ids {
-                            route::label_tab_changed(conn, &splits, tid, label.id, added)?;
-                        }
-                        return Ok(());
-                    }
-                    if splits.is_empty() {
-                        return Ok(());
-                    }
-                    let fallback =
-                        route::Fallback::from_settings(s.auto_labels_enabled, s.ai_categorize);
-                    for tid in thread_ids {
-                        route::reroute_after_label_change(conn, &splits, fallback, tid)?;
-                    }
-                    Ok(())
-                })
-                .await?;
         }
 
         self.bus.emit(CoreEvent::MailUpdated {
@@ -1758,12 +1825,13 @@ impl Core {
 
         // This check deliberately happens after acquiring the single-flight
         // lock: a concurrent caller may just have populated `file_path`.
-        let (message_id, part_id, imap_section, filename, mime_type, file_path) = self
+        let (message_id, part_id, imap_section, filename, mime_type, file_path, plan) = self
             .db
             .read(move |conn| {
                 conn.query_row(
-                    "SELECT message_id, part_id, imap_section, filename, mime_type, file_path
-                     FROM attachments WHERE id = ?1",
+                    "SELECT a.message_id, a.part_id, a.imap_section, a.filename, a.mime_type,
+                            a.file_path, m.mime_plan_json FROM attachments a
+                     JOIN messages m ON m.id = a.message_id WHERE a.id = ?1",
                     rusqlite::params![attachment_id],
                     |r| {
                         Ok((
@@ -1773,6 +1841,7 @@ impl Core {
                             r.get::<_, Option<String>>(3)?,
                             r.get::<_, Option<String>>(4)?,
                             r.get::<_, Option<String>>(5)?,
+                            r.get::<_, Option<String>>(6)?,
                         ))
                     },
                 )
@@ -1781,10 +1850,27 @@ impl Core {
             .await?;
 
         if let Some(path) = file_path {
-            if tokio::fs::metadata(&path).await.is_ok() {
-                // Files cached before quarantining existed get it now.
-                quarantine::mark(std::path::Path::new(&path))?;
-                return Ok(path);
+            if let Ok(meta) = tokio::fs::metadata(&path).await {
+                let old_part =
+                    legacy_attachment_plan(&path, imap_section.as_deref(), plan.as_deref())
+                        .filter(|part| part.may_have_wire_bytes(meta.len()));
+                let repaired = match old_part {
+                    Some(part) => part.recover_cached_bytes(&tokio::fs::read(&path).await?),
+                    None => Ok(None),
+                };
+                match repaired {
+                    Ok(Some(bytes)) => {
+                        write_cached_attachment(std::path::Path::new(&path), &bytes).await?;
+                        return Ok(path);
+                    }
+                    Ok(None) => {
+                        quarantine::mark(std::path::Path::new(&path))?;
+                        return Ok(path);
+                    }
+                    // Try the raw message or fetch the part again. Keep the old
+                    // file until a complete replacement has been obtained.
+                    Err(_) => {}
+                }
             }
         }
 
@@ -1845,6 +1931,7 @@ impl Core {
         let dir = self
             .paths
             .attachments_dir(row.account_id)
+            .join("decoded")
             .join(attachment_id.to_string());
         tokio::fs::create_dir_all(&dir).await?;
         let path = dir.join(&safe_name);
@@ -1853,12 +1940,7 @@ impl Core {
         if path.parent() != Some(dir.as_path()) {
             return Err(CoreError::Other("unsafe attachment filename".into()));
         }
-        let partial = dir.join(".download.part");
-        tokio::fs::write(&partial, &bytes).await?;
-        // Quarantined before it gets its real name, so the OS never sees the
-        // final file without the flag.
-        quarantine::mark(&partial)?;
-        tokio::fs::rename(&partial, &path).await?;
+        write_cached_attachment(&path, &bytes).await?;
 
         let path_str = path.to_string_lossy().to_string();
         let p = path_str.clone();
@@ -3663,7 +3745,7 @@ impl Core {
             if parsed.text.chars().count() < 3 {
                 Vec::new()
             } else {
-                self.vector_hits(&parsed.text, 200, None)
+                self.vector_hits(&parsed.text, 200, Some(&parsed))
                     .await
                     .unwrap_or_default()
             }
@@ -3731,7 +3813,7 @@ impl Core {
         &self,
         text: &str,
         k: usize,
-        account_id: Option<i64>,
+        scope: Option<&search::ParsedQuery>,
     ) -> Result<Vec<(i64, f32)>> {
         let Some(embedder) = self.embed.embedder().await else {
             return Ok(Vec::new());
@@ -3747,10 +3829,10 @@ impl Core {
                 v
             }
         };
-        let scoped_ids = match account_id {
-            Some(account_id) => Some(
+        let scoped_ids = match scope.cloned() {
+            Some(query) => Some(
                 self.db
-                    .read(move |conn| repo::search::account_message_ids(conn, account_id))
+                    .read(move |conn| repo::search::semantic_candidate_ids(conn, &query))
                     .await?,
             ),
             None => None,
@@ -3965,16 +4047,11 @@ impl Core {
                     }
                 }
                 Err(e) => {
-                    // Any tool-round failure (no tool support, a provider hiccup,
-                    // a malformed tool reply) shouldn't sink the whole Ask - we
-                    // already have grounded sources, so fall through to a plain
-                    // streamed answer over them instead of erroring out.
-                    tracing::warn!("ai_ask tool round {round} failed, using plain fallback: {e}");
+                    // Keep already-visible answer text and report the interruption.
                     if emitted {
-                        self.bus.emit(CoreEvent::AskReset {
-                            request_id: request_id.clone(),
-                        });
+                        return Err(e);
                     }
+                    tracing::warn!("ai_ask tool round {round} failed, using plain fallback: {e}");
                     break;
                 }
             }
@@ -4047,7 +4124,7 @@ impl Core {
         parsed.account_id = account_id;
         // Semantic branch only carries meaning for queries of a few chars+.
         let vec_hits = if parsed.text.chars().count() >= 3 {
-            self.vector_hits(&parsed.text, 200, account_id)
+            self.vector_hits(&parsed.text, 200, Some(&parsed))
                 .await
                 .unwrap_or_default()
         } else {
@@ -4342,11 +4419,40 @@ impl Core {
         count_all: bool,
         apply_existing: bool,
     ) -> Result<SplitRule> {
+        self.save_split_if_current(
+            id,
+            name,
+            position,
+            query,
+            condition,
+            target,
+            ai,
+            count_all,
+            apply_existing,
+            None,
+        )
+        .await
+    }
+
+    pub async fn save_split_if_current(
+        &self,
+        id: Option<i64>,
+        name: String,
+        position: i64,
+        query: SplitRuleQuery,
+        condition: Option<RuleCondition>,
+        target: Option<RouteKey>,
+        ai: Option<AiCheck>,
+        count_all: bool,
+        apply_existing: bool,
+        expected: Option<SplitRule>,
+    ) -> Result<SplitRule> {
         let saved = self
             .db
             .write(move |conn| {
+                let tx = conn.transaction()?;
                 if let Some(cond) = &condition {
-                    let user_labels: Vec<i64> = repo::labels::list(conn)?
+                    let user_labels: Vec<i64> = repo::labels::list(&tx)?
                         .into_iter()
                         .filter(|l| !l.is_auto)
                         .map(|l| l.id)
@@ -4360,10 +4466,11 @@ impl Core {
                         )));
                     }
                 }
-                route::reroute::validate_target(conn, id, target)?;
-                let before = repo::splits::list(conn)?;
+                route::reroute::validate_target(&tx, id, target)?;
+                let before = repo::splits::list(&tx)?;
+                repo::splits::check_expected(&before, id, expected.as_ref())?;
                 let saved = repo::splits::save(
-                    conn,
+                    &tx,
                     id,
                     &name,
                     position,
@@ -4373,6 +4480,7 @@ impl Core {
                     ai.as_ref(),
                     count_all,
                 )?;
+                tx.commit()?;
                 Ok((saved, before))
             })
             .await?;
@@ -4386,11 +4494,21 @@ impl Core {
     /// `apply_existing`, other inbox threads it out-prioritized are re-sorted
     /// too.
     pub async fn delete_split(&self, id: i64, apply_existing: bool) -> Result<()> {
+        self.delete_split_if_current(id, apply_existing, None).await
+    }
+
+    pub async fn delete_split_if_current(
+        &self,
+        id: i64,
+        apply_existing: bool,
+        expected: Option<SplitRule>,
+    ) -> Result<()> {
         let before = self
             .db
             .write(move |conn| {
                 let tx = conn.transaction()?;
                 let before = repo::splits::list(&tx)?;
+                repo::splits::check_expected(&before, Some(id), expected.as_ref())?;
                 route::reroute::detach_targets_to(&tx, id)?;
                 repo::splits::delete(&tx, id)?;
                 tx.commit()?;
@@ -4540,17 +4658,37 @@ impl Core {
     }
 
     pub async fn delete_label(&self, id: i64) -> Result<()> {
-        self.db
+        let previous_rules = self
+            .db
             .write(move |conn| {
-                let was_category = repo::labels::get(conn, id)?.is_some_and(|l| l.is_auto);
-                repo::labels::delete(conn, id)?;
-                // Cached verdicts may name the deleted category.
-                if was_category {
-                    route::clear_cache(conn)?;
+                let tx = conn.transaction()?;
+                let was_category = repo::labels::get(&tx, id)?.is_some_and(|l| l.is_auto);
+                let before = repo::splits::list(&tx)?;
+                let tab = before
+                    .iter()
+                    .find(|rule| {
+                        rule.query.label_tab_id == Some(id)
+                            && rule.condition == Some(RuleCondition::Label { id })
+                            && rule.target.is_none()
+                            && rule.ai.is_none()
+                    })
+                    .map(|rule| rule.id);
+                if let Some(tab_id) = tab {
+                    route::reroute::detach_targets_to(&tx, tab_id)?;
+                    repo::splits::delete(&tx, tab_id)?;
                 }
-                Ok(())
+                repo::labels::delete(&tx, id)?;
+                if was_category {
+                    route::clear_cache(&tx)?;
+                }
+                tx.commit()?;
+                Ok(tab.map(|_| before))
             })
-            .await
+            .await?;
+        if let Some(before) = previous_rules {
+            self.apply_rule_change(before, true).await?;
+        }
+        Ok(())
     }
 
     /// Add a custom AI category: an auto label the classifier can pick, with
@@ -4618,8 +4756,8 @@ impl Core {
         let n = self.reroute_all_sync().await?;
         // Automations before the AI categories, as for new mail (see
         // ai_router_loop), so a rule's route_to wins over the category.
-        if automations && let Err(e) = self.run_automations_on_inbox().await {
-            tracing::warn!("automations on existing mail failed: {e}");
+        if automations {
+            self.run_automations_on_inbox().await?;
         }
         // Drain the AI queue now so the caller sees the final state. A failing
         // model leaves the rest 'pending' for the background router.
@@ -4909,16 +5047,21 @@ impl Core {
             .read(|conn| route::reroute::inbox_thread_ids(conn))
             .await?;
         let mut processed = 0;
+        let mut first_error = None;
         for chunk in ids.chunks(50) {
             match self
                 .run_automations_on(AutomationScope::Threads(chunk.to_vec()))
                 .await
             {
                 Ok(n) => processed += n,
-                // Every AI check in this chunk failed; the next chunk may
-                // still have rules that need no model.
-                Err(e) => tracing::warn!("automations on existing mail: {e}"),
+                Err(error) => {
+                    tracing::warn!("automations on existing mail: {error}");
+                    first_error.get_or_insert(error);
+                }
             }
+        }
+        if let Some(error) = first_error {
+            return Err(error);
         }
         Ok(processed)
     }
@@ -4941,6 +5084,7 @@ impl Core {
             .collect();
         let cutoff = now_ms() - MAX_AGE_MS;
         let no_rules = rules.is_empty();
+        let only_new = matches!(scope, AutomationScope::New(_));
         if no_rules && matches!(scope, AutomationScope::Threads(_)) {
             return Ok(0);
         }
@@ -5074,123 +5218,50 @@ impl Core {
             )));
         }
 
-        // One write pass: routing and local annotations, then the marker.
         let processed = plans.len() as i64;
-        let action_plans = self
-            .db
-            .write(move |conn| {
-                let mut out: Vec<(i64, Vec<AiAutomationAction>)> = Vec::new();
-                for (tid, mid, actions) in plans {
-                    let mut prefixes = Vec::new();
-                    let mut notes = Vec::new();
-                    for action in &actions {
-                        match action.kind.as_str() {
-                            // A thread the user filed into a tab by its label
-                            // stays there.
-                            "route_to"
-                                if valid_automation_route(conn, &action.value)?
-                                    && route::tab_override(conn, tid)?.is_none() =>
-                            {
-                                route::apply_tab(conn, tid, Some(&action.value))?;
-                            }
-                            "subject_prefix" if !action.value.trim().is_empty() => {
-                                prefixes.push(action.value.as_str());
-                            }
-                            "body_note" if !action.value.trim().is_empty() => {
-                                notes.push(action.value.trim());
-                            }
-                            _ => {}
+        let mut touched_accounts = HashSet::new();
+        let mut changed = false;
+        let mut first_error = None;
+        for (tid, mid, actions) in plans {
+            let matched = !actions.is_empty();
+            let result = self
+                .db
+                .write(move |conn| {
+                    let tx = conn.transaction()?;
+                    if only_new {
+                        let claimed = tx.execute(
+                            "UPDATE messages SET automations_applied = 1
+                         WHERE id = ?1 AND thread_id = ?2 AND automations_applied = 0",
+                            (mid, tid),
+                        )?;
+                        if claimed == 0 {
+                            return Ok(Vec::new());
                         }
                     }
-                    if !prefixes.is_empty() || !notes.is_empty() {
-                        conn.execute(
-                            "UPDATE messages SET local_subject_prefix = ?2, local_body_note = ?3
-                             WHERE id = ?1",
-                            rusqlite::params![mid, prefixes.concat(), notes.join("\n\n")],
-                        )?;
-                    }
-                    // Older unhandled messages in the thread are settled too:
-                    // rules judge the conversation as of its newest message.
-                    conn.execute(
-                        "UPDATE messages SET automations_applied = 1
-                         WHERE thread_id = ?1 AND id <= ?2 AND automations_applied = 0",
-                        rusqlite::params![tid, mid],
-                    )?;
-                    if !actions.is_empty() {
-                        out.push((tid, actions));
-                    }
+                    let accounts = apply_automation_plan(&tx, tid, mid, &actions)?;
+                    tx.commit()?;
+                    Ok(accounts)
+                })
+                .await;
+            match result {
+                Ok(accounts) => {
+                    changed |= matched;
+                    touched_accounts.extend(accounts);
                 }
-                Ok(out)
-            })
-            .await?;
-
-        // Threads that just gained a label may now satisfy a label-based split
-        // rule, so re-check their split routing once the labels are written.
-        let relabeled: Vec<i64> = action_plans
-            .iter()
-            .filter(|(_, actions)| actions.iter().any(|a| a.kind == "add_label"))
-            .map(|(tid, _)| *tid)
-            .collect();
-        let changed = !action_plans.is_empty();
-
-        // Mailbox mutations reuse the normal optimistic + queued action path,
-        // so IMAP state, retries, and UI refreshes behave exactly like a click.
-        for (thread_id, actions) in action_plans {
-            for action in actions {
-                let (kind, params) = match action.kind.as_str() {
-                    "mark_read" => (Some(ActionKind::MarkRead), None),
-                    "star" => (Some(ActionKind::Star), None),
-                    "archive" => (Some(ActionKind::Archive), None),
-                    "trash" => (Some(ActionKind::Trash), None),
-                    "add_label" | "remove_label" => {
-                        let Some(label_id) = action.value.parse::<i64>().ok() else {
-                            continue;
-                        };
-                        let kind = if action.kind == "add_label" {
-                            ActionKind::AddLabel
-                        } else {
-                            ActionKind::RemoveLabel
-                        };
-                        (
-                            Some(kind),
-                            Some(ActionParams {
-                                wake_at: None,
-                                target_folder_id: None,
-                                label_id: Some(label_id),
-                            }),
-                        )
-                    }
-                    _ => (None, None),
-                };
-                let Some(kind) = kind else { continue };
-                if let Err(e) = self
-                    .perform_action(PerformActionArgs {
-                        kind,
-                        thread_ids: vec![thread_id],
-                        params,
-                    })
-                    .await
-                {
-                    tracing::warn!(
-                        "automation action {} failed for thread {thread_id}: {e}",
-                        action.kind
-                    );
+                Err(error) => {
+                    tracing::warn!("automation failed for thread {tid}: {error}");
+                    first_error.get_or_insert(error);
                 }
             }
         }
-        if !relabeled.is_empty() {
-            self.db
-                .write(move |conn| {
-                    let splits = repo::splits::list(conn)?;
-                    for tid in relabeled {
-                        route::reapply_splits_only(conn, &splits, tid)?;
-                    }
-                    Ok(())
-                })
-                .await?;
+        for account in touched_accounts {
+            self.nudge(Some(account), || SyncCmd::RunActions).await;
         }
         if changed {
             self.bus.emit(CoreEvent::MailUpdated { thread_ids: vec![] });
+        }
+        if let Some(error) = first_error {
+            return Err(error);
         }
         Ok(processed)
     }
@@ -5306,18 +5377,22 @@ impl Core {
     /// "catch me up"). Falls back to a plain sender/subject rundown when no AI
     /// provider is configured or the call fails.
     pub async fn inbox_brief(&self) -> Result<String> {
-        let page = self
-            .list_threads(View::Inbox, Some(-1), None, None, None, None, 40)
+        let (total, unread) = self
+            .db
+            .read(|conn| {
+                let tx = conn.transaction()?;
+                let sample = repo::threads::unread_important_sample(&tx)?;
+                tx.commit()?;
+                Ok(sample)
+            })
             .await?;
-        let unread: Vec<ThreadSummary> = page
-            .threads
-            .into_iter()
-            .filter(|t| t.unread_count > 0)
-            .take(6)
-            .collect();
-        if unread.is_empty() {
+        if total == 0 {
             return Ok("You're all caught up - no unread important email.".into());
         }
+        let intro = format!(
+            "You have {total} unread important conversation{}.",
+            if total == 1 { "" } else { "s" }
+        );
         let sender = |t: &ThreadSummary| {
             t.participants
                 .first()
@@ -5335,7 +5410,9 @@ impl Core {
             .collect();
         if let Ok(cfg) = self.ai_config(Scenario::Summarize).await {
             match ai::chat(&cfg, ai::brief_prompt(&lines)).await {
-                Ok(text) if !text.trim().is_empty() => return Ok(text.trim().to_string()),
+                Ok(text) if !text.trim().is_empty() => {
+                    return Ok(format!("{intro} {}", text.trim()));
+                }
                 Ok(_) => {}
                 Err(e) => tracing::warn!("inbox brief via ai failed: {e}"),
             }
@@ -5345,12 +5422,7 @@ impl Core {
             .take(3)
             .map(|t| format!("{} about \"{}\"", sender(t), t.subject))
             .collect();
-        Ok(format!(
-            "You have {} unread important conversation{}. Latest: {}.",
-            unread.len(),
-            if unread.len() == 1 { "" } else { "s" },
-            rundown.join("; ")
-        ))
+        Ok(format!("{intro} Latest: {}.", rundown.join("; ")))
     }
 
     /// The verification code in one message, if any (for notifications).
@@ -5595,13 +5667,82 @@ fn bundled_model_dir(key: &str) -> Option<std::path::PathBuf> {
 async fn copy_model_files(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
     tokio::fs::create_dir_all(dst).await?;
     for f in embed::MODEL_FILES {
-        tokio::fs::copy(src.join(f), dst.join(f)).await?;
+        let source = src.join(f);
+        let target = dst.join(f);
+        let expected = tokio::fs::metadata(&source).await?.len();
+        if tokio::fs::metadata(&target)
+            .await
+            .is_ok_and(|m| m.is_file() && m.len() == expected)
+        {
+            continue;
+        }
+        // Publish a complete file even if the first launch was interrupted.
+        let temporary = tempfile::NamedTempFile::new_in(dst)?;
+        tokio::fs::copy(source, temporary.path()).await?;
+        temporary.persist(target)?;
     }
     Ok(())
 }
 
+#[cfg(test)]
+mod bundled_model_tests {
+    use super::*;
+
+    /// Run against an extracted installer with COMAIL_RESOURCE_DIR pointing at
+    /// its resources. This path never falls back to downloading a model.
+    #[tokio::test]
+    #[ignore = "requires the packaged embedding resources"]
+    async fn packaged_model_works_offline() {
+        let spec = embed::spec_or_default(embed::DEFAULT_MODEL);
+        let source = bundled_model_dir(spec.key).expect("missing bundled model");
+        let profile = tempfile::tempdir().unwrap();
+        let installed = profile.path().join(spec.key);
+        copy_model_files(&source, &installed).await.unwrap();
+        // Simulate a previous version exiting during its first-run copy.
+        std::fs::write(installed.join("model.safetensors"), b"partial").unwrap();
+        copy_model_files(&source, &installed).await.unwrap();
+
+        let model = embed::LocalCandle::load(&installed, spec).unwrap();
+        let vector = model.embed_query("train tickets").unwrap();
+        assert_eq!(vector.len(), spec.dim);
+        let squared_norm: f32 = vector.iter().map(|x| x * x).sum();
+        assert!((squared_norm - 1.0).abs() < 0.001);
+    }
+}
+
 /// Reduce an untrusted filename to a single, benign path component: strip
 /// separators/NUL/control chars, leading dots and spaces, and cap the length.
+/// Install only complete, quarantined files, including when repairing the
+/// bytes in a legacy cache entry that another reader may already have open.
+async fn write_cached_attachment(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| CoreError::Other("invalid attachment path".into()))?;
+    let partial = tempfile::NamedTempFile::new_in(parent)?.into_temp_path();
+    tokio::fs::write(&partial, bytes).await?;
+    quarantine::mark(&partial)?;
+    partial.persist(path).map_err(|error| error.error)?;
+    Ok(())
+}
+
+/// Selective downloads made before transfer metadata was applied are stored
+/// under the attachment ID in the original cache root. Current downloads use
+/// a separate decoded/ root so later reads never reinterpret their bytes.
+fn legacy_attachment_plan(
+    path: &str,
+    section: Option<&str>,
+    json: Option<&str>,
+) -> Option<mime::PlannedAttachment> {
+    if std::path::Path::new(path)
+        .parent()?
+        .parent()?
+        .ends_with("decoded")
+    {
+        return None;
+    }
+    mime::MimePlan::cached_attachment(json, section)
+}
+
 /// A file extension for a MIME type, used to name an on-disk attachment when
 /// the message gave it no filename. Without a recognizable extension the OS
 /// can't route "Open in app" to the right handler (e.g. a `text/calendar`
@@ -6421,6 +6562,79 @@ mod trash_regression_tests {
     }
 }
 
+/// Routing, annotations, mailbox changes, remote queue entries and the processed
+/// marker must share a commit. Retrying a failed plan replays it from the start.
+fn apply_automation_plan(
+    tx: &rusqlite::Transaction<'_>,
+    tid: i64,
+    mid: i64,
+    actions: &[AiAutomationAction],
+) -> Result<Vec<i64>> {
+    let mut prefixes = Vec::new();
+    let mut notes = Vec::new();
+    for action in actions {
+        match action.kind.as_str() {
+            "route_to"
+                if valid_automation_route(tx, &action.value)?
+                    && route::tab_override(tx, tid)?.is_none() =>
+            {
+                route::apply_tab(tx, tid, Some(&action.value))?;
+            }
+            "subject_prefix" if !action.value.trim().is_empty() => {
+                prefixes.push(action.value.as_str())
+            }
+            "body_note" if !action.value.trim().is_empty() => notes.push(action.value.trim()),
+            _ => {}
+        }
+    }
+    if !prefixes.is_empty() || !notes.is_empty() {
+        tx.execute(
+            "UPDATE messages SET local_subject_prefix = ?2, local_body_note = ?3 WHERE id = ?1",
+            rusqlite::params![mid, prefixes.concat(), notes.join("\n\n")],
+        )?;
+    }
+    let mut accounts = Vec::new();
+    for action in actions {
+        let mut params = None;
+        let kind = match action.kind.as_str() {
+            "mark_read" => ActionKind::MarkRead,
+            "star" => ActionKind::Star,
+            "archive" => ActionKind::Archive,
+            "trash" => ActionKind::Trash,
+            "add_label" | "remove_label" => {
+                let Ok(label_id) = action.value.parse() else {
+                    continue;
+                };
+                params = Some(ActionParams {
+                    wake_at: None,
+                    target_folder_id: None,
+                    label_id: Some(label_id),
+                });
+                if action.kind == "add_label" {
+                    ActionKind::AddLabel
+                } else {
+                    ActionKind::RemoveLabel
+                }
+            }
+            _ => continue,
+        };
+        accounts.extend(
+            apply_thread_action_tx(tx, tid, kind, params.as_ref())?
+                .into_iter()
+                .map(|(_, account)| account),
+        );
+    }
+    if actions.iter().any(|a| a.kind == "add_label") {
+        route::reapply_splits_only(tx, &repo::splits::list(tx)?, tid)?;
+    }
+    tx.execute(
+        "UPDATE messages SET automations_applied = 1
+         WHERE thread_id = ?1 AND id <= ?2 AND automations_applied = 0",
+        (tid, mid),
+    )?;
+    Ok(accounts)
+}
+
 fn action_identity_payload(
     conn: &rusqlite::Connection,
     message_id: i64,
@@ -6434,6 +6648,56 @@ fn action_identity_payload(
         .flatten()
         .and_then(|folder| folder.uidvalidity);
     Ok(serde_json::json!({ "folderId": row.folder_id, "uid": row.uid, "uidValidity": validity }))
+}
+
+/// Resolve one concrete destination in each selected account before enqueueing the batch.
+fn resolve_move_targets(
+    conn: &rusqlite::Connection,
+    args: &PerformActionArgs,
+) -> Result<HashMap<i64, i64>> {
+    let id = args
+        .params
+        .as_ref()
+        .and_then(|p| p.target_folder_id)
+        .ok_or_else(|| CoreError::ActionRejected("Choose a destination folder".into()))?;
+    let folders = repo::folders::list(conn, None)?;
+    let chosen = folders
+        .iter()
+        .find(|f| f.id == id)
+        .ok_or_else(|| CoreError::NotFound("destination folder".into()))?;
+    let mut accounts = HashMap::new();
+    let mut stmt = conn.prepare("SELECT account_id FROM threads WHERE id=?1")?;
+    for thread in &args.thread_ids {
+        accounts.insert(*thread, stmt.query_row([thread], |r| r.get::<_, i64>(0))?);
+    }
+    if !accounts.values().any(|a| *a == chosen.account_id) {
+        return Err(CoreError::ActionRejected(
+            "Destination belongs to another account".into(),
+        ));
+    }
+    accounts
+        .into_iter()
+        .map(|(thread, account)| {
+            if account == chosen.account_id {
+                return Ok((thread, id));
+            }
+            let mut matches = folders.iter().filter(|f| {
+                f.account_id == account
+                    && f.role == chosen.role
+                    && (chosen.role.is_some()
+                        || (f.imap_name == chosen.imap_name && f.delimiter == chosen.delimiter))
+            });
+            let dest = matches
+                .next()
+                .filter(|_| matches.next().is_none())
+                .ok_or_else(|| {
+                    CoreError::ActionRejected(
+                        "Choose a folder available in every selected account".into(),
+                    )
+                })?;
+            Ok((thread, dest.id))
+        })
+        .collect()
 }
 
 fn move_identity_payload(
@@ -6486,14 +6750,26 @@ pub(crate) fn enqueue_move(
 
 /// Optimistic local mutation + enqueue, in one transaction.
 /// Returns (action_id, account_id) pairs.
+#[cfg(test)]
 fn apply_thread_action(
     conn: &mut rusqlite::Connection,
     thread_id: i64,
     kind: ActionKind,
     params: Option<&ActionParams>,
 ) -> Result<Vec<(i64, i64)>> {
-    trash::ensure_not_deleting(conn, thread_id)?;
     let tx = conn.transaction()?;
+    let ids = apply_thread_action_tx(&tx, thread_id, kind, params)?;
+    tx.commit()?;
+    Ok(ids)
+}
+
+fn apply_thread_action_tx(
+    tx: &rusqlite::Transaction<'_>,
+    thread_id: i64,
+    kind: ActionKind,
+    params: Option<&ActionParams>,
+) -> Result<Vec<(i64, i64)>> {
+    trash::ensure_not_deleting(tx, thread_id)?;
     let mut out: Vec<(i64, i64)> = Vec::new();
 
     let account_id: i64 = tx.query_row(
@@ -6540,10 +6816,10 @@ fn apply_thread_action(
             let target_read = kind == ActionKind::MarkRead;
             for (id, _f, _u, is_read, _s, _role) in &msgs {
                 if *is_read != target_read {
-                    repo::messages::set_read(&tx, *id, target_read)?;
-                    let payload = action_identity_payload(&tx, *id)?;
+                    repo::messages::set_read(tx, *id, target_read)?;
+                    let payload = action_identity_payload(tx, *id)?;
                     let aid = repo::actions::enqueue(
-                        &tx,
+                        tx,
                         account_id,
                         kind.as_str(),
                         Some(*id),
@@ -6559,18 +6835,17 @@ fn apply_thread_action(
             // Star the latest message only (thread-level star).
             if let Some((id, _f, _u, _r, is_starred, _role)) = msgs.iter().max_by_key(|m| m.0) {
                 if *is_starred {
-                    repo::threads::recompute(&tx, thread_id)?;
-                    tx.commit()?;
+                    repo::threads::recompute(tx, thread_id)?;
                     return Ok(out);
                 }
-                repo::messages::set_starred(&tx, *id, true)?;
+                repo::messages::set_starred(tx, *id, true)?;
                 let aid = repo::actions::enqueue(
-                    &tx,
+                    tx,
                     account_id,
                     "star",
                     Some(*id),
                     Some(thread_id),
-                    &action_identity_payload(&tx, *id)?,
+                    &action_identity_payload(tx, *id)?,
                     None,
                 )?;
                 out.push((aid, account_id));
@@ -6579,14 +6854,14 @@ fn apply_thread_action(
         ActionKind::Unstar => {
             for (id, _f, _u, _r, is_starred, _role) in &msgs {
                 if *is_starred {
-                    repo::messages::set_starred(&tx, *id, false)?;
+                    repo::messages::set_starred(tx, *id, false)?;
                     let aid = repo::actions::enqueue(
-                        &tx,
+                        tx,
                         account_id,
                         "unstar",
                         Some(*id),
                         Some(thread_id),
-                        &action_identity_payload(&tx, *id)?,
+                        &action_identity_payload(tx, *id)?,
                         None,
                     )?;
                     out.push((aid, account_id));
@@ -6600,9 +6875,9 @@ fn apply_thread_action(
                 _ => (roles::SPAM, "spam"),
             };
             // Gmail-style fallback: archiving with no Archive folder moves to All Mail.
-            let target = folder_of(&tx, account_id, target_role)?
+            let target = folder_of(tx, account_id, target_role)?
                 .or(if kind == ActionKind::Archive {
-                    folder_of(&tx, account_id, roles::ALL)?
+                    folder_of(tx, account_id, roles::ALL)?
                 } else {
                     None
                 })
@@ -6616,15 +6891,15 @@ fn apply_thread_action(
                 };
                 if movable && f.is_some() {
                     let aid =
-                        enqueue_move(&tx, account_id, thread_id, *id, *f, *u, target, kind_str)?;
+                        enqueue_move(tx, account_id, thread_id, *id, *f, *u, target, kind_str)?;
                     out.push((aid, account_id));
                 }
             }
             // Archiving also clears snooze.
-            repo::snoozes::clear(&tx, thread_id)?;
+            repo::snoozes::clear(tx, thread_id)?;
         }
         ActionKind::Unarchive | ActionKind::NotSpam => {
-            let target = folder_of(&tx, account_id, roles::INBOX)?
+            let target = folder_of(tx, account_id, roles::INBOX)?
                 .ok_or_else(|| CoreError::NotFound("no inbox folder".into()))?;
             let from_role = if kind == ActionKind::Unarchive {
                 roles::ARCHIVE
@@ -6636,7 +6911,7 @@ fn apply_thread_action(
                     && f.is_some()
                 {
                     let aid = enqueue_move(
-                        &tx,
+                        tx,
                         account_id,
                         thread_id,
                         *id,
@@ -6655,8 +6930,7 @@ fn apply_thread_action(
                 .ok_or_else(|| CoreError::Other("move requires targetFolderId".into()))?;
             for (id, f, u, _r, _s, _role) in &msgs {
                 if f.is_some() && *f != Some(target) {
-                    let aid =
-                        enqueue_move(&tx, account_id, thread_id, *id, *f, *u, target, "move")?;
+                    let aid = enqueue_move(tx, account_id, thread_id, *id, *f, *u, target, "move")?;
                     out.push((aid, account_id));
                 }
             }
@@ -6666,9 +6940,9 @@ fn apply_thread_action(
                 .and_then(|p| p.wake_at)
                 .ok_or_else(|| CoreError::Other("snooze requires wakeAt".into()))?;
             let orig = msgs.iter().find_map(|(_, f, ..)| *f);
-            repo::snoozes::set(&tx, thread_id, account_id, wake_at, orig)?;
+            repo::snoozes::set(tx, thread_id, account_id, wake_at, orig)?;
             let aid = repo::actions::enqueue(
-                &tx,
+                tx,
                 account_id,
                 "snooze",
                 None,
@@ -6679,9 +6953,9 @@ fn apply_thread_action(
             out.push((aid, account_id));
         }
         ActionKind::Unsnooze => {
-            repo::snoozes::clear(&tx, thread_id)?;
+            repo::snoozes::clear(tx, thread_id)?;
             let aid = repo::actions::enqueue(
-                &tx,
+                tx,
                 account_id,
                 "unsnooze",
                 None,
@@ -6695,17 +6969,17 @@ fn apply_thread_action(
             let label_id = params
                 .and_then(|p| p.label_id)
                 .ok_or_else(|| CoreError::Other("label action requires labelId".into()))?;
-            let label = repo::labels::get(&tx, label_id)?
+            let label = repo::labels::get(tx, label_id)?
                 .ok_or_else(|| CoreError::NotFound(format!("label {label_id}")))?;
             let add = kind == ActionKind::AddLabel;
             for (id, ..) in &msgs {
-                let mut payload = action_identity_payload(&tx, *id)?;
+                let mut payload = action_identity_payload(tx, *id)?;
                 payload["labelId"] = serde_json::json!(label_id);
                 payload["keyword"] = serde_json::json!(label.keyword);
                 if add {
-                    repo::labels::add_to_message(&tx, *id, label_id)?;
+                    repo::labels::add_to_message(tx, *id, label_id)?;
                 } else {
-                    repo::labels::remove_from_message(&tx, *id, label_id)?;
+                    repo::labels::remove_from_message(tx, *id, label_id)?;
                 }
                 // Auto labels are local-only: mutate membership but never push
                 // their keyword to IMAP (server reconcile also skips them).
@@ -6713,7 +6987,7 @@ fn apply_thread_action(
                     continue;
                 }
                 let aid = repo::actions::enqueue(
-                    &tx,
+                    tx,
                     account_id,
                     kind.as_str(),
                     Some(*id),
@@ -6723,14 +6997,24 @@ fn apply_thread_action(
                 )?;
                 out.push((aid, account_id));
             }
+            let settings = repo::settings::get(tx)?;
+            let splits = repo::splits::list(tx)?;
+            if label.is_auto && (settings.auto_labels_enabled || !add) {
+                route::label_tab_changed(tx, &splits, thread_id, label.id, add)?;
+            } else if !splits.is_empty() {
+                let fallback = route::Fallback::from_settings(
+                    settings.auto_labels_enabled,
+                    settings.ai_categorize,
+                );
+                route::reroute_after_label_change(tx, &splits, fallback, thread_id)?;
+            }
         }
         ActionKind::Send => {
             return Err(CoreError::Other("use queue_send for sending".into()));
         }
     }
 
-    repo::threads::recompute(&tx, thread_id)?;
-    tx.commit()?;
+    repo::threads::recompute(tx, thread_id)?;
     Ok(out)
 }
 

@@ -51,6 +51,12 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/044_microsoft_calendar_config.sql"),
     include_str!("migrations/045_calendar_invite_exceptions.sql"),
     include_str!("migrations/046_calendar_scheduling.sql"),
+    include_str!("migrations/047_message_reply_to.sql"),
+    include_str!("migrations/048_flag_sweep.sql"),
+    include_str!("migrations/049_dedicated_label_tabs.sql"),
+    include_str!("migrations/050_pending_sent_copies.sql"),
+    include_str!("migrations/051_unique_label_keywords.sql"),
+    include_str!("migrations/052_legacy_move_recovery.sql"),
 ];
 
 pub fn run(conn: &mut Connection) -> Result<()> {
@@ -91,6 +97,62 @@ fn apply(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
 mod tests {
     use super::*;
     use rusqlite::params;
+
+    #[test]
+    fn colliding_labels_keep_local_memberships_and_queue_distinct_server_keywords() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_through(&mut conn, 46);
+        crate::db::testutil::seed_account(&conn);
+        let (tid, mid) = crate::db::testutil::seed_message(&conn, "s@test", "legacy", false);
+        conn.execute_batch("INSERT INTO labels(id,name,keyword) VALUES
+            (20,'Follow up','Follow_up'),(21,'follow_up','follow_up'),(22,'Reserved','ComailLabel21');").unwrap();
+        for id in [20, 21] {
+            crate::db::repo::labels::add_to_message(&conn, mid, id).unwrap();
+        }
+        let (other_thread, other_msg) =
+            crate::db::testutil::seed_message(&conn, "oth@test", "alias only", false);
+        crate::db::repo::labels::add_to_message(&conn, other_msg, 21).unwrap();
+        run(&mut conn).unwrap();
+        run(&mut conn).unwrap();
+        let keyword = |id| {
+            crate::db::repo::labels::get(&conn, id)
+                .unwrap()
+                .unwrap()
+                .keyword
+        };
+        assert_eq!(keyword(20), "Follow_up");
+        assert_eq!(keyword(21), "ComailLabel21_");
+        assert_eq!(keyword(22), "ComailLabel21");
+        assert_eq!(
+            crate::db::repo::labels::for_thread(&conn, tid).unwrap(),
+            vec![20, 21]
+        );
+        for (test_tid, test_mid, mut server) in [
+            (tid, mid, vec![keyword(20)]),
+            (other_thread, other_msg, vec![keyword(20)]),
+        ] {
+            let expected = crate::db::repo::labels::for_thread(&conn, test_tid).unwrap();
+            let mut q = conn.prepare("SELECT kind, json_extract(payload,'$.keyword') FROM pending_actions WHERE message_id=?1 ORDER BY id").unwrap();
+            for (kind, flag) in q
+                .query_map([test_mid], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap()
+            {
+                server.retain(|f| f != &flag);
+                if kind == "add_label" {
+                    server.push(flag);
+                }
+            }
+            crate::db::repo::labels::reconcile_keywords(&conn, test_mid, &server).unwrap();
+            assert_eq!(
+                crate::db::repo::labels::for_thread(&conn, test_tid).unwrap(),
+                expected
+            );
+        }
+    }
 
     #[test]
     fn migration_039_preserves_existing_account_security() {

@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm build",
+    "beforeBuildCommand": "pnpm build:desktop",
     "frontendDist": "../build/dist"
   },
   "app": {
@@ -41,9 +41,9 @@
       "icons/icon.ico",
       "icons/Icon.icon"
     ],
-    "resources": [
-      "resources/models/**/*"
-    ],
+    "resources": {
+      "resources/models": "models"
+    },
     "linux": {
       "deb": {
         "depends": ["libssl3 | libssl3t64"]

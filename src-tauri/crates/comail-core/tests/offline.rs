@@ -7,6 +7,8 @@
 //! for "no network". The replay-on-reconnect half is covered by the gated
 //! send_e2e/dovecot_e2e tests.
 
+mod support;
+
 use comail_core::Core;
 use comail_core::accounts::credentials::{self, Slot};
 use comail_core::config::Paths;
@@ -125,10 +127,9 @@ async fn actions(db: &Db) -> Vec<(String, String, i64)> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn offline_actions_queue_locally_and_survive_restart() {
-    let creds_file =
-        std::env::temp_dir().join(format!("comail-offline-creds-{}.json", std::process::id()));
-    // SAFETY: single-threaded test setup, before any threads read the env.
-    unsafe { std::env::set_var("COMAIL_CREDENTIALS_INSECURE_FILE", &creds_file) };
+    if !support::in_test_process(offline_actions_queue_locally_and_survive_restart, false) {
+        return;
+    }
 
     let tmp = tempfile::tempdir().unwrap();
     let paths = Paths::for_tests(tmp.path());
@@ -233,6 +234,4 @@ async fn offline_actions_queue_locally_and_survive_restart() {
         .await
         .unwrap();
     assert!(inbox.threads.is_empty(), "archived state survives restart");
-
-    let _ = std::fs::remove_file(&creds_file);
 }

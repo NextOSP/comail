@@ -114,14 +114,40 @@ pub fn begin_send(conn: &Connection, id: i64) -> Result<bool> {
     )? == 1)
 }
 
-pub fn accept_send(conn: &Connection, id: i64) -> Result<()> {
-    write_send_phase(
-        conn,
-        "UPDATE pending_actions SET send_phase = 'accepted'
-         WHERE id = ?1 AND state = 'inflight' AND send_phase = 'dispatching'",
-        id,
-    )?;
-    Ok(())
+/// Record acceptance and the private Sent copy together. A crash after this
+/// commit can leave IMAP filing outstanding, but cannot resubmit the email.
+pub fn accept_send(conn: &mut Connection, id: i64, sent_copy: Option<(&str, &[u8])>) -> Result<()> {
+    let synchronous: i64 = conn.pragma_query_value(None, "synchronous", |row| row.get(0))?;
+    conn.pragma_update(None, "synchronous", "FULL")?;
+    let result = (|| {
+        let tx = conn.transaction()?;
+        let (account, message, thread) = tx.query_row(
+            "UPDATE pending_actions SET send_phase = 'accepted'
+             WHERE id = ?1 AND kind = 'send' AND state = 'inflight' AND send_phase = 'dispatching'
+             RETURNING account_id, message_id, thread_id",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        if let Some((message_id, mime)) = sent_copy {
+            let filing = enqueue(
+                &tx,
+                account,
+                "file_sent",
+                message,
+                thread,
+                &serde_json::json!({"messageId":message_id}),
+                None,
+            )?;
+            tx.execute(
+                "INSERT INTO pending_sent_copies(action_id, mime) VALUES (?1, ?2)",
+                params![filing, mime],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    })();
+    conn.pragma_update(None, "synchronous", synchronous)?;
+    result
 }
 
 fn write_send_phase(conn: &Connection, sql: &str, id: i64) -> Result<usize> {
@@ -145,11 +171,22 @@ pub fn settle_interrupted_send(conn: &Connection, id: i64) -> Result<Option<Stri
 
 /// Due actions for one account, oldest first.
 pub fn due(conn: &Connection, account_id: i64, now: i64, limit: i64) -> Result<Vec<PendingAction>> {
+    due_mail_actions(conn, account_id, now, limit, false)
+}
+
+pub(crate) fn due_mail_actions(
+    conn: &Connection,
+    account_id: i64,
+    now: i64,
+    limit: i64,
+    smtp_only: bool,
+) -> Result<Vec<PendingAction>> {
     // cal_% actions belong to the CalDAV task, not the IMAP executor.
     let mut stmt = conn.prepare(
         "SELECT * FROM pending_actions
          WHERE account_id = ?1 AND state = 'pending' AND (not_before IS NULL OR not_before <= ?2)
            AND kind NOT LIKE 'cal!_%' ESCAPE '!'
+           AND (NOT ?4 OR kind = 'send')
            AND NOT EXISTS (
                SELECT 1 FROM pending_actions predecessor
                WHERE predecessor.account_id = pending_actions.account_id
@@ -161,7 +198,7 @@ pub fn due(conn: &Connection, account_id: i64, now: i64, limit: i64) -> Result<V
          ORDER BY created_at ASC, id ASC LIMIT ?3",
     )?;
     let rows = stmt
-        .query_map(params![account_id, now, limit], from_row)?
+        .query_map(params![account_id, now, limit, smtp_only], from_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
@@ -297,7 +334,7 @@ pub fn expedite(conn: &Connection, id: i64) -> Result<Option<i64>> {
 pub fn try_cancel(conn: &Connection, id: i64) -> Result<bool> {
     let n = conn.execute(
         "UPDATE pending_actions SET state = 'cancelled', finished_at = ?2
-         WHERE id = ?1 AND (state = 'pending'
+         WHERE id = ?1 AND kind != 'file_sent' AND json_extract(payload,'$.movePhase') IS NULL AND (state = 'pending'
              OR (kind = 'send' AND state = 'inflight' AND send_phase IS NULL))",
         params![id, now_ms()],
     )?;
@@ -359,7 +396,11 @@ pub fn has_pending_for_message(conn: &Connection, message_id: i64) -> Result<boo
 pub fn gc(conn: &Connection, older_than_ms: i64) -> Result<()> {
     conn.execute(
         "DELETE FROM pending_actions
-         WHERE state IN ('done','cancelled') AND finished_at < ?1",
+         WHERE state IN ('done','cancelled') AND finished_at < ?1
+           AND NOT (kind='send' AND state='done' AND EXISTS (
+               SELECT 1 FROM messages m WHERE m.id=pending_actions.message_id
+                   AND m.is_outgoing=1 AND m.is_draft=0 AND m.folder_id IS NULL AND m.uid IS NULL
+           ))",
         params![older_than_ms],
     )?;
     Ok(())
@@ -408,8 +449,130 @@ mod tests {
     }
 
     #[test]
-    fn accepted_send_is_parked_if_sent_bookkeeping_is_interrupted() {
+    fn smtp_slice_skips_unrelated_imap_backlog_and_sent_copy_survives_restarts() {
+        let mut conn = testutil::conn();
+        testutil::seed_account(&conn);
+        let (_, draft) = testutil::seed_message(&conn, "sender@example.test", "draft", false);
+        conn.execute("UPDATE messages SET is_draft = 1 WHERE id = ?1", [draft])
+            .unwrap();
+        for _ in 0..25 {
+            enqueue(
+                &conn,
+                1,
+                "mark_read",
+                None,
+                None,
+                &serde_json::json!({}),
+                None,
+            )
+            .unwrap();
+        }
+        let (id, _, _) = queue_send(&conn, draft, 100).unwrap();
+        assert_eq!(due_mail_actions(&conn, 1, 100, 1, true).unwrap()[0].id, id);
+        assert!(try_claim(&conn, id).unwrap());
+        assert!(begin_send(&conn, id).unwrap());
+        let mime = b"Bcc: hidden@example.test\r\n\r\nprivate copy";
+        accept_send(&mut conn, id, Some(("sample@example.test", mime))).unwrap();
+        // A second acceptance cannot create another filing action.
+        assert!(accept_send(&mut conn, id, Some(("sample@example.test", mime))).is_err());
+        recover_inflight(&conn).unwrap();
+        assert!(
+            due_mail_actions(&conn, 1, i64::MAX, 1, true)
+                .unwrap()
+                .is_empty()
+        );
+        let (filing, saved): (i64, Vec<u8>) = conn
+            .query_row("SELECT action_id, mime FROM pending_sent_copies", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(saved, mime);
+        conn.execute(
+            "UPDATE messages SET is_outgoing=1,is_draft=0 WHERE id=?1",
+            [draft],
+        )
+        .unwrap();
+        assert_eq!(
+            super::super::messages::detail(&conn, draft)
+                .unwrap()
+                .send_state
+                .as_deref(),
+            Some("filing")
+        );
+
+        assert!(!try_cancel(&conn, filing).unwrap());
+        assert!(try_claim(&conn, filing).unwrap());
+        // An interrupted IMAP attempt recovers only the filing job.
+        assert_eq!(recover_account_inflight(&conn, 1).unwrap(), 1);
+        assert!(try_claim(&conn, filing).unwrap());
+        assert_eq!(get(&conn, filing).unwrap().unwrap().kind, "file_sent");
+        set_state(&conn, filing, "done", None).unwrap();
+        assert!(
+            super::super::messages::detail(&conn, draft)
+                .unwrap()
+                .send_state
+                .is_none()
+        );
+
+        assert_eq!(
+            conn.query_row("SELECT count(*) FROM pending_sent_copies", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn local_sent_stays_visible_until_the_sent_folder_is_discovered() {
+        use super::super::threads::ListArgs;
+        use crate::models::View;
         let conn = testutil::conn();
+        testutil::seed_account(&conn);
+        let (thread, message) = testutil::seed_message(&conn, "sender@example.test", "sent", false);
+        conn.execute(
+            "UPDATE messages SET folder_id=NULL,uid=NULL,is_outgoing=1 WHERE id=?1",
+            [message],
+        )
+        .unwrap();
+        let id = enqueue(
+            &conn,
+            1,
+            "send",
+            Some(message),
+            Some(thread),
+            &serde_json::json!({}),
+            None,
+        )
+        .unwrap();
+        set_state(&conn, id, "done", None).unwrap();
+        gc(&conn, i64::MAX).unwrap();
+        let page = super::super::threads::list(
+            &conn,
+            &ListArgs {
+                view: View::Sent,
+                folder_id: None,
+                tab: None,
+                account_id: Some(1),
+                cursor: None,
+                limit: 50,
+            },
+        )
+        .unwrap();
+        assert_eq!(page.threads.len(), 1);
+        assert_eq!(page.threads[0].id, thread);
+        assert!(get(&conn, id).unwrap().is_some());
+        conn.execute(
+            "UPDATE messages SET folder_id=1,uid=5 WHERE id=?1",
+            [message],
+        )
+        .unwrap();
+        gc(&conn, i64::MAX).unwrap();
+        assert!(get(&conn, id).unwrap().is_none());
+    }
+
+    #[test]
+    fn accepted_send_is_parked_if_sent_bookkeeping_is_interrupted() {
+        let mut conn = testutil::conn();
         testutil::seed_account(&conn);
         let (_, draft) = testutil::seed_message(&conn, "sender@example.test", "draft", false);
         conn.execute("UPDATE messages SET is_draft = 1 WHERE id = ?1", [draft])
@@ -417,7 +580,7 @@ mod tests {
         let (id, _, _) = queue_send(&conn, draft, 100).unwrap();
         assert!(try_claim(&conn, id).unwrap());
         assert!(begin_send(&conn, id).unwrap());
-        accept_send(&conn, id).unwrap();
+        accept_send(&mut conn, id, None).unwrap();
         assert_eq!(recover_account_inflight(&conn, 1).unwrap(), 1);
         assert_eq!(recover_inflight(&conn).unwrap(), 0);
         assert!(due(&conn, 1, i64::MAX, 10).unwrap().is_empty());

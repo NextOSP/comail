@@ -1,9 +1,12 @@
+import { replaceEqualDeep } from "@tanstack/react-query";
 // In-memory mock backend so the whole app demos in a plain browser
 // (`pnpm dev` without Tauri). Implements every command in the contract.
 
 import { calendarEditSnapshot } from "../lib/calendarEdit";
+import { moveDestination } from "../lib/moveFolders";
 import { parseQuickAdd } from "../lib/quickadd";
 import { DEFAULT_ZOOM_PERCENT } from "../lib/zoom";
+import { exportMockSettings, importMockSettings, inspectMockSettings } from "./mockTransfer";
 import { emitMockEvent } from "./mockEvents";
 import { mockAvatar, mockBanner, mockDocHtml, mockImage, mockSheet, mockText } from "./mockMedia";
 import { seedCorpus } from "./mockCorpus";
@@ -72,9 +75,10 @@ export const MOCK_MODE =
 // Fixture state
 // ---------------------------------------------------------------------------
 
-type Folder = "inbox" | "done" | "trash" | "spam" | "sent" | "drafts";
+type Folder = "inbox" | "done" | "trash" | "spam" | "sent" | "drafts" | "custom";
 
 interface MockMessage {
+  replyTo?: Address[];
   id: number;
   threadId: number;
   accountId: number;
@@ -102,6 +106,7 @@ interface MockThread {
   accountId: number;
   subject: string;
   folder: Folder;
+  customFolderId?: number | null;
   isStarred: boolean;
   snoozedUntil: number | null;
   labels: number[];
@@ -2323,6 +2328,7 @@ function summarize(t: MockThread): ThreadSummary {
 
 function toDetail(m: MockMessage): MessageDetail {
   return {
+    replyTo: m.replyTo ?? [],
     id: m.id,
     threadId: m.threadId,
     accountId: m.accountId,
@@ -2429,7 +2435,8 @@ function inView(t: MockThread, view: View): boolean {
         t.folder !== "spam"
       );
     case "drafts":
-      return t.messages.some((m) => m.isDraft) && t.folder === "drafts";
+      // A reply draft shares its conversation with the original inbox or sent message.
+      return t.folder !== "trash" && t.folder !== "spam" && t.messages.some((m) => m.isDraft);
     case "done":
       return t.folder === "done";
     case "trash":
@@ -2462,6 +2469,7 @@ function snapshotThreads(ids: number[]): () => void {
     .map((t) => ({
       t,
       folder: t.folder,
+      customFolderId: t.customFolderId,
       isStarred: t.isStarred,
       snoozedUntil: t.snoozedUntil,
       labels: [...t.labels],
@@ -2471,6 +2479,7 @@ function snapshotThreads(ids: number[]): () => void {
   return () => {
     for (const s of snaps) {
       s.t.folder = s.folder;
+      s.t.customFolderId = s.customFolderId;
       s.t.isStarred = s.isStarred;
       s.t.snoozedUntil = s.snoozedUntil;
       s.t.labels = [...s.labels];
@@ -2518,11 +2527,23 @@ function performAction(args: PerformActionArgs): ActionResult {
     });
     return { actionIds };
   }
+  const moveTargets = new Map<number, FolderInfo>();
+  if (args.kind === "move") {
+    const selected = folders.find((f) => f.id === args.params?.targetFolderId);
+    const targets = args.threadIds.map((tid) => threads.find((t) => t.id === tid));
+    if (!selected || !targets.some((t) => t?.accountId === selected.accountId)) throw new Error("Invalid destination folder");
+    for (const thread of targets) {
+      const dest = thread && moveDestination(folders, selected, thread.accountId);
+      if (!thread || !dest) throw new Error("Choose a folder available in every selected account");
+      moveTargets.set(thread.id, dest);
+    }
+  }
   const restore = snapshotThreads(args.threadIds);
   const actionIds = args.threadIds.map(() => id());
   for (const tid of args.threadIds) {
     const t = threads.find((x) => x.id === tid);
     if (!t) continue;
+    if (["archive", "unarchive", "trash", "spam", "not_spam", "move"].includes(args.kind)) t.customFolderId = null;
     switch (args.kind) {
       case "mark_read":
         t.messages.forEach((m) => (m.isRead = true));
@@ -2564,10 +2585,12 @@ function performAction(args: PerformActionArgs): ActionResult {
       case "unsnooze":
         t.snoozedUntil = null;
         break;
-      case "move":
-        // folders are opaque in the mock; treat as archive
-        t.folder = "done";
+      case "move": {
+        const dest = moveTargets.get(tid)!;
+        t.customFolderId = dest.role == null ? dest.id : null;
+        t.folder = dest.role == null ? "custom" : dest.role === "archive" ? "done" : dest.role as Folder;
         break;
+      }
       case "add_label":
         if (
           args.params?.labelId != null &&
@@ -2705,11 +2728,11 @@ function saveDraft(args: SaveDraftArgs): { draftId: number } {
 }
 
 function getDraft(draftId: number): SaveDraftArgs {
-  const saved = draftArgsById.get(draftId);
-  if (saved) return saved;
   for (const thread of threads) {
     const msg = thread.messages.find((m) => m.id === draftId && m.isDraft);
     if (!msg) continue;
+    const saved = draftArgsById.get(draftId);
+    if (saved) return saved;
     const args: SaveDraftArgs = {
       draftId,
       accountId: msg.accountId,
@@ -3343,6 +3366,12 @@ function suggestContacts(query: string, limit: number, accountId?: number): Cont
 
 type CmdName = keyof Commands;
 
+function checkExpectedSplit(expected: unknown, current: SplitRule | undefined) {
+  if (expected && replaceEqualDeep(expected, current) !== expected) {
+    throw new Error("This inbox rule changed. Reopen it and try again.");
+  }
+}
+
 export async function mockInvoke(
   cmd: CmdName,
   args: unknown,
@@ -3388,6 +3417,15 @@ export async function mockInvoke(
       return delay({ ...acc }, 400);
     }
 
+    case "reauth_account": {
+      const acc = accounts.find((account) => account.id === a.accountId);
+      if (!acc) throw new Error("account not found");
+      if (acc.provider === "imap") throw new Error("not an oauth provider");
+      acc.syncState = "idle";
+      emitMockEvent("account:state", { accountId: acc.id, syncState: acc.syncState });
+      return delay({ ...acc });
+    }
+
     case "set_account_display_name": {
       const acc = accounts.find((x) => x.id === a.accountId);
       if (!acc) throw new Error("account not found");
@@ -3430,7 +3468,8 @@ export async function mockInvoke(
         .filter((t) =>
           folder == null || folder.role != null
             ? true
-            : t.accountId === folder.accountId && t.id % 5 === folder.id % 5,
+            : t.accountId === folder.accountId && (t.customFolderId === undefined
+              ? t.id % 5 === folder.id % 5 : t.customFolderId === folder.id),
         )
         .map(summarize)
         .sort((x, y) =>
@@ -3452,6 +3491,7 @@ export async function mockInvoke(
       });
     }
 
+    case "prepare_compose_source":
     case "get_body": {
       for (const t of threads) {
         const m = t.messages.find((x) => x.id === a.messageId);
@@ -3487,6 +3527,12 @@ export async function mockInvoke(
     case "get_attachment":
       return delay(`/tmp/comail-mock/attachment-${a.attachmentId}`);
 
+    case "open_attachment": {
+      if (!threads.some((thread) => thread.messages.some((msg) =>
+        msg.attachments.some((att) => att.id === a.attachmentId)))) throw new Error("attachment not found");
+      return delay(undefined);
+    }
+
     case "save_attachment":
       return delay(undefined);
 
@@ -3519,6 +3565,16 @@ export async function mockInvoke(
         return delay({ cancelled: true });
       }
       return delay({ cancelled: false });
+    }
+
+    case "send_now": {
+      const pending = [...pendingSends.values()].find((item) => item.actionId === a.actionId);
+      if (!pending) return delay({ sent: false });
+      clearTimeout(pending.timer);
+      dispatchSend(pending.draftId);
+      pendingSends.delete(pending.draftId);
+      emitMockEvent("action:state", { actionId: pending.actionId, kind: "send", state: "done", error: null });
+      return delay({ sent: true });
     }
 
     case "save_draft":
@@ -3649,8 +3705,13 @@ export async function mockInvoke(
       const s = a.split as Omit<SplitRule, "id"> & { id: number | null };
       if (s.id != null) {
         const ex = splits.find((x) => x.id === s.id);
-        if (ex) Object.assign(ex, s);
+        checkExpectedSplit(a.expected, ex);
+        if (!ex) throw new Error("Inbox rule not found");
+        splits[splits.indexOf(ex)] = { ...s, id: s.id };
         return delay({ ...s, id: s.id });
+      }
+      if (s.query.labelTabId != null && splits.some((rule) => rule.query.labelTabId === s.query.labelTabId)) {
+        throw new Error("This label already has an inbox tab.");
       }
       const created: SplitRule = { ...s, id: id() };
       splits.push(created);
@@ -3659,6 +3720,7 @@ export async function mockInvoke(
 
     case "delete_split": {
       const i = splits.findIndex((x) => x.id === a.splitId);
+      checkExpectedSplit(a.expected, splits[i]);
       if (i >= 0) splits.splice(i, 1);
       return delay(undefined);
     }
@@ -3797,23 +3859,34 @@ export async function mockInvoke(
       const l = a.label as Omit<Label, "id" | "keyword"> & {
         id: number | null;
       };
+      if (labels.some((label) => label.id !== l.id && label.name === l.name)) {
+        throw new Error("A label with that name already exists");
+      }
       if (l.id != null) {
-        const ex = labels.find((x) => x.id === l.id);
-        if (ex) {
-          ex.name = l.name;
-          ex.color = l.color;
-          ex.position = l.position;
-        }
-        return delay({ ...(ex ?? { ...l, id: l.id, keyword: l.name }) });
+        const existing = labels.find((label) => label.id === l.id);
+        if (!existing) throw new Error("Label no longer exists");
+        existing.name = l.name;
+        existing.color = l.color;
+        existing.position = l.position;
+        return delay({ ...existing });
+      }
+      const base =
+        l.name.replace(/[() {%*"\\\]\p{Cc}]/gu, "_").replace(/^_+|_+$/g, "") ||
+        "Label";
+      const foldKeyword = (value: string) =>
+        value.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+      const used = new Set(labels.filter((label) => !label.isAuto)
+        .map((label) => foldKeyword(label.keyword)));
+      let keyword = base;
+      for (let suffix = 2; used.has(foldKeyword(keyword)); suffix++) {
+        keyword = `${base}_${suffix}`;
       }
       const created: Label = {
         id: id(),
         name: l.name,
         color: l.color,
         position: l.position,
-        keyword:
-          l.name.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "") ||
-          "Label",
+        keyword,
       };
       labels.push(created);
       return delay({ ...created });
@@ -3822,6 +3895,14 @@ export async function mockInvoke(
     case "delete_label": {
       const i = labels.findIndex((x) => x.id === a.labelId);
       if (i >= 0) labels.splice(i, 1);
+      const tab = splits.findIndex((s) => s.query.labelTabId === a.labelId &&
+        s.condition?.kind === "label" && s.condition.id === a.labelId && !s.target && !s.ai);
+      if (tab >= 0) {
+        const [removed] = splits.splice(tab, 1);
+        for (const rule of splits) {
+          if (rule.target === `split:${removed.id}`) rule.target = null;
+        }
+      }
       for (const t of threads)
         t.labels = t.labels.filter((x) => x !== a.labelId);
       return delay(undefined);
@@ -3904,6 +3985,22 @@ export async function mockInvoke(
       return delay(mockAvatar(a.email as string), 30);
     case "get_settings":
       return delay({ ...settings });
+
+    case "export_settings": {
+      const { path, kind, password, includeSecrets } = args as Parameters<Commands["export_settings"]>[0];
+      return exportMockSettings(path, kind, settings, mockHasAiKey, includeSecrets, password);
+    }
+    case "inspect_settings_file": {
+      const { path, password } = args as Parameters<Commands["inspect_settings_file"]>[0];
+      return inspectMockSettings(path, password);
+    }
+    case "import_settings": {
+      const { path, password, includeSecrets } = args as Parameters<Commands["import_settings"]>[0];
+      const imported = await importMockSettings(path, password, includeSecrets);
+      if (imported.summary.secretsApplied) mockHasAiKey = true;
+      await mockInvoke("set_settings", { settings: { ...settings, ...imported.settings } });
+      return imported.summary;
+    }
 
     case "set_settings": {
       settings = { ...(a.settings as Settings) };
@@ -4207,6 +4304,9 @@ export async function mockInvoke(
       }
       return delay(logins, 30);
     }
+
+    case "take_pending_mailtos":
+      return [];
 
     case "ui_ready":
       return delay(undefined, 10);
@@ -4688,7 +4788,7 @@ export async function mockInvoke(
     }
 
     default:
-      throw new Error(`mockInvoke: unimplemented command "${cmd as string}"`);
+      throw new Error(`mockInvoke: unimplemented command "${cmd satisfies never}"`);
   }
 }
 

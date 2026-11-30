@@ -108,3 +108,64 @@ fn reconcile_keywords_rounds_labels_in_and_out() {
     repo::labels::delete(&conn, personal.id).unwrap();
     assert!(repo::labels::for_thread(&conn, 10).unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn deleting_a_label_removes_its_owned_tab_and_preserves_the_independent_split() {
+    use comail_core::{
+        Core,
+        config::Paths,
+        models::{AiCheck, RuleCondition, SplitRuleQuery},
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let core = Core::start(Paths::for_tests(tmp.path())).await.unwrap();
+    let label = core
+        .save_label(None, "Work".into(), "#2563eb".into(), 0)
+        .await
+        .unwrap();
+    let condition = Some(RuleCondition::Label { id: label.id });
+    let query = SplitRuleQuery {
+        label_tab_id: Some(label.id),
+        ..Default::default()
+    };
+    let owned = core
+        .save_split(
+            None,
+            "Work".into(),
+            0,
+            query,
+            condition.clone(),
+            None,
+            None,
+            false,
+            true,
+        )
+        .await
+        .unwrap();
+    let independent = core
+        .save_split(
+            None,
+            "Urgent work".into(),
+            1,
+            SplitRuleQuery::default(),
+            condition,
+            None,
+            Some(AiCheck {
+                instruction: "Is urgent?".into(),
+                min_confidence: None,
+            }),
+            false,
+            true,
+        )
+        .await
+        .unwrap();
+    // The switch was drawn for the first rule, but a stale request attempts to delete the other.
+    assert!(
+        core.delete_split_if_current(independent.id, true, Some(owned.clone()))
+            .await
+            .is_err()
+    );
+    core.delete_label(label.id).await.unwrap();
+    let splits = core.list_splits().await.unwrap();
+    assert!(!splits.iter().any(|s| s.id == owned.id));
+    assert!(splits.iter().any(|s| s == &independent));
+}

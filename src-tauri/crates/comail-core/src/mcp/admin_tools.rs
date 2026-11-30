@@ -394,7 +394,7 @@ pub(super) async fn call(core: &Core, name: &str, args: &Value) -> Option<ToolRe
                 .or(existing.as_ref().map(|s| s.position))
                 .unwrap_or_else(|| splits.iter().map(|s| s.position).max().unwrap_or(0) + 1);
             let saved = core
-                .save_split(
+                .save_split_if_current(
                     id,
                     name,
                     position,
@@ -407,6 +407,7 @@ pub(super) async fn call(core: &Core, name: &str, args: &Value) -> Option<ToolRe
                         .or(existing.as_ref().map(|s| s.count_all))
                         .unwrap_or(false),
                     args["apply_existing"].as_bool().unwrap_or(true),
+                    existing,
                 )
                 .await?;
             Ok(json!(saved))

@@ -13,6 +13,7 @@ import type {
   SplitRule,
   View,
 } from "../ipc/types";
+import { prepareComposeSource } from "../lib/composeSource";
 import { inboxTabOrder } from "../lib/splitOrder";
 import {
   deleteThreadDrafts,
@@ -23,7 +24,7 @@ import {
 import { queryClient } from "../queries/client";
 import { updateSettings } from "../queries/settings";
 import type { ThreadDetail } from "../ipc/types";
-import { activeMailView, SPLIT_IMPORTANT, SPLIT_OTHER, useUi, workspaceScreen } from "../stores/ui";
+import { activeMailView, savedComposer, SPLIT_IMPORTANT, SPLIT_OTHER, useUi, workspaceScreen } from "../stores/ui";
 import { withUndoHint } from "./registry";
 
 /** Maps an action kind to its i18n key for the undo-toast label. */
@@ -263,9 +264,15 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
           actionId: last.actionId,
         });
         if (cancelled) {
-          state.openComposer(last.reopen);
-          if (last.reopen.replyTo)
-            state.openThread(last.reopen.replyTo.threadId);
+          try {
+            const draft = await call("get_draft", { draftId: last.reopen.draftId });
+            state.openComposer(savedComposer(draft, last.reopen.replyTo));
+          } catch (err) {
+            state.pushToast({
+              kind: "error",
+              message: i18n.t("thread:draftOpenFailed", { detail: errorMessage(err) }),
+            });
+          }
         } else {
           state.pushToast({
             kind: "error",
@@ -454,16 +461,22 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
         [...msgs].reverse().find((m) => !m.isOutgoing) ??
         msgs[msgs.length - 1];
       if (!replyTo) return;
+      const original = await prepareComposeSource(replyTo, mode === "forward");
       const ui = useUi.getState();
+      if (ui.composer !== state.composer ||
+          ui.openThreadId !== state.openThreadId ||
+          ui.selectedThreadId !== state.selectedThreadId ||
+          ui.focusedMessageId !== state.focusedMessageId) return;
       ui.openComposer({
         mode,
-        replyTo,
+        replyTo: original,
         accountId: replyTo.accountId,
         prefillQuote,
       });
-      // Replies live at the bottom of the thread, so make sure it's open.
-      if (ui.openThreadId !== threadId) ui.openThread(threadId);
-    })();
+    })().catch((err: unknown) => useUi.getState().pushToast({
+      kind: "error",
+      message: i18n.t("compose:sourceUnavailable", { detail: errorMessage(err) }),
+    }));
   };
 
   const escape = () => {

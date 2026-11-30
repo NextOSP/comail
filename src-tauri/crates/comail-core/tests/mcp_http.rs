@@ -1,6 +1,8 @@
 //! End-to-end MCP over HTTP: start a real Core with the server enabled, then
 //! speak JSON-RPC to it the way Claude Code / Cursor would.
 
+mod support;
+
 use comail_core::Core;
 use comail_core::config::Paths;
 use serde_json::{Value, json};
@@ -35,17 +37,12 @@ async fn rpc(
 
 #[tokio::test]
 async fn mcp_server_speaks_json_rpc() {
+    if !support::in_test_process(mcp_server_speaks_json_rpc, false) {
+        return;
+    }
     let tmp = tempfile::tempdir().unwrap();
     let data_dir = tmp.path().join("data");
     std::fs::create_dir_all(&data_dir).unwrap();
-    // Keep the token out of the developer's real keyring.
-    // SAFETY: set before any other thread reads the environment.
-    unsafe {
-        std::env::set_var(
-            "COMAIL_CREDENTIALS_INSECURE_FILE",
-            tmp.path().join("creds.json"),
-        );
-    }
     let core = Core::start(Paths::for_tests(&data_dir)).await.unwrap();
     core.db
         .write(|conn| {

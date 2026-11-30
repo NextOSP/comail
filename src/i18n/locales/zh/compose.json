@@ -1,4 +1,5 @@
 {
+  "sourceUnavailable": "无法载入原始邮件。请重试。{{detail}}",
   "draftLabel": "草稿",
   "draftTo": "发给 {{names}}",
   "modeTitles": {

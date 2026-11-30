@@ -1,4 +1,6 @@
 //! Disposable loopback Dovecot only; never uses a user's database or credentials.
+mod support;
+
 use comail_core::{
     Core, config::Paths, db::repo, imap, models::*, oauth::tokens::TokenProvider, queue,
     sync::engine::SyncCtx,
@@ -28,15 +30,14 @@ fn action(kind: ActionKind, thread_id: i64) -> PerformActionArgs {
 #[tokio::test]
 #[ignore = "requires disposable Dovecot at ports 11993 and 12993, COMAIL_TLS_INSECURE=1"]
 async fn shared_action_and_mcp_delete_with_remote_confirmation_and_safety_guards() {
+    if !support::in_test_process(
+        shared_action_and_mcp_delete_with_remote_confirmation_and_safety_guards,
+        false,
+    ) {
+        return;
+    }
     assert!(imap::tls_insecure());
     let root = tempfile::tempdir().unwrap();
-    // Set before Core starts, and only within this standalone test executable.
-    unsafe {
-        std::env::set_var(
-            "COMAIL_CREDENTIALS_INSECURE_FILE",
-            root.path().join("creds.json"),
-        );
-    }
     for (port, supported) in [(11993, true), (12993, false)] {
         let paths = Paths::for_tests(&root.path().join(port.to_string()));
         let core = Core::start(paths.clone()).await.unwrap();

@@ -96,6 +96,8 @@ export type AttachmentPreview =
   | { kind: "unsupported"; reason: string };
 
 export interface MessageDetail {
+  /** null for legacy mail until its original headers are recovered. */
+  replyTo: Address[] | null;
   id: number;
   threadId: number;
   accountId: number;
@@ -122,10 +124,9 @@ export interface MessageDetail {
   listUnsubscribePost: string | null;
   /** Email from the Sender: header; shown as "via <domain>" when it differs from `from`. */
   via: string | null;
-  /** Delivery state of a queued draft: "queued" while its send is in flight,
-   *  "failed" once a dispatch attempt errored (e.g. account needs re-auth).
-   *  null/undefined for received mail and drafts that were never sent. */
-  sendState?: "queued" | "sending" | "failed" | "unconfirmed" | "accepted" | null;
+  /** Delivery state of a queued draft, or "filing" while an accepted message
+   *  waits for its private copy to reach the server's Sent mailbox. */
+  sendState?: "queued" | "sending" | "failed" | "unconfirmed" | "accepted" | "filing" | null;
   /** The last delivery error when `sendState` is "failed". */
   sendError?: string | null;
   /** One-time verification code found in received mail, if any. */
@@ -255,6 +256,8 @@ export interface Snippet {
 }
 
 export interface SplitRuleQuery {
+  /** Set on a dedicated label tab created in Settings → Labels. */
+  labelTabId?: number;
   /** match sender address or domain, e.g. "@github.com" or "boss@co.com" */
   senders?: string[];
   /** never match these sender addresses/domains, even when everything else hits */
@@ -1130,8 +1133,8 @@ export interface EventMap {
   "calendar:reminder": CalendarReminderEvent;
   "calendar:conflict": CalendarConflictEvent;
   "contacts:updated": ContactsUpdatedEvent;
-  /** OS mailto: deep link; payload is the raw mailto URL. */
-  "deeplink:mailto": string;
+  /** Wake the composer to retrieve queued OS mail links. */
+  "deeplink:mailto": null;
   /** Siri / Shortcuts "Search Mail"; payload is the query. */
   "intent:search": string;
   /** An AI client called a tool on the local MCP server. */
@@ -1219,6 +1222,7 @@ export interface Commands {
     limit?: number;
   }): Promise<ThreadPage>;
   get_thread(args: { threadId: number }): Promise<ThreadDetail>;
+  prepare_compose_source(args: { messageId: number; forward: boolean }): Promise<MessageDetail>;
   get_body(args: { messageId: number }): Promise<MessageDetail>;
   /** Newest message of the thread that can be unsubscribed from, or null when
    *  the thread really offers none. Recovers the header from the cached raw
@@ -1283,6 +1287,7 @@ export interface Commands {
 
   list_splits(args: Record<string, never>): Promise<SplitRule[]>;
   save_split(args: {
+    expected?: SplitRule;
     // `countAll` is required, not optional as on SplitRule: a save rewrites the
     // whole row, so a caller that omits it silently turns the flag back off.
     split: Omit<SplitRule, "id" | "countAll"> & {
@@ -1290,7 +1295,7 @@ export interface Commands {
       countAll: boolean;
     };
   }): Promise<SplitRule>;
-  delete_split(args: { splitId: number }): Promise<void>;
+  delete_split(args: { splitId: number; expected?: SplitRule }): Promise<void>;
   /** First rule (position order) matching the thread; null when routed by AI/heuristic. */
   find_matching_split(args: { threadId: number }): Promise<SplitRule | null>;
   /** Stored tab plus a trace of every split rule tried for the thread. */
@@ -1434,6 +1439,7 @@ export interface Commands {
 
   /** Startup show (first-run intro) is done, or absent: release the deferred
    *  account sync (and with it the first OS keyring access). */
+  take_pending_mailtos(args: Record<string, never>): Promise<string[]>;
   ui_ready(args: Record<string, never>): Promise<void>;
   /** Fade (fadeMs, eval'd into the backdrop by Rust) and close (after
    *  delayMs) the intro's cinema backdrop window. Rust-side teardown: no

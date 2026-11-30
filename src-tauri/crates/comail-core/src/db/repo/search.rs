@@ -195,127 +195,71 @@ fn append_operator_clauses(
     Ok(())
 }
 
-/// Lexical branch: thread ids ranked by bm25 + recency (or, when the query is
-/// operators-only, by recency), best first, capped at `cap`.
-fn structured_thread_ids(conn: &Connection, q: &ParsedQuery, cap: i64) -> Result<Vec<i64>> {
-    let mut where_clauses: Vec<String> = Vec::new();
+#[derive(Clone, Copy)]
+enum SearchUnit {
+    Thread,
+    Message,
+}
+
+/// Apply all filters to the message that matched FTS before limiting results.
+/// FTS5's rank column exposes the weighted bm25 score even inside MIN().
+fn structured_ids(
+    conn: &Connection,
+    q: &ParsedQuery,
+    cap: i64,
+    unit: SearchUnit,
+) -> Result<Vec<i64>> {
+    let mut clauses = Vec::new();
     let mut bind: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
-
-    // bm25() may only be evaluated in a query directly over the FTS table, so
-    // rank inside a subquery and join the results to messages. The CTE must be
-    // MATERIALIZED: if the planner flattens it into the outer join, bm25()
-    // loses its full-text context and the query fails.
-    let (cte, fts_join) = if q.fts.is_empty() {
-        ("", "")
-    } else {
-        bind.push(Box::new(q.fts.clone()));
-        (
-            "WITH f AS MATERIALIZED (
-                SELECT rowid AS mid, bm25(messages_fts, 4.0, 2.0, 2.0, 1.0) AS fts_rank
-                FROM messages_fts WHERE messages_fts MATCH ?1
-                  AND EXISTS (SELECT 1 FROM visible_messages vm WHERE vm.id = messages_fts.rowid)
-                ORDER BY fts_rank LIMIT 2000)",
-            "JOIN f ON f.mid = m.id",
-        )
-    };
-
-    append_operator_clauses(conn, q, &mut where_clauses, &mut bind)?;
-
-    if where_clauses.is_empty() && q.fts.is_empty() {
+    append_operator_clauses(conn, q, &mut clauses, &mut bind)?;
+    if clauses.len() == usize::from(q.account_id.is_some()) && q.fts.is_empty() {
         return Ok(Vec::new());
     }
-
-    let rank_expr = if q.fts.is_empty() {
-        "0.0"
+    let (join, rank) = if q.fts.is_empty() {
+        ("", "0.0")
     } else {
-        "f.fts_rank"
+        bind.push(Box::new(q.fts.clone()));
+        clauses.push(format!("messages_fts MATCH ?{}", bind.len()));
+        clauses.push("messages_fts.rank MATCH 'bm25(4.0, 2.0, 2.0, 1.0)'".into());
+        (
+            "JOIN messages_fts ON messages_fts.rowid = m.id",
+            "messages_fts.rank",
+        )
     };
-    let where_sql = if where_clauses.is_empty() {
-        String::new()
+    clauses.push("m.thread_id IS NOT NULL".into());
+    let date_order = if q.sort == Sort::Oldest {
+        "ASC"
     } else {
-        format!("AND {}", where_clauses.join(" AND "))
+        "DESC"
     };
-
+    let (id, group, order) = match unit {
+        SearchUnit::Thread => (
+            "m.thread_id",
+            "GROUP BY m.thread_id",
+            format!("MIN({rank}), MAX(m.date) {date_order}"),
+        ),
+        SearchUnit::Message => ("m.id", "", format!("{rank}, m.date {date_order}")),
+    };
     let sql = format!(
-        "{cte}
-         SELECT m.thread_id, MIN({rank_expr}) AS rank, MAX(m.date) AS d
-         FROM visible_messages m {fts_join}
-         WHERE m.thread_id IS NOT NULL {where_sql}
-         GROUP BY m.thread_id
-         ORDER BY rank ASC, d DESC
-         LIMIT {cap}"
+        "SELECT {id} FROM visible_messages m {join}
+         WHERE {} {group} ORDER BY {order}, {id} LIMIT {cap}",
+        clauses.join(" AND ")
     );
-
-    // prepare_cached: the SQL text repeats across keystrokes (only binds
-    // change), so skip re-planning on every call.
     let mut stmt = conn.prepare_cached(&sql)?;
-    let params_ref: Vec<&dyn rusqlite::types::ToSql> = bind.iter().map(|b| b.as_ref()).collect();
     let ids = stmt
-        .query_map(params_ref.as_slice(), |r| r.get::<_, i64>(0))?
+        .query_map(rusqlite::params_from_iter(bind.iter()), |r| {
+            r.get::<_, i64>(0)
+        })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(ids)
 }
 
-/// Lexical branch at message granularity: message ids ranked by bm25 + recency
-/// (or recency alone when operators-only), best first, capped. Mirrors
-/// `structured_thread_ids` but returns individual messages so RAG/agentic
-/// callers can retrieve and cite specific emails.
+fn structured_thread_ids(conn: &Connection, q: &ParsedQuery, cap: i64) -> Result<Vec<i64>> {
+    structured_ids(conn, q, cap, SearchUnit::Thread)
+}
+
 fn structured_message_ids(conn: &Connection, q: &ParsedQuery, cap: i64) -> Result<Vec<i64>> {
-    let mut where_clauses: Vec<String> = Vec::new();
-    let mut bind: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
-
-    let (cte, fts_join) = if q.fts.is_empty() {
-        (String::new(), "")
-    } else {
-        bind.push(Box::new(q.fts.clone()));
-        let fts_account = if let Some(account_id) = q.account_id {
-            bind.push(Box::new(account_id));
-            "AND vm.account_id = ?2"
-        } else {
-            ""
-        };
-        (
-            format!("WITH f AS MATERIALIZED (
-                SELECT rowid AS mid, bm25(messages_fts, 4.0, 2.0, 2.0, 1.0) AS fts_rank
-                FROM messages_fts WHERE messages_fts MATCH ?1
-                  AND EXISTS (SELECT 1 FROM visible_messages vm WHERE vm.id = messages_fts.rowid {fts_account})
-                ORDER BY fts_rank LIMIT 2000)"),
-            "JOIN f ON f.mid = m.id",
-        )
-    };
-
-    append_operator_clauses(conn, q, &mut where_clauses, &mut bind)?;
-
-    if where_clauses.len() == usize::from(q.account_id.is_some()) && q.fts.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let rank_expr = if q.fts.is_empty() {
-        "0.0"
-    } else {
-        "f.fts_rank"
-    };
-    let where_sql = if where_clauses.is_empty() {
-        String::new()
-    } else {
-        format!("AND {}", where_clauses.join(" AND "))
-    };
-
-    let sql = format!(
-        "{cte}
-         SELECT m.id
-         FROM visible_messages m {fts_join}
-         WHERE m.thread_id IS NOT NULL {where_sql}
-         ORDER BY {rank_expr} ASC, m.date DESC
-         LIMIT {cap}"
-    );
-
-    let mut stmt = conn.prepare_cached(&sql)?;
-    let params_ref: Vec<&dyn rusqlite::types::ToSql> = bind.iter().map(|b| b.as_ref()).collect();
-    let ids = stmt
-        .query_map(params_ref.as_slice(), |r| r.get::<_, i64>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(ids)
+    structured_ids(conn, q, cap, SearchUnit::Message)
 }
 
 /// The subset of `ids` (input order preserved) whose messages satisfy the
@@ -330,9 +274,18 @@ fn allowed_message_ids(conn: &Connection, q: &ParsedQuery, ids: &[i64]) -> Resul
         .collect())
 }
 
-pub(crate) fn account_message_ids(conn: &Connection, account_id: i64) -> Result<HashSet<i64>> {
-    let mut stmt = conn.prepare("SELECT id FROM visible_messages WHERE account_id = ?1")?;
-    let ids = stmt.query_map([account_id], |row| row.get(0))?;
+/// Restrict the vector index before it selects its nearest neighbors. Otherwise
+/// better matches in other folders or accounts can crowd out eligible mail.
+pub(crate) fn semantic_candidate_ids(conn: &Connection, q: &ParsedQuery) -> Result<HashSet<i64>> {
+    let mut clauses = vec!["m.thread_id IS NOT NULL".into()];
+    let mut bind = Vec::new();
+    append_operator_clauses(conn, q, &mut clauses, &mut bind)?;
+    let sql = format!(
+        "SELECT m.id FROM visible_messages m WHERE {}",
+        clauses.join(" AND ")
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let ids = stmt.query_map(rusqlite::params_from_iter(bind.iter()), |row| row.get(0))?;
     Ok(ids.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -386,7 +339,10 @@ pub struct Lexical {
 
 pub fn lexical_candidates(conn: &Connection, q: &ParsedQuery, cap: usize) -> Result<Lexical> {
     let all = structured_thread_ids(conn, q, cap as i64)?;
-    let partial = if q.term_count > 1 && q.fts_or != q.fts {
+    // Every sort ranks the all-term tier above the partial tier.
+    // Once that tier fills the candidate pool an OR scan cannot add a result.
+    let need_partial = all.len() < cap;
+    let partial = if need_partial && q.term_count > 1 && q.fts_or != q.fts {
         let seen: HashSet<i64> = all.iter().copied().collect();
         let mut relaxed = q.clone();
         relaxed.fts = q.fts_or.clone();
@@ -1255,6 +1211,37 @@ mod tests {
     }
 
     #[test]
+    fn filtered_hits_survive_thousands_of_better_unrelated_matches() {
+        let mut c = testutil::conn();
+        testutil::seed_account(&c);
+        let tx = c.transaction().unwrap();
+        for _ in 0..2001 {
+            let (_, msg) = testutil::seed_message(&tx, "other@example.org", "meeting", false);
+            index_message(&tx, msg).unwrap();
+        }
+        let (tid, mid) = testutil::seed_message(
+            &tx,
+            "wanted@example.org",
+            "Meeting notes after a very long discussion",
+            false,
+        );
+        index_message(&tx, mid).unwrap();
+        tx.execute("UPDATE messages SET date = 1 WHERE id = ?1", [mid])
+            .unwrap();
+        tx.commit().unwrap();
+        let oldest = crate::search::parse("is:unread sort:oldest");
+        assert_eq!(structured_thread_ids(&c, &oldest, 1).unwrap(), vec![tid]);
+        let mut query = crate::search::parse("from:wanted meeting");
+        query.account_id = Some(1);
+        assert_eq!(structured_thread_ids(&c, &query, 1).unwrap(), vec![tid]);
+        assert_eq!(message_hits(&c, &query, &[], 1).unwrap(), vec![mid]);
+        assert_eq!(
+            semantic_candidate_ids(&c, &query).unwrap(),
+            HashSet::from([mid])
+        );
+    }
+
+    #[test]
     fn account_scope_applies_to_search_ask_retrieval_and_source_reads() {
         let c = testutil::conn();
         testutil::seed_account(&c);
@@ -1309,7 +1296,9 @@ mod tests {
         index.push(m2, 0, &[1.0, 0.0]);
         let vector_hits = index.search(&[1.0, 0.0], 2);
         assert_eq!(index.search(&[1.0, 0.0], 1), vec![(m2, 1.0)]);
-        let account_ids = account_message_ids(&c, 1).unwrap();
+        let mut scope = crate::search::parse("sharedterm");
+        scope.account_id = Some(1);
+        let account_ids = semantic_candidate_ids(&c, &scope).unwrap();
         assert_eq!(
             index.search_where(&[1.0, 0.0], 1, |id| account_ids.contains(&id)),
             vec![(m1, 0.8)]

@@ -187,7 +187,7 @@
     "resortConfirm_other": "Esto ejecuta tus reglas en {{count}} conversaciones de la bandeja de entrada.",
     "resortConfirmEvery": "Esto ejecuta tus reglas en todas las conversaciones de la bandeja de entrada.",
     "resortConfirmActions": "Acciones sobre el correo que coincida: {{actions}}.",
-    "resortConfirmAi": "Hasta una solicitud de IA por conversación.",
+    "resortConfirmAi": "Se pueden enviar datos del correo a tu proveedor de IA. Una conversación puede generar varias solicitudes y cargos.",
     "resortConfirmRun": "Ejecutar",
     "actions": {
       "route_to": "Mover a la pestaña",
@@ -1084,6 +1084,8 @@
     "exportLabel": "Exportar",
     "exportHint": "Elige dónde guardar el archivo .json.",
     "export": "Exportar…",
+    "descriptionDemo": "Exporta una copia para esta sesión de demostración. Elegir archivo abre la última copia.",
+    "exportedDemo": "Ajustes de demostración guardados para esta sesión",
     "exported": "Ajustes exportados",
     "importLabel": "Importar",
     "importHint": "Abre un archivo de ajustes de comail. Verás su contenido antes de que cambie nada.",

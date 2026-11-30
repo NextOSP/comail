@@ -1,4 +1,5 @@
 {
+  "sentCopyPending": "已发送 · 副本等待同步",
   "verificationCode": {
     "found": "验证码",
     "copy": "复制验证码",
@@ -72,6 +73,7 @@
   },
   "attachment": {
     "fallbackName": "附件",
+    "openMock": "已打开 {{name}}（模拟）",
     "savedMock": "已保存 {{name}}（模拟）",
     "view": "查看文件",
     "openExternalHint": "按住 Alt 点击可用默认应用打开",

@@ -42,16 +42,16 @@ function DotsIcon() {
 async function openAttachment(a: AttachmentMeta) {
   const { pushToast } = useUi.getState();
   try {
+    await call("open_attachment", { attachmentId: a.id });
     if (MOCK_MODE) {
       pushToast({
         kind: "info",
-        message: i18n.t("thread:attachment.savedMock", {
+        message: i18n.t("thread:attachment.openMock", {
           name: a.filename ?? i18n.t("thread:attachment.fallbackName"),
         }),
       });
       return;
     }
-    await call("open_attachment", { attachmentId: a.id });
   } catch (e) {
     pushToast({ kind: "error", message: i18n.t("thread:attachment.openFailed", { detail: errorMessage(e) }) });
   }
@@ -77,6 +77,7 @@ export function MessageCard({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const lastUndo = useUi((s) => s.lastUndo);
   const sendUnconfirmed = message.sendState === "unconfirmed";
+  const filing = message.sendState === "filing" ? t("thread:sentCopyPending") : null;
   const sendAccepted = message.sendState === "accepted";
   const showSendNotice =
     message.isDraft && (message.sendState === "failed" || sendUnconfirmed || sendAccepted);
@@ -143,6 +144,7 @@ export function MessageCard({
         <Avatar address={message.from} size={26} photo={betaPhotos} className="shrink-0" />
         <span className={s.rowName}>{addressName(message.from)}</span>
         <span className={s.rowSnippet}>
+          {filing && <Badge size="sm" tone="neutral">{filing}</Badge>}
           {message.isDraft && (
             <Badge size="sm" tone={draftTone}>
               {draftBadge}
@@ -170,7 +172,7 @@ export function MessageCard({
           {addressName(message.from)}
         </span>
         <span className="min-w-0 flex-1 truncate text-base text-ink-faint">
-          {message.isDraft ? `${draftBadge} · ` : ""}
+          {filing && `${filing} · `}{message.isDraft ? `${draftBadge} · ` : ""}
           {message.snippet}
         </span>
         {hasFile && <PaperclipIcon className="self-center" />}
@@ -218,6 +220,7 @@ export function MessageCard({
                   <Icon name="chevronDown" size={11} />
                 </span>
               </button>
+              {filing && <Badge size="sm" tone="neutral">{filing}</Badge>}
               {message.isDraft && (
                 <Badge
                   size="sm"
@@ -376,6 +379,7 @@ export function MessageCard({
                 className={`shrink-0 self-center transition-transform ${detailsOpen ? "rotate-180" : ""}`}
               />
             </button>
+            {filing && <Badge size="sm" tone="neutral">{filing}</Badge>}
             {message.isDraft && (
               <span
                 className={`rounded px-1.5 text-2xs font-semibold tracking-wide uppercase ${

@@ -11,7 +11,7 @@ import type {
   SyncProgressEvent,
   SyncStatus,
 } from "../ipc/types";
-import { parseMailto } from "../lib/mailto";
+import { openWaitingMailto, receiveMailtos } from "../lib/mailtoQueue";
 import { handleNotificationAction, meetingReminderOptions } from "../lib/meetingReminder";
 import { extendStartupQuiet, markSoundsReady, playSound } from "../lib/sound";
 import { normalizeSyncStatus } from "../lib/syncStatus";
@@ -125,6 +125,35 @@ async function notifyNewEvents(events: NewEventInfo[]) {
 
 /** Wire backend push events into targeted query invalidations. Mount once. */
 export function useBackendEvents() {
+  useEffect(() => {
+    let disposed = false;
+    let off: (() => void) | undefined;
+    let reads = Promise.resolve();
+    const receive = () => {
+      reads = reads.then(async () => {
+        const urls = await call("take_pending_mailtos", {});
+        receiveMailtos(urls);
+      }).catch(() => {
+        // A later notification or window activation can retrieve queued links.
+      });
+    };
+    // Listen first, then read links delivered while the webview was starting.
+    void subscribeEvent("deeplink:mailto", receive).then((unsubscribe) => {
+      if (disposed) return unsubscribe();
+      off = unsubscribe;
+      receive();
+    }).catch(() => { if (!disposed) receive(); });
+    const stopObserving = useUi.subscribe((next, prev) => {
+      if (!next.composer && prev.composer) queueMicrotask(openWaitingMailto);
+    });
+    window.addEventListener("focus", receive);
+    return () => {
+      disposed = true;
+      off?.();
+      stopObserving();
+      window.removeEventListener("focus", receive);
+    };
+  }, []);
   // Clicking any desktop notification should bring the app forward - the window
   // is hidden to the tray on close, so macOS activating the process alone shows
   // nothing. Registered once, independent of the backend-event listeners below.
@@ -283,24 +312,6 @@ export function useBackendEvents() {
         const ui = useUi.getState();
         ui.set({ panel: null });
         ui.openSearch({ query, focusList: query.trim() !== "" });
-      }),
-      onEvent("deeplink:mailto", (url) => {
-        const fields = parseMailto(url);
-        if (!fields) return;
-        // A mailto click should land the user on a fresh, prefilled compose
-        // window: clear any overlay/panel first, then open the composer.
-        const ui = useUi.getState();
-        ui.set({ panel: null, paletteOpen: false, addAccountOpen: false });
-        ui.openComposer({
-          mode: "new",
-          initial: {
-            to: fields.to,
-            cc: fields.cc.length ? fields.cc : undefined,
-            bcc: fields.bcc.length ? fields.bcc : undefined,
-            subject: fields.subject,
-            body: fields.body,
-          },
-        });
       }),
     ];
     return () => offs.forEach((off) => off());

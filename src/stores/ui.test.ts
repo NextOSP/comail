@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { isBetaUi, setBetaUi } from "../lib/betaUi";
 import type { View } from "../ipc/types";
 import { SPLIT_IMPORTANT, SPLIT_OTHER, useUi } from "./ui";
 
@@ -165,4 +166,71 @@ describe("mail navigation from fullscreen calendar", () => {
       });
     },
   );
+});
+
+describe("leaving an unsaved reply", () => {
+  const message = {
+    id: 1, threadId: 10, accountId: 2, date: 0, from: { email: "alice@example.test", name: null },
+    to: [], cc: [], replyTo: [], subject: "", isRead: true, isDraft: false, isOutgoing: false,
+    isStarred: false, textBody: "", htmlBody: null, bodyState: "cached" as const, snippet: "",
+    automationNote: null, attachments: [], listUnsubscribe: null, listUnsubscribePost: null, via: null,
+  };
+
+  beforeEach(() => {
+    useUi.getState().openComposer({ mode: "reply", replyTo: message });
+    useUi.getState().set({ composerDirty: true });
+  });
+
+  it("holds an incoming mail link until save or discard and starts a separate editor", () => {
+    const ui = useUi.getState();
+    const next = { mode: "new" as const, initial: { subject: "Message from a mail link" } };
+    ui.openComposer(next);
+    expect(useUi.getState()).toMatchObject({ composer: ui.composer, composerConfirmOpen: true });
+    ui.closeComposer();
+    expect(useUi.getState()).toMatchObject({
+      composer: next, composerSession: ui.composerSession + 1, composerDirty: false,
+      composerConfirmOpen: false, composerDestination: null,
+    });
+  });
+
+  it("keeps later navigation from taking effect after Keep writing", () => {
+    const ui = useUi.getState();
+    ui.openThread(null);
+    expect(useUi.getState()).toMatchObject({ openThreadId: 10, composerConfirmOpen: true });
+    ui.set({ composerConfirmOpen: false });
+    ui.closeComposer();
+    expect(useUi.getState()).toMatchObject({ openThreadId: 10, composer: null });
+  });
+
+  it("waits for the writer before switching between Classic and Focus", () => {
+    const original = isBetaUi();
+    const ui = useUi.getState();
+    try {
+      setBetaUi(!original);
+      expect(isBetaUi()).toBe(original);
+      expect(useUi.getState()).toMatchObject({ composer: ui.composer, composerConfirmOpen: true });
+      ui.set({ composerConfirmOpen: false });
+      expect(isBetaUi()).toBe(original);
+      setBetaUi(!original);
+      ui.closeComposer();
+      expect(isBetaUi()).toBe(!original);
+      expect(useUi.getState().composer).toBeNull();
+    } finally {
+      setBetaUi(original);
+    }
+  });
+
+  it("resumes the requested search or calendar after saving", () => {
+    const ui = useUi.getState();
+    ui.openSearch({ query: "receipt" });
+    expect(useUi.getState().openThreadId).toBe(10);
+    ui.closeComposer();
+    expect(useUi.getState()).toMatchObject({ openThreadId: null, searchOpen: true, searchQuery: "receipt" });
+    ui.openComposer({ mode: "reply", replyTo: message });
+    ui.set({ composerDirty: true });
+    ui.set({ calendarScreen: true });
+    expect(useUi.getState().calendarScreen).toBe(false);
+    ui.closeComposer();
+    expect(useUi.getState()).toMatchObject({ calendarScreen: true, composer: null });
+  });
 });

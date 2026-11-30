@@ -187,7 +187,7 @@
     "resortConfirm_other": "将对收件箱中的 {{count}} 个会话运行你的规则。",
     "resortConfirmEvery": "将对收件箱中的所有会话运行你的规则。",
     "resortConfirmActions": "对匹配邮件执行：{{actions}}。",
-    "resortConfirmAi": "每个会话最多发起一次 AI 请求。",
+    "resortConfirmAi": "邮件信息可能会发送给你配置的 AI 服务商。每个会话可能产生多次请求和费用。",
     "resortConfirmRun": "运行",
     "actions": {
       "route_to": "移动到分栏",
@@ -1084,6 +1084,8 @@
     "exportLabel": "导出",
     "exportHint": "选择 .json 文件的保存位置。",
     "export": "导出…",
+    "descriptionDemo": "可为本次演示导出一份副本。选择文件会打开最近导出的副本。",
+    "exportedDemo": "已保存此会话的演示设置",
     "exported": "设置已导出",
     "importLabel": "导入",
     "importHint": "打开 comail 设置文件。应用前会先显示其中的内容。",

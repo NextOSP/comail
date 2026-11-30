@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { useUi } from "../stores/ui";
 
 /**
  * BETA UI: the opt-in "Focus" shell built on kit: one centered
@@ -42,6 +43,17 @@ mirror();
 
 export function setBetaUi(next: boolean) {
   if (next === enabled) return;
+  // Switching shells unmounts the composer even when its thread stays open.
+  const ui = useUi.getState();
+  if (ui.composerDirty) {
+    ui.set({
+      panel: null, paletteOpen: false, composerConfirmOpen: true,
+      composerDestination: () => setBetaUi(next),
+    });
+    return;
+  }
+  // An autosaved session may have a newer body than its initial fields.
+  if (ui.composer && ui.editingDraftId != null) ui.closeComposer();
   enabled = next;
   try {
     localStorage.setItem(KEY, next ? "1" : "0");

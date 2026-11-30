@@ -1,4 +1,5 @@
 {
+  "sourceUnavailable": "Không thể tải thư gốc. Hãy thử lại. {{detail}}",
   "draftLabel": "Bản nháp",
   "draftTo": "gửi {{names}}",
   "modeTitles": {

@@ -1,35 +1,40 @@
 #!/usr/bin/env bash
-# Sync the freshest Tauri Linux bundles into ./build so the Run-Comail*.sh
-# launchers and the installed .desktop entry always point at the CURRENT build.
-#
-# Why this exists: `pnpm tauri build` writes to src-tauri/target/release/bundle,
-# NOT to ./build. Without this step ./build/Comail.AppImage keeps pointing at a
-# stale binary - that's the "why does it run an old version?" trap. Run this
-# right after `pnpm tauri build`.
+# Copy the current Linux packages into ./build and update its app launcher.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 bundle="$root/src-tauri/target/release/bundle"
 dest="$root/build"
+version="$(node -p 'require(process.argv[1]).version' "$root/src-tauri/tauri.conf.json")"
 
-deb="$(ls -t "$bundle"/deb/*.deb 2>/dev/null | head -1 || true)"
-appimage="$(ls -t "$bundle"/appimage/*.AppImage 2>/dev/null | head -1 || true)"
-if [[ -z "${deb}" || -z "${appimage}" ]]; then
-  echo "error: no bundles found in $bundle - run 'pnpm tauri build' first" >&2
+# Pick the most recent AppImage for this release with a matching Debian package.
+appimage=""
+for candidate in "$bundle"/appimage/Comail_"${version}"_*.AppImage; do
+  name="${candidate##*/}"
+  if [[ -f "$candidate" && -f "$bundle/deb/${name%.AppImage}.deb" && "$candidate" -nt "$appimage" ]]; then
+    appimage="$candidate"
+  fi
+done
+if [[ -z "$appimage" ]]; then
+  echo "error: missing Comail $version package pair in $bundle" >&2
   exit 1
 fi
 
+name="${appimage##*/}"
+deb="${name%.AppImage}.deb"
 mkdir -p "$dest"
-# Drop stale versioned artifacts (leave the Comail.AppImage symlink in place).
-find "$dest" -maxdepth 1 -type f \( -name '*.AppImage' -o -name '*.deb' \) -delete
+if [[ -e "$dest/Comail.AppImage" && ! -L "$dest/Comail.AppImage" ]]; then
+  echo "error: $dest/Comail.AppImage already exists as a regular file or directory" >&2
+  exit 1
+fi
+stage="$(mktemp -d "$dest/.comail-package.XXXXXX")"
+trap 'rm -rf -- "$stage"' EXIT
+cp "$appimage" "$bundle/deb/$deb" "$stage/"
+chmod +x "$stage/$name"
+mv -f "$stage/$name" "$stage/$deb" "$dest/"
+ln -sfn "$name" "$dest/Comail.AppImage"
 
-cp -f "$appimage" "$deb" "$dest/"
-chmod +x "$dest/$(basename "$appimage")"
-ln -sfn "$(basename "$appimage")" "$dest/Comail.AppImage"
-
-echo "Synced to build/:"
-echo "  $(basename "$appimage")  ->  Comail.AppImage"
-echo "  $(basename "$deb")"
+echo "Copied $name and $deb to build/."
 
 # Refresh desktop + icon caches so the launcher and app menu show the current
 # icon/metadata instead of a cached older one.
@@ -39,4 +44,4 @@ fi
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
   gtk-update-icon-cache -f "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
 fi
-echo "Done. Launch with: build/Run-Comail.sh (or Run-Comail-NVIDIA.sh)"
+echo "Launch with build/Comail.AppImage."

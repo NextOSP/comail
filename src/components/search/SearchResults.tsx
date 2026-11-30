@@ -29,6 +29,7 @@ export function SearchResults({
   labelMap,
   jumpHints,
   photos,
+  showPreviews,
 }: {
   threads: ThreadSummary[];
   sections?: ReadonlyMap<number, SectionHeader>;
@@ -37,6 +38,7 @@ export function SearchResults({
   /** ⌘/Ctrl held: show each of the first nine rows' jump number. */
   jumpHints: boolean;
   photos: boolean;
+  showPreviews: boolean;
 }) {
   const selectedThreadId = useUi((st) => st.selectedThreadId);
   const selectedIndex = useUi((st) => st.selectedIndex);
@@ -195,6 +197,7 @@ export function SearchResults({
                   selfEmails={selfEmails}
                   labelMap={labelMap}
                   photos={photos}
+                  showPreviews={showPreviews}
                   onClick={onRowClick}
                   onToggle={onToggle}
                   onHover={onHover}
@@ -219,6 +222,7 @@ const ResultRow = memo(function ResultRow({
   selfEmails,
   labelMap,
   photos,
+  showPreviews,
   onClick,
   onToggle,
   onHover,
@@ -233,6 +237,7 @@ const ResultRow = memo(function ResultRow({
   selfEmails: Set<string>;
   labelMap: Map<number, Label>;
   photos: boolean;
+  showPreviews: boolean;
   onClick: (id: number, e: MouseEvent) => void;
   onToggle: (id: number) => void;
   onHover: (id: number | null) => void;
@@ -289,7 +294,7 @@ const ResultRow = memo(function ResultRow({
           );
         })}
         <span className={s.subject}>{thread.subject || t("inbox:pane.noSubject")}</span>
-        <span className={s.preview}>{thread.snippet}</span>
+        {showPreviews && <span className={s.preview}>{thread.snippet}</span>}
       </span>
 
       <span className={s.end}>

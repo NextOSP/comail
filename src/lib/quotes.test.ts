@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  restoreDraftBody,
   splitQuotedHtml,
   splitQuotedTail,
   stripQuoteMarkers,
@@ -187,5 +188,24 @@ describe("stripQuoteMarkers", () => {
 
   it("leaves unquoted text untouched", () => {
     expect(stripQuoteMarkers("plain text\nsecond line")).toBe("plain text\nsecond line");
+  });
+});
+
+describe("reopening a saved draft", () => {
+  const quote = "Original note";
+  const quoteHtml = "<blockquote>Original note</blockquote>";
+  it("keeps the original collapsed only when the full suffix survives", () => {
+    expect(restoreDraftBody({ text: "", html: `Reply<br><br>${quoteHtml}`, quote, quoteHtml }))
+      .toEqual({ bodyHtml: "Reply", quote });
+    expect(restoreDraftBody({ text: `Reply\n\n${quote}`, quote, quoteHtml }))
+      .toEqual({ bodyHtml: "Reply", quote });
+  });
+  it("keeps a removed, changed or inline quotation exactly as saved", () => {
+    for (const html of ["", "Reply", "<blockquote>Edited</blockquote>", `${quoteHtml}<br>Reply`]) {
+      expect(restoreDraftBody({ text: `Reply\n\n${quote}`, html, quote, quoteHtml }))
+        .toEqual({ bodyHtml: html, quote: "" });
+    }
+    expect(restoreDraftBody({ text: "Reply & edits", quote, quoteHtml }))
+      .toEqual({ bodyHtml: "Reply &amp; edits", quote: "" });
   });
 });

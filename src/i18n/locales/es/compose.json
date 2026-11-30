@@ -1,4 +1,5 @@
 {
+  "sourceUnavailable": "No se pudo cargar el mensaje original. Vuelve a intentarlo. {{detail}}",
   "draftLabel": "Borrador",
   "draftTo": "para {{names}}",
   "modeTitles": {

@@ -61,6 +61,21 @@ pub fn get(conn: &Connection, id: i64) -> Result<Option<SplitRule>> {
     Ok(stmt.query_row(params![id], from_row).optional()?)
 }
 
+pub fn check_expected(
+    rules: &[SplitRule],
+    id: Option<i64>,
+    expected: Option<&SplitRule>,
+) -> Result<()> {
+    if let Some(expected) = expected
+        && rules.iter().find(|rule| Some(rule.id) == id) != Some(expected)
+    {
+        return Err(crate::error::CoreError::Other(
+            "This inbox rule changed. Reopen it and try again.".into(),
+        ));
+    }
+    Ok(())
+}
+
 pub fn save(
     conn: &Connection,
     id: Option<i64>,
@@ -111,6 +126,61 @@ mod tests {
     use super::*;
     use crate::db::testutil;
     use crate::models::{SplitRuleQuery, TextOp};
+
+    #[test]
+    fn stale_split_cannot_be_overwritten_or_deleted_after_adding_an_ai_check() {
+        let c = testutil::conn();
+        let query = SplitRuleQuery::default();
+        let rule = save(&c, None, "Work", 1, &query, None, None, None, false).unwrap();
+        let check = AiCheck {
+            instruction: "Time-sensitive?".into(),
+            min_confidence: None,
+        };
+        let modified = save(
+            &c,
+            Some(rule.id),
+            "Work",
+            1,
+            &query,
+            None,
+            None,
+            Some(&check),
+            false,
+        )
+        .unwrap();
+        let rules = list(&c).unwrap();
+        assert!(check_expected(&rules, Some(rule.id), Some(&rule)).is_err());
+        assert!(check_expected(&rules, Some(rule.id), Some(&modified)).is_ok());
+        assert!(check_expected(&[], Some(rule.id), Some(&modified)).is_err());
+    }
+
+    #[test]
+    fn label_tab_upgrade_leaves_independent_and_ambiguous_rules_alone() {
+        let c = testutil::conn();
+        c.execute_batch(
+            r#"
+            INSERT INTO labels (id,name,keyword) VALUES (500,'Work','work'), (501,'Home','home');
+            INSERT INTO split_rules (name,position,query_json,condition_json,ai_json) VALUES
+              ('Work',1,'{}','{"kind":"label","id":500}',NULL),
+              ('Work',2,'{}','{"kind":"label","id":500}','{"instruction":"Review?"}'),
+              ('Personal',3,'{}','{"kind":"label","id":500}',NULL),
+              ('Home',4,'{}','{"kind":"label","id":501}',NULL),
+              ('Home',5,'{}','{"kind":"label","id":501}',NULL);
+        "#,
+        )
+        .unwrap();
+        c.execute_batch("DROP INDEX idx_split_label_tab").unwrap();
+        c.execute_batch(include_str!("../migrations/049_dedicated_label_tabs.sql"))
+            .unwrap();
+        let tabs: Vec<_> = list(&c)
+            .unwrap()
+            .into_iter()
+            .filter(|s| s.query.label_tab_id.is_some())
+            .collect();
+        assert_eq!(tabs.len(), 1);
+        assert_eq!(tabs[0].position, 1);
+        assert_eq!(tabs[0].query.label_tab_id, Some(500));
+    }
 
     #[test]
     fn save_list_update_delete_roundtrip() {

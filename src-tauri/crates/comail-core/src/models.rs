@@ -177,6 +177,7 @@ pub struct MessageDetail {
     pub thread_id: i64,
     pub account_id: i64,
     pub from: Address,
+    pub reply_to: Option<Vec<Address>>,
     pub to: Vec<Address>,
     pub cc: Vec<Address>,
     pub subject: String,
@@ -201,8 +202,8 @@ pub struct MessageDetail {
     /// doesn't align with `from` - mailing lists, ESPs, spoofed From:.
     /// Email address or bare domain; the UI shows it as "via <domain>".
     pub via: Option<String>,
-    /// Delivery state for a local draft: queued, sending, failed, unconfirmed, or
-    /// accepted (SMTP accepted the message, but local bookkeeping failed).
+    /// A queued draft's delivery state, or "filing" while an accepted message
+    /// awaits its private Sent copy on the server.
     pub send_state: Option<String>,
     /// The last delivery error when `send_state` is `"failed"`.
     pub send_error: Option<String>,
@@ -402,9 +403,12 @@ pub struct Snippet {
     pub usage_count: i64,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SplitRuleQuery {
+    /// Ownership of a dedicated label tab. Ignored when matching mail.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_tab_id: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub senders: Option<Vec<String>>,
     /// Never match threads from these addresses/domains, even when every
@@ -718,7 +722,7 @@ impl<'de> Deserialize<'de> for RouteKey {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SplitRule {
     pub id: i64,

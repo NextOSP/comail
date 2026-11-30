@@ -52,3 +52,24 @@ it("sends an autosaved draft from the newly selected mock account", async () => 
     vi.useRealTimers();
   }
 });
+
+it("lists a reply under Drafts while keeping the original conversation in the inbox", async () => {
+  const [parent] = (await mockInvoke("list_threads", { view: "inbox", accountId: 1 }) as ThreadPage).threads;
+  const detail = await mockInvoke("get_thread", { threadId: parent.id }) as ThreadDetail;
+  const original = detail.messages.find((msg) => !msg.isDraft);
+  if (!original) throw new Error("Test inbox has no original message");
+  const args: SaveDraftArgs = {
+    draftId: null, accountId: 1, mode: "reply", subject: "Draft reply",
+    to: [original.from], cc: [], bcc: [], bodyText: "Reply text", inReplyToMessageId: original.id,
+    attachments: [],
+  };
+  const { draftId } = await mockInvoke("save_draft", { args }) as { draftId: number };
+  try {
+    for (const view of ["drafts", "inbox"]) {
+      const page = await mockInvoke("list_threads", { view, accountId: 1 }) as ThreadPage;
+      expect(page.threads.map((thread) => thread.id)).toContain(parent.id);
+    }
+  } finally {
+    await mockInvoke("delete_draft", { draftId });
+  }
+});

@@ -1,4 +1,5 @@
 {
+  "sourceUnavailable": "Impossible de charger le message d’origine. Réessayez. {{detail}}",
   "draftLabel": "Brouillon",
   "draftTo": "à {{names}}",
   "modeTitles": {

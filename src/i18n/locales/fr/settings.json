@@ -187,7 +187,7 @@
     "resortConfirm_other": "Vos règles vont s’exécuter sur {{count}} conversations de la boîte de réception.",
     "resortConfirmEvery": "Vos règles vont s’exécuter sur toutes les conversations de la boîte de réception.",
     "resortConfirmActions": "Actions sur le courrier correspondant : {{actions}}.",
-    "resortConfirmAi": "Jusqu’à une requête IA par conversation.",
+    "resortConfirmAi": "Des informations sur vos messages peuvent être envoyées à votre fournisseur d’IA. Chaque conversation peut entraîner plusieurs requêtes et des frais.",
     "resortConfirmRun": "Exécuter",
     "actions": {
       "route_to": "Déplacer vers l’onglet",
@@ -1084,6 +1084,8 @@
     "exportLabel": "Exporter",
     "exportHint": "Choisissez où enregistrer le fichier .json.",
     "export": "Exporter…",
+    "descriptionDemo": "Exportez une copie pour cette session de démonstration. Choisir un fichier ouvre la dernière copie.",
+    "exportedDemo": "Paramètres de démonstration enregistrés pour cette session",
     "exported": "Réglages exportés",
     "importLabel": "Importer",
     "importHint": "Ouvrez un fichier de réglages comail. Vous verrez son contenu avant tout changement.",

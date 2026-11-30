@@ -3,6 +3,8 @@
 //! TypeSafe Jev), and the "provider down" path that must leave mail for a
 //! later retry instead of dropping or blocking it.
 
+mod support;
+
 use comail_core::Core;
 use comail_core::config::Paths;
 use comail_core::db::{Db, repo};
@@ -243,15 +245,11 @@ fn vendor_condition() -> RuleCondition {
     }
 }
 
-fn insecure_creds() {
-    let file = std::env::temp_dir().join(format!("comail-auto-creds-{}.json", std::process::id()));
-    // SAFETY: set before the core (and its threads) start; same value per process.
-    unsafe { std::env::set_var("COMAIL_CREDENTIALS_INSECURE_FILE", &file) };
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn condition_and_decision_model_rules_apply_once() {
-    insecure_creds();
+    if !support::in_test_process(condition_and_decision_model_rules_apply_once, false) {
+        return;
+    }
     let (port, seen) = fake_decisions(0.9).await;
     let tmp = tempfile::tempdir().unwrap();
     let paths = Paths::for_tests(tmp.path());
@@ -307,7 +305,9 @@ async fn condition_and_decision_model_rules_apply_once() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn decision_provider_down_retries_later() {
-    insecure_creds();
+    if !support::in_test_process(decision_provider_down_retries_later, false) {
+        return;
+    }
     let tmp = tempfile::tempdir().unwrap();
     let paths = Paths::for_tests(tmp.path());
     paths.ensure().unwrap();
@@ -357,7 +357,9 @@ fn invoice_split_check() -> AiCheck {
 /// "no" instead of leaving mail stuck as pending.
 #[tokio::test(flavor = "multi_thread")]
 async fn split_ai_check_uses_backup_and_works_without_ai() {
-    insecure_creds();
+    if !support::in_test_process(split_ai_check_uses_backup_and_works_without_ai, false) {
+        return;
+    }
     let (port, seen) = fake_decisions(0.9).await;
     for with_ai in [true, false] {
         let tmp = tempfile::tempdir().unwrap();
@@ -432,7 +434,9 @@ async fn split_ai_check_uses_backup_and_works_without_ai() {
 /// A custom category is offered to the decision model and routes mail.
 #[tokio::test(flavor = "multi_thread")]
 async fn custom_category_is_chosen_by_decision_model() {
-    insecure_creds();
+    if !support::in_test_process(custom_category_is_chosen_by_decision_model, false) {
+        return;
+    }
     let (port, seen) = fake_decisions_with(0.9, Some("Receipts")).await;
     let tmp = tempfile::tempdir().unwrap();
     let paths = Paths::for_tests(tmp.path());
@@ -469,7 +473,9 @@ async fn custom_category_is_chosen_by_decision_model() {
 /// A rule's own confidence bar overrides the global one.
 #[tokio::test(flavor = "multi_thread")]
 async fn per_rule_confidence_overrides_global() {
-    insecure_creds();
+    if !support::in_test_process(per_rule_confidence_overrides_global, false) {
+        return;
+    }
     let (port, _) = fake_decisions(0.8).await;
     let tmp = tempfile::tempdir().unwrap();
     let paths = Paths::for_tests(tmp.path());
@@ -559,7 +565,9 @@ async fn reporter_categories(core: &Core) -> Vec<Label> {
 /// categories, and the automation rules only ever saw newly received mail.
 #[tokio::test(flavor = "multi_thread")]
 async fn run_automations_files_mail_already_in_the_inbox() {
-    insecure_creds();
+    if !support::in_test_process(run_automations_files_mail_already_in_the_inbox, false) {
+        return;
+    }
     let tmp = tempfile::tempdir().unwrap();
     let paths = Paths::for_tests(tmp.path());
     paths.ensure().unwrap();
@@ -646,7 +654,9 @@ async fn run_automations_files_mail_already_in_the_inbox() {
 /// labels stay plain tags.
 #[tokio::test(flavor = "multi_thread")]
 async fn category_label_moves_the_conversation_to_its_tab() {
-    insecure_creds();
+    if !support::in_test_process(category_label_moves_the_conversation_to_its_tab, false) {
+        return;
+    }
     let tmp = tempfile::tempdir().unwrap();
     let paths = Paths::for_tests(tmp.path());
     paths.ensure().unwrap();
@@ -728,4 +738,71 @@ async fn category_label_moves_the_conversation_to_its_tab() {
         .await
         .unwrap();
     assert_eq!(tabs(&db, &threads).await[1], None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rule_queue_failure_rolls_back_all_actions_and_can_retry() {
+    if !support::in_test_process(
+        rule_queue_failure_rolls_back_all_actions_and_can_retry,
+        false,
+    ) {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = Paths::for_tests(tmp.path());
+    paths.ensure().unwrap();
+    let db = Db::open(&paths.db_file()).unwrap();
+    let mut invoice = rule("vendor", "", Some(vendor_condition()), "[Paid] ");
+    for kind in ["mark_read", "star"] {
+        invoice.actions.push(AiAutomationAction {
+            kind: kind.into(),
+            value: String::new(),
+        });
+    }
+    let settings = Settings {
+        ai_automation_rules: vec![invoice],
+        ..Settings::default()
+    };
+    seed_mail(&db, settings, vec![("s@vendor.test", "Invoice", 0, false)]).await;
+    db.write(|conn| {
+        Ok(conn.execute_batch(
+            "CREATE TRIGGER fail_star BEFORE INSERT ON pending_actions WHEN NEW.kind='star'
+         BEGIN SELECT RAISE(ABORT, 'simulated queue failure'); END;",
+        )?)
+    })
+    .await
+    .unwrap();
+    let core = Core::start(paths).await.unwrap();
+    let state = || {
+        db.read(|conn| {
+            Ok(conn.query_row(
+                "SELECT is_read,is_starred,automations_applied,COALESCE(local_subject_prefix,''),
+         (SELECT count(*) FROM pending_actions WHERE kind IN ('mark_read','star')) FROM messages",
+                [],
+                |r| {
+                    Ok((
+                        r.get::<_, bool>(0)?,
+                        r.get::<_, bool>(1)?,
+                        r.get::<_, bool>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, i64>(4)?,
+                    ))
+                },
+            )?)
+        })
+    };
+    assert!(core.run_automations(50).await.is_err());
+    assert_eq!(
+        state().await.unwrap(),
+        (false, false, false, String::new(), 0)
+    );
+    db.write(|conn| Ok(conn.execute_batch("DROP TRIGGER fail_star")?))
+        .await
+        .unwrap();
+    core.run_automations(50).await.unwrap();
+    assert_eq!(core.run_automations(50).await.unwrap(), 0);
+    assert_eq!(
+        state().await.unwrap(),
+        (true, true, true, "[Paid] ".into(), 2)
+    );
 }

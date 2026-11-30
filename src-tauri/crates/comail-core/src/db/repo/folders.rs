@@ -324,9 +324,13 @@ pub fn reset_uid_mappings(conn: &Connection, id: i64) -> Result<()> {
     )?;
     conn.execute(
         "UPDATE folders SET last_seen_uid = 0, uidnext = NULL, highestmodseq = NULL,
-                            backfill_cursor = NULL, backfill_done = 0
+                            backfill_cursor = NULL, backfill_done = 0, flag_cursor = 0, header_repair_after = NULL
          WHERE id = ?1",
         params![id],
+    )?;
+    conn.execute(
+        "DELETE FROM sync_failures WHERE stage = 'header' AND folder_id = ?1",
+        [id],
     )?;
     Ok(())
 }

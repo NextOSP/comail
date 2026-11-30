@@ -1,12 +1,13 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { prepareComposeSource } from "../../lib/composeSource";
 import { calendarPrefill } from "../../lib/calendarSuggestion";
 import { call } from "../../ipc/commands";
 import { errorMessage } from "../../ipc/errors";
 import { deleteDrafts, performThreadAction } from "../../queries/actions";
 import { useSettings, useThread } from "../../queries/hooks";
 import { useBetaUi } from "../../lib/betaUi";
-import { useUi } from "../../stores/ui";
+import { savedComposer, useUi } from "../../stores/ui";
 
 import { relativeTime } from "../../lib/format";
 import { useShortcutHint } from "../../keyboard/registry";
@@ -249,54 +250,38 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
   // Seed a reply composer with the AI's proposed answer, targeting the same
   // message a manual reply would (the highlighted one), quote and recipients
   // included - the user reviews and sends.
-  const useProposedReply = (text: string) => {
+  const useProposedReply = async (text: string) => {
     const target =
       nonDraft.find((m) => m.id === selectedId) ??
       [...nonDraft].reverse().find((m) => !m.isOutgoing) ??
       nonDraft[nonDraft.length - 1];
     if (!target) return;
-    openComposer({
-      mode: "reply",
-      replyTo: target,
-      accountId: target.accountId,
-      initial: {
-        to: target.isOutgoing ? target.to : [target.from],
-        subject: /^re:/i.test(target.subject)
-          ? target.subject
-          : t("compose:replyPrefix", { subject: target.subject }),
-        body: text,
-      },
-    });
+    try {
+      const original = await prepareComposeSource(target, false);
+      const ui = useUi.getState();
+      if (ui.openThreadId !== threadId || ui.composer) return;
+      openComposer({
+        mode: "reply",
+        replyTo: original,
+        accountId: original.accountId,
+        prefillBody: text,
+      });
+    } catch (err) {
+      useUi.getState().pushToast({
+        kind: "error",
+        message: t("compose:sourceUnavailable", { detail: errorMessage(err) }),
+      });
+    }
   };
 
   const editDraft = async (draftId: number, copy = false) => {
     try {
       const draft = await call(copy ? "get_draft" : "reopen_draft", { draftId });
-      const mode =
-        draft.mode === "reply" ||
-        draft.mode === "reply_all" ||
-        draft.mode === "forward"
-          ? draft.mode
-          : "new";
       const replyTo =
         draft.inReplyToMessageId == null
           ? undefined
           : data.messages.find((m) => m.id === draft.inReplyToMessageId);
-      openComposer({
-        mode,
-        draftId: copy ? undefined : draftId,
-        accountId: draft.accountId,
-        replyTo,
-        initial: {
-          to: draft.to,
-          cc: draft.cc,
-          bcc: draft.bcc,
-          subject: draft.subject,
-          body: draft.bodyText,
-          bodyHtml: draft.bodyHtml ?? undefined,
-          attachments: draft.attachments,
-        },
-      });
+      openComposer(savedComposer(draft, replyTo, copy));
     } catch (err) {
       useUi.getState().pushToast({
         kind: "error",

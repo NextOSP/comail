@@ -72,7 +72,7 @@ Grab the installer for your platform from the
 | Platform | Download |
 | --- | --- |
 | **macOS** | `.dmg` (universal, Apple Silicon and Intel) |
-| **Windows** | `.msi` or setup `.exe` |
+| **Windows** | NSIS setup `.exe` |
 | **Linux** | `.deb` or `.AppImage` |
 
 On macOS you can also install it with [Homebrew](https://brew.sh):

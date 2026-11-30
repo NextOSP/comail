@@ -71,10 +71,19 @@ pub fn save(
             id
         }
         None => {
-            conn.execute(
-                "INSERT INTO labels (name, color, keyword, position) VALUES (?1,?2,?3,?4)",
-                params![name, color, keyword_for(name), position],
-            )?;
+            let base = keyword_for(name);
+            let mut keyword = base.clone();
+            for suffix in 2.. {
+                let inserted = conn.execute(
+                    "INSERT INTO labels (name, color, keyword, position) VALUES (?1,?2,?3,?4)
+                     ON CONFLICT(keyword COLLATE NOCASE) WHERE is_auto = 0 DO NOTHING",
+                    params![name, color, keyword, position],
+                )?;
+                if inserted != 0 {
+                    break;
+                }
+                keyword = format!("{base}_{suffix}");
+            }
             conn.last_insert_rowid()
         }
     };
@@ -200,7 +209,9 @@ pub fn reconcile_keywords(conn: &Connection, message_id: i64, keywords: &[String
     // reconciling them against server keywords would strip their memberships
     // on every flag pass, so they are excluded here.
     for label in labels.into_iter().filter(|l| !l.is_auto) {
-        let present = keywords.iter().any(|k| k == &label.keyword);
+        let present = keywords
+            .iter()
+            .any(|k| k.eq_ignore_ascii_case(&label.keyword));
         let has: bool = conn.query_row(
             "SELECT COUNT(*) FROM message_labels WHERE message_id = ?1 AND label_id = ?2",
             params![message_id, label.id],
@@ -221,6 +232,21 @@ pub fn reconcile_keywords(conn: &Connection, message_id: i64, keywords: &[String
 mod tests {
     use super::*;
     use crate::db::testutil;
+
+    #[test]
+    fn server_keywords_are_unique_even_if_the_server_changes_case() {
+        let c = testutil::conn();
+        testutil::seed_account(&c);
+        let (tid, mid) = testutil::seed_message(&c, "label@test", "label", false);
+        let first = save(&c, None, "Follow up", "", 0).unwrap();
+        let second = save(&c, None, "Follow_up", "", 1).unwrap();
+        let third = save(&c, None, "FOLLOW_UP", "", 2).unwrap();
+        assert_eq!(first.keyword, "Follow_up");
+        assert_eq!(second.keyword, "Follow_up_2");
+        assert_eq!(third.keyword, "FOLLOW_UP_3");
+        reconcile_keywords(&c, mid, &[second.keyword.to_ascii_uppercase()]).unwrap();
+        assert_eq!(for_thread(&c, tid).unwrap(), vec![second.id]);
+    }
 
     #[test]
     fn keyword_for_strips_forbidden_atom_chars() {

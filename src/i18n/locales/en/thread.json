@@ -1,4 +1,5 @@
 {
+  "sentCopyPending": "Sent · waiting to sync copy",
   "verificationCode": {
     "found": "Verification code",
     "copy": "Copy code",
@@ -78,6 +79,7 @@
   },
   "attachment": {
     "fallbackName": "attachment",
+    "openMock": "Opened {{name}} (demo)",
     "savedMock": "Saved {{name}} (mock)",
     "view": "View file",
     "openExternalHint": "Alt-click to open in the default app",

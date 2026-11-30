@@ -298,7 +298,7 @@ function ThreadOrderSync() {
   useEffect(() => {
     const { visibleThreadIds: cur, selection, selectAnchorId } = useUi.getState();
     if (cur.length === ids.length && cur.every((v, i) => v === ids[i])) return;
-    if (searchOpen && (selection.length > 0 || selectAnchorId != null)) {
+    if (selection.length > 0 || selectAnchorId != null) {
       const visible = new Set(ids);
       set({
         visibleThreadIds: ids,
@@ -308,7 +308,7 @@ function ThreadOrderSync() {
     } else {
       set({ visibleThreadIds: ids });
     }
-  }, [ids, searchOpen, set]);
+  }, [ids, set]);
 
   return null;
 }

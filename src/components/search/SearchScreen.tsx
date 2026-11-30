@@ -193,6 +193,7 @@ export function SearchScreen() {
   );
   const labelMap = useMemo(() => new Map((labels ?? []).map((l) => [l.id, l])), [labels]);
   const { data: settings } = useSettings();
+  const showPreviews = settings?.showMessagePreviews === true;
   const avatarUi = settings?.inboxUi === "avatar";
 
   const rows = useMemo(() => results?.threads ?? [], [results]);
@@ -765,9 +766,9 @@ export function SearchScreen() {
                       <span className={css.sourceFrom}>{c.from}</span>
                     </button>
                   ))
-                ) : (
+                ) : ask.status === "pending" ? (
                   <p className={css.sideNote}>{t("common:search.searchingMailbox")}</p>
-                )}
+                ) : null}
               </aside>
               <div className={css.answerPane}>
                 {ask.reasoning && (
@@ -776,9 +777,13 @@ export function SearchScreen() {
                     <span>{lastLine(ask.reasoning)}</span>
                   </p>
                 )}
-                {ask.status === "error" ? (
-                  <p className={css.error}>{ask.error || t("common:search.askFailed")}</p>
-                ) : (
+                {ask.status === "error" && (
+                  <p role="alert" className={css.error}>
+                    {ask.answer && t("common:search.askInterrupted") + " "}
+                    {ask.error || t("common:search.askFailed")}
+                  </p>
+                )}
+                {(ask.answer || ask.status !== "error") && (
                   <div className={css.answer}>
                     <AiBadge className={css.answerBadge} />
                     {ask.answer ? (
@@ -857,6 +862,7 @@ export function SearchScreen() {
                 selfEmails={selfEmails}
                 labelMap={labelMap}
                 jumpHints={modHeld}
+                showPreviews={showPreviews}
                 photos={settings?.showSenderPhotos ?? true}
               />
             )}
@@ -1252,9 +1258,9 @@ export function SearchScreen() {
                     <span className="shrink-0 text-xs text-ink-faint">{c.from}</span>
                   </button>
                 ))
-              ) : (
+              ) : ask.status === "pending" ? (
                 <p className="px-2 text-sm text-ink-faint">{t("common:search.searchingMailbox")}</p>
-              )}
+              ) : null}
             </aside>
 
             {/* Answer - main pane */}
@@ -1269,9 +1275,13 @@ export function SearchScreen() {
                     <span className="truncate">{lastLine(ask.reasoning)}</span>
                   </p>
                 )}
-                {ask.status === "error" ? (
-                  <p className="text-base text-danger">{ask.error || t("common:search.askFailed")}</p>
-                ) : (
+                {ask.status === "error" && (
+                  <p role="alert" className="text-base text-danger">
+                    {ask.answer && t("common:search.askInterrupted") + " "}
+                    {ask.error || t("common:search.askFailed")}
+                  </p>
+                )}
+                {(ask.answer || ask.status !== "error") && (
                   <AiSurface className="px-5 py-4">
                     <AiBadge className="mb-2" />
                     {ask.answer ? (
@@ -1360,6 +1370,7 @@ export function SearchScreen() {
               selfEmails={selfEmails}
               labelMap={labelMap}
               jumpHints={modHeld}
+              showPreviews={showPreviews}
               layout={settings?.inboxUi}
               photos={avatarUi && (settings?.showSenderPhotos ?? true)}
             />

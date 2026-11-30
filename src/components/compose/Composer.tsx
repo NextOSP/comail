@@ -16,7 +16,8 @@ import { shortcutHint, useShortcutHint, withShortcut } from "../../keyboard/regi
 import { DraftSaves } from "../../lib/draftSaves";
 import { calendarPrefill } from "../../lib/calendarSuggestion";
 import { addressName, longTime, MOD_LABEL } from "../../lib/format";
-import { stripQuoteMarkers } from "../../lib/quotes";
+import { forwardBlock, forwardHtml, replyRecipients } from "../../lib/composeSource";
+import { restoreDraftBody, stripQuoteMarkers } from "../../lib/quotes";
 import { decodeEntities, escapeHtml, htmlToText, isHtmlEmpty, textToHtml } from "../../lib/richtext";
 import {
   pickSignature,
@@ -61,18 +62,6 @@ function quote(m: MessageDetail): string {
   return `${header}\n${body}`;
 }
 
-function forwardBlock(m: MessageDetail): string {
-  return [
-    i18n.t("compose:forwardedMessage"),
-    i18n.t("compose:forwardFrom", { name: addressName(m.from), email: m.from.email }),
-    i18n.t("compose:forwardDate", { date: longTime(m.date) }),
-    i18n.t("compose:forwardSubject", { subject: m.subject }),
-    i18n.t("compose:forwardTo", { recipients: m.to.map((a) => a.email).join(", ") }),
-    "",
-    m.textBody ?? m.snippet,
-  ].join("\n");
-}
-
 /** The quoted/forwarded original, kept out of the editable body and shown
  *  collapsed behind a "⋯" toggle; appended back at save/send time. */
 function quoteFor(c: ComposerState): string {
@@ -83,36 +72,27 @@ function quoteFor(c: ComposerState): string {
 
 function initialFields(c: ComposerState, selfEmails: Set<string>) {
   if (c.initial) {
-    // Drafts saved before the collapsed-quote model carry the quote inside
-    // the body; pull it back out so it isn't doubled at send time.
-    const q = quoteFor(c);
-    let body = c.initial.body ?? "";
-    let bodyHtml = c.initial.bodyHtml;
-    if (q && body.includes(q)) {
-      body = body.replace(q, "").replace(/\n+$/, "");
-    }
-    if (q && bodyHtml) {
-      const quoteSuffix = `<br><br>${quoteToHtml(q)}`;
-      if (bodyHtml.endsWith(quoteSuffix)) {
-        bodyHtml = bodyHtml.slice(0, -quoteSuffix.length);
-      }
-    }
+    const quote = quoteFor(c);
+    const restored = restoreDraftBody({
+      text: c.initial.body ?? "",
+      html: c.initial.bodyHtml,
+      quote,
+      quoteHtml: quote && quoteMarkup(c, quote),
+    });
     return {
       to: c.initial.to ?? [],
       cc: c.initial.cc ?? [],
       bcc: c.initial.bcc ?? [],
       subject: c.initial.subject ?? "",
-      bodyHtml: bodyHtml ?? textToHtml(body),
-      quote: q,
+      ...restored,
     };
   }
   const m = c.replyTo;
   if (!m || c.mode === "new") {
     return { to: [], cc: [], bcc: [], subject: "", bodyHtml: "", quote: "" };
   }
-  const notSelf = (a: Address) => !selfEmails.has(a.email.toLowerCase());
   // A passage the user selected in the thread seeds the body as a blockquote.
-  const prefillHtml = c.prefillQuote ? selectionQuoteHtml(c.prefillQuote) : "";
+  const prefillHtml = c.prefillBody ? textToHtml(c.prefillBody) : c.prefillQuote ? selectionQuoteHtml(c.prefillQuote) : "";
   const reSubject = /^re:/i.test(m.subject)
     ? m.subject
     : i18n.t("compose:replyPrefix", { subject: m.subject });
@@ -128,23 +108,8 @@ function initialFields(c: ComposerState, selfEmails: Set<string>) {
       quote: forwardBlock(m),
     };
   }
-  const primary = m.isOutgoing ? m.to : [m.from];
-  if (c.mode === "reply") {
-    return {
-      to: primary.filter(notSelf),
-      cc: [],
-      bcc: [],
-      subject: reSubject,
-      bodyHtml: prefillHtml,
-      quote: quote(m),
-    };
-  }
-  // reply_all
-  const to = [...primary, ...m.to].filter(notSelf);
-  const dedupTo = to.filter((a, i) => to.findIndex((b) => b.email === a.email) === i);
   return {
-    to: dedupTo.length > 0 ? dedupTo : primary,
-    cc: m.cc.filter(notSelf),
+    ...replyRecipients(m, c.mode === "reply_all", selfEmails),
     bcc: [],
     subject: reSubject,
     bodyHtml: prefillHtml,
@@ -185,6 +150,10 @@ function selectionQuoteHtml(text: string): string {
   return `<blockquote>${textToHtml(text)}</blockquote><div><br></div>`;
 }
 
+function quoteMarkup(state: ComposerState, quoteText: string): string {
+  return state.mode === "forward" && state.replyTo ? forwardHtml(state.replyTo) : quoteToHtml(quoteText);
+}
+
 /** The plain-text wire quote rendered as HTML: attribution line + blockquote. */
 function quoteToHtml(quoteText: string): string {
   const lines = quoteText.split("\n");
@@ -193,7 +162,17 @@ function quoteToHtml(quoteText: string): string {
   return `<div>${escapeHtml(header)}</div><blockquote>${textToHtml(rest)}</blockquote>`;
 }
 
-export function Composer({ state, inline }: { state: ComposerState; inline?: boolean }) {
+interface ComposerProps {
+  state: ComposerState;
+  inline?: boolean;
+}
+
+export function Composer(props: ComposerProps) {
+  const session = useUi((s) => s.composerSession);
+  return <ComposerSession key={session} {...props} />;
+}
+
+function ComposerSession({ state, inline }: ComposerProps) {
   const { t } = useTranslation();
   const hint = useShortcutHint();
   const sendHints =
@@ -206,7 +185,10 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
   const confirmOpen = useUi((s) => s.composerConfirmOpen);
   const accountFilter = useUi((s) => s.accountFilter);
   const set = useUi((s) => s.set);
-  const closeComposer = useUi((s) => s.closeComposer);
+  const closeComposer = useCallback(() => {
+    const ui = useUi.getState();
+    if (ui.composer === state) ui.closeComposer();
+  }, [state]);
   const pushToast = useUi((s) => s.pushToast);
   const availabilityOpen = useUi((s) => s.availabilityOpen);
   const beta = useBetaUi();
@@ -234,13 +216,22 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
   const [sendLaterOpen, setSendLaterOpen] = useState(false);
   const [snippetOpen, setSnippetOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [attachments, setAttachments] = useState<DraftAttachment[]>(
+  const [attachments, setAttachmentState] = useState<DraftAttachment[]>(
     state.initial?.attachments ?? [],
   );
+  // Extraction can finish in the same tick as Save. Persist the latest list
+  // even before React has painted its chips.
+  const attachmentList = useRef(attachments);
+  const setAttachments = (update: (files: DraftAttachment[]) => DraftAttachment[]) => {
+    attachmentList.current = update(attachmentList.current);
+    setAttachmentState(attachmentList.current);
+  };
   const [dragOver, setDragOver] = useState(false);
   /** forwarded originals still being extracted; sending waits for them */
   const [forwardPending, setForwardPending] = useState(0);
   const forwardPendingRef = useRef(0);
+  const forwardLoad = useRef<Promise<void[]> | null>(null);
+  const forwardError = useRef<string | null>(null);
   /** the original's extracted files, kept so the toggle can re-add them */
   const forwardFilesRef = useRef<DraftAttachment[]>([]);
   const [includeForwardFiles, setIncludeForwardFiles] = useState(true);
@@ -372,7 +363,8 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
     let cancelled = false;
     forwardPendingRef.current = files.length;
     setForwardPending(files.length);
-    void Promise.all(
+    forwardError.current = null;
+    forwardLoad.current = Promise.all(
       files.map(async (a) => {
         try {
           const filePath = await call("get_attachment", { attachmentId: a.id });
@@ -383,15 +375,14 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
           setAttachments((cur) =>
             cur.some((x) => x.filePath === filePath) ? cur : [...cur, file],
           );
+          if (saves.id != null || saves.pending || saves.dirty) markDirty();
         } catch (e) {
           if (!cancelled) {
-            pushToast({
-              kind: "error",
-              message: t("compose:forwardAttachFailed", {
-                name: a.filename ?? t("thread:attachment.fallbackName"),
-                detail: errorMessage(e),
-              }),
+            forwardError.current = t("compose:forwardAttachFailed", {
+              name: a.filename ?? t("thread:attachment.fallbackName"),
+              detail: errorMessage(e),
             });
+            pushToast({ kind: "error", message: forwardError.current });
           }
         } finally {
           if (!cancelled) {
@@ -415,11 +406,16 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
   };
 
   const saveDraft = useCallback(async (): Promise<number> => {
+    if (includeForwardFilesRef.current) {
+      if (forwardPendingRef.current) await forwardLoad.current;
+      if (includeForwardFilesRef.current && forwardError.current) throw new Error(forwardError.current);
+    }
     const f = fieldsRef.current;
     const plain = htmlToText(f.body);
     const withQuote = f.quote !== "" && !f.quoteRemoved;
     const fullBody = withQuote ? `${plain.replace(/\s+$/, "")}\n\n${f.quote}` : plain;
-    const fullHtml = withQuote ? `${f.body}<br><br>${quoteToHtml(f.quote)}` : f.body;
+    const fullHtml = withQuote ? `${f.body}<br><br>${quoteMarkup(state, f.quote)}` : f.body;
+    const files = attachmentList.current;
     const newId = await saves.save(async (draftId) => {
       const result = await call("save_draft", {
         args: {
@@ -433,7 +429,7 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
           bodyHtml: fullHtml,
           mode: state.mode,
           inReplyToMessageId: state.replyTo?.id ?? null,
-          attachments: f.attachments,
+          attachments: files,
         },
       });
       return result.draftId;
@@ -448,7 +444,8 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
   // Auto-save every 3s while dirty.
   useEffect(() => {
     const t = setInterval(() => {
-      if (saves.dirty && !saves.pending && !finishing.current) {
+      if (saves.dirty && !saves.pending && !finishing.current
+          && (!includeForwardFilesRef.current || (!forwardPendingRef.current && !forwardError.current))) {
         // Keep failed saves dirty so the next tick can retry.
         void saveDraft().catch(() => {});
       }
@@ -486,21 +483,7 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
         const id = await saveDraft();
         const sendAt = opts.instant ? Date.now() : opts.sendAt;
         const res = await call("queue_send", { args: { draftId: id, sendAt } });
-        const reopen: ComposerState = {
-          mode: state.mode,
-          draftId: id,
-          accountId: f.accountId,
-          replyTo: state.replyTo,
-          initial: {
-            to: f.to,
-            cc: f.cc,
-            bcc: f.bcc,
-            subject: f.subject,
-            body: htmlToText(f.body),
-            bodyHtml: f.body,
-            attachments: f.attachments,
-          },
-        };
+        const reopen = { draftId: id, replyTo: state.replyTo };
         closeComposer();
 
         // Show the queued reply (with its body) in the thread right away.

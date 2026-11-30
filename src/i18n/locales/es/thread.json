@@ -1,4 +1,5 @@
 {
+  "sentCopyPending": "Enviado · copia pendiente de sincronización",
   "verificationCode": {
     "found": "Código de verificación",
     "copy": "Copiar código",
@@ -72,6 +73,7 @@
   },
   "attachment": {
     "fallbackName": "adjunto",
+    "openMock": "{{name}} abierto (simulación)",
     "savedMock": "{{name}} guardado (simulado)",
     "view": "Ver archivo",
     "openExternalHint": "Alt-clic para abrir en la app predeterminada",

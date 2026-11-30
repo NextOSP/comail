@@ -45,64 +45,57 @@ impl Slot {
     }
 }
 
+#[cfg(any(windows, test))]
+mod chunks;
+
+#[cfg(not(windows))]
 fn entry(account_id: i64, slot: &Slot) -> Result<keyring::Entry> {
-    let user = format!("{account_id}:{}", slot.as_str());
-    keyring::Entry::new(SERVICE, &user).map_err(Into::into)
+    keyring::Entry::new(SERVICE, &slot_key(account_id, slot)).map_err(Into::into)
 }
 
-// Windows Credential Manager caps a credential blob at 2560 bytes
-// (CRED_MAX_CREDENTIAL_BLOB_SIZE) and the native store encodes secrets as
-// UTF-16, so ~1280 code units. Microsoft AAD refresh tokens routinely exceed
-// that, and the store then fails with a "secure storage error" that leaves the
-// account uncredentialed. Split oversized secrets across sibling entries on
-// Windows; other platforms have no such limit and store secrets whole.
-#[cfg(target_os = "windows")]
-const MAX_SECRET_UTF16: usize = 1024;
-#[cfg(not(target_os = "windows"))]
-const MAX_SECRET_UTF16: usize = usize::MAX;
+#[cfg(windows)]
+struct WindowsSlot(String);
 
-// A NUL-prefixed header no real token or password starts with. When present in
-// the primary entry it means the value is split across `<slot>:c0..cN` entries.
-const CHUNK_MARKER: &str = "\u{0}comail-chunks:";
-
-// Chunk sanity cap; MAX_SECRET_UTF16 * this is far beyond any real secret.
-const MAX_CHUNKS: usize = 256;
-
-fn chunk_entry(account_id: i64, slot: &Slot, index: usize) -> Result<keyring::Entry> {
-    let user = format!("{account_id}:{}:c{index}", slot.as_str());
-    keyring::Entry::new(SERVICE, &user).map_err(Into::into)
-}
-
-/// Split on char boundaries so no chunk exceeds `max_units` UTF-16 code units
-/// (what the Windows blob limit counts). Returns a single chunk when it fits.
-fn split_utf16_chunks(secret: &str, max_units: usize) -> Vec<String> {
-    let mut chunks = Vec::new();
-    let mut cur = String::new();
-    let mut units = 0usize;
-    for ch in secret.chars() {
-        let w = ch.len_utf16();
-        if units.saturating_add(w) > max_units && !cur.is_empty() {
-            chunks.push(std::mem::take(&mut cur));
-            units = 0;
-        }
-        cur.push(ch);
-        units += w;
+#[cfg(windows)]
+impl WindowsSlot {
+    // The native keyring only commits one entry at a time. Every Comail
+    // process must finish reading or replacing a chunked value before the
+    // other bank can be reused. The lock file contains no credential data.
+    fn locked<T>(
+        account_id: i64,
+        slot: &Slot,
+        action: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<T> {
+        let dir = crate::config::Paths::default_dirs().data_dir;
+        std::fs::create_dir_all(&dir)?;
+        let lock = std::fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join("keyring.lock"))?;
+        lock.lock()?;
+        action(&Self(slot_key(account_id, slot)))
     }
-    chunks.push(cur);
-    chunks
+
+    fn entry(&self, suffix: &str) -> Result<keyring::Entry> {
+        keyring::Entry::new(SERVICE, &format!("{}{suffix}", self.0)).map_err(Into::into)
+    }
 }
 
-/// Delete `<slot>:c{index}` entries starting at `start`. Chunks are written
-/// contiguously, so stop at the first missing (or unreadable) index.
-fn delete_chunks_from(account_id: i64, slot: &Slot, start: usize) {
-    for index in start..start + MAX_CHUNKS {
-        match chunk_entry(account_id, slot, index) {
-            Ok(e) => match e.delete_credential() {
-                Ok(()) => {}
-                _ => break,
-            },
-            Err(_) => break,
+#[cfg(windows)]
+impl chunks::Entries for WindowsSlot {
+    fn get(&self, suffix: &str) -> Result<Option<String>> {
+        match self.entry(suffix)?.get_password() {
+            Ok(secret) => Ok(Some(secret)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(error) => Err(error.into()),
         }
+    }
+    fn set(&self, suffix: &str, value: &str) -> Result<()> {
+        self.entry(suffix)?.set_password(value).map_err(Into::into)
+    }
+    fn remove(&self, suffix: &str) -> Result<()> {
+        delete_if_present(&self.entry(suffix)?)
     }
 }
 
@@ -162,25 +155,11 @@ pub fn store(account_id: i64, slot: Slot, secret: &str) -> Result<()> {
             true
         });
     }
-    let chunks = split_utf16_chunks(secret, MAX_SECRET_UTF16);
-    if chunks.len() <= 1 {
-        // Fits in one entry (always the case off Windows). On Windows, clear any
-        // stale chunks left by a previous oversized value, then store whole.
-        #[cfg(target_os = "windows")]
-        delete_chunks_from(account_id, &slot, 0);
-        return entry(account_id, &slot)?
-            .set_password(secret)
-            .map_err(Into::into);
-    }
-    // Write data chunks first, header last: a partial write never reassembles.
-    for (index, part) in chunks.iter().enumerate() {
-        chunk_entry(account_id, &slot, index)?
-            .set_password(part)
-            .map_err(CoreError::from)?;
-    }
-    delete_chunks_from(account_id, &slot, chunks.len());
+    #[cfg(windows)]
+    return WindowsSlot::locked(account_id, &slot, |entries| chunks::store(entries, secret));
+    #[cfg(not(windows))]
     entry(account_id, &slot)?
-        .set_password(&format!("{CHUNK_MARKER}{}", chunks.len()))
+        .set_password(secret)
         .map_err(Into::into)
 }
 
@@ -190,28 +169,14 @@ pub fn load(account_id: i64, slot: Slot) -> Result<String> {
             .remove(&slot_key(account_id, &slot))
             .ok_or_else(|| CoreError::Auth("no stored credential".into()));
     }
-    let head = match entry(account_id, &slot)?.get_password() {
-        Ok(s) => s,
-        Err(keyring::Error::NoEntry) => return Err(CoreError::Auth("no stored credential".into())),
-        Err(e) => return Err(e.into()),
-    };
-    let Some(count) = head.strip_prefix(CHUNK_MARKER) else {
-        return Ok(head);
-    };
-    let count: usize = count
-        .parse()
-        .map_err(|_| CoreError::Other("corrupt keyring chunk header".into()))?;
-    let mut out = String::new();
-    for index in 0..count {
-        match chunk_entry(account_id, &slot, index)?.get_password() {
-            Ok(s) => out.push_str(&s),
-            Err(keyring::Error::NoEntry) => {
-                return Err(CoreError::Auth("no stored credential".into()));
-            }
-            Err(e) => return Err(e.into()),
-        }
+    #[cfg(windows)]
+    return WindowsSlot::locked(account_id, &slot, chunks::load);
+    #[cfg(not(windows))]
+    match entry(account_id, &slot)?.get_password() {
+        Ok(secret) => Ok(secret),
+        Err(keyring::Error::NoEntry) => Err(CoreError::Auth("no stored credential".into())),
+        Err(error) => Err(error.into()),
     }
-    Ok(out)
 }
 
 pub fn delete_all(account_id: i64) {
@@ -231,10 +196,7 @@ pub fn delete_all(account_id: i64) {
         Slot::CaldavPassword,
         Slot::CarddavPassword,
     ] {
-        if let Ok(e) = entry(account_id, &slot) {
-            let _ = e.delete_credential();
-        }
-        delete_chunks_from(account_id, &slot, 0);
+        let _ = delete(account_id, slot);
     }
 }
 
@@ -252,22 +214,9 @@ pub fn delete(account_id: i64, slot: Slot) -> Result<()> {
             map.remove(&slot_key(account_id, &slot)).is_some()
         });
     }
-    #[cfg(target_os = "windows")]
-    {
-        // Chunks are contiguous. Working backwards lets a failed deletion
-        // retry from the remaining prefix, even after a partial store.
-        let mut count = 0;
-        loop {
-            match chunk_entry(account_id, &slot, count)?.get_password() {
-                Ok(_) => count += 1,
-                Err(keyring::Error::NoEntry) => break,
-                Err(err) => return Err(err.into()),
-            }
-        }
-        for index in (0..count).rev() {
-            delete_if_present(&chunk_entry(account_id, &slot, index)?)?;
-        }
-    }
+    #[cfg(windows)]
+    return WindowsSlot::locked(account_id, &slot, chunks::delete);
+    #[cfg(not(windows))]
     delete_if_present(&entry(account_id, &slot)?)
 }
 
@@ -311,29 +260,5 @@ mod tests {
         delete_if_present(&entry).unwrap();
         assert!(matches!(entry.get_password(), Err(keyring::Error::NoEntry)));
         delete_if_present(&entry).unwrap();
-    }
-
-    #[test]
-    fn short_secret_is_one_chunk() {
-        assert_eq!(split_utf16_chunks("abc", 1024), vec!["abc"]);
-        assert_eq!(split_utf16_chunks("", 1024), vec![""]);
-    }
-
-    #[test]
-    fn oversized_secret_splits_and_rejoins() {
-        let secret: String = "a".repeat(2500);
-        let chunks = split_utf16_chunks(&secret, 1024);
-        assert!(chunks.len() > 1);
-        assert!(chunks.iter().all(|c| c.encode_utf16().count() <= 1024));
-        assert_eq!(chunks.concat(), secret);
-    }
-
-    #[test]
-    fn split_never_breaks_a_surrogate_pair() {
-        // '😀' is two UTF-16 code units; a boundary must not land mid-char.
-        let secret: String = "😀".repeat(600); // 1200 UTF-16 units
-        let chunks = split_utf16_chunks(&secret, 1023); // odd cap, forces a squeeze
-        assert!(chunks.iter().all(|c| c.encode_utf16().count() <= 1023));
-        assert_eq!(chunks.concat(), secret);
     }
 }

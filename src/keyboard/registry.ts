@@ -233,7 +233,8 @@ export function dispatchKeyboardEvent(e: KeyboardEvent) {
     return;
   }
 
-  // Enter must not hijack real buttons/links.
+  // Let the browser activate focused controls, even with rebound mail shortcuts.
+  if (token === "space" && e.target instanceof HTMLElement && e.target.closest("button")) return;
   if (token === "enter" && e.target instanceof HTMLElement && e.target.closest("a, button, [role='button'], summary")) {
     return;
   }

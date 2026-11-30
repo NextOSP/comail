@@ -56,19 +56,13 @@ async fn tick(
         for thread_id in woken {
             let res = db
                 .write(move |conn| {
-                    repo::snoozes::clear(conn, thread_id)?;
-                    // Mark latest message unread so the thread pops.
-                    conn.execute(
-                        "UPDATE messages SET is_read = 0 WHERE id =
-                           (SELECT id FROM messages WHERE thread_id = ?1
-                            ORDER BY date DESC LIMIT 1)",
-                        rusqlite::params![thread_id],
-                    )?;
-                    repo::threads::recompute(conn, thread_id)?;
-                    Ok(())
+                    let tx = conn.transaction()?;
+                    let woke = repo::snoozes::wake(&tx, thread_id, now)?;
+                    tx.commit()?;
+                    Ok(woke)
                 })
                 .await;
-            if res.is_ok() {
+            if matches!(res, Ok(true)) {
                 bus.emit(CoreEvent::ThreadWoke { thread_id });
             }
         }

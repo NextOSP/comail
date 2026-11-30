@@ -187,7 +187,7 @@
     "resortConfirm_other": "This runs your rules on {{count}} inbox conversations.",
     "resortConfirmEvery": "This runs your rules on every inbox conversation.",
     "resortConfirmActions": "Actions on matching mail: {{actions}}.",
-    "resortConfirmAi": "Up to one AI request per conversation.",
+    "resortConfirmAi": "Mail details may be sent to your configured AI provider. Multiple requests per conversation and provider charges are possible.",
     "resortConfirmRun": "Run",
     "actions": {
       "route_to": "Move to tab",
@@ -1084,6 +1084,8 @@
     "exportLabel": "Export",
     "exportHint": "Choose where to save the .json file.",
     "export": "Export…",
+    "descriptionDemo": "Export a copy for this demo session. Choose file opens your latest demo export.",
+    "exportedDemo": "Demo settings saved for this session",
     "exported": "Settings exported",
     "importLabel": "Import",
     "importHint": "Open a comail settings file. You'll see what's in it before anything changes.",

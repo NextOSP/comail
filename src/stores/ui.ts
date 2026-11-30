@@ -9,6 +9,7 @@ import type {
   DraftAttachment,
   MessageDetail,
   Settings,
+  SaveDraftArgs,
   SyncStatus,
   View,
 } from "../ipc/types";
@@ -98,6 +99,7 @@ export interface ComposerState {
   accountId?: number;
   /** message being replied to / forwarded */
   replyTo?: MessageDetail;
+  prefillBody?: string;
   /** Plain text (usually a passage selected from the thread) to seed the body
    *  as a leading blockquote. Ignored when `initial` is present (reopened draft). */
   prefillQuote?: string;
@@ -114,11 +116,31 @@ export interface ComposerState {
   };
 }
 
+/** Open the writer's saved body and durable attachment paths, including after Undo Send. */
+export function savedComposer(draft: SaveDraftArgs, replyTo?: MessageDetail, copy = false): ComposerState {
+  return {
+    mode: ["reply", "reply_all", "forward"].includes(draft.mode) ? draft.mode : "new",
+    draftId: copy ? undefined : draft.draftId ?? undefined,
+    accountId: draft.accountId,
+    replyTo,
+    initial: {
+      to: draft.to,
+      cc: draft.cc,
+      bcc: draft.bcc,
+      subject: draft.subject,
+      body: draft.bodyText,
+      bodyHtml: draft.bodyHtml ?? undefined,
+      attachments: draft.attachments,
+    },
+  };
+}
+
+
 /** What Z undoes next. */
 export type Undoable =
   | { type: "action"; label: string }
   | { type: "calendarDelete"; undo: () => void }
-  | { type: "send"; actionId: number; toastId: number; reopen: ComposerState };
+  | { type: "send"; actionId: number; toastId: number; reopen: { draftId: number; replyTo?: MessageDetail } };
 
 /**
  * splitId convention: -1 implicit "Important", -2 implicit "Other",
@@ -171,6 +193,8 @@ interface UiState {
   addAccountOpen: boolean;
   composer: ComposerState | null;
   composerDirty: boolean;
+  composerSession: number;
+  composerDestination: (() => void) | null;
   composerConfirmOpen: boolean;
   /** id of the draft the open composer is editing (set on first save; hides its card in the thread) */
   editingDraftId: number | null;
@@ -327,6 +351,31 @@ export function activeMailView(ui: UiState): View | null {
   return !ui.searchOpen && (screen === "inbox" || screen === "conversation") ? ui.view : null;
 }
 
+/** Keep the editor mounted until the writer decides what to do with unsaved changes. */
+function preserveComposer(state: UiState, change: Partial<UiState>): Partial<UiState> {
+  if (!state.composer) return change;
+  const parent = state.composer.replyTo;
+  const replacing = change.composer !== undefined && change.composer !== state.composer;
+  const leavingReader = parent && (
+    (change.openThreadId !== undefined && change.openThreadId !== parent.threadId)
+    || change.calendarScreen === true || change.onboardingOpen === true
+  );
+  if (!replacing && !leavingReader) {
+    return change.composerConfirmOpen === false ? { ...change, composerDestination: null } : change;
+  }
+  const destination = {
+    composer: null,
+    composerDestination: null,
+    editingDraftId: null,
+    composerDirty: false,
+    composerConfirmOpen: false,
+    ...change,
+  };
+  return state.composerDirty
+    ? { composerConfirmOpen: true, composerDestination: () => useUi.getState().set(destination) }
+    : destination;
+}
+
 export const useUi = create<UiState>((set, get) => ({
   onboardingOpen: PREVIEW_ONBOARDING,
   view: "inbox",
@@ -353,6 +402,8 @@ export const useUi = create<UiState>((set, get) => ({
   addAccountOpen: false,
   composer: null,
   composerDirty: false,
+  composerSession: 0,
+  composerDestination: null,
   composerConfirmOpen: false,
   editingDraftId: null,
   snoozeTarget: null,
@@ -386,13 +437,13 @@ export const useUi = create<UiState>((set, get) => ({
   syncStatuses: {},
   lastUndo: null,
 
-  set: (partial) => set(partial),
+  set: (partial) => set((state) => preserveComposer(state, partial)),
   replaceSyncStatuses: (statuses) => set({ syncStatuses: syncStatusMap(statuses) }),
   upsertSyncStatus: (status) =>
     set((state) => ({ syncStatuses: { ...state.syncStatuses, [status.accountId]: status } })),
 
   setView: (view, splitId) =>
-    set({
+    get().set({
       calendarScreen: false,
       view,
       splitId: splitId !== undefined ? splitId : view === "inbox" ? SPLIT_IMPORTANT : null,
@@ -408,7 +459,7 @@ export const useUi = create<UiState>((set, get) => ({
     }),
 
   openSearch: ({ mode = "search", query, focusList = false } = {}) =>
-    set((state) => ({
+    set((state) => preserveComposer(state, {
       calendarScreen: false,
       calendarDrawer: null,
       paletteOpen: false,
@@ -426,7 +477,7 @@ export const useUi = create<UiState>((set, get) => ({
     })),
 
   selectLabel: (labelId) =>
-    set({
+    get().set({
       calendarScreen: false,
       labelFilter: labelId,
       folderFilter: null,
@@ -443,7 +494,7 @@ export const useUi = create<UiState>((set, get) => ({
     }),
 
   selectFolder: (folderId) =>
-    set({
+    get().set({
       calendarScreen: false,
       folderFilter: folderId,
       labelFilter: null,
@@ -478,7 +529,7 @@ export const useUi = create<UiState>((set, get) => ({
   selectThread: (index, id) => set({ selectedIndex: index, selectedThreadId: id }),
 
   openThread: (id) =>
-    set({
+    get().set({
       openThreadId: id,
       focusedMessageId: null,
       ...(id != null ? { selectedThreadId: id } : {}),
@@ -556,14 +607,27 @@ export const useUi = create<UiState>((set, get) => ({
     ),
 
   openComposer: (c) =>
-    set({
+    get().set({
       composer: c,
+      composerSession: get().composerSession + 1,
+      ...(c.replyTo && {
+        calendarScreen: false,
+        openThreadId: c.replyTo.threadId,
+        selectedThreadId: c.replyTo.threadId,
+        ...(get().openThreadId !== c.replyTo.threadId && { focusedMessageId: null }),
+      }),
       composerDirty: false,
       composerConfirmOpen: false,
       editingDraftId: c.draftId ?? null,
     }),
-  closeComposer: () =>
-    set({ composer: null, composerDirty: false, composerConfirmOpen: false, editingDraftId: null }),
+  closeComposer: () => {
+    const destination = get().composerDestination;
+    set({
+      composer: null, composerDirty: false, composerConfirmOpen: false, editingDraftId: null,
+      composerDestination: null,
+    });
+    destination?.();
+  },
 
   pushToast: ({ durationMs, ...t }) => {
     // Errors linger longer than confirmations: they carry more to read and the

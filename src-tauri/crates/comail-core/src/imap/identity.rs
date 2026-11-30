@@ -118,7 +118,7 @@ fn quoted_mailbox(target: &str) -> Result<String> {
 
 /// A single-message move accepts only a singleton COPYUID mapping, not a guessed
 /// destination from a malformed or unrelated response.
-fn copyuid_destination(code: &ResponseCode<'_>, source: u32) -> Option<u32> {
+fn copyuid_destination(code: &ResponseCode<'_>, source: u32) -> Option<CopiedUid> {
     let ResponseCode::CopyUid(validity, src, dst) = code else {
         return None;
     };
@@ -139,6 +139,10 @@ fn copyuid_destination(code: &ResponseCode<'_>, source: u32) -> Option<u32> {
     (singleton(src) == Some(source))
         .then(|| singleton(dst))
         .flatten()
+        .map(|uid| CopiedUid {
+            validity: *validity,
+            uid,
+        })
 }
 
 pub(super) async fn copy_or_move<
@@ -148,7 +152,7 @@ pub(super) async fn copy_or_move<
     operation: &str,
     set: &str,
     target: &str,
-) -> Result<Option<u32>> {
+) -> Result<Option<CopiedUid>> {
     let source = set
         .parse::<u32>()
         .map_err(|_| CoreError::ActionRejected("Expected one source UID".into()))?;
@@ -180,7 +184,7 @@ pub(super) async fn copy_or_move<
                 information,
             } if *response_tag == tag => {
                 if *status != Status::Ok {
-                    return Err(CoreError::Imap(format!(
+                    return Err(CoreError::ActionRejected(format!(
                         "UID {operation} failed: {status:?} {information:?}"
                     )));
                 }
