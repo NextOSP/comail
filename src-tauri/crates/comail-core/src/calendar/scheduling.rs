@@ -698,13 +698,8 @@ pub(crate) fn delete_notices(
     if delivery.sends() {
         // Keep accepted revisions ahead of a newer cancellation in the mail queue.
         notices = release_accepted_guest_notices(tx, staging, account_id, event_id)?;
-        if let ClientNotices::CalDav(calendar_id) = delivery
-            && let Some((_, held)) = held_guest_notices(tx, &row)?
-            && held.matches_target(calendar_id, row.caldav_href.as_deref())
-        {
-            // The held update has not notified new guests yet. Its baseline
-            // includes the previously invited guests, including any retained ones.
-            row.event.attendees = held.previous.attendees;
+        if let Some((_, held)) = held_guest_notices(tx, &row)? {
+            row.event = held.previous;
         }
         if !row.event.attendees.is_empty() {
             notices.push(queue_notice(tx, staging, &row, NoticeKind::Cancel)?);
@@ -1149,12 +1144,27 @@ mod tests {
             for expected in [
                 "METHOD:CANCEL",
                 "SEQUENCE:6",
+                "SUMMARY:Original planning",
                 "mailto:guest@sample.invalid",
                 "mailto:removed@sample.invalid",
             ] {
                 assert!(notices[0].contains(expected));
             }
+            assert!(!notices[0].contains("Planning renamed"));
             assert!(!notices[0].contains("never-invited@sample.invalid"));
+            let subject = core
+                .db
+                .read(|conn| {
+                    Ok(conn.query_row(
+                        "SELECT m.subject FROM pending_actions a
+                         JOIN messages m ON m.id = a.message_id WHERE a.kind = 'send'",
+                        [],
+                        |r| r.get::<_, String>(0),
+                    )?)
+                })
+                .await
+                .unwrap();
+            assert_eq!(subject, "Cancelled: Original planning");
         }
     }
 
@@ -1273,6 +1283,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn caldav_delete_after_default_change_cancels_for_previous_guests() {
+        let (_temp, core, _) = fixture(TWO_GUESTS.into(), "generic", false).await;
+        let created = core.create_event(new_guests()).await.unwrap();
+        assert!(created.calendar_id.is_none());
+        let id = created.id;
+        core.update_event(edit_args(created, Vec::new(), true))
+            .await
+            .unwrap();
+        core.db
+            .write(|conn| {
+                let calendar_id = repo::caldav::upsert_calendar(
+                    conn,
+                    1,
+                    "https://dav.sample.invalid/other/",
+                    None,
+                    None,
+                    false,
+                )?;
+                conn.execute(
+                    "UPDATE calendars SET auto_schedules = 0 WHERE id = ?1",
+                    [calendar_id],
+                )?;
+                repo::caldav::set_default_calendar(conn, 1, calendar_id)
+            })
+            .await
+            .unwrap();
+
+        core.delete_event(id, true).await.unwrap();
+
+        let notices = mail(&core).await;
+        assert_eq!(notices.len(), 2);
+        assert!(notices[0].contains("METHOD:REQUEST"));
+        for expected in [
+            "METHOD:CANCEL",
+            "SUMMARY:New guest meeting",
+            "mailto:guest@sample.invalid",
+        ] {
+            assert!(notices[1].contains(expected));
+        }
+    }
+
+    #[tokio::test]
     async fn caldav_superseding_edit_cancels_only_guests_from_the_last_notified_list() {
         let (_temp, core, id) = fixture(TWO_GUESTS.into(), "generic", false).await;
         let mut guests = new_guests().attendees;
@@ -1376,8 +1428,17 @@ mod tests {
 
     #[tokio::test]
     async fn caldav_lost_put_acknowledgement_requires_matching_readback() {
-        for equivalent in [true, false] {
-            let (_temp, core, id) = fixture(TWO_GUESTS.into(), "generic", false).await;
+        for (sent_params, returned_params, provider_edit) in [
+            ("", "", false),
+            ("", "", true),
+            (";X-SOURCE=calendar", ";X-SOURCE=calendar", false),
+            (";X-SOURCE=calendar", ";X-SOURCE=other", false),
+        ] {
+            let original = TWO_GUESTS.replace(
+                "SEQUENCE:4\r\n",
+                &format!("SEQUENCE:4\r\nDTSTAMP{sent_params}:20261101T000000Z\r\n"),
+            );
+            let (_temp, core, id) = fixture(original, "generic", false).await;
             remove_guest(&core, id).await;
             core.db
                 .write(|conn| {
@@ -1406,10 +1467,10 @@ mod tests {
             let mut body = transport.seen.lock().unwrap()[0].2.clone().unwrap();
             let stamp = body
                 .lines()
-                .find(|line| line.starts_with("DTSTAMP:"))
+                .find(|line| line.starts_with(&format!("DTSTAMP{sent_params}:")))
                 .unwrap();
-            body = body.replace(stamp, "DTSTAMP:20261101T000000Z");
-            if !equivalent {
+            body = body.replace(stamp, &format!("DTSTAMP{returned_params}:20261101T000000Z"));
+            if provider_edit {
                 body = body.replace("END:VEVENT", "X-PROVIDER-EDIT:other\r\nEND:VEVENT");
             }
             core.db
@@ -1439,7 +1500,16 @@ mod tests {
                 .unwrap()
             );
             let notices = mail(&core).await;
-            assert_eq!(notices.len(), if equivalent { 2 } else { 0 });
+            let expected_count = if provider_edit || sent_params != returned_params {
+                0
+            } else {
+                2
+            };
+            assert_eq!(
+                notices.len(),
+                expected_count,
+                "{sent_params:?} vs {returned_params:?}"
+            );
             assert!(!push(&core, vec![]).await.unwrap());
             assert_eq!(mail(&core).await, notices);
         }

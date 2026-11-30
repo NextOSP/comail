@@ -134,41 +134,45 @@ pub(crate) fn resource_identity(raw: &str) -> Result<Option<(String, usize)>> {
 }
 
 /// Readback can prove an earlier PUT after its acknowledgement was lost.
-/// Allow line folding and the regenerated master DTSTAMP to differ.
+/// Allow line folding and the regenerated master DTSTAMP value to differ.
 pub(super) fn matches_put(sent: &str, fetched: &str, uid: &str) -> bool {
     if sent == fetched {
         return true;
     }
-    fn without_stamp<'a>(lines: &'a [Line<'_>], uid: &str) -> Option<Vec<&'a str>> {
+    fn without_stamp_value<'a>(
+        lines: &'a [Line<'_>],
+        uid: &str,
+    ) -> Option<(&'a str, Vec<&'a str>)> {
         let doc = parse_document(lines).ok()?;
         let master = doc
             .events
             .iter()
             .find(|event| !event.is_override && event.uid.as_deref() == Some(uid))?;
-        let mut stamps = master.fields.iter().copied().filter(|&i| {
-            let Some((name, value)) = property_parts(&lines[i].text) else {
-                return false;
-            };
-            name.eq_ignore_ascii_case("DTSTAMP")
-                && chrono::NaiveDateTime::parse_from_str(value, "%Y%m%dT%H%M%SZ").is_ok()
+        let mut stamps = master.fields.iter().copied().filter_map(|i| {
+            let (header, value) = property_parts(&lines[i].text)?;
+            let name = header.split(';').next()?;
+            (name.eq_ignore_ascii_case("DTSTAMP")
+                && chrono::NaiveDateTime::parse_from_str(value, "%Y%m%dT%H%M%SZ").is_ok())
+            .then_some((i, header))
         });
-        let stamp = stamps.next()?;
+        let (stamp, header) = stamps.next()?;
         if stamps.next().is_some() {
             return None;
         }
-        Some(
+        Some((
+            header,
             lines
                 .iter()
                 .enumerate()
                 .filter_map(|(i, line)| (i != stamp).then_some(line.text.as_ref()))
                 .collect(),
-        )
+        ))
     }
 
     let sent_lines = content_lines(sent);
     let fetched_lines = content_lines(fetched);
-    without_stamp(&sent_lines, uid)
-        .zip(without_stamp(&fetched_lines, uid))
+    without_stamp_value(&sent_lines, uid)
+        .zip(without_stamp_value(&fetched_lines, uid))
         .is_some_and(|(sent, fetched)| sent == fetched)
 }
 
