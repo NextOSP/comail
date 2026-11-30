@@ -38,6 +38,7 @@ import { Icon } from "../ui/Icon";
 import { MenuDivider, MenuItem, Popover } from "../ui/Menu";
 import { Spinner } from "../ui/Spinner";
 import { useBetaUi } from "../../lib/betaUi";
+import { overlayExit } from "../../lib/exitAnimation";
 import { Input as KitInput } from "../kit/input/input";
 import { Kbd } from "../kit/kbd/kbd";
 import { SearchField } from "../kit/search-field/search-field";
@@ -2029,7 +2030,7 @@ function SnippetPicker({
   if (beta) {
     // BETA: kit menu surface with the kit's search field.
     return (
-      <div className="co-overlay flex items-start justify-center pt-[20vh]" onMouseDown={onClose}>
+      <div ref={overlayExit} className="co-overlay flex items-start justify-center pt-[20vh]" onMouseDown={onClose}>
         <div className={`co-pop-in ${c.palette}`} onMouseDown={(e) => e.stopPropagation()}>
           <div className={`${c.paletteSearch} ${c.hideLabel}`}>
             <SearchField
@@ -2069,7 +2070,7 @@ function SnippetPicker({
   }
 
   return (
-    <div className="co-overlay flex items-start justify-center pt-[20vh]" onMouseDown={onClose}>
+    <div ref={overlayExit} className="co-overlay flex items-start justify-center pt-[20vh]" onMouseDown={onClose}>
       <div
         className="co-pop-in w-[440px] rounded-card border border-hairline bg-bg1 p-1 shadow-elev-2"
         onMouseDown={(e) => e.stopPropagation()}

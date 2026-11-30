@@ -1,3 +1,5 @@
+import { useCallback, type RefObject } from "react";
+
 /**
  * Exit animations for the classic overlays (Modal, Popover, Sidebar, Toasts).
  *
@@ -93,3 +95,18 @@ function exitRef(options: Options) {
 export const overlayExit = exitRef({ exclusive: true });
 /** For toasts, which leave independently of each other and of overlays. */
 export const toastExit = exitRef({ exclusive: false });
+
+/** `overlayExit` for a node that also keeps its own ref (positioning, focus). */
+export function useOverlayExit<T extends HTMLElement>(ref: RefObject<T | null>) {
+  return useCallback(
+    (el: T | null) => {
+      ref.current = el;
+      const cleanup = overlayExit(el);
+      return () => {
+        ref.current = null;
+        cleanup?.();
+      };
+    },
+    [ref],
+  );
+}

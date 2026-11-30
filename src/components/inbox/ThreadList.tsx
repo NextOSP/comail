@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import type { Label, ThreadSummary } from "../../ipc/types";
 import { buildCommandContext } from "../../keyboard/context";
 import { useShortcutHint } from "../../keyboard/registry";
+import { overlayExit } from "../../lib/exitAnimation";
 import { primaryCorrespondent } from "../../lib/format";
 import { buildListItems, bundledThreadIds, type Bundle, type SectionHeader } from "../../lib/listItems";
 import { prefetchThread } from "../../queries/hooks";
@@ -559,7 +560,7 @@ function BulkBar({
     fn(buildCommandContext());
   };
   return (
-    <div className={`pointer-events-none absolute inset-x-0 bottom-6 z-20 flex justify-center ${withPane ? "lg:pr-[340px]" : ""}`}>
+    <div ref={overlayExit} className={`pointer-events-none absolute inset-x-0 bottom-6 z-20 flex justify-center ${withPane ? "lg:pr-[340px]" : ""}`}>
       <div
         className="co-pop-in pointer-events-auto flex items-center gap-1 rounded-card border border-hairline bg-bg1 px-2 py-1.5 shadow-elev-2"
       >

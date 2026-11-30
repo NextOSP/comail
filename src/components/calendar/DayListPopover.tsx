@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
 import { DAY_MS, placePopover } from "../../lib/calendarGrid";
+import { useOverlayExit } from "../../lib/exitAnimation";
 import { useVisibleCalendarEvents } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
 import { tint, useEventHex } from "./calendarColor";
@@ -18,6 +19,7 @@ export function DayListPopover() {
   const set = useUi((s) => s.set);
   const hexFor = useEventHex();
   const cardRef = useRef<HTMLDivElement>(null);
+  const cardExit = useOverlayExit(cardRef);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
   const day = state?.day ?? 0;
@@ -53,7 +55,7 @@ export function DayListPopover() {
     <>
       <div className="co-no-drag fixed inset-0 z-40" onMouseDown={close} />
       <div
-        ref={cardRef}
+        ref={cardExit}
         role="dialog"
         aria-label={date.toLocaleDateString(i18n.language, { dateStyle: "full" })}
         className="co-pop-in fixed z-40 flex max-h-[70vh] flex-col rounded-xl border border-hairline bg-bg1"
