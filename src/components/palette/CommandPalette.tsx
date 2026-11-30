@@ -4,7 +4,7 @@ import { runAiCommand } from "../../lib/aiCommand";
 import { folderLeafName, isUserFolder } from "../../lib/folders";
 import { commandScore } from "../../keyboard/commandScore";
 import { buildCommandContext } from "../../keyboard/context";
-import { getCommands, shortcutFor, type Command } from "../../keyboard/registry";
+import { getCommands, runAvailableCommand, shortcutFor, type Command } from "../../keyboard/registry";
 import { useFolders } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
 import i18n from "../../i18n";
@@ -160,13 +160,11 @@ export function CommandPalette() {
 
   const run = (cmd: Command) => {
     set({ paletteOpen: false });
-    bumpUsage(cmd.id);
-    // run against a fresh context (palette now closed)
-    cmd.run(buildCommandContext());
+    if (runAvailableCommand(cmd)) bumpUsage(cmd.id);
   };
 
   const runSearch = () => {
-    set({ paletteOpen: false, searchOpen: true, searchQuery: q, openThreadId: null });
+    useUi.getState().openSearch({ query: q });
   };
 
   const runAi = async () => {

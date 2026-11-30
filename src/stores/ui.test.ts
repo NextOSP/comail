@@ -94,6 +94,20 @@ describe("setAccountFilter", () => {
     });
   });
 
+  it("restores the wording of a generated filter even when Search has been closed", () => {
+    const ui = useUi.getState();
+    const generated = { request: "from Pat", query: "from:pat@first.example" };
+    ui.set({ searchQuery: generated.query, generatedSearchFilter: generated });
+    ui.setView("inbox");
+    ui.setAccountFilter(2);
+    ui.openSearch();
+    expect(useUi.getState()).toMatchObject({ searchQuery: "from Pat", generatedSearchFilter: null });
+
+    ui.openSearch({ query: "a phrase I typed" });
+    ui.setAccountFilter(null);
+    expect(useUi.getState().searchQuery).toBe("a phrase I typed");
+  });
+
   it("is a no-op when the scope does not change", () => {
     useUi.getState().setAccountFilter(1);
     expect(useUi.getState()).toMatchObject({ accountFilter: 1, folderFilter: 55, selection: [3, 4], selectedIndex: 6 });

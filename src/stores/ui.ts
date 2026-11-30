@@ -126,6 +126,7 @@ export const SPLIT_IMPORTANT = -1;
 export const SPLIT_OTHER = -2;
 
 interface UiState {
+  onboardingOpen: boolean;
   view: View;
   splitId: number | null;
   accountFilter: number | null;
@@ -234,13 +235,14 @@ interface UiState {
   aiSummaries: Record<number, { pending: boolean; summary?: AiThreadSummary }>;
 
   searchOpen: boolean;
-  /** open the search screen in this mode once (consumed by SearchScreen) */
-  searchModeRequest: "search" | "ask" | null;
+  searchMode: "search" | "ask";
   /** one-shot: land on the results (not the query box) so triage keys work
    *  immediately. Set when a query is pushed in from elsewhere, e.g. the
    *  palette's "View all from this sender". Consumed by SearchScreen. */
   searchFocusList: boolean;
   searchQuery: string;
+  /** Restore the original request when leaving the mailbox that supplied the generated addresses. */
+  generatedSearchFilter: { request: string; query: string } | null;
 
   theme: Settings["theme"];
   keySequence: string;
@@ -255,6 +257,7 @@ interface UiState {
   replaceSyncStatuses: (statuses: SyncStatus[]) => void;
   upsertSyncStatus: (status: SyncStatus) => void;
   setView: (view: View, splitId?: number | null) => void;
+  openSearch: (options?: { mode?: "search" | "ask"; query?: string; focusList?: boolean }) => void;
   /** Filter the list by a label (null clears back to the current view). */
   selectLabel: (labelId: number | null) => void;
   /** Show one IMAP user folder's contents (null clears back to the current view). */
@@ -290,7 +293,36 @@ interface UiState {
 let toastSeq = 1;
 const toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
+/**
+ * Preview flag: force the first-run guided setup regardless of saved accounts.
+ * Bake `VITE_ONBOARDING=1` into a run or build (`VITE_ONBOARDING=1 pnpm tauri
+ * build`) to show it in a packaged app; in dev, `?onboarding` on the URL also
+ * works. A normal shipping build leaves this off.
+ */
+export const PREVIEW_ONBOARDING =
+  import.meta.env.VITE_ONBOARDING === "1" ||
+  (import.meta.env.DEV &&
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location?.search).has("onboarding"));
+
+/** The main workspace beneath dialogs. An inline reply keeps its reader visible. */
+export function workspaceScreen(ui: UiState): Screen {
+  if (ui.onboardingOpen) return "onboarding";
+  if (ui.composer != null && ui.composer.replyTo == null) return "compose";
+  if (ui.calendarScreen) return "calendar";
+  if (ui.openThreadId != null) return "conversation";
+  return ui.searchOpen ? "search" : "inbox";
+}
+
+/** A reader opened from global search inherits search actions, regardless of
+ * the mailbox selected in the sidebar. */
+export function activeMailView(ui: UiState): View | null {
+  const screen = workspaceScreen(ui);
+  return !ui.searchOpen && (screen === "inbox" || screen === "conversation") ? ui.view : null;
+}
+
 export const useUi = create<UiState>((set, get) => ({
+  onboardingOpen: PREVIEW_ONBOARDING,
   view: "inbox",
   splitId: SPLIT_IMPORTANT,
   accountFilter: null,
@@ -335,9 +367,10 @@ export const useUi = create<UiState>((set, get) => ({
   attachmentPreview: null,
   aiSummaries: {},
   searchOpen: false,
-  searchModeRequest: null,
+  searchMode: "search",
   searchFocusList: false,
   searchQuery: "",
+  generatedSearchFilter: null,
   theme: "system",
   keySequence: "",
   toasts: [],
@@ -365,6 +398,23 @@ export const useUi = create<UiState>((set, get) => ({
       selectedIndex: 0,
       selectedThreadId: null,
     }),
+
+  openSearch: ({ mode = "search", query, focusList = false } = {}) =>
+    set((state) => ({
+      calendarScreen: false,
+      paletteOpen: false,
+      searchOpen: true,
+      searchMode: mode,
+      searchQuery: query ?? state.searchQuery,
+      generatedSearchFilter: query === undefined ? state.generatedSearchFilter : null,
+      searchFocusList: focusList,
+      openThreadId: null,
+      focusedMessageId: null,
+      selection: [],
+      selectAnchorId: null,
+      selectedThreadId: null,
+      selectedIndex: 0,
+    })),
 
   selectLabel: (labelId) =>
     set({
@@ -485,6 +535,9 @@ export const useUi = create<UiState>((set, get) => ({
         ? state
         : {
             accountFilter: accountId,
+            searchQuery: state.generatedSearchFilter?.query === state.searchQuery
+              ? state.generatedSearchFilter.request : state.searchQuery,
+            generatedSearchFilter: null,
             folderFilter: null,
             selection: [],
             selectAnchorId: null,

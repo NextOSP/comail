@@ -11,7 +11,7 @@ import type {
   ThreadPage,
   ThreadSummary,
 } from "../ipc/types";
-import { useUi } from "../stores/ui";
+import { activeMailView, useUi } from "../stores/ui";
 import { queryClient } from "./client";
 import { notifyPermanentDeleteQueued, refreshPermanentDeleteQueries } from "./permanentDelete";
 
@@ -203,7 +203,7 @@ export function performPermanentDelete(threadIds: number[]): Promise<boolean> {
       // Do not clear a new selection or close a different thread if navigation
       // changed while the local enqueue request was in flight.
       ui.set({ selection: ui.selection.filter((id) => !targets.includes(id)), selectAnchorId: null });
-      if (ui.view === "trash" && ui.openThreadId != null && targets.includes(ui.openThreadId)) {
+      if (activeMailView(ui) === "trash" && ui.openThreadId != null && targets.includes(ui.openThreadId)) {
         ui.openThread(null);
       }
       notifyPermanentDeleteQueued(actionIds);

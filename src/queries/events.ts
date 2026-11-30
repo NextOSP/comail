@@ -287,17 +287,9 @@ export function useBackendEvents() {
       }),
       onEvent("intent:search", (query) => {
         // Siri / Shortcuts "Search Mail": land on search results for the query.
-        useUi.getState().set({
-          panel: null,
-          paletteOpen: false,
-          calendarScreen: false,
-          searchOpen: true,
-          searchQuery: query,
-          searchFocusList: query.trim() !== "",
-          openThreadId: null,
-          focusedMessageId: null,
-          selection: [],
-        });
+        const ui = useUi.getState();
+        ui.set({ panel: null });
+        ui.openSearch({ query, focusList: query.trim() !== "" });
       }),
       onEvent("deeplink:mailto", (url) => {
         const fields = parseMailto(url);

@@ -7,7 +7,7 @@ import { withUndoHint } from "../../keyboard/registry";
 import { findCachedSummary, performThreadAction } from "../../queries/actions";
 import { useFolders } from "../../queries/hooks";
 import { useBetaUi } from "../../lib/betaUi";
-import { useUi } from "../../stores/ui";
+import { activeMailView, useUi } from "../../stores/ui";
 import { Input as KitInput } from "../kit/input/input";
 import { Modal } from "../ui/Modal";
 import s from "./overlays.module.css";
@@ -30,7 +30,7 @@ function folderLabel(f: FolderInfo): string {
 export function MovePopover() {
   const { t } = useTranslation();
   const target = useUi((s) => s.moveTarget);
-  const view = useUi((s) => s.view);
+  const view = useUi(activeMailView);
   const set = useUi((s) => s.set);
   const beta = useBetaUi();
   const [query, setQuery] = useState("");
@@ -41,7 +41,7 @@ export function MovePopover() {
 
   const candidates = useMemo(() => {
     if (!folders) return [];
-    const currentRole = VIEW_ROLE[view];
+    const currentRole = view == null ? undefined : VIEW_ROLE[view];
     return folders.filter(
       (f) => f.role !== "drafts" && (currentRole == null || f.role !== currentRole),
     );

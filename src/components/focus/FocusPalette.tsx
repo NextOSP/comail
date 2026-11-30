@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
 import { buildCommandContext } from "../../keyboard/context";
-import { getCommands, shortcutFor, type Command } from "../../keyboard/registry";
+import { getCommands, runAvailableCommand, shortcutFor, type Command } from "../../keyboard/registry";
 import { runAiCommand } from "../../lib/aiCommand";
 import { folderLeafName, isUserFolder } from "../../lib/folders";
 import { useFolders } from "../../queries/hooks";
@@ -129,7 +129,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
   const onSelect = (item: CommandItem) => {
     const q = query.trim();
     if (item.id === SEARCH_ID) {
-      useUi.getState().set({ paletteOpen: false, searchOpen: true, searchQuery: q, openThreadId: null });
+      useUi.getState().openSearch({ query: q });
       return;
     }
     if (item.id === AI_ID) {
@@ -144,8 +144,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
     const cmd = byId.get(item.id);
     if (!cmd) return;
     onClose();
-    bumpUsage(cmd.id);
-    cmd.run(buildCommandContext());
+    if (runAvailableCommand(cmd)) bumpUsage(cmd.id);
   };
 
   return (

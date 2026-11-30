@@ -48,6 +48,14 @@ export function getCommands(): Command[] {
   return commands;
 }
 
+/** Recheck a menu or toolbar action at click time; its targets may have changed. */
+export function runAvailableCommand(command: Command) {
+  const ctx = buildCommandContext();
+  if (command.when && !command.when(ctx)) return false;
+  command.run(ctx);
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // User rebindings (Settings > Shortcuts)
 // ---------------------------------------------------------------------------

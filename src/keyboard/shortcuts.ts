@@ -128,12 +128,13 @@ export function sampleContexts(base: CommandCtx): CommandCtx[] {
       composerOpen: on(0),
       paletteOpen: on(1),
       panelOpen: on(2),
-      inConversation: on(3),
+      inConversation: on(3) && !on(6),
+      inMailList: !on(3) && !on(6),
       inSearch: on(4),
-      hasTargets: on(5),
+      hasTargets: on(5) && !on(6),
       // An id with nothing cached: per-thread checks (unsubscribe) can't rule
       // the command out, as for a thread that hasn't been opened yet.
-      targets: on(5) ? [-1] : [],
+      targets: on(5) && !on(6) ? [-1] : [],
       ui: {
         ...base.ui,
         calendarScreen: on(6),

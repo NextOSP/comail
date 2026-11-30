@@ -104,7 +104,7 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
   };
   const showCalendar = () => {
     if (!leaveCompose()) return;
-    set({ calendarScreen: true, calendarDrawer: null, calendarFocusDay: null, openThreadId: null, searchOpen: false });
+    set({ calendarScreen: true, calendarDrawer: null, calendarFocusDay: null });
   };
   const onCalendar = screen === "calendar";
 

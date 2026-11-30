@@ -19,8 +19,8 @@ import { DEFAULT_ZOOM_PERCENT, stepZoom } from "../lib/zoom";
 import { findCachedSummary } from "../queries/actions";
 import { queryClient } from "../queries/client";
 import { updateSettings } from "../queries/settings";
-import { useUi } from "../stores/ui";
-import { inboxTabs, type CommandCtx } from "./context";
+import { activeMailView, useUi } from "../stores/ui";
+import { buildCommandContext, inboxTabs, mailboxAction, type CommandCtx } from "./context";
 import type { Command } from "./registry";
 
 function changeZoom(step: -1 | 0 | 1) {
@@ -92,6 +92,8 @@ export function threadSelectionText(): string | null {
 }
 
 const noOverlay = (ctx: CommandCtx) => !ctx.composerOpen && !ctx.paletteOpen && !ctx.panelOpen;
+const mailList = (ctx: CommandCtx) => noOverlay(ctx) && ctx.inMailList;
+const mailNavigation = (ctx: CommandCtx) => noOverlay(ctx) && (ctx.inMailList || ctx.inConversation);
 const listOrConvo = (ctx: CommandCtx) => noOverlay(ctx) && ctx.hasTargets;
 /**
  * Like noOverlay but treats the open palette as transparent, so the command
@@ -150,9 +152,8 @@ function runUnsubscribe(ctx: CommandCtx) {
 
 /** Main correspondent of the open/selected thread (never one of our own
  *  accounts) - target of "View all from this sender". */
-function currentSender(): Address | null {
-  const ui = useUi.getState();
-  const threadId = ui.openThreadId ?? ui.selectedThreadId ?? ui.selection[0] ?? null;
+function currentSender(ctx: CommandCtx): Address | null {
+  const threadId = ctx.targets[0];
   if (threadId == null) return null;
   const summary = findCachedSummary(threadId);
   if (!summary) return null;
@@ -167,7 +168,7 @@ function currentSender(): Address | null {
  *  the title, everyone on the thread except our own accounts becomes an
  *  attendee (Superhuman's create-event-from-email). */
 function eventPrefillFromThread(ctx: CommandCtx) {
-  const threadId = ctx.ui.openThreadId ?? ctx.targets[0];
+  const threadId = ctx.targets[0];
   if (threadId == null) return undefined;
   const detail = queryClient.getQueryData<ThreadDetail>(["thread", threadId]);
   if (!detail) return undefined;
@@ -434,7 +435,7 @@ export const ALL_COMMANDS: Command[] = [
   {
     id: "trash",
     titleKey: "commands:title.moveToTrash",
-    title: () => useUi.getState().view === "trash" ? i18n.t("common:permanentDelete.title") : i18n.t("commands:title.moveToTrash"),
+    title: () => i18n.t(mailboxAction(activeMailView(useUi.getState()), "trash").labelKey ?? "commands:title.moveToTrash"),
     aliases: ["delete", "remove"],
     keys: ["#"],
     section: "Triage",
@@ -444,11 +445,12 @@ export const ALL_COMMANDS: Command[] = [
   {
     id: "spam",
     titleKey: "commands:title.markAsSpam",
+    title: () => i18n.t(mailboxAction(activeMailView(useUi.getState()), "spam").labelKey ?? "commands:title.markAsSpam"),
     aliases: ["junk", "report spam"],
     keys: ["!"],
     section: "Triage",
     when: listOrConvo,
-    run: (ctx) => ctx.act(ctx.ui.view === "spam" ? "not_spam" : "spam"),
+    run: (ctx) => ctx.act("spam"),
   },
   {
     id: "select",
@@ -456,10 +458,10 @@ export const ALL_COMMANDS: Command[] = [
     aliases: ["multi-select", "check"],
     keys: ["x"],
     section: "Triage",
-    when: (ctx) => noOverlay(ctx) && !ctx.inConversation,
+    when: mailList,
     run: (ctx) => {
       const id = ctx.ui.selectedThreadId ?? ctx.ui.visibleThreadIds[ctx.ui.selectedIndex];
-      if (id != null) {
+      if (id != null && (!ctx.inSearch || ctx.ui.visibleThreadIds.includes(id))) {
         useUi.getState().toggleSelect(id);
         // Advance the cursor unless the user opted for Gmail-style toggle-in-place.
         const advance =
@@ -475,8 +477,7 @@ export const ALL_COMMANDS: Command[] = [
     keys: ["mod+a"],
     section: "Triage",
     when: (ctx) =>
-      noOverlay(ctx) &&
-      !ctx.inConversation &&
+      mailList(ctx) &&
       ctx.ui.visibleThreadIds.length > 0 &&
       !editableFocused(),
     run: () => {
@@ -493,7 +494,7 @@ export const ALL_COMMANDS: Command[] = [
     aliases: ["select down", "extend selection down"],
     keys: ["shift+arrowdown"],
     section: "Triage",
-    when: (ctx) => noOverlay(ctx) && !ctx.inConversation && ctx.ui.visibleThreadIds.length > 0,
+    when: (ctx) => mailList(ctx) && ctx.ui.visibleThreadIds.length > 0,
     run: () => useUi.getState().extendSelection(1),
   },
   {
@@ -502,7 +503,7 @@ export const ALL_COMMANDS: Command[] = [
     aliases: ["select up", "extend selection up"],
     keys: ["shift+arrowup"],
     section: "Triage",
-    when: (ctx) => noOverlay(ctx) && !ctx.inConversation && ctx.ui.visibleThreadIds.length > 0,
+    when: (ctx) => mailList(ctx) && ctx.ui.visibleThreadIds.length > 0,
     run: () => useUi.getState().extendSelection(-1),
   },
   {
@@ -563,7 +564,7 @@ export const ALL_COMMANDS: Command[] = [
     keys: ["j"],
     shortcut: "J",
     section: "Navigation",
-    when: noOverlay,
+    when: mailNavigation,
     run: (ctx) => ctx.moveCursor(1),
     hiddenInPalette: true,
   },
@@ -574,7 +575,7 @@ export const ALL_COMMANDS: Command[] = [
     keys: ["k"],
     shortcut: "K",
     section: "Navigation",
-    when: noOverlay,
+    when: mailNavigation,
     run: (ctx) => ctx.moveCursor(-1),
     hiddenInPalette: true,
   },
@@ -586,7 +587,7 @@ export const ALL_COMMANDS: Command[] = [
     aliases: [],
     keys: ["arrowdown"],
     section: "Navigation",
-    when: (ctx) => noOverlay(ctx) && !ctx.inConversation,
+    when: mailList,
     run: (ctx) => ctx.moveCursor(1),
     hiddenInPalette: true,
   },
@@ -596,7 +597,7 @@ export const ALL_COMMANDS: Command[] = [
     aliases: [],
     keys: ["arrowup"],
     section: "Navigation",
-    when: (ctx) => noOverlay(ctx) && !ctx.inConversation,
+    when: mailList,
     run: (ctx) => ctx.moveCursor(-1),
     hiddenInPalette: true,
   },
@@ -608,7 +609,7 @@ export const ALL_COMMANDS: Command[] = [
     aliases: [],
     keys: ["arrowleft"],
     section: "Navigation",
-    when: noOverlay,
+    when: mailNavigation,
     run: (ctx) => ctx.moveCursor(-1),
     hiddenInPalette: true,
   },
@@ -618,7 +619,7 @@ export const ALL_COMMANDS: Command[] = [
     aliases: [],
     keys: ["arrowright"],
     section: "Navigation",
-    when: noOverlay,
+    when: mailNavigation,
     run: (ctx) => ctx.moveCursor(1),
     hiddenInPalette: true,
   },
@@ -628,7 +629,7 @@ export const ALL_COMMANDS: Command[] = [
     aliases: ["enter"],
     keys: ["enter"],
     section: "Navigation",
-    when: (ctx) => noOverlay(ctx) && !ctx.inConversation,
+    when: mailList,
     run: (ctx) => ctx.openSelected(),
     hiddenInPalette: true,
   },
@@ -651,7 +652,7 @@ export const ALL_COMMANDS: Command[] = [
     keys: ["tab"],
     section: "Navigation",
     when: (ctx) =>
-      noOverlay(ctx) && !ctx.inConversation && !ctx.inSearch && ctx.ui.view === "inbox" && splitCycleFocusOk(),
+      mailList(ctx) && !ctx.inSearch && ctx.ui.view === "inbox" && splitCycleFocusOk(),
     run: (ctx) => ctx.cycleSplit(1),
   },
   {
@@ -661,7 +662,7 @@ export const ALL_COMMANDS: Command[] = [
     keys: ["shift+tab"],
     section: "Navigation",
     when: (ctx) =>
-      noOverlay(ctx) && !ctx.inConversation && !ctx.inSearch && ctx.ui.view === "inbox" && splitCycleFocusOk(),
+      mailList(ctx) && !ctx.inSearch && ctx.ui.view === "inbox" && splitCycleFocusOk(),
     run: (ctx) => ctx.cycleSplit(-1),
   },
   {
@@ -940,7 +941,7 @@ export const ALL_COMMANDS: Command[] = [
     keys: [],
     section: "AI",
     when: (ctx) => !ctx.composerOpen && !ctx.panelOpen,
-    run: () => useUi.getState().set({ searchOpen: true, searchModeRequest: "ask", openThreadId: null }),
+    run: () => useUi.getState().openSearch({ mode: "ask" }),
   },
   {
     id: "copy-verification-code",
@@ -1144,36 +1145,23 @@ export const ALL_COMMANDS: Command[] = [
     keys: ["/"],
     section: "Meta",
     when: (ctx) => !ctx.composerOpen && !ctx.paletteOpen && !ctx.panelOpen,
-    run: () =>
-      useUi.getState().set({
-        calendarScreen: false,
-        searchOpen: true,
-        openThreadId: null,
-      }),
+    run: () => useUi.getState().openSearch(),
   },
   {
     id: "view-from-sender",
     titleKey: "commands:title.viewFromSender",
     title: () => {
-      const s = currentSender();
+      const s = currentSender(buildCommandContext());
       return i18n.t("commands:title.viewFromSender", { name: s ? addressName(s) : "…" });
     },
     aliases: ["view all from this sender", "all from sender", "from sender", "sender emails", "search sender"],
     keys: [],
     section: "Go to",
-    when: (ctx) => !ctx.composerOpen && !ctx.panelOpen && currentSender() != null,
-    run: () => {
-      const s = currentSender();
+    when: (ctx) => !ctx.composerOpen && !ctx.panelOpen && currentSender(ctx) != null,
+    run: (ctx) => {
+      const s = currentSender(ctx);
       if (!s) return;
-      useUi.getState().set({
-        calendarScreen: false,
-        searchOpen: true,
-        searchQuery: `from:${s.email}`,
-        searchFocusList: true,
-        openThreadId: null,
-        focusedMessageId: null,
-        selection: [],
-      });
+      useUi.getState().openSearch({ query: `from:${s.email}`, focusList: true });
     },
   },
   {

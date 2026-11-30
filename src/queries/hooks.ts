@@ -149,7 +149,8 @@ export function useSearch(query: string, accountId: number | null = null) {
     queryKey: ["search", query, accountId],
     queryFn: () => call("search", { args: { query, accountId, limit: 60 } }),
     enabled: query.trim().length > 0,
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === accountId ? previous : undefined,
     staleTime: 5_000,
   });
 }
@@ -167,12 +168,11 @@ export function useSearchExplain(query: string) {
 }
 
 /** Affinity-ranked contact suggestions shown above search results. */
-export function useContactSuggestions(query: string) {
+export function useContactSuggestions(query: string, accountId: number | null) {
   return useQuery({
-    queryKey: ["contact-suggestions", query],
-    queryFn: () => call("suggest_contacts", { query, limit: 4 }),
+    queryKey: ["contact-suggestions", accountId, query],
+    queryFn: () => call("suggest_contacts", { query, accountId, limit: 4 }),
     enabled: query.trim().length > 1,
-    placeholderData: keepPreviousData,
     staleTime: 30_000,
   });
 }

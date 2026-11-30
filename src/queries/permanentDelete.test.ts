@@ -2,6 +2,7 @@ import { QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../i18n";
 import { call } from "../ipc/commands";
+import { ALL_COMMANDS } from "../keyboard/commands";
 import { buildCommandContext } from "../keyboard/context";
 import { useUi } from "../stores/ui";
 import { performPermanentDelete, performThreadAction } from "./actions";
@@ -14,12 +15,65 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.mocked(call).mockReset();
   queryClient.clear();
+  useUi.setState(useUi.getInitialState(), true);
   useUi.setState({ view: "trash", selection: [1, 2], openThreadId: null,
     permanentDeleteTarget: null, toasts: [], lastUndo: null, offline: false });
 });
 afterEach(() => { vi.useRealTimers(); queryClient.clear(); });
 
 const mailKeys = ["threads", "thread", "bundles", "unreadCounts", "search", "accounts", "emailStats"];
+
+describe("mailbox actions and their titles", () => {
+  const trash = ALL_COMMANDS.find((command) => command.id === "trash")!;
+  const spam = ALL_COMMANDS.find((command) => command.id === "spam")!;
+
+  it.each(["trash", "drafts", "spam"] as const)("uses ordinary triage in search entered from %s, including the reader", async (view) => {
+    useUi.setState({ view });
+    useUi.getState().openSearch({ query: "meeting" });
+    vi.mocked(call).mockResolvedValue({ actionIds: [9] });
+    for (const openThreadId of [null, 2]) {
+      for (const command of [trash, spam]) {
+        useUi.setState({ openThreadId, visibleThreadIds: [1, 2], selection: [1, 2] });
+        expect(command.title?.()).toBe(i18n.t(command.titleKey));
+        const ctx = buildCommandContext();
+        expect(command.when?.(ctx)).toBe(true);
+        command.run(ctx);
+        expect(call).toHaveBeenCalledWith("perform_action", {
+          args: { kind: command.id, threadIds: openThreadId === null ? [1, 2] : [openThreadId], params: undefined },
+        });
+        expect(useUi.getState().permanentDeleteTarget).toBeNull();
+        expect(call).toHaveBeenCalledTimes(1);
+        await Promise.resolve();
+        vi.mocked(call).mockClear();
+      }
+    }
+  });
+
+  it("restores the dedicated mailbox action when the reader was opened there", async () => {
+    useUi.setState({ view: "trash", openThreadId: 2 });
+    expect(trash.title?.()).toBe(i18n.t("common:permanentDelete.title"));
+    trash.run(buildCommandContext());
+    expect(useUi.getState().permanentDeleteTarget).toEqual([2]);
+    expect(call).not.toHaveBeenCalled();
+
+    useUi.setState({ view: "drafts", permanentDeleteTarget: null });
+    queryClient.setQueryData(["thread", 2], { messages: [{ id: 10, isDraft: false }, { id: 12, isDraft: true }] });
+    vi.mocked(call).mockResolvedValue(null);
+    expect(trash.title?.()).toBe(i18n.t("thread:deleteDraft"));
+    trash.run(buildCommandContext());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(call).toHaveBeenCalledExactlyOnceWith("delete_draft", { draftId: 12 });
+
+    useUi.setState({ view: "spam", openThreadId: 2 });
+    vi.mocked(call).mockClear().mockResolvedValue({ actionIds: [9] });
+    expect(spam.title?.()).toBe(i18n.t("commands:actionLabel.notSpam"));
+    spam.run(buildCommandContext());
+    expect(call).toHaveBeenCalledExactlyOnceWith("perform_action", {
+      args: { kind: "not_spam", threadIds: [2], params: undefined },
+    });
+    await Promise.resolve();
+  });
+});
 
 describe("permanent deletion", () => {
   it("Trash command opens confirmation; cancellation makes no IPC call or undo", () => {
