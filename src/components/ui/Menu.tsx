@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useBetaUi } from "../../lib/betaUi";
+import { overlayExit } from "../../lib/exitAnimation";
 import m from "./kitMenu.module.css";
 
 /**
@@ -48,7 +49,12 @@ export function Popover({
 
   const beta = useBetaUi();
   return (
-    <div className="co-no-drag fixed inset-0 z-50" onMouseDown={onClose} onContextMenu={(e) => e.preventDefault()}>
+    <div
+      ref={overlayExit}
+      className="co-no-drag fixed inset-0 z-50"
+      onMouseDown={onClose}
+      onContextMenu={(e) => e.preventDefault()}
+    >
       <div
         ref={ref}
         role="menu"

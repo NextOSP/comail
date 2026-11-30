@@ -1,5 +1,6 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { useBetaUi } from "../../lib/betaUi";
+import { overlayExit } from "../../lib/exitAnimation";
 import { Dialog, DialogContent } from "../kit/dialog/dialog";
 
 /**
@@ -103,6 +104,7 @@ export function Modal({
 
   return (
     <div
+      ref={overlayExit}
       className={`co-overlay flex justify-center ${center ? "items-center" : "items-start"}`}
       style={center ? undefined : { paddingTop: top }}
       onMouseDown={onClose}

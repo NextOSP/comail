@@ -16,6 +16,16 @@
     transform: translateY(-4px) scale(0.98);
   }
 }
+/* The exit copy Menu.tsx leaves behind (lib/exitAnimation.ts). Its outer
+   layer fades, so the menu only settles back. */
+:global([data-co-leaving]) .menu {
+  animation: menu-out var(--duration-fast) ease-out forwards;
+}
+@keyframes menu-out {
+  to {
+    transform: translateY(-2px) scale(0.98);
+  }
+}
 .item {
   display: flex;
   width: 100%;
