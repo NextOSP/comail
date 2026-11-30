@@ -9,10 +9,17 @@ version="$(node -p 'require(process.argv[1]).version' "$root/src-tauri/tauri.con
 
 # Pick the most recent AppImage for this release with a matching Debian package.
 appimage=""
+deb=""
 for candidate in "$bundle"/appimage/Comail_"${version}"_*.AppImage; do
   name="${candidate##*/}"
-  if [[ -f "$candidate" && -f "$bundle/deb/${name%.AppImage}.deb" && "$candidate" -nt "$appimage" ]]; then
+  stem="${name%.AppImage}"
+  case "$stem" in
+    *_aarch64) stem="${stem%_aarch64}_arm64" ;;
+  esac
+  candidate_deb="$stem.deb"
+  if [[ -f "$candidate" && -f "$bundle/deb/$candidate_deb" && "$candidate" -nt "$appimage" ]]; then
     appimage="$candidate"
+    deb="$candidate_deb"
   fi
 done
 if [[ -z "$appimage" ]]; then
@@ -21,7 +28,6 @@ if [[ -z "$appimage" ]]; then
 fi
 
 name="${appimage##*/}"
-deb="${name%.AppImage}.deb"
 mkdir -p "$dest"
 if [[ -e "$dest/Comail.AppImage" && ! -L "$dest/Comail.AppImage" ]]; then
   echo "error: $dest/Comail.AppImage already exists as a regular file or directory" >&2
