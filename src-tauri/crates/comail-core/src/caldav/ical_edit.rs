@@ -133,6 +133,45 @@ pub(crate) fn resource_identity(raw: &str) -> Result<Option<(String, usize)>> {
     Ok(first.uid.clone().map(|uid| (uid, events.len())))
 }
 
+/// Readback can prove an earlier PUT after its acknowledgement was lost.
+/// Allow line folding and the regenerated master DTSTAMP to differ.
+pub(super) fn matches_put(sent: &str, fetched: &str, uid: &str) -> bool {
+    if sent == fetched {
+        return true;
+    }
+    fn without_stamp<'a>(lines: &'a [Line<'_>], uid: &str) -> Option<Vec<&'a str>> {
+        let doc = parse_document(lines).ok()?;
+        let master = doc
+            .events
+            .iter()
+            .find(|event| !event.is_override && event.uid.as_deref() == Some(uid))?;
+        let mut stamps = master.fields.iter().copied().filter(|&i| {
+            let Some((name, value)) = property_parts(&lines[i].text) else {
+                return false;
+            };
+            name.eq_ignore_ascii_case("DTSTAMP")
+                && chrono::NaiveDateTime::parse_from_str(value, "%Y%m%dT%H%M%SZ").is_ok()
+        });
+        let stamp = stamps.next()?;
+        if stamps.next().is_some() {
+            return None;
+        }
+        Some(
+            lines
+                .iter()
+                .enumerate()
+                .filter_map(|(i, line)| (i != stamp).then_some(line.text.as_ref()))
+                .collect(),
+        )
+    }
+
+    let sent_lines = content_lines(sent);
+    let fetched_lines = content_lines(fetched);
+    without_stamp(&sent_lines, uid)
+        .zip(without_stamp(&fetched_lines, uid))
+        .is_some_and(|(sent, fetched)| sent == fetched)
+}
+
 /// Keep every exception linked to its master in a detached conflict copy.
 pub(super) fn rename_uid(raw: &str, old: &str, new: &str) -> Result<String> {
     let lines = content_lines(raw);

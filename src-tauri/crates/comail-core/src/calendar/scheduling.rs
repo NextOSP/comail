@@ -641,10 +641,20 @@ struct HeldGuestNotices {
     notices: Vec<PreparedNotice>,
 }
 
-fn held_guest_notices(conn: &Connection, row: &SyncRow) -> Result<Option<HeldGuestNotices>> {
-    let json: Option<String> = conn
+impl HeldGuestNotices {
+    fn matches_target(&self, calendar_id: i64, href: Option<&str>) -> bool {
+        self.calendar_id == calendar_id
+            && self
+                .href
+                .as_deref()
+                .is_none_or(|original| Some(original) == href)
+    }
+}
+
+fn held_guest_notices(conn: &Connection, row: &SyncRow) -> Result<Option<(i64, HeldGuestNotices)>> {
+    let held: Option<(i64, String)> = conn
         .query_row(
-            "SELECT json_extract(payload, '$.guestNotices') FROM pending_actions
+            "SELECT id, json_extract(payload, '$.guestNotices') FROM pending_actions
              WHERE account_id = ?1 AND kind = 'cal_put'
                AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.eventId') = ?2
                  AND json_extract(payload, '$.guestNotices.uid') = ?3
@@ -655,15 +665,53 @@ fn held_guest_notices(conn: &Connection, row: &SyncRow) -> Result<Option<HeldGue
                 row.ical_uid,
                 row.sequence
             ],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
-    json.map(|json| serde_json::from_str(&json).map_err(Into::into))
+    held.map(|(id, json)| Ok((id, serde_json::from_str(&json)?)))
         .transpose()
 }
 
 pub(crate) fn has_held_guest_notices(conn: &Connection, row: &SyncRow) -> Result<bool> {
     Ok(held_guest_notices(conn, row)?.is_some())
+}
+
+pub(crate) fn holds_guest_notices_for_put(
+    conn: &Connection,
+    row: &SyncRow,
+    calendar_id: i64,
+    href: &str,
+) -> Result<bool> {
+    Ok(held_guest_notices(conn, row)?
+        .is_some_and(|(_, held)| held.matches_target(calendar_id, Some(href))))
+}
+
+pub(crate) fn delete_notices(
+    tx: &rusqlite::Transaction<'_>,
+    staging: &Path,
+    mut row: SyncRow,
+    delivery: ClientNotices,
+) -> Result<Vec<QueuedNotice>> {
+    let account_id = row.event.account_id;
+    let event_id = row.event.id;
+    let mut notices = Vec::new();
+    if delivery.sends() {
+        // Keep accepted revisions ahead of a newer cancellation in the mail queue.
+        notices = release_accepted_guest_notices(tx, staging, account_id, event_id)?;
+        if let ClientNotices::CalDav(calendar_id) = delivery
+            && let Some((_, held)) = held_guest_notices(tx, &row)?
+            && held.matches_target(calendar_id, row.caldav_href.as_deref())
+        {
+            // The held update has not notified new guests yet. Its baseline
+            // includes the previously invited guests, including any retained ones.
+            row.event.attendees = held.previous.attendees;
+        }
+        if !row.event.attendees.is_empty() {
+            notices.push(queue_notice(tx, staging, &row, NoticeKind::Cancel)?);
+        }
+    }
+    repo::actions::discard_held_guest_notices(tx, account_id, Some(event_id))?;
+    Ok(notices)
 }
 
 /// Removed guests receive their own cancellation for the last meeting they
@@ -689,17 +737,17 @@ pub(crate) fn update_notices(
     }
 
     let baseline = match (delivery, held) {
-        (ClientNotices::CalDav(calendar_id), Some(held)) => {
+        (ClientNotices::CalDav(calendar_id), Some((_, held))) => {
+            let matches_target = held.matches_target(calendar_id, saved.caldav_href.as_deref());
             let mut baseline = held.previous;
-            if held.calendar_id != calendar_id
-                || held.href.is_some() && held.href != saved.caldav_href
-            {
+            if !matches_target {
                 baseline.attendees.clear();
             }
             baseline
         }
         _ => previous.event.clone(),
     };
+    let mut queued = release_accepted_guest_notices(tx, staging, account_id, event_id)?;
     let mut notices = Vec::new();
     previous.event = baseline.clone();
     previous.event.attendees.retain(|old| {
@@ -755,12 +803,12 @@ pub(crate) fn update_notices(
              WHERE id = ?1",
             params![action_id, serde_json::to_string(&held)?],
         )?;
-        return Ok(Vec::new());
+        return Ok(queued);
     }
-    notices
-        .into_iter()
-        .map(|notice| queue_prepared_notice(tx, staging, notice))
-        .collect()
+    for notice in notices {
+        queued.push(queue_prepared_notice(tx, staging, notice)?);
+    }
+    Ok(queued)
 }
 
 pub(crate) fn queue_put(
@@ -784,18 +832,18 @@ pub(crate) fn queue_put(
     Ok(Some(action_id))
 }
 
+/// Persist the provider revision and release eligibility before staging mail.
 pub(crate) fn acknowledge_put(
     conn: &mut Connection,
-    staging: &Path,
     sent: &SyncRow,
     calendar_id: i64,
     href: &str,
     etag: Option<&str>,
     ical_raw: &str,
-) -> Result<Option<(Vec<i64>, i64)>> {
-    let Some(held) = held_guest_notices(conn, sent)? else {
+) -> Result<bool> {
+    let Some((action_id, held)) = held_guest_notices(conn, sent)? else {
         repo::calendar::clear_dirty_set_etag(conn, sent, calendar_id, href, etag, ical_raw)?;
-        return Ok(None);
+        return Ok(false);
     };
 
     let synchronous: i64 = conn.pragma_query_value(None, "synchronous", |row| row.get(0))?;
@@ -804,25 +852,69 @@ pub(crate) fn acknowledge_put(
         let tx = conn.transaction()?;
         let accepted =
             repo::calendar::clear_dirty_set_etag(&tx, sent, calendar_id, href, etag, ical_raw)?;
-        let mut queued = Vec::new();
+        let release = accepted && held.matches_target(calendar_id, Some(href));
         if accepted {
+            if release {
+                tx.execute(
+                    "UPDATE pending_actions SET payload = json_set(payload,
+                       '$.acceptedGuestNotices', json_extract(payload, '$.guestNotices.notices'))
+                     WHERE id = ?1",
+                    [action_id],
+                )?;
+            }
             repo::actions::discard_held_guest_notices(
                 &tx,
                 sent.event.account_id,
                 Some(sent.event.id),
             )?;
-            if held.calendar_id == calendar_id
-                && held.href.as_deref().is_none_or(|original| original == href)
-            {
-                for notice in held.notices {
-                    queued.push(queue_prepared_notice(&tx, staging, notice)?);
-                }
-            }
         }
-        commit(tx, queued)
+        tx.commit()?;
+        Ok(release)
     })();
     conn.pragma_update(None, "synchronous", synchronous)?;
     result
+}
+
+pub(crate) fn accepted_guest_notice_events(conn: &Connection, account_id: i64) -> Result<Vec<i64>> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT json_extract(payload, '$.eventId') FROM pending_actions
+         WHERE account_id = ?1 AND kind = 'cal_put'
+           AND CASE WHEN json_valid(payload) THEN json_type(payload, '$.acceptedGuestNotices') = 'array' ELSE 0 END",
+    )?;
+    let ids = stmt.query_map([account_id], |r| r.get(0))?;
+    Ok(ids.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+pub(crate) fn release_accepted_guest_notices(
+    tx: &rusqlite::Transaction<'_>,
+    staging: &Path,
+    account_id: i64,
+    event_id: i64,
+) -> Result<Vec<QueuedNotice>> {
+    let mut stmt = tx.prepare(
+        "SELECT id, json_extract(payload, '$.acceptedGuestNotices') FROM pending_actions
+         WHERE account_id = ?1 AND kind = 'cal_put'
+           AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.eventId') = ?2
+               AND json_type(payload, '$.acceptedGuestNotices') = 'array' ELSE 0 END
+         ORDER BY id",
+    )?;
+    let batches = stmt
+        .query_map(params![account_id, event_id], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut queued = Vec::new();
+    for (id, json) in batches {
+        for notice in serde_json::from_str::<Vec<PreparedNotice>>(&json)? {
+            queued.push(queue_prepared_notice(tx, staging, notice)?);
+        }
+        tx.execute(
+            "UPDATE pending_actions SET payload = json_remove(payload, '$.acceptedGuestNotices')
+             WHERE id = ?1",
+            [id],
+        )?;
+    }
+    Ok(queued)
 }
 
 pub(crate) fn commit(
@@ -1015,6 +1107,58 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn caldav_delete_before_put_cancels_for_the_last_notified_guests() {
+        for keep_guest in [false, true] {
+            let (_temp, core, id) = fixture(TWO_GUESTS.into(), "generic", false).await;
+            let event = core
+                .db
+                .read(move |c| repo::calendar::get(c, id))
+                .await
+                .unwrap()
+                .unwrap();
+            let mut guests = Vec::new();
+            if keep_guest {
+                guests.extend(new_guests().attendees);
+                guests.push(Address {
+                    name: None,
+                    email: "never-invited@sample.invalid".into(),
+                });
+            }
+            core.update_event(edit_args(event, guests, true))
+                .await
+                .unwrap();
+            assert!(mail(&core).await.is_empty());
+
+            core.delete_event(id, true).await.unwrap();
+            let transport = MockTransport::new(vec![saved()]);
+            assert!(
+                caldav::push::push_dirty(
+                    &core.db,
+                    &core.bus,
+                    &transport,
+                    1,
+                    &core.paths.draft_attachments_dir(),
+                )
+                .await
+                .unwrap()
+            );
+            assert_eq!(transport.seen.lock().unwrap()[0].0, "DELETE");
+
+            let notices = mail(&core).await;
+            assert_eq!(notices.len(), 1);
+            for expected in [
+                "METHOD:CANCEL",
+                "SEQUENCE:6",
+                "mailto:guest@sample.invalid",
+                "mailto:removed@sample.invalid",
+            ] {
+                assert!(notices[0].contains(expected));
+            }
+            assert!(!notices[0].contains("never-invited@sample.invalid"));
+        }
+    }
+
+    #[tokio::test]
     async fn caldav_conflict_drops_guest_notices_even_when_a_later_edit_reuses_the_sequence() {
         let (_temp, core, id) = fixture(TWO_GUESTS.into(), "generic", false).await;
         remove_guest(&core, id).await;
@@ -1186,7 +1330,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn caldav_guest_release_rolls_back_with_the_put_acknowledgement() {
+    async fn caldav_accepted_put_retries_guest_release_without_another_put() {
         let (_temp, core, id) = fixture(TWO_GUESTS.into(), "generic", false).await;
         remove_guest(&core, id).await;
         core.db.write(|conn| {
@@ -1202,9 +1346,8 @@ mod tests {
         core.db
             .read(move |conn| {
                 let row = repo::calendar::sync_row_for(conn, id)?.unwrap();
-                assert!(row.dirty);
-                assert_eq!(row.etag.as_deref(), Some("\"initial\""));
-                assert!(has_held_guest_notices(conn, &row)?);
+                assert!(!row.dirty);
+                assert_eq!(row.etag.as_deref(), Some("\"saved\""));
                 let drafts: i64 =
                     conn.query_row("SELECT COUNT(*) FROM messages", [], |r| r.get(0))?;
                 assert_eq!(drafts, 0);
@@ -1212,6 +1355,94 @@ mod tests {
             })
             .await
             .unwrap();
+        core.db
+            .write(|conn| {
+                conn.execute_batch("DROP TRIGGER fail_second_notice;")?;
+                // The sync task can finish the PUT action while mail is still pending.
+                conn.execute("UPDATE pending_actions SET state = 'done', finished_at = 1 WHERE kind = 'cal_put'", [])?;
+                repo::actions::gc(conn, 2)
+            })
+            .await
+            .unwrap();
+
+        assert!(push(&core, vec![]).await.unwrap());
+        let notices = mail(&core).await;
+        assert_eq!(notices.len(), 2);
+        assert!(notices[0].contains("METHOD:CANCEL"));
+        assert!(notices[1].contains("METHOD:REQUEST"));
+        assert!(!push(&core, vec![]).await.unwrap());
+        assert_eq!(mail(&core).await, notices);
+    }
+
+    #[tokio::test]
+    async fn caldav_lost_put_acknowledgement_requires_matching_readback() {
+        for equivalent in [true, false] {
+            let (_temp, core, id) = fixture(TWO_GUESTS.into(), "generic", false).await;
+            remove_guest(&core, id).await;
+            core.db
+                .write(|conn| {
+                    conn.execute_batch(
+                        "CREATE TRIGGER fail_calendar_ack BEFORE UPDATE OF etag ON calendar_events
+                         BEGIN SELECT RAISE(ABORT, 'calendar acknowledgement unavailable'); END;",
+                    )?;
+                    Ok(())
+                })
+                .await
+                .unwrap();
+
+            let transport = MockTransport::new(vec![saved()]);
+            assert!(
+                caldav::push::push_dirty(
+                    &core.db,
+                    &core.bus,
+                    &transport,
+                    1,
+                    &core.paths.draft_attachments_dir(),
+                )
+                .await
+                .is_err()
+            );
+            assert!(mail(&core).await.is_empty());
+            let mut body = transport.seen.lock().unwrap()[0].2.clone().unwrap();
+            let stamp = body
+                .lines()
+                .find(|line| line.starts_with("DTSTAMP:"))
+                .unwrap();
+            body = body.replace(stamp, "DTSTAMP:20261101T000000Z");
+            if !equivalent {
+                body = body.replace("END:VEVENT", "X-PROVIDER-EDIT:other\r\nEND:VEVENT");
+            }
+            core.db
+                .write(|conn| {
+                    conn.execute_batch("DROP TRIGGER fail_calendar_ack;")?;
+                    Ok(())
+                })
+                .await
+                .unwrap();
+
+            assert!(
+                push(
+                    &core,
+                    vec![
+                        DavResponse {
+                            status: 412,
+                            ..Default::default()
+                        },
+                        DavResponse {
+                            status: 200,
+                            body,
+                            ..saved()
+                        },
+                    ],
+                )
+                .await
+                .unwrap()
+            );
+            let notices = mail(&core).await;
+            assert_eq!(notices.len(), if equivalent { 2 } else { 0 });
+            assert!(!push(&core, vec![]).await.unwrap());
+            assert_eq!(mail(&core).await, notices);
+        }
     }
 
     #[tokio::test]

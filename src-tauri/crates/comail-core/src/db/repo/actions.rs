@@ -423,6 +423,8 @@ pub fn gc(conn: &Connection, older_than_ms: i64) -> Result<()> {
     conn.execute(
         "DELETE FROM pending_actions
          WHERE state IN ('done','cancelled') AND finished_at < ?1
+           AND NOT (kind = 'cal_put' AND CASE WHEN json_valid(payload)
+               THEN json_type(payload, '$.acceptedGuestNotices') IS NOT NULL ELSE 0 END)
            AND NOT (kind='send' AND state='done' AND EXISTS (
                SELECT 1 FROM messages m WHERE m.id=pending_actions.message_id
                    AND m.is_outgoing=1 AND m.is_draft=0 AND m.folder_id IS NULL AND m.uid IS NULL

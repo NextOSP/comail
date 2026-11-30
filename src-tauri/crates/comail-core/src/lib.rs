@@ -2443,16 +2443,24 @@ impl Core {
     /// when `notify`; CalDAV-backed rows become tombstones deleted at the next
     /// push, purely local rows disappear immediately.
     pub async fn delete_event(&self, event_id: i64, notify: bool) -> Result<()> {
-        let stored = self
+        use calendar::scheduling::ClientNotices;
+
+        let (stored, has_guests) = self
             .db
-            .read(move |conn| repo::calendar::sync_row_for(conn, event_id))
-            .await?
-            .filter(|row| !row.deleted)
-            .ok_or_else(|| CoreError::NotFound("event".into()))?;
+            .read(move |conn| {
+                let Some(row) =
+                    repo::calendar::sync_row_for(conn, event_id)?.filter(|row| !row.deleted)
+                else {
+                    return Err(CoreError::NotFound("event".into()));
+                };
+                let has_guests = !row.event.attendees.is_empty()
+                    || calendar::scheduling::has_held_guest_notices(conn, &row)?;
+                Ok((row, has_guests))
+            })
+            .await?;
         let ev = &stored.event;
-        let send_notice = ev.is_local
-            && !ev.attendees.is_empty()
-            && calendar::scheduling::client_notifies(
+        let delivery = if ev.is_local && has_guests {
+            calendar::scheduling::client_notifies(
                 self,
                 ev.account_id,
                 ev.calendar_id,
@@ -2461,7 +2469,9 @@ impl Core {
                 false,
             )
             .await?
-            .sends();
+        } else {
+            ClientNotices::None
+        };
         let staging = self.paths.draft_attachments_dir();
         // A create in the default calendar can already be on its way to the
         // provider before it has a remote ID. Keep its tombstone so the
@@ -2472,17 +2482,8 @@ impl Core {
             .write(move |conn| {
                 let tx = conn.transaction()?;
                 let current = calendar::scheduling::check_snapshot(&tx, &stored)?;
-                repo::actions::discard_held_guest_notices(&tx, account_id, Some(event_id))?;
-                let notice = if send_notice {
-                    Some(calendar::scheduling::queue_notice(
-                        &tx,
-                        &staging,
-                        &current,
-                        NoticeKind::Cancel,
-                    )?)
-                } else {
-                    None
-                };
+                let notices =
+                    calendar::scheduling::delete_notices(&tx, &staging, current, delivery)?;
                 let (needs_push, mail_backed): (bool, bool) = tx.query_row(
                     "SELECT calendar_id IS NOT NULL OR
                         (dirty = 1 AND EXISTS(SELECT 1 FROM caldav_config WHERE account_id = ?2)),
@@ -2508,7 +2509,7 @@ impl Core {
                         None,
                     )?;
                 }
-                calendar::scheduling::commit(tx, notice)
+                calendar::scheduling::commit(tx, notices)
             })
             .await?;
         self.wake_calendar_change(account_id, notice).await;

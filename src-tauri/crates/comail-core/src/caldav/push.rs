@@ -24,11 +24,27 @@ pub async fn push_dirty(
     account_id: i64,
     staging: &Path,
 ) -> Result<bool> {
-    let rows = db
-        .read(move |conn| repo::calendar::dirty_rows(conn, account_id))
+    let (rows, notice_events) = db
+        .read(move |conn| {
+            Ok((
+                repo::calendar::dirty_rows(conn, account_id)?,
+                scheduling::accepted_guest_notice_events(conn, account_id)?,
+            ))
+        })
         .await?;
     let mut any = false;
     let mut first_error = None;
+    for event_id in notice_events {
+        match release_guest_notices(db, bus, staging, account_id, event_id).await {
+            Ok(released) => any |= released,
+            Err(e) => {
+                tracing::warn!(
+                    "caldav guest notices for event {event_id} could not be queued: {e}"
+                );
+                first_error.get_or_insert(e);
+            }
+        }
+    }
     for row in rows {
         match push_row(db, bus, t, account_id, &row, staging).await {
             Ok(()) => any = true,
@@ -99,13 +115,89 @@ async fn push_row(
         .map(|a| a.email);
     let body = build_put_body(row, self_email.as_deref())?;
 
-    let existing_tag;
-    let precondition = if row.caldav_href.is_some() {
-        match write_etag(t, &abs_url, row).await? {
-            WriteVersion::Unchanged(etag) => existing_tag = etag,
-            WriteVersion::Changed(server) => {
+    let (etag, accepted_body) = match conditional_put(t, &abs_url, row, &body).await? {
+        PutResult::Accepted(etag) => (etag, body),
+        PutResult::Conflict(server) => {
+            // A prior PUT may have succeeded without a local acknowledgement.
+            // A validator from this GET only proves the held edit if the full
+            // resource matches what the PUT would write.
+            let verified = if server.status == 200
+                && super::ical_edit::matches_put(&body, &server.body, &row.ical_uid)
+            {
+                let sent = row.clone();
+                let href = href_path.clone();
+                db.read(move |conn| {
+                    scheduling::holds_guest_notices_for_put(conn, &sent, calendar_id, &href)
+                })
+                .await?
+            } else {
+                false
+            };
+            if !verified {
                 return resolve_conflict(db, bus, calendar_id, &href_path, row, server).await;
             }
+            (server.etag, server.body)
+        }
+    };
+
+    let sent = row.clone();
+    let release = db
+        .write(move |conn| {
+            scheduling::acknowledge_put(
+                conn,
+                &sent,
+                calendar_id,
+                &href_path,
+                etag.as_deref(),
+                &accepted_body,
+            )
+        })
+        .await?;
+    if release {
+        release_guest_notices(db, bus, staging, account_id, row.event.id).await?;
+    }
+    Ok(())
+}
+
+async fn release_guest_notices(
+    db: &Db,
+    bus: &EventBus,
+    staging: &Path,
+    account_id: i64,
+    event_id: i64,
+) -> Result<bool> {
+    let staging = staging.to_path_buf();
+    let notices = db
+        .write(move |conn| {
+            let tx = conn.transaction()?;
+            let queued =
+                scheduling::release_accepted_guest_notices(&tx, &staging, account_id, event_id)?;
+            scheduling::commit(tx, queued)
+        })
+        .await?;
+    if let Some((thread_ids, _)) = notices {
+        bus.emit(CoreEvent::MailUpdated { thread_ids });
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+enum PutResult {
+    Accepted(Option<String>),
+    Conflict(DavResponse),
+}
+
+async fn conditional_put(
+    t: &dyn Transport,
+    url: &str,
+    row: &SyncRow,
+    body: &str,
+) -> Result<PutResult> {
+    let existing_tag;
+    let precondition = if row.caldav_href.is_some() {
+        match write_etag(t, url, row).await? {
+            WriteVersion::Unchanged(etag) => existing_tag = etag,
+            WriteVersion::Changed(server) => return Ok(PutResult::Conflict(server)),
         }
         ("If-Match", existing_tag.as_str())
     } else {
@@ -116,36 +208,17 @@ async fn push_row(
         ("Content-Type", "text/calendar; charset=utf-8"),
     ];
     let resp = t
-        .request("PUT", &abs_url, None, &headers, Some(body.clone()))
+        .request("PUT", url, None, &headers, Some(body.to_owned()))
         .await?;
-    if resp.status == 412 || resp.status == 409 {
-        let server = t.request("GET", &abs_url, None, &[], None).await?;
-        return resolve_conflict(db, bus, calendar_id, &href_path, row, server).await;
+    match resp.status {
+        // Only the PUT response can directly associate a validator with the
+        // bytes it accepted. A GET needs a separate content check.
+        200 | 201 | 204 => Ok(PutResult::Accepted(resp.etag)),
+        409 | 412 => Ok(PutResult::Conflict(
+            t.request("GET", url, None, &[], None).await?,
+        )),
+        status => Err(super::err(format!("PUT {url}: HTTP {status}"))),
     }
-    if !matches!(resp.status, 200 | 201 | 204) {
-        return Err(super::err(format!("PUT {abs_url}: HTTP {}", resp.status)));
-    }
-    // A later HEAD could describe another writer's change. Only associate
-    // the bytes we sent with a validator returned by this PUT.
-    let sent = row.clone();
-    let staging = staging.to_path_buf();
-    let notices = db
-        .write(move |conn| {
-            scheduling::acknowledge_put(
-                conn,
-                &staging,
-                &sent,
-                calendar_id,
-                &href_path,
-                resp.etag.as_deref(),
-                &body,
-            )
-        })
-        .await?;
-    if let Some((thread_ids, _)) = notices {
-        bus.emit(CoreEvent::MailUpdated { thread_ids });
-    }
-    Ok(())
 }
 
 enum WriteVersion {
