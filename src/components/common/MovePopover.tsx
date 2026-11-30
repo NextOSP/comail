@@ -74,9 +74,11 @@ export function MovePopover() {
     if (ctx.targets.length === ids.length && ids.every((id) => ctx.targets.includes(id))) {
       ctx.act("move", { targetFolderId: f.id }, label);
     } else {
-      void performThreadAction("move", ids, { targetFolderId: f.id });
-      useUi.getState().set({ lastUndo: { type: "action", label } });
-      useUi.getState().pushToast({ kind: "info", message: withUndoHint(label) });
+      void performThreadAction("move", ids, { targetFolderId: f.id }).then((accepted) => {
+        if (!accepted) return;
+        useUi.getState().set({ lastUndo: { type: "action", label } });
+        useUi.getState().pushToast({ kind: "info", message: withUndoHint(label) });
+      });
     }
   };
 

@@ -59,9 +59,6 @@ export function forwardHtml(m: MessageDetail) {
   // downloaded inline image data back into MIME parts with fresh Content-IDs.
   // A saved forward may later open in the editable desktop document. Only
   // embedded image bytes belong there. Linked images can be tracking pixels.
-  const body = m.htmlBody ? sanitizeSignatureHtml(m.htmlBody).replace(/<img\b[^>]*>/gi, (img) => {
-    if (/\ssrc="data:image\//i.test(img)) return img;
-    return img.match(/\salt="([^"]*)"/i)?.[1] ?? "";
-  }) : textToHtml(m.textBody ?? "");
+  const body = m.htmlBody ? sanitizeSignatureHtml(m.htmlBody, { embeddedImagesOnly: true }) : textToHtml(m.textBody ?? "");
   return `<div>${textToHtml(forwardHeader(m))}</div><blockquote>${body}</blockquote>`;
 }

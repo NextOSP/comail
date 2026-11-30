@@ -24,14 +24,16 @@ export function SnoozePopover() {
         // Route through the shared context so auto-advance + undo toast apply.
         const ctx = buildCommandContext();
         const untilLabel = t("common:snoozePopover.snoozedUntil", { label });
-        if (ctx.targets.length > 0 && ids.every((id) => ctx.targets.includes(id))) {
+        if (ctx.targets.length === ids.length && ids.every((id) => ctx.targets.includes(id))) {
           ctx.act("snooze", { wakeAt: at }, untilLabel);
         } else {
-          void performThreadAction("snooze", ids, { wakeAt: at });
-          useUi.getState().set({ lastUndo: { type: "action", label: t("common:snoozePopover.snoozed") } });
-          useUi.getState().pushToast({
-            kind: "info",
-            message: withUndoHint(untilLabel),
+          void performThreadAction("snooze", ids, { wakeAt: at }).then((accepted) => {
+            if (!accepted) return;
+            useUi.getState().set({ lastUndo: { type: "action", label: t("common:snoozePopover.snoozed") } });
+            useUi.getState().pushToast({
+              kind: "info",
+              message: withUndoHint(untilLabel),
+            });
           });
         }
       }}

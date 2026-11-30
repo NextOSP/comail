@@ -129,10 +129,8 @@ export function applyOptimistic(
     };
   });
 
-  return [...ids].map((id) => {
-    const key = ["thread", id] as const;
-    const before = queryClient.getQueryData<ThreadDetail>(key);
-    const optimistic = queryClient.setQueryData<ThreadDetail>(key, (d) => {
+  for (const id of ids) {
+    queryClient.setQueryData<ThreadDetail>(["thread", id], (d) => {
       if (!d) return d;
       const thread = patch(d.thread);
       const messages =
@@ -141,8 +139,7 @@ export function applyOptimistic(
           : d.messages;
       return { ...d, thread, messages };
     });
-    return { key, before, optimistic };
-  });
+  }
 }
 
 function refetchLists() {
@@ -154,20 +151,27 @@ function refetchLists() {
 
 /**
  * Optimistic thread action: cache updates immediately, network follows.
- * Returns the fire-and-forget backend promise.
+ * Resolves true when the backend accepts the action.
  */
 export function performThreadAction(
   kind: ActionKind,
   threadIds: number[],
   params?: { wakeAt?: number; targetFolderId?: number; labelId?: number },
-): Promise<void> {
+): Promise<boolean> {
   if (kind === "delete_permanently") {
     useUi.getState().set({ permanentDeleteTarget: [...threadIds] });
-    return Promise.resolve();
+    return Promise.resolve(false);
   }
   // A category label moves threads between inbox tabs.
   const movesTab = labelTab(kind, params?.labelId) != null;
-  const patches = applyOptimistic(kind, threadIds, params);
+  const ids = new Set(threadIds);
+  const cached = queryClient.getQueriesData({
+    predicate: ({ queryKey: [group, id] }) =>
+      group === "threads" || group === "search" ||
+      (group === "thread" && typeof id === "number" && ids.has(id)),
+  });
+  applyOptimistic(kind, threadIds, params);
+  const patches = cached.map(([key, before]) => ({ key, before, optimistic: queryClient.getQueryData(key) }));
   return call("perform_action", { args: { kind, threadIds, params } })
     .then(() => {
       // reconcile in the background: labels/counts may have shifted, and
@@ -178,19 +182,23 @@ export function performThreadAction(
         void queryClient.invalidateQueries({ queryKey: ["unreadCounts"] });
         void queryClient.invalidateQueries({ queryKey: ["search"] });
       }
+      return true;
     })
     .catch((err: unknown) => {
       useUi.getState().pushToast({
         kind: "error",
         message: i18n.t("commands:actionFailed", { detail: errorMessage(err) }),
       });
-      refetchLists();
       for (const { key, before, optimistic } of patches) {
         // Restore immediately when this is still our patch, even if the read
         // also fails. A newer action or arriving mail keeps its cache entry.
-        if (before && queryClient.getQueryData(key) === optimistic) queryClient.setQueryData(key, before);
-        void queryClient.invalidateQueries({ queryKey: key, exact: true });
+        if (before !== optimistic && queryClient.getQueryData(key) === optimistic) {
+          queryClient.setQueryData(key, before);
+        }
       }
+      refetchLists();
+      for (const id of ids) void queryClient.invalidateQueries({ queryKey: ["thread", id], exact: true });
+      return false;
     });
 }
 

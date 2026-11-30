@@ -53,5 +53,6 @@ describe("reply and forward source", () => {
     expect(forwardBlock(original)).not.toContain("short preview");
     expect(forwardHtml(original)).toContain('src="data:image/png;base64,AAAA"');
     expect(forwardHtml({ ...original, htmlBody: '<img src="https://example.test/beacon" alt="logo">' })).not.toContain("beacon");
+    expect(forwardHtml({ ...original, htmlBody: '<td style="color:blue;background:url(https://example.test/beacon)" background="https://example.test/beacon">Text</td>' })).toContain('<td style="color:blue">Text</td>');
   });
 });

@@ -16,20 +16,25 @@ import s from "./overlays.module.css";
 
 /** Global label popover, opened by L (targets stored in the ui store). */
 export function LabelPopover() {
-  const { t } = useTranslation();
   const target = useUi((s) => s.labelTarget);
+  return target ? <LabelPicker key={target.join(",")} target={target} /> : null;
+}
+
+function LabelPicker({ target }: { target: number[] }) {
+  const { t } = useTranslation();
   const set = useUi((s) => s.set);
   const { data: labels } = useLabels();
   const beta = useBetaUi();
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
+  const [saving, setSaving] = useState(false);
   // Toggles made while the popover is open (the cached summaries don't trigger
   // a re-render), keyed by label id.
   const [override, setOverride] = useState<Record<number, boolean>>({});
 
   // A label is "applied" when it is present on every targeted thread.
   const baseApplied = useMemo(() => {
-    const ids = target ?? [];
+    const ids = target;
     if (ids.length === 0) return new Set<number>();
     const perThread = ids.map((id) => new Set(findCachedSummary(id)?.labels ?? []));
     const first = perThread[0] ?? new Set<number>();
@@ -60,37 +65,39 @@ export function LabelPopover() {
   const canCreate = query.trim().length > 0 && !exactMatch;
   const rowCount = filtered.length + (canCreate ? 1 : 0);
 
-  if (!target) return null;
+  const close = () => set({ labelTarget: null });
 
-  const close = () => {
-    set({ labelTarget: null });
-    setQuery("");
-    setCursor(0);
-    setOverride({});
-  };
-
-  const toggle = (label: Label) => {
-    const ids = target;
-    const nowApplied = isApplied(label.id);
-    setOverride((o) => ({ ...o, [label.id]: !nowApplied }));
-    void performThreadAction(nowApplied ? "remove_label" : "add_label", ids, { labelId: label.id });
+  const toggle = async (label: Label) => {
+    if (saving) return;
+    const applied = isApplied(label.id);
+    setSaving(true);
+    try {
+      const saved = await performThreadAction(applied ? "remove_label" : "add_label",
+        target, { labelId: label.id });
+      setOverride((o) => ({ ...o, [label.id]: saved ? !applied : applied }));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const create = async () => {
     const name = query.trim();
-    if (!name) return;
+    if (saving || !name) return;
+    setSaving(true);
     const color = nextLabelColor(labels?.length ?? 0);
     try {
       const label = await call("save_label", {
         label: { id: null, name, color, position: labels?.length ?? 0 },
       });
       await queryClient.invalidateQueries({ queryKey: ["labels"] });
-      void performThreadAction("add_label", target, { labelId: label.id });
-      setOverride((o) => ({ ...o, [label.id]: true }));
-      setQuery("");
+      const applied = await performThreadAction("add_label", target, { labelId: label.id });
+      setOverride((o) => ({ ...o, [label.id]: applied }));
+      setQuery((current) => current.trim() === name ? "" : current);
       setCursor(0);
     } catch {
       useUi.getState().pushToast({ kind: "error", message: t("common:label.createFailed") });
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -140,6 +147,7 @@ export function LabelPopover() {
           {filtered.map((l, i) => (
             <button
               key={l.id}
+              disabled={saving}
               type="button"
               className={s.item}
               data-active={i === sel || undefined}
@@ -160,6 +168,7 @@ export function LabelPopover() {
               className={s.item}
               data-active={sel === filtered.length || undefined}
               onMouseMove={() => setCursor(filtered.length)}
+              disabled={saving}
               onClick={() => void create()}
             >
               <span className={s.itemIcon}>
@@ -195,6 +204,8 @@ export function LabelPopover() {
         {filtered.map((l, i) => (
           <button
             key={l.id}
+            disabled={saving}
+            aria-pressed={isApplied(l.id)}
             className={`flex items-center gap-2.5 rounded-control px-3 py-1.5 text-left text-base text-ink ${
               i === sel ? "bg-[var(--selected-bg)]" : "hover:bg-bg2"
             }`}
@@ -212,6 +223,7 @@ export function LabelPopover() {
         ))}
         {canCreate && (
           <button
+            disabled={saving}
             className={`flex items-center gap-2.5 rounded-control px-3 py-1.5 text-left text-base text-ink ${
               sel === filtered.length ? "bg-[var(--selected-bg)]" : "hover:bg-bg2"
             }`}

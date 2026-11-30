@@ -227,12 +227,11 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
         );
       return;
     }
-    void performThreadAction(kind, targets, params);
     if (ui.selection.length > 0) ui.clearSelection();
-
     const labelKey = ACTION_LABEL_KEY[kind];
     const label = labelOverride ?? (labelKey ? i18n.t(labelKey) : undefined);
-    if (label) {
+    void performThreadAction(kind, targets, params).then((accepted) => {
+      if (!accepted || !label) return;
       const n = targets.length;
       const labelWithCount = n > 1 ? `${label} (${n})` : label;
       useUi.getState().set({ lastUndo: { type: "action", label } });
@@ -242,7 +241,7 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
         actionLabel: i18n.t("common:action.undo"),
         onAction: () => void doUndo(),
       });
-    }
+    });
   };
 
   const doUndo = async () => {
