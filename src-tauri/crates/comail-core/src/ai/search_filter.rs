@@ -114,6 +114,30 @@ pub fn name_candidates(request: &str) -> Vec<String> {
     out
 }
 
+/// Private data included in the model request, from the same scope as the search.
+pub(crate) fn mailbox_context(
+    conn: &rusqlite::Connection,
+    words: &[String],
+    account_id: Option<i64>,
+) -> Result<(Vec<ContactSuggestion>, Vec<String>)> {
+    use crate::db::repo;
+    let mut seen = std::collections::HashSet::new();
+    let mut contacts = Vec::new();
+    for word in words {
+        for contact in repo::contacts::suggest(conn, word, account_id, 6)? {
+            if seen.insert(contact.email.to_lowercase()) {
+                contacts.push(contact);
+            }
+        }
+    }
+    contacts.truncate(24);
+    let accounts = match account_id {
+        Some(id) => repo::accounts::get(conn, id)?.into_iter().collect(),
+        None => repo::accounts::list(conn)?,
+    };
+    Ok((contacts, accounts.into_iter().map(|a| a.email).collect()))
+}
+
 fn prompt(
     request: &str,
     history: &[FilterTurn],
@@ -266,6 +290,63 @@ pub async fn search_filter(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_prompt_contains_only_selected_accounts_contacts_names_and_own_address() {
+        use crate::db::{repo::contacts, testutil};
+        use crate::models::Address;
+        let c = testutil::conn();
+        testutil::seed_account(&c);
+        c.execute_batch("INSERT INTO accounts (id,email,provider,auth_kind,username,imap_host,imap_port,smtp_host,smtp_port,created_at)
+            VALUES (2,'home@example.test','imap','password','home','h',993,'h',587,0)").unwrap();
+        for (account, name, email) in [
+            (1, "Pat, colleague", "shared@example.test"),
+            (1, "Pat at work", "coworker@example.test"),
+            (2, "Pat, private alias", "shared@example.test"),
+            (2, "Pat at home", "relative@example.test"),
+        ] {
+            contacts::harvest(
+                &c,
+                account,
+                &Address {
+                    name: Some(name.into()),
+                    email: email.into(),
+                },
+                false,
+                account,
+            )
+            .unwrap();
+        }
+        let request = "from Pat";
+        let context = |scope| {
+            let (people, own) = mailbox_context(&c, &name_candidates(request), scope).unwrap();
+            prompt(request, &[], &people, &own, "today")
+                .remove(0)
+                .content
+        };
+        let (work, home, all) = (context(Some(1)), context(Some(2)), context(None));
+        for text in ["Pat, colleague", "coworker@example.test", "me@test.dev"] {
+            assert!(work.contains(text));
+            assert!(!home.contains(text));
+        }
+        for text in [
+            "private alias",
+            "relative@example.test",
+            "home@example.test",
+        ] {
+            assert!(home.contains(text));
+            assert!(!work.contains(text));
+        }
+        for text in [
+            "home@example.test",
+            "me@test.dev",
+            "relative@example.test",
+            "coworker@example.test",
+        ] {
+            assert!(all.contains(text));
+            assert!(!context(Some(999)).contains(text));
+        }
+    }
 
     #[test]
     fn candidates_skip_quoted_phrases_and_filler() {

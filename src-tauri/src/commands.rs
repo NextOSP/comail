@@ -327,11 +327,12 @@ pub async fn list_contacts(
 pub async fn suggest_contacts(
     state: State<'_, AppState>,
     query: String,
+    account_id: Option<i64>,
     limit: Option<i64>,
 ) -> CmdResult<Vec<ContactSuggestion>> {
     state
         .core
-        .suggest_contacts(query, limit.unwrap_or(4))
+        .suggest_contacts(query, account_id, limit.unwrap_or(4))
         .await
         .map_err(err)
 }
@@ -701,10 +702,11 @@ pub async fn ai_search_filter(
     state: State<'_, AppState>,
     request: String,
     history: Option<Vec<comail_core::ai::search_filter::FilterTurn>>,
+    account_id: Option<i64>,
 ) -> CmdResult<comail_core::ai::search_filter::SearchFilter> {
     state
         .core
-        .ai_search_filter(request, history.unwrap_or_default())
+        .ai_search_filter(request, history.unwrap_or_default(), account_id)
         .await
         .map_err(err)
 }

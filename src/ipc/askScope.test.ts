@@ -40,3 +40,20 @@ it("scopes mock Search and Ask to the selected account", async () => {
   expect(missing.citations).toEqual([]);
   expect(omitted).toEqual(allSources);
 });
+
+it("resolves filter contacts only in their own mailbox, and in All accounts", async () => {
+  const filter = (accountId?: number | null) =>
+    call("ai_search_filter", { request: "from Fontaine", accountId });
+  const lookup = (accountId: number | null) =>
+    call("suggest_contacts", { query: "Fontaine", accountId });
+  const results = Promise.all([filter(1), filter(2), filter(null), filter(), filter(999), lookup(1), lookup(2)]);
+  await vi.advanceTimersByTimeAsync(1000);
+  const [work, home, all, omitted, unknown, workContacts, homeContacts] = await results;
+  expect(workContacts).toEqual([]);
+  expect(homeContacts).toMatchObject([{ name: "Léa Fontaine", email: "lea.fontaine@ensci.fr" }]);
+  expect(work).toEqual({ kind: "query", query: "from:Fontaine" });
+  expect(home).toEqual({ kind: "query", query: "from:lea.fontaine@ensci.fr" });
+  expect(all).toEqual(home);
+  expect(omitted).toEqual(all);
+  expect(unknown).toEqual(work);
+});

@@ -3310,17 +3310,18 @@ function foldText(s: string): string {
 }
 
 /** Contacts where every folded query token matches, ranked by message count. */
-function suggestContacts(query: string, limit: number): ContactSuggestion[] {
+function suggestContacts(query: string, limit: number, accountId?: number): ContactSuggestion[] {
   const tokens = foldText(query).split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return [];
   const counts = new Map<string, number>();
   for (const t of threads) {
+    if (accountId != null && t.accountId !== accountId) continue;
     for (const m of t.messages) {
       const k = m.from.email.toLowerCase();
       counts.set(k, (counts.get(k) ?? 0) + 1);
     }
   }
-  return allContacts()
+  return allContacts(accountId)
     .map((c) => ({
       name: c.name,
       email: c.email,
@@ -3589,6 +3590,7 @@ export async function mockInvoke(
         suggestContacts(
           (a.query as string) ?? "",
           (a.limit as number | undefined) ?? 4,
+          typeof a.accountId === "number" ? a.accountId : undefined,
         ),
       );
 
@@ -4440,27 +4442,26 @@ export async function mockInvoke(
       return delay(mockPlanAutomation(String(a.prompt ?? "")), 450);
 
     case "ai_search_filter": {
-      // Offline stand-in: "from <name>" asks which person once, quoted text
-      // becomes the subject.
+      // Resolve sender names against this mailbox and ask only if ambiguous.
       const req = String(a.request ?? "");
       const history = (a.history as { question: string; answer: string }[] | undefined) ?? [];
       const name = /\bfrom\s+([\p{L}.@-]+)/iu.exec(req)?.[1];
       const subject = /"([^"]+)"/.exec(req)?.[1];
+      let from = history[history.length - 1]?.answer ?? name;
       if (name && !name.includes("@") && history.length === 0) {
-        const n = name.toLowerCase();
-        return delay(
-          {
+        const contacts = suggestContacts(name, 6, typeof a.accountId === "number" ? a.accountId : undefined);
+        if (contacts.length > 1) {
+          return delay({
             kind: "ask",
             question: `Which ${name}?`,
-            options: [`${n}.nguyen@example.com`, `${n}.tran@example.com`].map((e) => ({
-              label: e,
-              value: e,
+            options: contacts.map((c) => ({
+              label: c.name ? `${c.name} <${c.email}>` : c.email,
+              value: c.email,
             })),
-          },
-          400,
-        );
+          }, 400);
+        }
+        from = contacts[0]?.email ?? name;
       }
-      const from = history[history.length - 1]?.answer ?? name;
       const parts = [from && `from:${from}`, subject && `subject:"${subject}"`].filter(Boolean);
       return delay({ kind: "query", query: parts.join(" ") || req }, 400);
     }

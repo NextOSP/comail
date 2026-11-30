@@ -43,6 +43,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/039_account_tls.sql"),
     include_str!("migrations/040_unread_messages_index.sql"),
     include_str!("migrations/041_send_dispatch.sql"),
+    include_str!("migrations/042_account_contact_names.sql"),
 ];
 
 pub fn run(conn: &mut Connection) -> Result<()> {
@@ -51,6 +52,15 @@ pub fn run(conn: &mut Connection) -> Result<()> {
         let target = (i + 1) as i64;
         if version < target {
             let tx = conn.transaction()?;
+            if target == 42 {
+                tx.create_scalar_function(
+                    "comail_fold",
+                    1,
+                    rusqlite::functions::FunctionFlags::SQLITE_UTF8
+                        | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+                    |args| Ok(crate::search::fold(&args.get::<String>(0)?)),
+                )?;
+            }
             tx.execute_batch(sql)?;
             if target == 33 {
                 crate::db::repo::folders::normalize_roles(&tx, None)?;
@@ -80,6 +90,37 @@ mod tests {
             .unwrap();
         assert_eq!(existing.imap_security, crate::models::ImapSecurity::Tls);
         assert!(existing.trusted_certificate.is_none());
+    }
+
+    #[test]
+    fn migration_042_recovers_only_names_seen_in_each_mailbox() {
+        use crate::db::{repo::contacts, testutil};
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_through(&mut conn, 41);
+        testutil::seed_account(&conn);
+        conn.execute_batch(r#"
+            INSERT INTO accounts (id,email,provider,auth_kind,username,imap_host,imap_port,smtp_host,smtp_port,created_at)
+            VALUES (2,'second@example.test','imap','password','two','h',993,'h',587,0);
+            INSERT INTO contacts (id,email,name,folded) VALUES (1,'shared@example.test','Private','private shared@example.test');
+            INSERT INTO contact_accounts (contact_id,account_id) VALUES (1,1),(1,2);
+            INSERT INTO messages (account_id,date,from_name,from_addr) VALUES
+                (1,1,'Old name','shared@example.test'), (1,2,'Wórk name','shared@example.test');
+            INSERT INTO messages (account_id,date,is_outgoing,bcc_json) VALUES
+                (2,3,1,'[{"name":"Personal name","email":"shared@example.test"}]'),
+                (2,4,1,'malformed');
+            INSERT INTO address_books (id,account_id,url) VALUES (1,2,'https://contacts.example.test');
+            INSERT INTO contact_cards (id,address_book_id,href,full_name,nickname)
+                VALUES (1,1,'/s','Private','Mamá');
+            INSERT INTO contact_card_emails (card_id,email,position) VALUES (1,'shared@example.test',0);
+        "#).unwrap();
+        run(&mut conn).unwrap();
+        let suggest = |name, id| contacts::suggest(&conn, name, Some(id), 5).unwrap();
+        assert_eq!(suggest("work", 1)[0].name.as_deref(), Some("Wórk name"));
+        assert!(suggest("old", 1).is_empty());
+        assert!(suggest("mama", 1).is_empty());
+        assert!(suggest("work", 2).is_empty());
+        assert_eq!(suggest("mama", 2)[0].name.as_deref(), Some("Private"));
+        assert_eq!(suggest("personal", 2)[0].email, "shared@example.test");
     }
 
     #[test]

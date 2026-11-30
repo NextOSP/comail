@@ -2100,11 +2100,12 @@ impl Core {
     pub async fn suggest_contacts(
         &self,
         query: String,
+        account_id: Option<i64>,
         limit: i64,
     ) -> Result<Vec<ContactSuggestion>> {
         let text = search::parse(&query).text;
         self.db
-            .read(move |conn| repo::contacts::suggest(conn, &text, None, limit.clamp(1, 20)))
+            .read(move |conn| repo::contacts::suggest(conn, &text, account_id, limit.clamp(1, 20)))
             .await
     }
 
@@ -3558,28 +3559,13 @@ impl Core {
         &self,
         request: String,
         history: Vec<ai::search_filter::FilterTurn>,
+        account_id: Option<i64>,
     ) -> Result<ai::search_filter::SearchFilter> {
         let cfg = self.ai_config(Scenario::Command).await?;
         let words = ai::search_filter::name_candidates(&request);
         let (contacts, self_emails) = self
             .db
-            .read(move |conn| {
-                let mut seen = HashSet::new();
-                let mut contacts = Vec::new();
-                for w in &words {
-                    for c in repo::contacts::suggest(conn, w, None, 6)? {
-                        if seen.insert(c.email.to_lowercase()) {
-                            contacts.push(c);
-                        }
-                    }
-                }
-                contacts.truncate(24);
-                let selves = repo::accounts::list(conn)?
-                    .into_iter()
-                    .map(|a| a.email)
-                    .collect::<Vec<_>>();
-                Ok((contacts, selves))
-            })
+            .read(move |conn| ai::search_filter::mailbox_context(conn, &words, account_id))
             .await?;
         ai::search_filter::search_filter(&cfg, &request, &history, &contacts, &self_emails).await
     }

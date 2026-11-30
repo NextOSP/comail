@@ -447,7 +447,7 @@ pub(super) async fn call(core: &Core, name: &str, args: Value) -> ToolResult {
         "search_contacts" => {
             let query = str_arg(&args, "query")?;
             let limit = args["limit"].as_i64().unwrap_or(10);
-            json!(core.suggest_contacts(query, limit).await?)
+            json!(core.suggest_contacts(query, None, limit).await?)
         }
         "unread_counts" => json!(core.unread_counts(opt_i64(&args, "account_id")).await?),
         "inbox_brief" => json!(core.inbox_brief().await?),

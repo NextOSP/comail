@@ -1254,6 +1254,7 @@ export interface Commands {
   }): Promise<Address[]>;
   suggest_contacts(args: {
     query: string;
+    accountId?: number | null;
     limit?: number;
   }): Promise<ContactSuggestion[]>;
 
@@ -1456,7 +1457,7 @@ export interface Commands {
   /** Parse a natural-language palette query into an executable intent. */
   ai_command(args: { query: string }): Promise<AiIntent>;
   /** Plain-language description → search query; may ask a clarifying question first. */
-  ai_search_filter(args: { request: string; history?: AiFilterTurn[] }): Promise<AiSearchFilter>;
+  ai_search_filter(args: { request: string; history?: AiFilterTurn[]; accountId?: number | null }): Promise<AiSearchFilter>;
   ai_summarize(args: { threadId: number }): Promise<AiThreadSummary>;
   /** Up to 3 short thread-grounded one-tap reply suggestions (instant tier). */
   ai_quick_replies(args: { threadId: number }): Promise<string[]>;

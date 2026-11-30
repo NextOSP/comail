@@ -63,7 +63,7 @@ fn book_row(row: &Row) -> rusqlite::Result<AddressBook> {
 
 /// Which card speaks for an address found on several: an entry marked
 /// preferred, then a card that has a name, then the oldest.
-const BEST_CARD_ORDER: &str = "e.pref DESC, (cc.full_name IS NULL) ASC, cc.id ASC";
+pub(super) const BEST_CARD_ORDER: &str = "e.pref DESC, (cc.full_name IS NULL) ASC, cc.id ASC";
 
 // ---------- config ----------
 
@@ -311,24 +311,32 @@ pub fn upsert_card(
 ) -> Result<Vec<String>> {
     let mut affected = emails_of_href(conn, book_id, href)?;
     let phones = card.map(|c| c.phones.as_slice()).unwrap_or_default();
+    let name = card.and_then(Card::display_name);
+    let nickname = card.and_then(|c| c.nickname.as_deref());
+    let folded = fold(&format!(
+        "{} {}",
+        name.as_deref().unwrap_or(""),
+        nickname.unwrap_or("")
+    ));
     conn.execute(
         "INSERT INTO contact_cards
-            (address_book_id, href, etag, uid, full_name, nickname, org, title, phones_json)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
+            (address_book_id, href, etag, uid, full_name, nickname, org, title, phones_json, folded)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
          ON CONFLICT(address_book_id, href) DO UPDATE SET
             etag = excluded.etag, uid = excluded.uid, full_name = excluded.full_name,
             nickname = excluded.nickname, org = excluded.org, title = excluded.title,
-            phones_json = excluded.phones_json",
+            phones_json = excluded.phones_json, folded = excluded.folded",
         params![
             book_id,
             href,
             etag,
             card.and_then(|c| c.uid.clone()),
-            card.and_then(Card::display_name),
-            card.and_then(|c| c.nickname.clone()),
+            name,
+            nickname,
             card.and_then(|c| c.org.clone()),
             card.and_then(|c| c.title.clone()),
             serde_json::to_string(phones)?,
+            folded,
         ],
     )?;
     let card_id: i64 = conn.query_row(
