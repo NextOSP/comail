@@ -852,7 +852,13 @@ async fn uid_search_all_inner(session: &mut Session) -> Result<Vec<u32>> {
 
 /// The UIDs in `uid_set` (e.g. "100:599") that exist in the selected folder,
 /// sorted.
-pub async fn uid_search_in(session: &mut Session, uid_set: &str) -> Result<Vec<u32>> {
+pub async fn uid_search_in<T>(
+    session: &mut async_imap::Session<T>,
+    uid_set: &str,
+) -> Result<Vec<u32>>
+where
+    T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
+{
     if uid_set.is_empty()
         || !uid_set
             .bytes()
@@ -860,16 +866,15 @@ pub async fn uid_search_in(session: &mut Session, uid_set: &str) -> Result<Vec<u
     {
         return Err(CoreError::Imap(format!("invalid UID set: {uid_set}")));
     }
-    with_deadline("UID SEARCH UID", METADATA_TIMEOUT, async {
-        let set = session
-            .uid_search(format!("UID {uid_set}"))
-            .await
-            .map_err(imap_error)?;
-        let mut v: Vec<u32> = set.into_iter().collect();
-        v.sort_unstable();
-        Ok(v)
-    })
-    .await
+    let mut found = with_deadline(
+        "UID SEARCH UID",
+        METADATA_TIMEOUT,
+        checked_uid_command(session, format!("UID SEARCH UID {uid_set}"), true),
+    )
+    .await?;
+    found.sort_unstable();
+    found.dedup();
+    Ok(found)
 }
 
 pub async fn uid_search_since(session: &mut Session, date: chrono::NaiveDate) -> Result<Vec<u32>> {
@@ -1246,12 +1251,7 @@ pub async fn uid_search_set(session: &mut Session, uids: &[u32]) -> Result<Vec<u
     if uid_set.is_empty() {
         return Ok(Vec::new());
     }
-    with_deadline(
-        "UID SEARCH deletion targets",
-        METADATA_TIMEOUT,
-        checked_uid_command(session, format!("UID SEARCH UID {uid_set}"), true),
-    )
-    .await
+    uid_search_in(session, &uid_set).await
 }
 
 impl PreparedUidDelete {

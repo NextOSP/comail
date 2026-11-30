@@ -120,6 +120,39 @@ async fn scripted_session_mode(
 fn login() -> (&'static str, String) {
     ("LOGIN \"test\" \"test\"", "$TAG OK login\r\n".into())
 }
+
+#[tokio::test]
+async fn header_uid_search_requires_a_complete_reply() {
+    let command = "UID SEARCH UID 1:4";
+    for response in [
+        "* SEARCH 3\r\n",
+        "* SEARCH 3\r\n$TAG NO search failed\r\n",
+        "$TAG OK missing search data\r\n",
+    ] {
+        let (mut session, server) =
+            scripted_session(vec![login(), (command, response.into())]).await;
+        assert!(
+            super::super::uid_search_in(&mut session, "1:4")
+                .await
+                .is_err()
+        );
+        server.await.unwrap();
+    }
+
+    let (mut session, server) = scripted_session(vec![
+        login(),
+        (command, "* SEARCH 4 1 4\r\n$TAG OK done\r\n".into()),
+    ])
+    .await;
+    assert_eq!(
+        super::super::uid_search_in(&mut session, "1:4")
+            .await
+            .unwrap(),
+        [1, 4]
+    );
+    server.await.unwrap();
+}
+
 #[tokio::test]
 async fn uid_cleanup_needs_an_explicit_server_reply_after_a_disconnect() {
     let store = "UID STORE 1 +FLAGS.SILENT (\\Deleted)";
