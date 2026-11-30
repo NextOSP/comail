@@ -1109,7 +1109,8 @@
       "password_required": "Este archivo está cifrado. Introduce su contraseña.",
       "wrong_password": "Contraseña incorrecta, o el archivo se modificó.",
       "incompatible": "Los ajustes de este archivo no encajan con esta versión de comail."
-    }
+    },
+    "tooShort": "Demasiado corta: usa al menos 6 caracteres."
   },
   "expandAllMessages": {
     "label": "Expandir todos los mensajes",

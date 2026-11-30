@@ -10,7 +10,7 @@ import { buildCommandContext } from "../../keyboard/context";
 import { displayShortcut, getCommands, useShortcutHint } from "../../keyboard/registry";
 import { useModHeld } from "../../lib/useModHeld";
 import { FOCUS_VIEW_MENU_EVENT, setBetaUi } from "../../lib/betaUi";
-import { folderLeafName } from "../../lib/folders";
+import { folderLeafName, isUserFolder } from "../../lib/folders";
 import { accountColor, accountLabel, accountShortName } from "../../lib/format";
 import { activeInboxTabKey, inboxTabOrder } from "../../lib/splitOrder";
 import { aggregateSyncStatuses } from "../../lib/syncStatus";
@@ -31,8 +31,7 @@ import { Button } from "../kit/button/button";
 import { DropdownMenu, type DropdownItem } from "../kit/dropdown-menu/dropdown-menu";
 import { Kbd } from "../kit/kbd/kbd";
 import SegmentedControl from "../kit/segmented-control/segmented-control";
-import { TextMorph } from "../kit/text-morph/text-morph";
-import { RagIndexingIndicator } from "../common/RagIndexing";
+import { openRagSettings, useRagIndexing } from "../common/RagIndexing";
 import s from "./focus.module.css";
 
 const VIEWS: View[] = ["inbox", "starred", "snoozed", "drafts", "sent", "done", "all", "spam", "trash"];
@@ -82,6 +81,8 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
   const setAccountFilter = useUi((st) => st.setAccountFilter);
   const selectInboxTab = useUi((st) => st.selectInboxTab);
   const openThread = useUi((st) => st.openThread);
+  const selectLabel = useUi((st) => st.selectLabel);
+  const selectFolder = useUi((st) => st.selectFolder);
 
   const { data: accounts } = useAccounts();
   const { data: settings } = useSettings();
@@ -117,6 +118,19 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
   const run = (id: string) => getCommands().find((c) => c.id === id)?.run(buildCommandContext());
 
   const activeFolder = folders?.find((f) => f.id === folderFilter);
+  // A label picked from the menu (not an inbox tab, which keeps view "inbox").
+  const activeLabel = view !== "inbox" && labelFilter != null ? labels?.find((l) => l.id === labelFilter) : undefined;
+  const pickLabel = (id: number) => {
+    if (!leaveCompose()) return;
+    set({ searchOpen: false, searchQuery: "" });
+    selectLabel(id);
+  };
+  const pickFolder = (id: number) => {
+    if (!leaveCompose()) return;
+    set({ searchOpen: false, searchQuery: "" });
+    selectFolder(id);
+  };
+  const userFolders = (folders ?? []).filter(isUserFolder);
   const where = onCalendar
     ? t("common:focus.calendar")
     : screen === "compose"
@@ -125,13 +139,33 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
       ? t("common:topbar.search")
         : activeFolder
           ? folderLeafName(activeFolder)
-          : t(`common:view.${view}`);
+          : activeLabel
+            ? activeLabel.name
+            : t(`common:view.${view}`);
   const viewItems: DropdownItem[] = [
     ...VIEWS.map((v) => ({
       label: t(`common:view.${v}`),
       icon: menuIcon(VIEW_ICONS[v]),
-      current: !onCalendar && !searchOpen && screen === "inbox" && folderFilter == null && view === v,
+      current: !onCalendar && !searchOpen && screen === "inbox" && folderFilter == null && !activeLabel && view === v,
       onSelect: () => go(v),
+    })),
+    // Labels (categories included), then the account's own folders.
+    ...(labels ?? []).map((l, i) => ({
+      id: `label-${l.id}`,
+      label: l.name,
+      icon: <span className={s.labelDot} style={{ background: l.color }} aria-hidden="true" />,
+      current: !onCalendar && !searchOpen && screen === "inbox" && activeLabel?.id === l.id,
+      separatorBefore: i === 0,
+      onSelect: () => pickLabel(l.id),
+    })),
+    ...userFolders.map((f, i) => ({
+      id: `folder-${f.id}`,
+      label: folderLeafName(f),
+      detail: f.displayName !== folderLeafName(f) ? f.displayName : undefined,
+      icon: menuIcon(Folder),
+      current: !onCalendar && !searchOpen && screen === "inbox" && folderFilter === f.id,
+      separatorBefore: i === 0,
+      onSelect: () => pickFolder(f.id),
     })),
     {
       label: t("common:focus.calendar"),
@@ -178,6 +212,10 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
   const sync = aggregateSyncStatuses(syncStatuses, accountFilter);
   const syncState = offline ? "offline" : sync.foregroundSyncing ? "syncing" : "idle";
   const syncText = t(`common:focus.sync.${syncState}`);
+  // One quiet status dot for sync and search indexing, no words: indexing
+  // pulses violet and opens its settings; otherwise the dot is sync state.
+  const indexing = useRagIndexing();
+  const statusTitle = indexing ? `${syncText}\n${indexing.label}: ${indexing.detail}\n${indexing.cpu}` : syncText;
 
   const current = accounts?.find((a) => a.id === accountFilter);
   const showAccountChoice = (accounts ?? []).length > 1;
@@ -234,7 +272,9 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
           align="start"
           open={viewMenuOpen}
           onOpenChange={setViewMenuOpen}
-          accessory={menuKey ? <Kbd size="sm">{menuKey}</Kbd> : null}
+          // Like the tab jump keys: the keycap shows while ⌘ is held (or the
+          // menu is open), not all the time.
+          accessory={menuKey && (modHeld || viewMenuOpen) ? <Kbd size="sm">{menuKey}</Kbd> : null}
         />
       </div>
 
@@ -254,13 +294,22 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
       </div>
 
       <div className={s.topRight} data-tauri-drag-region>
-        <RagIndexingIndicator />
-        <span className={s.sync} data-state={syncState} aria-live="polite" title={syncText}>
-          <span className={s.syncDot} aria-hidden="true" />
-          <span className={s.syncText}>
-            <TextMorph>{syncText}</TextMorph>
+        {indexing ? (
+          <button
+            type="button"
+            className={s.sync}
+            data-state="indexing"
+            title={statusTitle}
+            aria-label={statusTitle.replace(/\n/g, ". ")}
+            onClick={openRagSettings}
+          >
+            <span className={s.syncDot} aria-hidden="true" />
+          </button>
+        ) : (
+          <span className={s.sync} data-state={syncState} role="status" aria-label={syncText} title={statusTitle}>
+            <span className={s.syncDot} aria-hidden="true" />
           </span>
-        </span>
+        )}
         {/* Calendar and mail are one press apart, like the classic top bar. */}
         <Button
           variant="secondary"

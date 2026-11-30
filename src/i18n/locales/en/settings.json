@@ -1111,7 +1111,8 @@
       "password_required": "This file is encrypted. Enter its password.",
       "wrong_password": "Wrong password, or the file was changed.",
       "incompatible": "The settings in this file don't fit this version of comail."
-    }
+    },
+    "tooShort": "Too short: use at least 6 characters."
   },
   "expandAllMessages": {
     "label": "Expand all messages",

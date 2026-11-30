@@ -9,6 +9,35 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.47] - 2026-11-30
+
+### Added
+
+- **Appearance settings.** A reworked Theme section with custom colors and an
+  option to hide message previews in the list.
+- **Labels and folders in the Focus view menu.** Jump straight to any label
+  or folder from the menu at the top left; its Cmd/Ctrl+\ key now shows only
+  while Cmd/Ctrl is held.
+- **Smoother closing.** Dialogs, menus, toasts and the calendar, compose and
+  search popovers now fade out instead of vanishing.
+
+### Fixed
+
+- **Settings export password.** A password that is too short now says so
+  instead of silently keeping Export greyed out, and password fields keep
+  their rounded corners when focused.
+- **Open emails in the Focus layout** scroll under the command bar and fade
+  out behind it, instead of stopping at a hard edge above it.
+
+### Changed
+
+- **One status dot in the Focus top bar.** Sync and search indexing share a
+  single small dot; hover it for details, or click it while indexing to open
+  RAG Search settings.
+- **Attachments** show only their size under the file name.
+- **Faster inbox and startup.** The inbox loads details only for the page on
+  screen, and startup skips needless checks on cached mail.
+
 ## [0.2.46] - 2026-11-30
 
 ### Added

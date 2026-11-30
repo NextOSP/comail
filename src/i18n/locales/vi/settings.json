@@ -1109,7 +1109,8 @@
       "password_required": "Tệp này đã được mã hóa. Hãy nhập mật khẩu.",
       "wrong_password": "Sai mật khẩu, hoặc tệp đã bị sửa.",
       "incompatible": "Cài đặt trong tệp này không hợp với phiên bản comail này."
-    }
+    },
+    "tooShort": "Quá ngắn: dùng ít nhất 6 ký tự."
   },
   "expandAllMessages": {
     "label": "Mở rộng tất cả thư",
