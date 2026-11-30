@@ -1946,6 +1946,9 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   keyboardShortcuts: {},
 };
 
+// Simulate a preconfigured account without retaining the key entered in Settings.
+let mockHasAiKey = true;
+
 let settings: Settings = (() => {
   try {
     const raw = localStorage.getItem("comail:mock-settings");
@@ -4277,7 +4280,8 @@ export async function mockInvoke(
     case "ai_status":
       return delay<AiStatus>(
         {
-          configured: true,
+          configured: mockHasAiKey || settings.aiBaseUrl.startsWith("http://")
+            || settings.aiBaseUrl.trim().toLowerCase().startsWith("apple:"),
           model: settings.aiModel || "mock/gpt",
           baseUrl: settings.aiBaseUrl,
           appleIntelligence: "available",
@@ -4307,6 +4311,9 @@ export async function mockInvoke(
       );
 
     case "set_ai_key":
+      mockHasAiKey = typeof a.apiKey === "string" && a.apiKey.trim().length > 0;
+      return delay(undefined, 150);
+
     case "set_decision_key":
       return delay(undefined, 150);
 

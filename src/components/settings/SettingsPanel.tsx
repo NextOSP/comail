@@ -2281,6 +2281,7 @@ function AiSection({
   };
 
   const saveKey = async () => {
+    if (savingKey) return;
     setSavingKey(true);
     try {
       await call("set_ai_key", { apiKey: apiKey.trim() });
@@ -2349,6 +2350,7 @@ function AiSection({
                   label={t("settings:ai.apiKeyLabel")}
                   type="password"
                   value={apiKey}
+                  disabled={savingKey}
                   onChange={(e) => setApiKey(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") void saveKey();

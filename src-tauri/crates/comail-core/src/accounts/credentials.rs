@@ -2,6 +2,8 @@
 //! Keyring entries are keyed "comail:<account_id>:<slot>".
 
 use crate::error::{CoreError, Result};
+use std::collections::HashMap;
+use std::path::Path;
 
 const SERVICE: &str = "comail";
 
@@ -114,21 +116,37 @@ fn insecure_file() -> Option<std::path::PathBuf> {
         .map(std::path::PathBuf::from)
 }
 
-fn file_map(path: &std::path::Path) -> std::collections::HashMap<String, String> {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+fn file_map(path: &Path) -> Result<HashMap<String, String>> {
+    match std::fs::read(path) {
+        Ok(data) => Ok(serde_json::from_slice(&data)?),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(HashMap::new()),
+        Err(err) => Err(err.into()),
+    }
 }
 
-fn file_save(
-    path: &std::path::Path,
-    map: &std::collections::HashMap<String, String>,
-) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+fn update_file(path: &Path, edit: impl FnOnce(&mut HashMap<String, String>) -> bool) -> Result<()> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    // Keep the lock separate from the JSON file: the atomic replacement below
+    // changes its inode. Concurrent writers must all lock the same file.
+    let mut lock_path = path.as_os_str().to_os_string();
+    lock_path.push(".lock");
+    let lock = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(lock_path)?;
+    lock.lock()?;
+    let mut map = file_map(path)?;
+    if edit(&mut map) {
+        let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+        serde_json::to_writer(temp.as_file_mut(), &map)?;
+        temp.as_file().sync_all()?;
+        temp.persist(path).map_err(|err| err.error)?;
     }
-    std::fs::write(path, serde_json::to_string(map)?)?;
     Ok(())
 }
 
@@ -139,9 +157,10 @@ fn slot_key(account_id: i64, slot: &Slot) -> String {
 /// Keyring calls are blocking (D-Bus on Linux); call from spawn_blocking in async paths.
 pub fn store(account_id: i64, slot: Slot, secret: &str) -> Result<()> {
     if let Some(path) = insecure_file() {
-        let mut map = file_map(&path);
-        map.insert(slot_key(account_id, &slot), secret.to_string());
-        return file_save(&path, &map);
+        return update_file(&path, |map| {
+            map.insert(slot_key(account_id, &slot), secret.to_string());
+            true
+        });
     }
     let chunks = split_utf16_chunks(secret, MAX_SECRET_UTF16);
     if chunks.len() <= 1 {
@@ -167,7 +186,7 @@ pub fn store(account_id: i64, slot: Slot, secret: &str) -> Result<()> {
 
 pub fn load(account_id: i64, slot: Slot) -> Result<String> {
     if let Some(path) = insecure_file() {
-        return file_map(&path)
+        return file_map(&path)?
             .remove(&slot_key(account_id, &slot))
             .ok_or_else(|| CoreError::Auth("no stored credential".into()));
     }
@@ -197,9 +216,12 @@ pub fn load(account_id: i64, slot: Slot) -> Result<String> {
 
 pub fn delete_all(account_id: i64) {
     if let Some(path) = insecure_file() {
-        let mut map = file_map(&path);
-        map.retain(|k, _| !k.starts_with(&format!("{account_id}:")));
-        let _ = file_save(&path, &map);
+        let _ = update_file(&path, |map| {
+            let before = map.len();
+            let prefix = format!("{account_id}:");
+            map.retain(|key, _| !key.starts_with(&prefix));
+            map.len() != before
+        });
         return;
     }
     for slot in [
@@ -216,18 +238,43 @@ pub fn delete_all(account_id: i64) {
     }
 }
 
+fn delete_if_present(entry: &keyring::Entry) -> Result<()> {
+    match entry.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(err) => Err(err.into()),
+    }
+}
+
 /// Remove one stored secret; missing entries are fine.
-pub fn delete(account_id: i64, slot: Slot) {
+pub fn delete(account_id: i64, slot: Slot) -> Result<()> {
     if let Some(path) = insecure_file() {
-        let mut map = file_map(&path);
-        map.remove(&slot_key(account_id, &slot));
-        let _ = file_save(&path, &map);
-        return;
+        return update_file(&path, |map| {
+            map.remove(&slot_key(account_id, &slot)).is_some()
+        });
     }
-    if let Ok(e) = entry(account_id, &slot) {
-        let _ = e.delete_credential();
+    #[cfg(target_os = "windows")]
+    {
+        // Chunks are contiguous. Working backwards lets a failed deletion
+        // retry from the remaining prefix, even after a partial store.
+        let mut count = 0;
+        loop {
+            match chunk_entry(account_id, &slot, count)?.get_password() {
+                Ok(_) => count += 1,
+                Err(keyring::Error::NoEntry) => break,
+                Err(err) => return Err(err.into()),
+            }
+        }
+        for index in (0..count).rev() {
+            delete_if_present(&chunk_entry(account_id, &slot, index)?)?;
+        }
     }
-    delete_chunks_from(account_id, &slot, 0);
+    delete_if_present(&entry(account_id, &slot)?)
+}
+
+pub async fn delete_async(account_id: i64, slot: Slot) -> Result<()> {
+    tokio::task::spawn_blocking(move || delete(account_id, slot))
+        .await
+        .map_err(|err| CoreError::Other(err.to_string()))?
 }
 
 pub async fn store_async(account_id: i64, slot: Slot, secret: String) -> Result<()> {
@@ -245,6 +292,26 @@ pub async fn load_async(account_id: i64, slot: Slot) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keyring_deletion_is_idempotent_and_reports_denied_access() {
+        let entry =
+            keyring::Entry::new_with_credential(Box::new(keyring::mock::MockCredential::default()));
+        entry.set_password("fixture").unwrap();
+        let credential = entry
+            .get_credential()
+            .downcast_ref::<keyring::mock::MockCredential>()
+            .unwrap();
+        credential.set_error(keyring::Error::Invalid("fixture".into(), "denied".into()));
+        assert!(matches!(
+            delete_if_present(&entry),
+            Err(CoreError::Keyring(_))
+        ));
+        assert_eq!(entry.get_password().unwrap(), "fixture");
+        delete_if_present(&entry).unwrap();
+        assert!(matches!(entry.get_password(), Err(keyring::Error::NoEntry)));
+        delete_if_present(&entry).unwrap();
+    }
 
     #[test]
     fn short_secret_is_one_chunk() {

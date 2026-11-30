@@ -3112,10 +3112,7 @@ impl Core {
                 Ok(())
             })
             .await?;
-        let _ = tokio::task::spawn_blocking(move || {
-            credentials::delete(account_id, Slot::CarddavPassword);
-        })
-        .await;
+        let _ = credentials::delete_async(account_id, Slot::CarddavPassword).await;
         self.bus.emit(CoreEvent::ContactsUpdated {
             account_id,
             changed: true,
@@ -3490,8 +3487,7 @@ impl Core {
 
     pub async fn set_ai_key(&self, api_key: String) -> Result<()> {
         if api_key.trim().is_empty() {
-            credentials::delete_all(0);
-            return Ok(());
+            return credentials::delete_async(0, Slot::AiApiKey).await;
         }
         credentials::store_async(0, Slot::AiApiKey, api_key.trim().to_string()).await
     }
@@ -3506,11 +3502,7 @@ impl Core {
         };
         let key = api_key.trim().to_string();
         if key.is_empty() {
-            let slot = slot();
-            tokio::task::spawn_blocking(move || credentials::delete(0, slot))
-                .await
-                .map_err(|e| CoreError::Other(e.to_string()))?;
-            return Ok(());
+            return credentials::delete_async(0, slot()).await;
         }
         credentials::store_async(0, slot(), key).await
     }
