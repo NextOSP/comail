@@ -1940,6 +1940,7 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   signatureDefaults: {},
   accountThemes: {},
   showAccountBadges: true,
+  showMessagePreviews: true,
   accountColors: {},
   accountShortNames: {},
   keyboardShortcuts: {},

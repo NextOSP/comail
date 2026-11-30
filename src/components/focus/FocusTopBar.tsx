@@ -1,4 +1,8 @@
-import { CalendarDays, Inbox, Mail, PenLine } from "lucide-react";
+import {
+  Archive, CalendarDays, Clock3, FileText, Folder, Inbox, Keyboard, Layers3,
+  Mail, Mails, PanelTop, PenLine, Search, Send, Settings, ShieldAlert,
+  Star, Trash2,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { View } from "../../ipc/types";
@@ -7,7 +11,7 @@ import { displayShortcut, getCommands, useShortcutHint } from "../../keyboard/re
 import { useModHeld } from "../../lib/useModHeld";
 import { FOCUS_VIEW_MENU_EVENT, setBetaUi } from "../../lib/betaUi";
 import { folderLeafName } from "../../lib/folders";
-import { accountLabel, accountShortName } from "../../lib/format";
+import { accountColor, accountLabel, accountShortName } from "../../lib/format";
 import { activeInboxTabKey, inboxTabOrder } from "../../lib/splitOrder";
 import { aggregateSyncStatuses } from "../../lib/syncStatus";
 import {
@@ -32,6 +36,22 @@ import { RagIndexingIndicator } from "../common/RagIndexing";
 import s from "./focus.module.css";
 
 const VIEWS: View[] = ["inbox", "starred", "snoozed", "drafts", "sent", "done", "all", "spam", "trash"];
+const VIEW_ICONS = {
+  inbox: Inbox,
+  starred: Star,
+  snoozed: Clock3,
+  drafts: FileText,
+  sent: Send,
+  done: Archive,
+  all: Mails,
+  spam: ShieldAlert,
+  trash: Trash2,
+} satisfies Record<View, typeof Inbox>;
+
+function menuIcon(Icon: typeof Inbox) {
+  return <Icon size={16} strokeWidth={1.75} aria-hidden="true" />;
+}
+
 
 /**
  * Focus top bar, three quiet zones: where you are (a view menu), what you are
@@ -59,6 +79,7 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
   const syncStatuses = useUi((st) => st.syncStatuses);
   const set = useUi((st) => st.set);
   const setView = useUi((st) => st.setView);
+  const setAccountFilter = useUi((st) => st.setAccountFilter);
   const selectInboxTab = useUi((st) => st.selectInboxTab);
   const openThread = useUi((st) => st.openThread);
 
@@ -106,9 +127,16 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
           ? folderLeafName(activeFolder)
           : t(`common:view.${view}`);
   const viewItems: DropdownItem[] = [
-    ...VIEWS.map((v) => ({ label: t(`common:view.${v}`), onSelect: () => go(v) })),
+    ...VIEWS.map((v) => ({
+      label: t(`common:view.${v}`),
+      icon: menuIcon(VIEW_ICONS[v]),
+      current: !onCalendar && !searchOpen && screen === "inbox" && folderFilter == null && view === v,
+      onSelect: () => go(v),
+    })),
     {
       label: t("common:focus.calendar"),
+      icon: menuIcon(CalendarDays),
+      current: onCalendar,
       separatorBefore: true,
       onSelect: showCalendar,
     },
@@ -152,25 +180,49 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
   const syncText = t(`common:focus.sync.${syncState}`);
 
   const current = accounts?.find((a) => a.id === accountFilter);
+  const showAccountChoice = (accounts ?? []).length > 1;
+  const accountAvatar = (account: NonNullable<typeof current>) => {
+    const color = accountColor(account, settings?.accountColors);
+    return (
+      <Avatar
+        size="sm"
+        name={accountLabel(account)}
+        data-account-avatar
+        style={{
+          background: `color-mix(in oklab, ${color} 18%, var(--surface-muted))`,
+          borderColor: `color-mix(in oklab, ${color} 32%, var(--border))`,
+        }}
+      />
+    );
+  };
   const accountItems: DropdownItem[] = [
-    ...((accounts ?? []).length > 1
-      ? [
-          { label: t("common:focus.allAccounts"), onSelect: () => set({ accountFilter: null }) },
-          ...(accounts ?? []).map((a) => ({ label: accountLabel(a), onSelect: () => set({ accountFilter: a.id }) })),
-        ]
-      : []),
-    { label: t("common:focus.settings"), separatorBefore: (accounts ?? []).length > 1, onSelect: () => set({ panel: "settings" }) },
-    { label: t("common:focus.shortcuts"), onSelect: () => run("help") },
-    { label: t("common:focus.classicUi"), separatorBefore: true, onSelect: () => setBetaUi(false) },
+    ...(showAccountChoice ? [{
+      id: "all-accounts",
+      label: t("common:focus.allAccounts"),
+      icon: menuIcon(Layers3),
+      current: accountFilter == null,
+      onSelect: () => setAccountFilter(null),
+    }] : []),
+    ...(accounts ?? []).map((a) => {
+      const label = accountShortName(a, settings?.accountShortNames);
+      return {
+        id: `account-${a.id}`,
+        label,
+        detail: label !== a.email ? a.email : undefined,
+        icon: accountAvatar(a),
+        current: accountFilter === a.id || !showAccountChoice,
+        onSelect: () => showAccountChoice && setAccountFilter(a.id),
+      };
+    }),
+    { label: t("common:focus.settings"), icon: menuIcon(Settings), separatorBefore: !!accounts?.length, onSelect: () => set({ panel: "settings" }) },
+    { label: t("common:focus.shortcuts"), icon: menuIcon(Keyboard), onSelect: () => run("help") },
+    { label: t("common:focus.classicUi"), icon: menuIcon(PanelTop), separatorBefore: true, onSelect: () => setBetaUi(false) },
   ];
-  const accountName = current
-    ? accountShortName(current, settings?.accountShortNames)
-    : (accounts ?? []).length > 1
-      ? t("common:focus.allAccounts")
-      : accounts?.[0]
-        ? accountShortName(accounts[0], settings?.accountShortNames)
-        : "";
-  const avatarName = current?.displayName || current?.email || accounts?.[0]?.displayName || accounts?.[0]?.email || "?";
+  const triggerAccount = current ?? (showAccountChoice ? undefined : accounts?.[0]);
+  const accountName = triggerAccount
+    ? accountShortName(triggerAccount, settings?.accountShortNames)
+    : t("common:focus.allAccounts");
+  const viewIcon = onCalendar ? CalendarDays : screen === "compose" ? PenLine : searchOpen ? Search : activeFolder ? Folder : VIEW_ICONS[view];
 
   return (
     <header className={s.topbar} data-tauri-drag-region>
@@ -178,7 +230,8 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
         <DropdownMenu
           label={where}
           items={viewItems}
-          icon={<Inbox size={16} strokeWidth={1.75} />}
+          icon={menuIcon(viewIcon)}
+          align="start"
           open={viewMenuOpen}
           onOpenChange={setViewMenuOpen}
           accessory={menuKey ? <Kbd size="sm">{menuKey}</Kbd> : null}
@@ -232,7 +285,7 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
           </Button>
         )}
         <div className={s.account}>
-          <DropdownMenu label={accountName} items={accountItems} icon={<Avatar name={avatarName} size="sm" />} />
+          <DropdownMenu label={accountName} items={accountItems} icon={triggerAccount ? accountAvatar(triggerAccount) : menuIcon(Layers3)} />
         </div>
       </div>
     </header>

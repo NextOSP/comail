@@ -13,6 +13,7 @@
     "labels": "Labels",
     "sync": "Sync",
     "appearance": "Appearance",
+    "theme": "Theme",
     "notifications": "Notifications",
     "reading": "Reading",
     "compose": "Composing",
@@ -34,6 +35,10 @@
   "theme": {
     "label": "Theme",
     "hint": "Snow is light, Carbon is dark.",
+    "mode": "Color mode",
+    "modeHint": "Use a light or dark theme, or follow your device settings.",
+    "light": "Light",
+    "dark": "Dark",
     "snow": "Snow",
     "carbon": "Carbon",
     "system": "System"
@@ -594,6 +599,14 @@
     "classic": "Classic",
     "avatar": "Avatar"
   },
+  "pinSidebar": {
+    "label": "Keep the sidebar open",
+    "hint": "Keep your folders and labels in view on wider windows."
+  },
+  "messagePreviews": {
+    "label": "Show message previews",
+    "hint": "Show a line of message text next to the subject in the mail list."
+  },
   "showSenderPhotos": {
     "label": "Show sender photos and logos",
     "hint": "Show a photo or company logo next to each sender. Looks each sender up once (Gravatar, the company's official logo, then its site icon) and keeps it on this Mac. Initials are shown otherwise."
@@ -738,7 +751,9 @@
     "models": "Models & provider",
     "advanced": "Advanced",
     "theme": "Theme",
-    "font": "Font",
+    "colors": "Colors",
+    "font": "Text and zoom",
+    "appLayout": "App layout",
     "inboxLayout": "Inbox layout",
     "language": "Language",
     "alerts": "Alerts",
@@ -746,6 +761,34 @@
     "reading": "Reading",
     "sending": "Sending",
     "calendarView": "Calendar view"
+  },
+  "customColors": {
+    "title": "Custom colors",
+    "lightHint": "Fine-tune light mode. Changes apply as you edit and stay on this device. Custom colors override presets.",
+    "darkHint": "Fine-tune dark mode. Changes apply as you edit and stay on this device. Custom colors override presets.",
+    "resetAll": "Reset colors",
+    "reset": "Reset",
+    "pick": "Choose color for {{color}}",
+    "resetOne": "Reset color for {{color}}",
+    "roles": {
+      "accent": "Accent",
+      "base": "App background",
+      "surface": "Panels and cards",
+      "hover": "Raised and hover surfaces",
+      "selected": "Selected rows",
+      "text": "Main text",
+      "muted": "Secondary text",
+      "faint": "Faint text",
+      "border": "Borders",
+      "strong-border": "Strong borders",
+      "info": "Unread and info",
+      "star": "Star",
+      "danger": "Warnings and errors",
+      "ok": "Success"
+    }
+  },
+  "appearanceTabs": {
+    "layout": "Layout"
   },
   "page": {
     "splits": "Split your inbox into tabs by sender, subject or label.",
@@ -755,7 +798,7 @@
     "ai_automation": "Sort incoming mail and act on it with rules.",
     "rag": "Find mail by meaning with a model that runs on your Mac.",
     "accounts": "Mail accounts and sign-in apps.",
-    "appearance": "Theme, accent color, font and inbox layout.",
+    "appearance": "Choose what your inbox shows. Expand Theme for fonts, zoom, and colors.",
     "notifications": "Desktop alerts, sounds and the dock badge.",
     "reading": "How messages open and what happens after you act on one.",
     "compose": "Sending behavior and your signatures.",
@@ -799,7 +842,7 @@
   },
   "accent": {
     "label": "Accent color",
-    "hint": "Used for selection, links and highlights.",
+    "hint": "Changes the color of links, selections and highlights.",
     "colors": {
       "violet": "Violet",
       "indigo": "Indigo",
@@ -820,16 +863,16 @@
   },
   "zoom": {
     "label": "Zoom",
-    "hint": "Scale the interface and message text.",
+    "hint": "Make the app and messages bigger or smaller.",
     "failed": "Couldn’t apply zoom: {{detail}}"
   },
   "darkContrast": {
-    "label": "Higher text contrast in dark mode",
+    "label": "Increase contrast in dark mode",
     "hint": "Brighten text on dark backgrounds."
   },
   "font": {
-    "label": "Typeface",
-    "hint": "The typeface used across Comail. Message bodies keep their own fonts.",
+    "label": "Font",
+    "hint": "Change the app font. Emails keep their original fonts.",
     "system": "System",
     "custom": "Custom Google Font",
     "customPlaceholder": "Any Google Font, e.g. Poppins",

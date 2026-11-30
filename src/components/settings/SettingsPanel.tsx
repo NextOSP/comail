@@ -45,6 +45,7 @@ import { CalendarSettings } from "./CalendarSettings";
 import { ContactsSettings } from "./ContactsSettings";
 import { SignaturesSection } from "./SignaturesSettings";
 import { InboxUiPicker } from "./InboxUiPicker";
+import { ThemeColorEditor } from "./ThemeColorEditor";
 import { TransferSettings } from "./TransferSettings";
 import {
   setBetaFullWidth,
@@ -178,6 +179,7 @@ const DEFAULT_SETTINGS: Settings = {
   signatureDefaults: {},
   accountThemes: {},
   showAccountBadges: true,
+  showMessagePreviews: true,
   accountColors: {},
   accountShortNames: {},
   keyboardShortcuts: {},
@@ -185,7 +187,7 @@ const DEFAULT_SETTINGS: Settings = {
 
 function SettingsNavIcon({ tab }: { tab: SettingsTab }) {
   if (tab === "ai") return <Icon name="sparkle" size={18} className="co-ai-icon" />;
-  const paths: Record<Exclude<SettingsTab, "ai">, React.ReactNode> = {
+  const paths: Record<Exclude<SettingsTab, "ai" | "theme">, React.ReactNode> = {
     appearance: (
       <>
         <circle cx="12" cy="12" r="9" />
@@ -303,7 +305,7 @@ function SettingsNavIcon({ tab }: { tab: SettingsTab }) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      {paths[tab]}
+      {paths[tab === "theme" ? "appearance" : tab]}
     </svg>
   );
 }
@@ -313,6 +315,7 @@ export function SettingsPanel() {
   const open = useUi((s) => s.panel === "settings");
   const requestedTab = useUi((s) => s.settingsTab);
   const set = useUi((s) => s.set);
+  const sidebarPinned = useUi((s) => s.sidebarPinned);
   const { data: settings } = useSettings();
   const { data: splits } = useSplits();
   const { data: labels } = useLabels();
@@ -322,6 +325,7 @@ export function SettingsPanel() {
 
   const TAB_KEYS: SettingsTab[] = [
     "appearance",
+    "theme",
     "notifications",
     "reading",
     "compose",
@@ -385,8 +389,11 @@ export function SettingsPanel() {
     setQuery("");
   };
 
+  const appearanceOpen = tab === "appearance" || tab === "theme";
+  const sidebarTab = appearanceOpen ? "appearance" : tab;
   const TAB_LABELS: Record<SettingsTab, string> = {
     appearance: t("settings:section.appearance"),
+    theme: t("settings:section.theme"),
     notifications: t("settings:section.notifications"),
     reading: t("settings:section.reading"),
     compose: t("settings:section.compose"),
@@ -445,22 +452,32 @@ export function SettingsPanel() {
       keywords: "beta ui focus new layout redesign command bar experimental",
     },
     {
-      tab: "appearance",
-      label: t("settings:theme.label"),
+      tab: "theme",
+      label: t("settings:section.theme"),
       keywords: "appearance dark light snow carbon color",
     },
     {
-      tab: "appearance",
+      tab: "theme",
       label: t("settings:zoom.label"),
       keywords: "text size font scale enlarge magnify accessibility",
     },
     {
-      tab: "appearance",
+      tab: "theme",
+      label: t("settings:font.label"),
+      keywords: "font text typeface typography",
+    },
+    {
+      tab: "theme",
       label: t("settings:darkContrast.label"),
       keywords: "dark mode text brightness readability accessibility",
     },
     {
-      tab: "appearance",
+      tab: "theme",
+      label: t("settings:customColors.title"),
+      keywords: "colors accent background base palette variables borders",
+    },
+    {
+      tab: "theme",
       label: t("settings:accent.label"),
       keywords: "accent color colour highlight brand tint",
     },
@@ -545,6 +562,16 @@ export function SettingsPanel() {
       label: t("settings:inboxUi.label"),
       keywords: "inbox ui layout style avatar classic list rows look design view",
     },
+    {
+      tab: "appearance",
+      label: t("settings:messagePreviews.label"),
+      keywords: "message email snippet subject preview hide",
+    },
+    ...(!beta ? [{
+      tab: "appearance" as const,
+      label: t("settings:pinSidebar.label"),
+      keywords: "pin dock open keep sidebar folders navigation",
+    }] : []),
     {
       tab: "appearance",
       label: t("settings:showSenderPhotos.label"),
@@ -691,10 +718,10 @@ export function SettingsPanel() {
                 key={k}
                 type="button"
                 onClick={() => goTab(k)}
-                aria-current={tab === k && q === "" ? "page" : undefined}
+                aria-current={sidebarTab === k && q === "" ? "page" : undefined}
                 fx={fx.navItem}
                 className={`group flex w-full items-center gap-2.5 rounded-control px-3 py-1.5 text-left text-base transition-colors ${
-                  tab === k && q === ""
+                  sidebarTab === k && q === ""
                     ? "bg-accent/10 font-medium text-accent"
                     : "text-ink-muted hover:bg-bg2 hover:text-ink"
                 }`}
@@ -704,7 +731,7 @@ export function SettingsPanel() {
                     beta
                       ? fx.navIcon
                       : `flex size-6 shrink-0 items-center justify-center rounded-control ${
-                          tab === k && q === ""
+                          sidebarTab === k && q === ""
                             ? "bg-accent/10"
                             : "bg-bg1 group-hover:bg-bg0"
                         }`
@@ -723,8 +750,8 @@ export function SettingsPanel() {
 
   const search = (
     <FxSearch
-      className={`${inputCls} !w-[280px] !py-1.5`}
-      fxClassName="w-[280px]"
+      className={`${inputCls} !w-[280px] max-w-[60%] !py-1.5`}
+      fxClassName="w-[280px] max-w-[60%]"
       label={t("settings:search.placeholder")}
       placeholder={t("settings:search.placeholder")}
       value={query}
@@ -764,7 +791,9 @@ export function SettingsPanel() {
                       : "shrink-0 rounded bg-bg2 px-1.5 py-px text-2xs font-semibold tracking-wide text-ink-faint uppercase"
                   }
                 >
-                  {TAB_LABELS[e.tab]}
+                  {e.tab === "theme" || e.tab === "appearance"
+                    ? `${TAB_LABELS.appearance} › ${e.tab === "theme" ? TAB_LABELS.theme : t("settings:appearanceTabs.layout")}`
+                    : TAB_LABELS[e.tab]}
                 </span>
               </FxButton>
             ))}
@@ -783,77 +812,104 @@ export function SettingsPanel() {
       width={940}
     >
       <PageHeader
-        title={TAB_LABELS[tab]}
+        title={TAB_LABELS[sidebarTab]}
         description={
           tab === "stats"
             ? t("settings:stats.intro")
             : tab === "sync"
               ? t("settings:sync.intro")
-              : t(`settings:page.${tab}`)
+              : t(`settings:page.${sidebarTab}`)
         }
         badge={tab === "ai" || tab === "ai_automation" || tab === "rag" ? <AiBadge /> : undefined}
       />
       <div>
-        {tab === "appearance" && (
+        {appearanceOpen && (
           <>
-            <SettingsGroup title={t("settings:groups.theme")}>
-            <BetaUiRow />
-            <SettingRow
-              label={t("settings:theme.label")}
-              hint={t("settings:theme.hint")}
-            >
-              <Segmented
-                value={s.theme}
-                options={[
-                  { value: "snow", label: t("settings:theme.snow") },
-                  { value: "carbon", label: t("settings:theme.carbon") },
-                  { value: "system", label: t("settings:theme.system") },
-                ]}
-                onChange={(theme) => void updateSettings({ theme })}
-              />
-            </SettingRow>
-            <SettingRow
-              stacked
-              label={t("settings:accent.label")}
-              hint={t("settings:accent.hint")}
-            >
-              <AccentPicker
-                value={s.accentColor ?? DEFAULT_ACCENT}
-                onChange={(accentColor) => void updateSettings({ accentColor })}
-              />
-            </SettingRow>
-            <SettingRow
-              label={t("settings:darkContrast.label")}
-              hint={t("settings:darkContrast.hint")}
-            >
-              <Toggle
-                label={t("settings:darkContrast.label")}
-                checked={s.higherDarkContrast}
-                onChange={(higherDarkContrast) => void updateSettings({ higherDarkContrast })}
-              />
-            </SettingRow>
-            </SettingsGroup>
-            <SettingsGroup title={t("settings:groups.font")}>
-              <SettingRow
-                label={t("settings:zoom.label")}
-                hint={t("settings:zoom.hint")}
+            <details className="group mb-5 overflow-hidden rounded-card border border-hairline bg-bg1" open={tab === "theme"}>
+              <summary
+                className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-base font-medium text-ink hover:bg-bg2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden"
+                onClick={(event) => {
+                  event.preventDefault();
+                  goTab(tab === "theme" ? "appearance" : "theme");
+                }}
               >
-                <Select
-                  aria-label={t("settings:zoom.label")}
-                  value={zoomPercent(s.zoomPercent)}
-                  onChange={(e) => void updateSettings({ zoomPercent: Number(e.target.value) })}
+                {TAB_LABELS.theme}
+                <Icon name="chevronDown" size={16} className="shrink-0 text-ink-muted group-open:rotate-180" />
+              </summary>
+              <div className="border-t border-hairline px-3 pt-4">
+              <SettingsGroup title={t("settings:groups.font")}>
+                <SettingRow
+                  label={t("settings:zoom.label")}
+                  hint={t("settings:zoom.hint")}
                 >
-                  {ZOOM_LEVELS.map((level) => (
-                    <option key={level} value={level}>
-                      {formatZoom.format(level / 100)}
-                    </option>
-                  ))}
-                </Select>
-              </SettingRow>
-              <FontPicker
-                value={s.fontFamily ?? ""}
-                onChange={(fontFamily) => void updateSettings({ fontFamily })}
-              />
+                  <Select
+                    aria-label={t("settings:zoom.label")}
+                    value={zoomPercent(s.zoomPercent)}
+                    onChange={(e) => void updateSettings({ zoomPercent: Number(e.target.value) })}
+                  >
+                    {ZOOM_LEVELS.map((level) => (
+                      <option key={level} value={level}>
+                        {formatZoom.format(level / 100)}
+                      </option>
+                    ))}
+                  </Select>
+                </SettingRow>
+                <FontPicker
+                  value={s.fontFamily ?? ""}
+                  onChange={(fontFamily) => void updateSettings({ fontFamily })}
+                />
+              </SettingsGroup>
+              <SettingsGroup title={t("settings:groups.colors")}>
+                <SettingRow
+                  stacked
+                  label={t("settings:theme.mode")}
+                  hint={t("settings:theme.modeHint")}
+                >
+                  <Segmented
+                    value={s.theme}
+                    options={[
+                      { value: "snow", label: t("settings:theme.light") },
+                      { value: "carbon", label: t("settings:theme.dark") },
+                      { value: "system", label: t("settings:theme.system") },
+                    ]}
+                    onChange={(theme) => void updateSettings({ theme })}
+                  />
+                </SettingRow>
+                <SettingRow
+                  stacked
+                  label={t("settings:accent.label")}
+                  hint={t("settings:accent.hint")}
+                >
+                  <AccentPicker
+                    value={s.accentColor ?? DEFAULT_ACCENT}
+                    onChange={(accentColor) => void updateSettings({ accentColor })}
+                  />
+                </SettingRow>
+                <SettingRow
+                  label={t("settings:darkContrast.label")}
+                  hint={t("settings:darkContrast.hint")}
+                >
+                  <Toggle
+                    label={t("settings:darkContrast.label")}
+                    checked={s.higherDarkContrast}
+                    onChange={(higherDarkContrast) => void updateSettings({ higherDarkContrast })}
+                  />
+                </SettingRow>
+              </SettingsGroup>
+              <ThemeColorEditor />
+              </div>
+            </details>
+            <SettingsGroup title={t("settings:groups.appLayout")}>
+              <BetaUiRow />
+              {!beta && (
+                <SettingRow label={t("settings:pinSidebar.label")} hint={t("settings:pinSidebar.hint")}>
+                  <Toggle
+                    label={t("settings:pinSidebar.label")}
+                    checked={sidebarPinned}
+                    onChange={(sidebarPinned) => set({ sidebarPinned })}
+                  />
+                </SettingRow>
+              )}
             </SettingsGroup>
             <SettingsGroup title={t("settings:groups.inboxLayout")}>
             <InboxUiPicker
@@ -898,6 +954,13 @@ export function SettingsPanel() {
                 />
               </SettingRow>
             )}
+            <SettingRow label={t("settings:messagePreviews.label")} hint={t("settings:messagePreviews.hint")}>
+              <Toggle
+                label={t("settings:messagePreviews.label")}
+                checked={s.showMessagePreviews}
+                onChange={(showMessagePreviews) => void updateSettings({ showMessagePreviews })}
+              />
+            </SettingRow>
             <SettingRow
               label={t("settings:tabCounts.label")}
               hint={t("settings:tabCounts.hint")}
