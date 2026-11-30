@@ -4,8 +4,31 @@ import json
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
+
+
+def check_other_runners(targets, target, config):
+    # Cargo rejects multiple matching cfg runners. Ask Cargo to evaluate the
+    # actual host predicates, including compound conditions, on an empty crate.
+    others = [key for key, value in targets.items() if key != target and
+              key.startswith("cfg(") and isinstance(value, dict) and "runner" in value]
+    if not others:
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / ".cargo").mkdir()
+        (root / ".cargo/config.toml").write_text("".join(
+            f"[target.{json.dumps(key, ensure_ascii=False)}]\nrunner = ['unused']\n"
+            for key in [target, *others]))
+        (root / "Cargo.toml").write_text('[package]\nname="runner-check"\nversion="0.0.0"\n'
+                                          '[lib]\npath="lib.rs"\n[workspace]\n')
+        (root / "lib.rs").touch()
+        result = subprocess.run(["cargo", "check", "--offline", "--quiet"], cwd=root,
+                                env={**os.environ, "CARGO_TARGET_DIR": str(root / "target")})
+        if result.returncode:
+            sys.exit(f"Could not combine the signing runner with the runners in {config}.")
 
 
 def merged_config(config, original, runner):
@@ -40,6 +63,7 @@ def merged_config(config, original, runner):
         if table["runner"] in ([str(runner)], str(runner)):
             return
         sys.exit(f"{config} already selects a macOS runner. To use Comail signing, set:\n{stanza}")
+    check_other_runners(settings["target"], target, config)
     table["runner"] = [str(runner)]
 
     # Preserve comments, ordering and unrelated keys. For an existing target
