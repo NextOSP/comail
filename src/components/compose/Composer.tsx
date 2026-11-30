@@ -464,7 +464,7 @@ export function Composer({ state, inline }: { state: ComposerState; inline?: boo
   const doSend = useCallback(
     async (opts: { sendAt?: number; markDone?: boolean; instant?: boolean } = {}) => {
       const f = fieldsRef.current;
-      if (f.to.length === 0) {
+      if (f.to.length === 0 && f.cc.length === 0 && f.bcc.length === 0) {
         pushToast({ kind: "error", message: t("compose:addRecipient"), durationMs: 3000 });
         return;
       }
