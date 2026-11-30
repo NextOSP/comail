@@ -1186,6 +1186,22 @@ async fn move_destination_uid(
     })
 }
 
+async fn record_retained_move_source(ctx: &SyncCtx, action_id: i64) -> Result<CoreError> {
+    ctx.db
+        .write(move |conn| {
+            conn.execute(
+                "UPDATE pending_actions SET payload=json_set(payload,'$.movePhase','source_retained')
+                 WHERE id=?1 AND state='inflight'",
+                [action_id],
+            )?;
+            Ok(())
+        })
+        .await?;
+    Ok(CoreError::ActionRejected(
+        "Copy was interrupted. The original is still in its folder.".into(),
+    ))
+}
+
 /// A lost reply can cover a completed MOVE or the COPY half of an older
 /// server's move. Never issue another COPY while its outcome is unknown.
 async fn recover_move(
@@ -1200,7 +1216,24 @@ async fn recover_move(
             "The earlier move could not yet be verified in both folders".into(),
         )
     };
-    let (target_epoch, target_next_uid) = remote.target_status(&identity.target.imap_name).await?;
+    let source_uid = identity.uid;
+    let source_epoch = identity.uid_validity.map(i64::from);
+    let source_exists = if phase == "moved" {
+        false
+    } else {
+        let selected = remote.select_source(&identity.source.imap_name).await?;
+        if selected.is_none() || selected != source_epoch {
+            return Err(uncertain());
+        }
+        remote.uid_exists(source_uid.ok_or_else(uncertain)?).await?
+    };
+    if source_exists && matches!(phase, "copying" | "legacy" | "source_retained") {
+        // Without a tagged reply, even a byte-identical target may be a
+        // separate copy made by another client. End the move with both safe.
+        return Err(record_retained_move_source(ctx, action.id).await?);
+    }
+
+    let (target_epoch, _) = remote.target_status(&identity.target.imap_name).await?;
     let recorded_epoch = action.payload["moveTargetUidValidity"].as_i64();
     let same_epoch = recorded_epoch.is_some() && recorded_epoch == target_epoch;
     let floor = same_epoch
@@ -1216,14 +1249,16 @@ async fn recover_move(
     if phase == "moved" {
         return Ok((destination, target_epoch));
     }
-    let source_epoch = remote.select_source(&identity.source.imap_name).await?;
-    let source_uid = identity.uid.ok_or_else(uncertain)?;
-    if source_epoch.is_none() || source_epoch != identity.uid_validity.map(i64::from) {
+    if !source_exists {
+        return Ok((Some(destination.ok_or_else(uncertain)?), target_epoch));
+    }
+
+    // Recheck the epoch after changing the selected mailbox back to the source.
+    if remote.select_source(&identity.source.imap_name).await? != source_epoch {
         return Err(uncertain());
     }
-    let exists = remote.uid_exists(source_uid).await?;
+    let source_uid = source_uid.ok_or_else(uncertain)?;
     if phase == "moving"
-        && exists
         && destination.is_none()
         && same_epoch
         && remote.move_plan().await? == imap::MovePlan::Move
@@ -1250,44 +1285,15 @@ async fn recover_move(
             validity,
         ));
     }
-    if phase == "copying" && exists && floor.is_some() && floor == target_next_uid {
-        // No new target UID has been allocated since dispatch. Keep the
-        // verified source mapping and require a new user request to try again.
-        let id = action.id;
-        ctx.db.write(move |conn| {
-            conn.execute("UPDATE pending_actions SET payload=json_set(payload,'$.movePhase','source_retained') WHERE id=?1 AND state='inflight'", [id])?;
-            Ok(())
-        }).await?;
-        return Err(CoreError::ActionRejected(
-            "Copy was interrupted. The original is still in its folder.".into(),
-        ));
+    if phase != "copied" {
+        return Err(uncertain());
     }
-    if phase == "source_retained" && exists {
-        return Err(CoreError::ActionRejected(
-            "Copy was interrupted. The original is still in its folder.".into(),
-        ));
-    }
-    let destination_uid = destination.ok_or_else(uncertain)?;
-    if exists {
-        // Only remove the original after a confirmed COPY or a new, verified
-        // copy with matching immutable metadata. Legacy attempts have no
-        // destination watermark and cannot distinguish a pre-existing copy.
-        let strong_key = match identity.key.as_ref() {
-            Some(crate::provider::RemoteKey::Header {
-                size,
-                internal_date,
-                ..
-            }) => size.is_some() && internal_date.is_some(),
-            Some(_) => true,
-            None => false,
-        };
-        if !same_epoch
-            || (phase != "copied" && !(phase == "copying" && floor.is_some() && strong_key))
-        {
-            return Err(uncertain());
-        }
-        remote.delete_copied_source(source_uid).await?;
-    }
+    let Some(destination_uid) = reported.filter(|uid| Some(*uid) == destination) else {
+        // A completed COPY with no surviving COPYUID cannot tie the source
+        // to a particular target after reconnecting.
+        return Err(record_retained_move_source(ctx, action.id).await?);
+    };
+    remote.delete_copied_source(source_uid).await?;
     Ok((Some(destination_uid), target_epoch))
 }
 

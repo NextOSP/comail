@@ -57,6 +57,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/050_pending_sent_copies.sql"),
     include_str!("migrations/051_unique_label_keywords.sql"),
     include_str!("migrations/052_legacy_move_recovery.sql"),
+    include_str!("migrations/053_sent_attachments.sql"),
+    include_str!("migrations/054_reset_message_identity.sql"),
 ];
 
 pub fn run(conn: &mut Connection) -> Result<()> {
@@ -99,6 +101,40 @@ mod tests {
     use rusqlite::params;
 
     #[test]
+    fn migration_053_restores_legacy_sent_files_without_duplicating_filed_parts() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_through(&mut conn, 52);
+        crate::db::testutil::seed_account(&conn);
+        let (_, sent) = crate::db::testutil::seed_message(&conn, "me@test", "Sent", false);
+        let (_, draft) = crate::db::testutil::seed_message(&conn, "me@test", "Draft", false);
+        conn.execute(
+            "UPDATE messages SET is_outgoing=1, is_draft=(id=?1)",
+            [draft],
+        )
+        .unwrap();
+        for (id, message, path) in [
+            (100, sent, "first"),
+            (101, sent, "second"),
+            (102, draft, "draft"),
+        ] {
+            conn.execute(
+                "INSERT INTO draft_attachments(id,draft_id,file_path,filename) VALUES(?1,?2,?3,'report.txt')",
+                params![id, message, path],
+            ).unwrap();
+        }
+        conn.execute("INSERT INTO attachments(id,message_id,filename,imap_section) VALUES(30,?1,'report.txt','2')", [sent]).unwrap();
+        run(&mut conn).unwrap();
+        let rows: Vec<(i64, i64)> = conn
+            .prepare("SELECT id, staged_id FROM attachments ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(rows, [(30, 100), (31, 101)]);
+    }
+
+    #[test]
     fn colliding_labels_keep_local_memberships_and_queue_distinct_server_keywords() {
         let mut conn = Connection::open_in_memory().unwrap();
         run_through(&mut conn, 46);
@@ -112,8 +148,26 @@ mod tests {
         let (other_thread, other_msg) =
             crate::db::testutil::seed_message(&conn, "oth@test", "alias only", false);
         crate::db::repo::labels::add_to_message(&conn, other_msg, 21).unwrap();
+        for (id, state) in [(100, "done"), (101, "inflight"), (102, "pending")] {
+            conn.execute("INSERT INTO pending_actions(id,account_id,message_id,kind,state,payload,created_at)
+                VALUES(?1,1,?2,'add_label',?3,'malformed legacy payload',1000)",
+                (id, mid, state)).unwrap();
+        }
         run(&mut conn).unwrap();
         run(&mut conn).unwrap();
+        for (id, expected_state) in [(100, "done"), (101, "failed"), (102, "failed")] {
+            let row: (String, String) = conn
+                .query_row(
+                    "SELECT state,payload FROM pending_actions WHERE id=?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                row,
+                (expected_state.into(), "malformed legacy payload".into())
+            );
+        }
         let keyword = |id| {
             crate::db::repo::labels::get(&conn, id)
                 .unwrap()
@@ -132,7 +186,7 @@ mod tests {
             (other_thread, other_msg, vec![keyword(20)]),
         ] {
             let expected = crate::db::repo::labels::for_thread(&conn, test_tid).unwrap();
-            let mut q = conn.prepare("SELECT kind, json_extract(payload,'$.keyword') FROM pending_actions WHERE message_id=?1 ORDER BY id").unwrap();
+            let mut q = conn.prepare("SELECT kind, json_extract(payload,'$.keyword') FROM pending_actions WHERE message_id=?1 AND state='pending' ORDER BY id").unwrap();
             for (kind, flag) in q
                 .query_map([test_mid], |r| {
                     Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
@@ -430,6 +484,58 @@ mod tests {
                 .send_state
                 .as_deref(),
             Some("unconfirmed")
+        );
+    }
+
+    #[test]
+    fn migration_052_skips_damaged_move_payloads_and_marks_interrupted_moves() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_through(&mut conn, 51);
+        crate::db::testutil::seed_account(&conn);
+        for (id, state, payload) in [
+            (1, "pending", "damaged"),
+            (2, "inflight", "damaged"),
+            (3, "failed", "damaged"),
+            (4, "done", "damaged"),
+            (5, "pending", r#"{"deferrals":1}"#),
+            (6, "inflight", "{}"),
+            (7, "pending", "{}"),
+        ] {
+            conn.execute(
+                "INSERT INTO pending_actions(id,account_id,kind,state,payload,created_at)
+                 VALUES(?1,1,'move',?2,?3,0)",
+                rusqlite::params![id, state, payload],
+            )
+            .unwrap();
+        }
+        run(&mut conn).unwrap();
+        for id in [1, 2] {
+            let state: String = conn
+                .query_row("SELECT state FROM pending_actions WHERE id=?1", [id], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert_eq!(state, "failed");
+        }
+        assert!(!crate::db::repo::actions::try_cancel(&conn, 1).unwrap());
+        let payloads = conn
+            .prepare("SELECT payload FROM pending_actions ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get::<_, String>(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(
+            payloads,
+            [
+                "damaged",
+                "damaged",
+                "damaged",
+                "damaged",
+                r#"{"deferrals":1,"movePhase":"legacy"}"#,
+                r#"{"movePhase":"legacy"}"#,
+                "{}"
+            ]
         );
     }
 

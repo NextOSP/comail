@@ -675,20 +675,8 @@ async fn fallback_retries_source_cleanup_without_repeating_copy() {
     assert_eq!(remote.deleted, [7, 7]);
 }
 
-#[tokio::test]
-async fn ambiguous_old_copy_never_deletes_original_or_replays() {
-    let fixture = fixture(json!({"srcUid":7,"srcUidValidity":9,"movePhase":"legacy"})).await;
-    let mut remote = FakeRemote::new(&fixture);
-    let outcome = move_action(&fixture.ctx, &mut remote, &fixture.action).await;
-    assert!(matches!(outcome, Err(CoreError::ActionDeferred(_))));
-    assert!(remote.moved.is_empty() && remote.deleted.is_empty());
-}
-
-#[tokio::test]
-async fn lost_copy_reply_finishes_only_with_new_strongly_identified_copy() {
-    let fixture = fixture(json!({"srcUid":7,"srcUidValidity":9,"movePhase":"copying",
-        "moveTargetUidValidity":9,"moveTargetUidNext":50}))
-    .await;
+async fn assert_source_kept(payload: Value, matches: Vec<u32>, next_uid: i64) {
+    let fixture = fixture(payload).await;
     let mid = fixture.message_id;
     fixture
         .ctx
@@ -698,68 +686,97 @@ async fn lost_copy_reply_finishes_only_with_new_strongly_identified_copy() {
                 "UPDATE messages SET size=100,internal_date=7000,uid=NULL WHERE id=?1",
                 [mid],
             )?;
+            c.execute("UPDATE folders SET uidvalidity=9,backfill_done=1", [])?;
             Ok(())
         })
         .await
         .unwrap();
     let mut remote = FakeRemote::new(&fixture);
     remote.copy = true;
-    remote.target_next = 63;
-    remote.matches = vec![10, 61, 62];
-    assert!(matches!(
-        move_action(&fixture.ctx, &mut remote, &fixture.action).await,
-        Err(CoreError::ActionDeferred(_))
-    ));
-    assert!(remote.deleted.is_empty());
-    remote.matches = vec![10, 61];
-    move_action(&fixture.ctx, &mut remote, &fixture.action)
+    remote.matches = matches;
+    remote.target_next = next_uid;
+    let outcome = move_action(&fixture.ctx, &mut remote, &fixture.action).await;
+    assert!(matches!(outcome, Err(CoreError::ActionRejected(_))));
+    assert!(remote.moved.is_empty() && remote.deleted.is_empty());
+    let action_id = fixture.action.id;
+    record_outcomes(&fixture.ctx, &[fixture.action], &outcome)
         .await
         .unwrap();
-    assert!(remote.moved.is_empty());
-    assert_eq!(remote.deleted, [7]);
-    let row = fixture
+    fixture
         .ctx
         .db
-        .read(move |c| repo::messages::get_row(c, mid))
+        .read(move |c| {
+            let row = repo::messages::get_row(c, mid)?.unwrap();
+            assert_eq!((row.folder_id, row.uid), (Some(1), Some(7)));
+            let stored = repo::actions::get(c, action_id)?.unwrap();
+            assert_eq!(stored.state, "failed");
+            assert_eq!(stored.payload["movePhase"], "source_retained");
+            assert_eq!(
+                c.query_row(
+                    "SELECT count(*) FROM folders WHERE id IN (1,2) AND backfill_done=0",
+                    [],
+                    |r| r.get::<_, u32>(0)
+                )?,
+                2
+            );
+            Ok(())
+        })
         .await
-        .unwrap()
         .unwrap();
-    assert_eq!(row.uid, Some(61));
+}
+
+#[tokio::test]
+async fn unacknowledged_copy_with_matching_id_size_and_date_preserves_original() {
+    // Search can identify one or several independent arrivals with the same
+    // headers, size and date. None is a receipt for this transfer.
+    for matches in [vec![10, 61], vec![10, 61, 62]] {
+        assert_source_kept(
+            json!({"srcUid":7,"srcUidValidity":9,"movePhase":"copying",
+            "moveTargetUidValidity":9,"moveTargetUidNext":50}),
+            matches,
+            63,
+        )
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn interrupted_legacy_move_restores_original_including_empty_target_after_upgrade() {
+    for matches in [vec![], vec![41]] {
+        assert_source_kept(
+            json!({"srcUid":7,"srcUidValidity":9,"movePhase":"legacy"}),
+            matches,
+            50,
+        )
+        .await;
+    }
 }
 
 #[tokio::test]
 async fn interrupted_copy_with_unchanged_destination_watermark_keeps_verified_source() {
-    let fixture = fixture(json!({"srcUid":7,"srcUidValidity":9,"movePhase":"copying",
-        "moveTargetUidValidity":9,"moveTargetUidNext":50}))
+    assert_source_kept(
+        json!({"srcUid":7,"srcUidValidity":9,"movePhase":"copying",
+        "moveTargetUidValidity":9,"moveTargetUidNext":50}),
+        vec![],
+        50,
+    )
     .await;
-    let mid = fixture.message_id;
-    fixture
-        .ctx
-        .db
-        .write(move |c| {
-            c.execute("UPDATE messages SET uid=NULL WHERE id=?1", [mid])?;
-            c.execute("UPDATE folders SET uidvalidity=9 WHERE id=1", [])?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    let mut remote = FakeRemote::new(&fixture);
-    remote.copy = true;
-    remote.matches.clear();
-    let outcome = move_action(&fixture.ctx, &mut remote, &fixture.action).await;
-    assert!(matches!(outcome, Err(CoreError::ActionRejected(_))));
-    record_outcomes(&fixture.ctx, &[fixture.action], &outcome)
-        .await
-        .unwrap();
-    assert!(remote.moved.is_empty() && remote.deleted.is_empty());
-    let row = fixture
-        .ctx
-        .db
-        .read(move |c| repo::messages::get_row(c, mid))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!((row.folder_id, row.uid), (Some(1), Some(7)));
+}
+
+#[tokio::test]
+async fn confirmed_copy_with_missing_or_stale_receipt_keeps_source_after_restart() {
+    for receipt in [
+        json!({}),
+        json!({"moveCopiedUid":61,"moveCopiedUidValidity":8}),
+    ] {
+        let mut action = json!({"srcUid":7,"srcUidValidity":9,"movePhase":"copied",
+            "moveTargetUidValidity":9,"moveTargetUidNext":50});
+        action
+            .as_object_mut()
+            .unwrap()
+            .extend(receipt.as_object().unwrap().clone());
+        assert_source_kept(action, vec![61], 63).await;
+    }
 }
 
 #[tokio::test]

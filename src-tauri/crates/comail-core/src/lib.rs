@@ -1825,23 +1825,29 @@ impl Core {
 
         // This check deliberately happens after acquiring the single-flight
         // lock: a concurrent caller may just have populated `file_path`.
-        let (message_id, part_id, imap_section, filename, mime_type, file_path, plan) = self
+        let (source, filename, mime_type, file_path, plan, staged_path) = self
             .db
             .read(move |conn| {
                 conn.query_row(
                     "SELECT a.message_id, a.part_id, a.imap_section, a.filename, a.mime_type,
-                            a.file_path, m.mime_plan_json FROM attachments a
-                     JOIN messages m ON m.id = a.message_id WHERE a.id = ?1",
+                            a.file_path, m.mime_plan_json, d.file_path, m.account_id, m.folder_id, m.uid, f.uidvalidity, a.staged_id FROM attachments a
+                     JOIN messages m ON m.id = a.message_id
+                     LEFT JOIN folders f ON f.id = m.folder_id
+                     LEFT JOIN draft_attachments d ON d.id = a.staged_id AND d.draft_id = m.id
+                       AND m.is_outgoing = 1 AND m.is_draft = 0
+                     WHERE a.id = ?1",
                     rusqlite::params![attachment_id],
                     |r| {
                         Ok((
-                            r.get::<_, i64>(0)?,
-                            r.get::<_, Option<String>>(1)?,
-                            r.get::<_, Option<String>>(2)?,
+                            AttachmentSource {
+                                attachment_id, message_id: r.get(0)?, part: r.get(1)?, section: r.get(2)?,
+                                account_id: r.get(8)?, folder_id: r.get(9)?, uid: r.get(10)?, validity: r.get(11)?, staged_id: r.get(12)?,
+                            },
                             r.get::<_, Option<String>>(3)?,
                             r.get::<_, Option<String>>(4)?,
                             r.get::<_, Option<String>>(5)?,
                             r.get::<_, Option<String>>(6)?,
+                            r.get::<_, Option<String>>(7)?,
                         ))
                     },
                 )
@@ -1852,7 +1858,7 @@ impl Core {
         if let Some(path) = file_path {
             if let Ok(meta) = tokio::fs::metadata(&path).await {
                 let old_part =
-                    legacy_attachment_plan(&path, imap_section.as_deref(), plan.as_deref())
+                    legacy_attachment_plan(&path, source.section.as_deref(), plan.as_deref())
                         .filter(|part| part.may_have_wire_bytes(meta.len()));
                 let repaired = match old_part {
                     Some(part) => part.recover_cached_bytes(&tokio::fs::read(&path).await?),
@@ -1860,7 +1866,9 @@ impl Core {
                 };
                 match repaired {
                     Ok(Some(bytes)) => {
-                        write_cached_attachment(std::path::Path::new(&path), &bytes).await?;
+                        source
+                            .publish(&self.db, std::path::PathBuf::from(&path), &bytes)
+                            .await?;
                         return Ok(path);
                     }
                     Ok(None) => {
@@ -1874,6 +1882,7 @@ impl Core {
             }
         }
 
+        let message_id = source.message_id;
         let row = self
             .db
             .read(move |conn| repo::messages::get_row(conn, message_id))
@@ -1884,22 +1893,36 @@ impl Core {
         // removed/corrupted but this row also has an IMAP section, safely fall
         // through to the remote section instead of making the attachment
         // permanently inaccessible because of a stale `raw_path`.
-        let legacy = match (row.raw_path.as_ref(), part_id.as_deref()) {
-            (Some(raw_path), Some(part_id)) => match tokio::fs::read(raw_path).await {
+        // Materialize a separate, normal attachment cache file. Opening it in
+        // an editor must never hand out the original snapshot used by drafts.
+        let staged = if let Some(path) = staged_path
+            && let (Ok(path), Ok(root)) = (
+                tokio::fs::canonicalize(path).await,
+                tokio::fs::canonicalize(self.paths.draft_attachments_dir()).await,
+            )
+            && path.starts_with(root)
+        {
+            tokio::fs::read(path).await.ok()
+        } else {
+            None
+        };
+        let local = match (staged, row.raw_path.as_ref(), source.part.as_deref()) {
+            (Some(bytes), _, _) => Some((bytes, None)),
+            (None, Some(raw_path), Some(part_id)) => match tokio::fs::read(raw_path).await {
                 Ok(raw) => match crate::mime::extract_attachment(&raw, part_id) {
                     Ok(value) => Some(value),
-                    Err(error) if imap_section.is_none() => return Err(error),
+                    Err(error) if source.section.is_none() => return Err(error),
                     Err(_) => None,
                 },
-                Err(error) if imap_section.is_none() => return Err(error.into()),
+                Err(error) if source.section.is_none() => return Err(error.into()),
                 Err(_) => None,
             },
-            (Some(_), None) if imap_section.is_none() => {
+            (None, Some(_), None) if source.section.is_none() => {
                 return Err(CoreError::NotFound("attachment part".into()));
             }
             _ => None,
         };
-        let (bytes, parsed_name) = if let Some(value) = legacy {
+        let (bytes, parsed_name) = if let Some(value) = local {
             value
         } else {
             let handle = self
@@ -1940,19 +1963,8 @@ impl Core {
         if path.parent() != Some(dir.as_path()) {
             return Err(CoreError::Other("unsafe attachment filename".into()));
         }
-        write_cached_attachment(&path, &bytes).await?;
-
-        let path_str = path.to_string_lossy().to_string();
-        let p = path_str.clone();
-        self.db
-            .write(move |conn| {
-                conn.execute(
-                    "UPDATE attachments SET file_path = ?2 WHERE id = ?1",
-                    rusqlite::params![attachment_id, p],
-                )?;
-                Ok(())
-            })
-            .await?;
+        let path_str = path.to_string_lossy().into_owned();
+        source.publish(&self.db, path, &bytes).await?;
         Ok(path_str)
     }
 
@@ -5710,19 +5722,47 @@ mod bundled_model_tests {
     }
 }
 
-/// Reduce an untrusted filename to a single, benign path component: strip
-/// separators/NUL/control chars, leading dots and spaces, and cap the length.
-/// Install only complete, quarantined files, including when repairing the
-/// bytes in a legacy cache entry that another reader may already have open.
-async fn write_cached_attachment(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| CoreError::Other("invalid attachment path".into()))?;
-    let partial = tempfile::NamedTempFile::new_in(parent)?.into_temp_path();
-    tokio::fs::write(&partial, bytes).await?;
-    quarantine::mark(&partial)?;
-    partial.persist(path).map_err(|error| error.error)?;
-    Ok(())
+struct AttachmentSource {
+    attachment_id: i64,
+    message_id: i64,
+    part: Option<String>,
+    section: Option<String>,
+    account_id: i64,
+    folder_id: Option<i64>,
+    uid: Option<i64>,
+    validity: Option<i64>,
+    staged_id: Option<i64>,
+}
+
+impl AttachmentSource {
+    async fn publish(self, db: &db::Db, path: std::path::PathBuf, bytes: &[u8]) -> Result<()> {
+        let parent = path
+            .parent()
+            .ok_or_else(|| CoreError::Other("invalid attachment path".into()))?;
+        let partial = tempfile::NamedTempFile::new_in(parent)?.into_temp_path();
+        tokio::fs::write(&partial, bytes).await?;
+        quarantine::mark(&partial)?;
+        db.write(move |conn| {
+            let tx = conn.transaction()?;
+            // A reset or a move can replace the remote UID while the file is
+            // downloading. Only publish if this is still the original part.
+            let updated = tx.execute(
+                "UPDATE attachments SET file_path = ?1
+                 WHERE id = ?2 AND message_id = ?3 AND part_id IS ?4 AND imap_section IS ?5 AND staged_id IS ?6
+                   AND EXISTS (SELECT 1 FROM messages m LEFT JOIN folders f ON f.id = m.folder_id
+                       WHERE m.id = ?3 AND m.account_id = ?7 AND m.folder_id IS ?8
+                         AND m.uid IS ?9 AND f.uidvalidity IS ?10)",
+                rusqlite::params![path.to_string_lossy(), self.attachment_id, self.message_id, self.part,
+                    self.section, self.staged_id, self.account_id, self.folder_id, self.uid, self.validity],
+            )?;
+            if updated != 1 {
+                return Err(CoreError::NotFound("attachment location changed while downloading".into()));
+            }
+            partial.persist(path).map_err(|error| error.error)?;
+            tx.commit()?;
+            Ok(())
+        }).await
+    }
 }
 
 /// Selective downloads made before transfer metadata was applied are stored
@@ -7194,6 +7234,51 @@ mod ai_model_routing_tests {
 #[cfg(test)]
 mod attachment_ext_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn mailbox_reset_cannot_publish_an_old_attachment() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = super::db::Db::open(&dir.path().join("db")).unwrap();
+        db.write(|conn| {
+            conn.execute_batch(
+                "INSERT INTO accounts (id,email,provider,auth_kind,username,imap_host,imap_port,smtp_host,smtp_port,created_at)
+                 VALUES (1,'example@test.invalid','imap','password','user','imap',993,'smtp',465,0);
+                 INSERT INTO folders (id,account_id,imap_name,uidvalidity) VALUES (1,1,'INBOX',22);
+                 INSERT INTO messages (id,account_id,date,folder_id,uid) VALUES (1,1,0,1,7);
+                 INSERT INTO attachments (id,message_id,imap_section) VALUES (1,1,'2');"
+            )?;
+            Ok(())
+        }).await.unwrap();
+        let destination = dir.path().join("item.bin");
+        std::fs::write(&destination, b"current").unwrap();
+        let old = super::AttachmentSource {
+            attachment_id: 1,
+            message_id: 1,
+            section: Some("2".into()),
+            part: None,
+            account_id: 1,
+            folder_id: Some(1),
+            uid: Some(7),
+            validity: Some(21),
+            staged_id: None,
+        };
+        assert!(
+            old.publish(&db, destination.clone(), b"stale")
+                .await
+                .is_err()
+        );
+        assert_eq!(std::fs::read(destination).unwrap(), b"current");
+        assert!(
+            db.read(|conn| Ok(conn.query_row(
+                "SELECT file_path FROM attachments WHERE id=1",
+                [],
+                |row| row.get::<_, Option<String>>(0)
+            )?))
+            .await
+            .unwrap()
+            .is_none()
+        );
+    }
 
     #[test]
     fn calendar_mime_maps_to_ics() {

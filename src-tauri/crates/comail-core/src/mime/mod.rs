@@ -88,7 +88,9 @@ impl MimePlan {
     }
 
     pub(crate) fn into_attachment(self, section: &str) -> Option<PlannedAttachment> {
-        if self.version != MIME_PLAN_VERSION {
+        // Versions 1–3 share attachment section, size and encoding. Their
+        // changes affected displayed body text and inline classification.
+        if !(1..=MIME_PLAN_VERSION).contains(&self.version) {
             return None;
         }
         self.attachments

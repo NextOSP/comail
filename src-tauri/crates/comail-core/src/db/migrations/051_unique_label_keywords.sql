@@ -18,9 +18,22 @@ SELECT c.id, (
     SELECT 1 FROM labels WHERE keyword = candidate COLLATE NOCASE);
 
 UPDATE labels SET keyword = r.keyword FROM renamed_keywords r WHERE labels.id = r.label_id;
+-- A broken pending intent cannot identify a flag to send. Keep its bytes and
+-- expose the failure instead of guessing or preventing the database upgrade.
+UPDATE pending_actions
+SET state='failed', finished_at=CAST(strftime('%s','now') AS INTEGER)*1000,
+    last_error='Unreadable saved label action'
+WHERE kind IN ('add_label','remove_label') AND state IN ('pending','inflight')
+  AND NOT json_valid(payload);
+
+CREATE TEMP TABLE live_label_actions AS
+SELECT id, message_id, kind,
+       CASE WHEN json_valid(payload) THEN json_extract(payload, '$.labelId') END AS label_id
+FROM pending_actions WHERE kind IN ('add_label','remove_label') AND state IN ('pending','inflight');
+CREATE INDEX temp.idx_live_label_membership ON live_label_actions(message_id, label_id, id);
 UPDATE pending_actions SET payload = json_set(payload, '$.keyword', r.keyword)
-FROM renamed_keywords r WHERE kind IN ('add_label', 'remove_label')
-AND json_extract(payload, '$.labelId') = r.label_id;
+FROM live_label_actions a JOIN renamed_keywords r ON r.label_id = a.label_id
+WHERE pending_actions.id = a.id;
 
 -- Reassert both sides of a split. A message carrying only the renamed
 -- label must lose the old shared flag or sync would restore the other label.
@@ -30,8 +43,7 @@ WITH affected(mid, label_id, keeper) AS (
     JOIN message_labels ml ON ml.label_id = r.label_id
     UNION
     SELECT a.message_id, r.label_id, r.keeper FROM renamed_keywords r
-    JOIN pending_actions a ON json_extract(a.payload, '$.labelId') = r.label_id
-    WHERE a.kind IN ('add_label','remove_label') AND a.state IN ('pending','inflight')
+    JOIN live_label_actions a ON a.label_id = r.label_id
 ), flags(mid, label_id) AS (
     SELECT mid, label_id FROM affected UNION SELECT mid, keeper FROM affected
 ), desired AS (
@@ -48,9 +60,9 @@ SELECT d.account_id, d.kind, d.id, d.thread_id,
                    'labelId', d.label_id, 'keyword', d.keyword),
        0 -- migration work is outside the user undo window
 FROM desired d WHERE d.kind IS NOT (
-    SELECT a.kind FROM pending_actions a WHERE a.message_id = d.id AND a.state IN ('pending','inflight')
-    AND a.kind IN ('add_label','remove_label') AND json_extract(a.payload, '$.labelId') = d.label_id
+    SELECT a.kind FROM live_label_actions a WHERE a.message_id = d.id AND a.label_id = d.label_id
     ORDER BY a.id DESC LIMIT 1);
 
+DROP TABLE live_label_actions;
 DROP TABLE renamed_keywords;
 CREATE UNIQUE INDEX idx_labels_server_keyword ON labels(keyword COLLATE NOCASE) WHERE is_auto = 0;

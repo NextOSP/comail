@@ -315,11 +315,17 @@ pub fn set_backfill(conn: &Connection, id: i64, cursor: Option<i64>, done: bool)
 #[path = "folders_tests.rs"]
 mod tests;
 
-/// UIDVALIDITY changed: drop all UID mappings for the folder (messages stay,
-/// re-linked on next sync by Message-ID).
+/// Keep formerly mapped cache rows available while the new mailbox is rebuilt.
 pub fn reset_uid_mappings(conn: &Connection, id: i64) -> Result<()> {
     conn.execute(
-        "UPDATE messages SET uid = NULL WHERE folder_id = ?1",
+        "INSERT OR IGNORE INTO reset_message_rows(message_id,folder_id)
+         SELECT id,folder_id FROM messages WHERE folder_id=?1 AND uid IS NOT NULL",
+        [id],
+    )?;
+    conn.execute(
+        "UPDATE messages SET uid = NULL,
+            body_state = CASE WHEN body_state='fetching' THEN 'none' ELSE body_state END
+         WHERE folder_id = ?1 AND uid IS NOT NULL",
         params![id],
     )?;
     conn.execute(

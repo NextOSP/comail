@@ -12,7 +12,10 @@ async fn reopen_selective_attachments_without_a_connection() {
     // encoded payload verbatim. Empty headers also left an extra CRLF.
     let bytes = [0, 1, 2, 255];
     let encoded = b"AAEC/w==";
-    let mut plan = MimePlan::default();
+    let mut plan = MimePlan {
+        version: 1,
+        ..MimePlan::default()
+    };
     let mut files = Vec::new();
     for (id, payload) in [
         (1, encoded.as_slice()),

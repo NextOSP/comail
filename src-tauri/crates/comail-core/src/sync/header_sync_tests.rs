@@ -151,6 +151,187 @@ async fn distinct_uids_and_independent_folder_copies_survive_repeated_ids() {
         .unwrap();
 }
 
+#[tokio::test]
+async fn inbox_reset_relinks_its_original_copy_even_when_archive_has_the_same_message() {
+    let (_dir, ctx, cfg, inbox) = fixture().await;
+    let archive = ctx
+        .db
+        .write(|conn| {
+            let fid = repo::folders::upsert(conn, 1, "Archive", None, Some("archive"))?;
+            Ok(repo::folders::get(conn, fid)?.unwrap())
+        })
+        .await
+        .unwrap();
+    store_headers(&ctx, &cfg, &inbox, vec![header(3, "Shared")], None)
+        .await
+        .unwrap();
+    store_headers(&ctx, &cfg, &archive, vec![header(4, "Shared")], None)
+        .await
+        .unwrap();
+    let (fresh, original) = ctx
+        .db
+        .write(|conn| {
+            let original = repo::messages::by_folder_uid(conn, 1, 3)?.unwrap().id;
+            repo::folders::reset_uid_mappings(conn, 1)?;
+            repo::folders::set_uid_state(conn, 1, Some(6), Some(9), None)?;
+            Ok((repo::folders::get(conn, 1)?.unwrap(), original))
+        })
+        .await
+        .unwrap();
+    store_headers(&ctx, &cfg, &fresh, vec![header(8, "Shared")], None)
+        .await
+        .unwrap();
+    ctx.db
+        .read(move |conn| {
+            assert_eq!(
+                repo::messages::by_folder_uid(conn, 1, 8)?.unwrap().id,
+                original
+            );
+            assert_ne!(
+                repo::messages::by_folder_uid(conn, archive.id, 4)?
+                    .unwrap()
+                    .id,
+                original
+            );
+            assert_eq!(
+                repo::messages::message_id_candidates(conn, 1, "same@test.dev")?.len(),
+                2
+            );
+            assert_eq!(
+                conn.query_row("SELECT COUNT(*) FROM reset_message_rows", [], |r| r
+                    .get::<_, i64>(0))?,
+                0
+            );
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn reset_rejects_a_reused_message_id_with_different_headers() {
+    let (_dir, ctx, cfg, old) = fixture().await;
+    store_headers(&ctx, &cfg, &old, vec![header(2, "First")], None)
+        .await
+        .unwrap();
+    let (fresh, original) = ctx
+        .db
+        .write(|conn| {
+            let original = repo::messages::by_folder_uid(conn, 1, 2)?.unwrap().id;
+            repo::folders::reset_uid_mappings(conn, 1)?;
+            repo::folders::set_uid_state(conn, 1, Some(6), Some(10), None)?;
+            Ok((repo::folders::get(conn, 1)?.unwrap(), original))
+        })
+        .await
+        .unwrap();
+    store_headers(&ctx, &cfg, &fresh, vec![header(2, "Other")], None)
+        .await
+        .unwrap();
+    ctx.db
+        .read(move |conn| {
+            let row = repo::messages::by_folder_uid(conn, 1, 2)?.unwrap();
+            assert_ne!(row.id, original);
+            assert_eq!(row.subject, "Other");
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn ambiguous_reset_rows_retire_only_after_every_remote_copy_is_stored() {
+    let (_dir, ctx, cfg, old) = fixture().await;
+    store_headers(
+        &ctx,
+        &cfg,
+        &old,
+        vec![header(1, "First"), header(2, "Second")],
+        None,
+    )
+    .await
+    .unwrap();
+    let (fresh, protected) = ctx
+        .db
+        .write(|conn| {
+            let tx = conn.transaction()?;
+            tx.execute(
+                "INSERT INTO messages(account_id,folder_id,uid,is_draft,date) VALUES(1,1,NULL,1,1)",
+                [],
+            )?;
+            let draft = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT INTO messages(account_id,folder_id,uid,date) VALUES(1,1,3,1)",
+                [],
+            )?;
+            let queued = tx.last_insert_rowid();
+            repo::actions::enqueue(
+                &tx,
+                1,
+                "star",
+                Some(queued),
+                None,
+                &serde_json::json!({}),
+                None,
+            )?;
+            repo::folders::reset_uid_mappings(&tx, 1)?;
+            repo::folders::set_uid_state(&tx, 1, Some(6), Some(10), None)?;
+            repo::folders::set_last_seen_uid(&tx, 1, 9)?;
+            let folder = repo::folders::get(&tx, 1)?.unwrap();
+            tx.commit()?;
+            Ok((folder, [draft, queued]))
+        })
+        .await
+        .unwrap();
+    store_headers(&ctx, &cfg, &fresh, vec![header(7, "Second")], None)
+        .await
+        .unwrap();
+    ctx.db
+        .write(|conn| {
+            let tx = conn.transaction()?;
+            repo::folders::set_backfill(&tx, 1, Some(1), true)?;
+            let local = repo::messages::uids_in_folder(&tx, 1)?;
+            assert!(retire_reset_rows(&tx, 1, &[7, 9], &local, false)?.is_empty());
+            assert_eq!(
+                repo::messages::message_id_candidates(&tx, 1, "same@test.dev")?.len(),
+                3
+            );
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    store_headers(&ctx, &cfg, &fresh, vec![header(9, "First")], None)
+        .await
+        .unwrap();
+    ctx.db
+        .write(move |conn| {
+            let tx = conn.transaction()?;
+            let local = repo::messages::uids_in_folder(&tx, 1)?;
+            repo::sync_failures::record_header(&tx, 1, 5, None, "incomplete")?;
+            assert!(retire_reset_rows(&tx, 1, &[7, 9], &local, false)?.is_empty());
+            repo::sync_failures::clear_header(&tx, 1, 5)?;
+            assert_eq!(retire_reset_rows(&tx, 1, &[7, 9], &local, false)?.len(), 2);
+            assert_eq!(
+                repo::messages::message_id_candidates(&tx, 1, "same@test.dev")?.len(),
+                2
+            );
+            assert_eq!(
+                repo::messages::by_folder_uid(&tx, 1, 7)?.unwrap().subject,
+                "Second"
+            );
+            assert_eq!(
+                repo::messages::by_folder_uid(&tx, 1, 9)?.unwrap().subject,
+                "First"
+            );
+            for id in protected {
+                assert!(repo::messages::get_row(&tx, id)?.is_some());
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
 #[test]
 fn partial_fetch_retains_only_requested_complete_headers_and_reports_omissions() {
     let mut no_header = header(7, "partial");

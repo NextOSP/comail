@@ -591,12 +591,13 @@ pub fn replace_attachments(
         content_id: Option<String>,
         has_file: bool,
         has_imap_section: bool,
+        staged: bool,
     }
 
     let existing = {
         let mut stmt = conn.prepare(
             "SELECT id, part_id, filename, mime_type, size, content_id,
-                    file_path IS NOT NULL, imap_section IS NOT NULL
+                    file_path IS NOT NULL, imap_section IS NOT NULL, staged_id IS NOT NULL
              FROM attachments WHERE message_id = ?1 ORDER BY id",
         )?;
         let rows = stmt.query_map(params![message_id], |row| {
@@ -609,6 +610,7 @@ pub fn replace_attachments(
                 content_id: row.get(5)?,
                 has_file: row.get::<_, i64>(6)? != 0,
                 has_imap_section: row.get::<_, i64>(7)? != 0,
+                staged: row.get(8)?,
             })
         })?;
         rows.collect::<rusqlite::Result<Vec<_>>>()?
@@ -630,7 +632,9 @@ pub fn replace_attachments(
                     Some(1)
                 } else if a.filename.is_some()
                     && item.filename.as_deref() == a.filename
-                    && (a.mime_type.is_none() || item.mime_type.as_deref() == a.mime_type)
+                    && ((item.staged && !a.is_inline)
+                        || (!item.staged
+                            && (a.mime_type.is_none() || item.mime_type.as_deref() == a.mime_type)))
                 {
                     Some(2)
                 } else if a.filename.is_none()
@@ -689,7 +693,7 @@ pub fn replace_attachments(
     // downloaded files are intentionally retained if a quirky full parser
     // cannot match them; losing either would break stable UI IDs/offline use.
     for item in existing {
-        if !used.contains(&item.id) && !item.has_file && !item.has_imap_section {
+        if !used.contains(&item.id) && !item.has_file && !item.has_imap_section && !item.staged {
             conn.execute("DELETE FROM attachments WHERE id = ?1", params![item.id])?;
         }
     }
@@ -769,10 +773,16 @@ pub fn upsert_planned_attachments(
                     "SELECT id FROM attachments
                      WHERE message_id = ?1 AND imap_section IS NULL
                        AND filename = ?2
-                       AND (mime_type = ?3 OR mime_type IS NULL)
+                       AND ((staged_id IS NOT NULL AND ?4 = 0)
+                         OR (staged_id IS NULL AND (mime_type = ?3 OR mime_type IS NULL)))
                      ORDER BY (file_path IS NOT NULL) DESC, id
                      LIMIT 1",
-                    params![message_id, attachment.filename, attachment.mime_type],
+                    params![
+                        message_id,
+                        attachment.filename,
+                        attachment.mime_type,
+                        attachment.is_inline
+                    ],
                     |row| row.get::<_, i64>(0),
                 )
                 .optional()?,

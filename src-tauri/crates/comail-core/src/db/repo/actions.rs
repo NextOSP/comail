@@ -342,7 +342,9 @@ pub fn expedite(conn: &Connection, id: i64) -> Result<Option<i64>> {
 pub fn try_cancel(conn: &Connection, id: i64) -> Result<bool> {
     let n = conn.execute(
         "UPDATE pending_actions SET state = 'cancelled', finished_at = ?2
-         WHERE id = ?1 AND kind != 'file_sent' AND json_extract(payload,'$.movePhase') IS NULL AND (state = 'pending'
+         WHERE id = ?1 AND kind != 'file_sent'
+           AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.movePhase') IS NULL ELSE 0 END
+           AND (state = 'pending'
              OR (kind = 'send' AND state = 'inflight' AND send_phase IS NULL))",
         params![id, now_ms()],
     )?;

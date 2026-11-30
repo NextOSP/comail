@@ -863,7 +863,30 @@ async fn run_body_fetcher(
         // connection. Without the retry the skeleton would hang forever: the
         // requests were already consumed from the channel, and nothing
         // re-nudges them until the user reopens the thread.
-        let mut fetched = false;
+        let requests = match ctx
+            .db
+            .read(move |conn| {
+                let mut requests = Vec::new();
+                for id in ids {
+                    if let Some(row) =
+                        current_body_row(conn, id)?.filter(|r| r.body_state == "fetching")
+                    {
+                        requests.push((id, row));
+                    }
+                }
+                Ok(requests)
+            })
+            .await
+        {
+            Ok(requests) => requests,
+            Err(error) => {
+                tracing::warn!(account_id, %error, "could not load requested mail");
+                continue;
+            }
+        };
+        if requests.is_empty() {
+            continue;
+        }
         for attempt in 0..2 {
             if session.is_none() {
                 match connect(&ctx, &config).await {
@@ -875,11 +898,8 @@ async fn run_body_fetcher(
                 }
             }
             let Some(s) = session.as_mut() else { break };
-            match fetch_bodies_batch(&ctx, &config, s, &ids).await {
-                Ok(()) => {
-                    fetched = true;
-                    break;
-                }
+            match fetch_bodies_batch(&ctx, &config, s, &requests).await {
+                Ok(()) => break,
                 Err(e) => {
                     tracing::warn!(
                         account_id, attempt, error = %e,
@@ -893,16 +913,9 @@ async fn run_body_fetcher(
                 }
             }
         }
-        if !fetched {
-            // Fetch didn't land. Roll body_state back to "none" for all so both
-            // paths recover: a reopen re-nudges, and the bulk backfill (which
-            // only scans body_state = 'none') can pick them up. Left at
-            // "fetching" they would be stuck and the UI would show an endless
-            // skeleton. No event is emitted here on purpose - invalidating the
-            // open thread would make get_thread re-nudge immediately and, while
-            // offline, spin a tight fail/retry loop.
-            reset_bodies_none(&ctx, ids.into_iter()).await;
-        }
+        // Release unfinished requests after both attempts, including local-only
+        // rows. A mailbox reset or move may already have given a row a new owner.
+        release_body_requests(&ctx, requests).await;
     }
 }
 
@@ -947,7 +960,7 @@ async fn fetch_attachment_bytes(
         .await?
         .ok_or_else(|| CoreError::NotFound(format!("folder {folder_id}")))?;
     select_folder_for_remote_read(ctx, session, &folder).await?;
-    if !remote_location_is_current(ctx, message_id, folder_id, uid).await? {
+    if !remote_location_is_current(ctx, message_id, (&folder).into(), uid).await? {
         return Err(CoreError::NotFound(
             "remote attachment location changed while fetching".into(),
         ));
@@ -964,6 +977,11 @@ async fn fetch_attachment_bytes(
             .find(|item| i64::from(item.uid) == uid)
             .and_then(|item| item.plan.into_attachment(&section));
     }
+    if !remote_location_is_current(ctx, message_id, (&folder).into(), uid).await? {
+        return Err(CoreError::NotFound(
+            "attachment location changed during download".into(),
+        ));
+    }
     crate::mime::decode_fetched_attachment(&fetched.mime_header, &fetched.body, planned.as_ref())
 }
 
@@ -974,58 +992,45 @@ async fn fetch_bodies_batch(
     ctx: &SyncCtx,
     config: &AccountConfig,
     session: &mut Session,
-    ids: &[i64],
+    requests: &[(i64, CurrentBodyRow)],
 ) -> Result<()> {
-    use std::collections::HashMap;
-    // folder_id -> [(uid, message_id)]
-    let mut by_folder: HashMap<i64, Vec<(u32, i64)>> = HashMap::new();
-    for &message_id in ids {
-        let row = ctx
-            .db
-            .read(move |conn| repo::messages::get_row(conn, message_id))
-            .await?;
-        let Some(row) = row else { continue };
-        if row.body_state == "cached" {
-            continue;
+    let mut by_folder = std::collections::HashMap::new();
+    for (id, row) in requests {
+        if let (Some(fid), Some(validity), Some(uid)) = (row.folder_id, row.uid_validity, row.uid) {
+            by_folder
+                .entry((fid, validity))
+                .or_insert_with(Vec::new)
+                .push((uid as u32, *id));
         }
-        let (Some(folder_id), Some(uid)) = (row.folder_id, row.uid) else {
-            // `request_body` marks the row fetching before it reaches this
-            // worker. A local-only/orphaned row cannot be fetched remotely,
-            // so release it instead of leaving an endless skeleton.
-            reset_bodies_none(ctx, std::iter::once(message_id)).await;
-            continue;
-        };
-        by_folder
-            .entry(folder_id)
-            .or_default()
-            .push((uid as u32, message_id));
     }
 
-    for (folder_id, mut items) in by_folder {
+    for ((folder_id, validity), mut items) in by_folder {
         let folder = ctx
             .db
             .read(move |conn| repo::folders::get(conn, folder_id))
             .await?;
-        let Some(folder) = folder else {
-            // Folder row gone (deleted/renamed mid-flight): don't fail the whole
-            // batch - just release these back to "none" for a later retry.
-            reset_bodies_none(ctx, items.iter().map(|(_, m)| *m)).await;
+        let Some(folder) = folder.filter(|f| f.uidvalidity == Some(validity)) else {
             continue;
         };
         select_folder_for_remote_read(ctx, session, &folder).await?;
         items.sort_unstable_by_key(|(uid, _)| *uid);
         for (uid, message_id) in items {
-            if !remote_location_is_current(ctx, message_id, folder_id, i64::from(uid)).await? {
-                reset_bodies_none(ctx, std::iter::once(message_id)).await;
+            let guard = SelectivePersistGuard::Priority((&folder).into());
+            let current = ctx
+                .db
+                .read(move |conn| {
+                    Ok(current_body_row(conn, message_id)?
+                        .is_some_and(|row| can_persist_selective_content(&row, guard, uid)))
+                })
+                .await?;
+            if !current {
                 continue;
             }
             if let Err(e) =
-                fetch_selective_content(ctx, config, session, message_id, folder_id, uid, true)
-                    .await
+                fetch_selective_content(ctx, config, session, message_id, &folder, uid).await
             {
                 tracing::warn!(message_id, error = %e, "priority content fetch failed; releasing");
-                record_content_failure(ctx, message_id, &e).await;
-                reset_bodies_none(ctx, std::iter::once(message_id)).await;
+                record_content_failure(ctx, guard, message_id, i64::from(uid), &e).await;
                 return Err(e);
             }
         }
@@ -1033,23 +1038,23 @@ async fn fetch_bodies_batch(
     Ok(())
 }
 
-/// Best-effort reset of message body_state back to "none" (release for retry).
-async fn reset_bodies_none(ctx: &SyncCtx, ids: impl Iterator<Item = i64>) {
-    for message_id in ids {
-        let _ = ctx
-            .db
-            .write(move |conn| {
-                // A batch may cache earlier messages before a later one fails.
-                // Do not roll successful siblings back to `none`.
-                conn.execute(
-                    "UPDATE messages SET body_state = 'none'
-                     WHERE id = ?1 AND body_state = 'fetching'",
-                    rusqlite::params![message_id],
+async fn release_body_requests(ctx: &SyncCtx, requests: Vec<(i64, CurrentBodyRow)>) {
+    let _ = ctx
+        .db
+        .write(move |conn| {
+            let tx = conn.transaction()?;
+            for (id, expected) in requests {
+                tx.execute(
+                    "UPDATE messages SET body_state='none'
+                 WHERE id=?1 AND body_state='fetching' AND folder_id IS ?2 AND uid IS ?3
+                 AND (SELECT uidvalidity FROM folders WHERE id=messages.folder_id) IS ?4",
+                    (id, expected.folder_id, expected.uid, expected.uid_validity),
                 )?;
-                Ok(())
-            })
-            .await;
-    }
+            }
+            tx.commit()?;
+            Ok(())
+        })
+        .await;
 }
 
 /// Select a folder only while its persisted UID namespace still matches the
@@ -1078,11 +1083,6 @@ async fn select_folder_for_remote_read(
                     current.imap_name == folder_name && current.uidvalidity == expected_uidvalidity
                 }) {
                     repo::folders::reset_uid_mappings(&tx, folder_id)?;
-                    tx.execute(
-                        "UPDATE messages SET body_state = 'none'
-                         WHERE folder_id = ?1 AND body_state = 'fetching'",
-                        rusqlite::params![folder_id],
-                    )?;
                     repo::folders::set_uid_state(
                         &tx,
                         folder_id,
@@ -1123,14 +1123,13 @@ async fn select_folder_for_remote_read(
 async fn remote_location_is_current(
     ctx: &SyncCtx,
     message_id: i64,
-    folder_id: i64,
+    epoch: FolderEpoch,
     uid: i64,
 ) -> Result<bool> {
     ctx.db
         .read(move |conn| {
-            Ok(current_body_row(conn, message_id)?.is_some_and(|current| {
-                current.folder_id == Some(folder_id) && current.uid == Some(uid)
-            }))
+            Ok(current_body_row(conn, message_id)?
+                .is_some_and(|current| matches_location(&current, epoch, uid)))
         })
         .await
 }
@@ -1884,7 +1883,13 @@ async fn sync_folder(
         }
         if heavy {
             reconcile_flags(ctx, session, &fresh_folder).await?;
-            reconcile_expunges(ctx, session, &fresh_folder).await?;
+            reconcile_expunges(
+                ctx,
+                session,
+                &fresh_folder,
+                config.provider == Provider::Gmail,
+            )
+            .await?;
         }
         // Historical backfill (extending the window downward) also runs on the
         // history connection; just make sure it's awake.
@@ -3015,11 +3020,9 @@ mod notification_policy_tests {
 /// identities require the complete listing in `trash::reconcile` to establish
 /// remote uniqueness, including duplicates spread across fetch chunks.
 ///
-/// A UID-less local row may adopt a fetched UID only when it is the sole row
-/// with that Message-ID in the account, already belongs to this very folder
-/// (e.g. our own APPENDed sent copy), and has no active move out of it.
-/// Anything else (cross-folder copy, duplicates, queued mutation) keeps the
-/// row untouched so a hidden/moved message is never resurrected by a stray copy.
+/// A UID belongs to one mailbox. Copies already filed in other mailboxes do
+/// not compete for it. Within this mailbox, insufficient evidence to separate
+/// two copies keeps both eligible for a fresh header download.
 fn relink_allowed(
     conn: &rusqlite::Connection,
     account_id: i64,
@@ -3045,8 +3048,22 @@ fn relink_allowed(
         return Ok(false);
     }
     let matches: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM messages WHERE account_id = ?1 AND message_id = ?2",
-        rusqlite::params![account_id, message_id],
+        "SELECT COUNT(*) FROM messages m WHERE m.account_id=?1 AND m.message_id=?2
+           AND (m.folder_id=?3 OR (m.folder_id IS NULL AND m.is_outgoing=1 AND m.is_draft=0
+                AND EXISTS (SELECT 1 FROM folders WHERE id=?3 AND role='sent')
+                AND EXISTS (SELECT 1 FROM pending_actions WHERE message_id=m.id
+                            AND kind='send' AND state='done')))
+           AND (?4 IS NULL OR m.gm_msgid IS NULL OR m.gm_msgid=?4)
+           AND (?4 IS NOT NULL OR ((?5 IS NULL OR m.size IS NULL OR m.size=?5)
+                AND (?6 IS NULL OR m.internal_date IS NULL OR m.internal_date/1000=?6)))",
+        rusqlite::params![
+            account_id,
+            message_id,
+            folder_id,
+            existing.gm_msgid,
+            existing.size,
+            existing.internal_date.map(|ms| ms.div_euclid(1000))
+        ],
         |row| row.get(0),
     )?;
     if matches != 1 {
@@ -3134,12 +3151,32 @@ fn header_during_move(
     Ok(false)
 }
 
+fn reset_headers_agree(
+    conn: &rusqlite::Connection,
+    row_id: i64,
+    parsed: &crate::mime::ParsedHeaders,
+) -> Result<bool> {
+    // INTERNALDATE and size can collide. Check the stored envelope as well
+    // before associating a body cached in an earlier mailbox with this UID.
+    Ok(conn.query_row(
+        "SELECT NOT EXISTS(SELECT 1 FROM reset_message_rows WHERE message_id=m.id)
+             OR (m.subject=?2 AND m.from_addr IS ?3 COLLATE NOCASE AND m.to_json=?4 AND m.cc_json=?5)
+         FROM messages m WHERE m.id=?1",
+        rusqlite::params![
+            row_id, parsed.subject, parsed.from.as_ref().map(|sender| &sender.email),
+            serde_json::to_string(&parsed.to)?, serde_json::to_string(&parsed.cc)?
+        ],
+        |r| r.get(0),
+    )?)
+}
+
 fn reuse_header(
     tx: &rusqlite::Transaction,
     folder: &Folder,
     gmail: bool,
     mid: &str,
     fh: &FetchedHeader,
+    parsed: &crate::mime::ParsedHeaders,
 ) -> Result<bool> {
     let (account_id, folder_id) = (folder.account_id, folder.id);
     let identity = imap::FetchedIdentity {
@@ -3177,6 +3214,7 @@ fn reuse_header(
                 || (existing.internal_date.is_some() && existing.size.is_some())
                 || local_sent)
             && relink_allowed(tx, account_id, mid, &existing, folder_id)?
+            && (stable || reset_headers_agree(tx, existing.id, parsed)?)
         {
             repo::messages::set_uid_and_folder(tx, existing.id, folder_id, Some(fh.uid.into()))?;
             update_fetched_metadata(tx, existing.id, folder_id, fh)?;
@@ -3276,7 +3314,7 @@ async fn store_headers(
                 };
 
                 let handled = match &parsed.message_id {
-                    Some(mid) => reuse_header(&tx, &folder, gmail, mid, fh)?,
+                    Some(mid) => reuse_header(&tx, &folder, gmail, mid, fh, &parsed)?,
                     None => header_during_move(
                         &tx,
                         None,
@@ -3562,9 +3600,68 @@ fn repair_skipped_headers(
     Ok(())
 }
 
+/// A partial rebuild keeps the old cache available. Only after every server
+/// copy is accounted for may we retire unmatched rows left by a UID reset.
+fn retire_reset_rows(
+    tx: &rusqlite::Transaction,
+    folder_id: i64,
+    remote: &[u32],
+    local: &[(i64, i64)],
+    gmail: bool,
+) -> Result<Vec<i64>> {
+    let mut stmt = tx.prepare(
+        "SELECT m.id,m.thread_id FROM reset_message_rows r JOIN messages m ON m.id=r.message_id
+         WHERE r.folder_id=?1 AND m.folder_id=?1 AND m.uid IS NULL
+           AND NOT EXISTS(SELECT 1 FROM drafts_meta WHERE message_id=m.id)
+           AND NOT EXISTS(SELECT 1 FROM draft_attachments WHERE draft_id=m.id)
+           AND NOT EXISTS(SELECT 1 FROM pending_actions WHERE message_id=m.id
+                          AND state IN ('pending','inflight','failed'))",
+    )?;
+    let stale = stmt
+        .query_map([folder_id], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if stale.is_empty() {
+        return Ok(Vec::new());
+    }
+    let complete: bool = tx.query_row(
+        "SELECT backfill_done AND last_seen_uid>=?2 AND NOT EXISTS(
+            SELECT 1 FROM sync_failures WHERE folder_id=?1 AND stage='header')
+         FROM folders WHERE id=?1",
+        rusqlite::params![folder_id, remote.last().copied().unwrap_or(0)],
+        |r| r.get(0),
+    )?;
+    if !complete {
+        return Ok(Vec::new());
+    }
+    // Gmail may have already stored a label's object in another mailbox.
+    // Ordinary IMAP keeps one local mapping for each distinct server copy.
+    if !gmail {
+        let stored: std::collections::HashSet<_> = local.iter().map(|(_, uid)| *uid).collect();
+        if remote.iter().any(|uid| !stored.contains(&i64::from(*uid))) {
+            return Ok(Vec::new());
+        }
+    }
+    let mut threads = std::collections::BTreeSet::new();
+    for (id, thread) in stale {
+        repo::messages::delete(tx, id)?;
+        threads.extend(thread);
+    }
+    for &thread in &threads {
+        repo::threads::recompute(tx, thread)?;
+    }
+    Ok(threads.into_iter().collect())
+}
+
 /// Remove local messages whose UIDs vanished from the server (within the
 /// synced window).
-async fn reconcile_expunges(ctx: &SyncCtx, session: &mut Session, folder: &Folder) -> Result<()> {
+async fn reconcile_expunges(
+    ctx: &SyncCtx,
+    session: &mut Session,
+    folder: &Folder,
+    gmail: bool,
+) -> Result<()> {
     let remote_uids = imap::uid_search_all(session).await?;
     let folder_id = folder.id;
     let cursor = folder.backfill_cursor.unwrap_or(i64::MAX);
@@ -3575,7 +3672,7 @@ async fn reconcile_expunges(ctx: &SyncCtx, session: &mut Session, folder: &Folde
             remote_uids.iter().map(|u| *u as i64).collect();
         let local = repo::messages::uids_in_folder(tx, folder_id)?;
         repair_skipped_headers(tx, folder_id, &remote_uids, &local, cursor, newest)?;
-        let mut changed_threads: Vec<i64> = Vec::new();
+        let mut changed_threads = retire_reset_rows(tx, folder_id, &remote_uids, &local, gmail)?;
         for (id, uid) in local {
             if uid >= cursor && !remote.contains(&uid) {
                 if let Some(row) = repo::messages::get_row(tx, id)? {
@@ -3616,7 +3713,33 @@ struct BodyChunk {
     items: Vec<(i64, i64)>,
 }
 
+#[derive(Clone, Copy)]
+struct FolderEpoch {
+    id: i64,
+    validity: Option<i64>,
+}
+
+impl From<&Folder> for FolderEpoch {
+    fn from(folder: &Folder) -> Self {
+        Self {
+            id: folder.id,
+            validity: folder.uidvalidity,
+        }
+    }
+}
+
+impl BodyChunk {
+    fn epoch(&self) -> FolderEpoch {
+        FolderEpoch {
+            id: self.folder_id,
+            validity: self.uid_validity,
+        }
+    }
+}
+
+#[derive(Clone)]
 struct CurrentBodyRow {
+    uid_validity: Option<i64>,
     folder_id: Option<i64>,
     uid: Option<i64>,
     body_state: String,
@@ -3628,21 +3751,30 @@ fn current_body_row(
 ) -> Result<Option<CurrentBodyRow>> {
     Ok(conn
         .query_row(
-            "SELECT folder_id, uid, body_state FROM visible_messages WHERE id = ?1",
+            "SELECT m.folder_id, m.uid, m.body_state, f.uidvalidity FROM visible_messages m
+             LEFT JOIN folders f ON f.id = m.folder_id WHERE m.id = ?1",
             rusqlite::params![message_id],
             |row| {
                 Ok(CurrentBodyRow {
                     folder_id: row.get(0)?,
                     uid: row.get(1)?,
                     body_state: row.get(2)?,
+                    uid_validity: row.get(3)?,
                 })
             },
         )
         .optional()?)
 }
 
-fn is_current_background_row(row: &CurrentBodyRow, folder_id: i64, uid: i64) -> bool {
-    row.folder_id == Some(folder_id) && row.uid == Some(uid) && row.body_state == "none"
+fn matches_location(row: &CurrentBodyRow, epoch: FolderEpoch, uid: i64) -> bool {
+    epoch.validity.is_some()
+        && row.uid_validity == epoch.validity
+        && row.folder_id == Some(epoch.id)
+        && row.uid == Some(uid)
+}
+
+fn is_current_background_row(row: &CurrentBodyRow, epoch: FolderEpoch, uid: i64) -> bool {
+    matches_location(row, epoch, uid) && row.body_state == "none"
 }
 
 enum BodyChunkError {
@@ -3684,8 +3816,8 @@ struct DecodedSelectiveContent {
 
 #[derive(Clone, Copy)]
 enum SelectivePersistGuard {
-    Background { folder_id: i64 },
-    Priority { folder_id: i64 },
+    Background(FolderEpoch),
+    Priority(FolderEpoch),
 }
 
 fn can_persist_selective_content(
@@ -3693,13 +3825,11 @@ fn can_persist_selective_content(
     guard: SelectivePersistGuard,
     uid: u32,
 ) -> bool {
-    let (folder_id, expected_state) = match guard {
-        SelectivePersistGuard::Background { folder_id } => (folder_id, "none"),
-        SelectivePersistGuard::Priority { folder_id } => (folder_id, "fetching"),
+    let (epoch, expected_state) = match guard {
+        SelectivePersistGuard::Background(epoch) => (epoch, "none"),
+        SelectivePersistGuard::Priority(epoch) => (epoch, "fetching"),
     };
-    row.folder_id == Some(folder_id)
-        && row.uid == Some(i64::from(uid))
-        && row.body_state == expected_state
+    matches_location(row, epoch, i64::from(uid)) && row.body_state == expected_state
 }
 
 fn planned_text_bytes(item: &PlannedBodyFetch) -> u64 {
@@ -3811,7 +3941,10 @@ mod content_batch_tests {
             persist_selective_batch(
                 &ctx,
                 1,
-                SelectivePersistGuard::Background { folder_id: 1 },
+                SelectivePersistGuard::Background(FolderEpoch {
+                    id: 1,
+                    validity: Some(10)
+                }),
                 vec![content]
             )
             .await
@@ -3824,7 +3957,7 @@ mod content_batch_tests {
                 "SELECT COUNT(*) FROM attachments WHERE message_id = ?1 AND file_path IS NOT NULL", [id], |row| row.get(0),
             )?;
             assert_eq!(cached_attachment_bytes, 0);
-            assert!(background_body_candidates(conn, 1)?.is_empty());
+            assert!(background_body_candidates(conn, FolderEpoch { id: 1, validity: Some(10) })?.is_empty());
             Ok(())
         }).await.unwrap();
         let mut unknown = attachment_only_item(id, 1);
@@ -3911,7 +4044,7 @@ mod content_batch_tests {
             )?;
             assert_eq!(attempts, 1);
             assert!(retry_at >= first_attempt_at + 60_000);
-            assert!(background_body_candidates(conn, 1)?.is_empty());
+            assert!(background_body_candidates(conn, FolderEpoch { id: 1, validity: Some(10) })?.is_empty());
             assert_eq!(repo::messages::get_row(conn, id)?.unwrap().body_state, "none");
             Ok(())
         }).await.unwrap();
@@ -3978,7 +4111,16 @@ mod content_batch_tests {
             .unwrap();
         ctx.db
             .read(move |conn| {
-                assert!(background_body_candidates(conn, 1)?.is_empty());
+                assert!(
+                    background_body_candidates(
+                        conn,
+                        FolderEpoch {
+                            id: 1,
+                            validity: Some(10)
+                        }
+                    )?
+                    .is_empty()
+                );
                 assert!(current_body_row(conn, deleted)?.is_none());
                 Ok(())
             })
@@ -4008,7 +4150,10 @@ mod content_batch_tests {
             persist_selective_batch(
                 &ctx,
                 1,
-                SelectivePersistGuard::Background { folder_id: 1 },
+                SelectivePersistGuard::Background(FolderEpoch {
+                    id: 1,
+                    validity: Some(10)
+                }),
                 contents
             )
             .await
@@ -4086,42 +4231,159 @@ mod content_batch_tests {
         assert_eq!(batches.iter().map(Vec::len).collect::<Vec<_>>(), [1, 1]);
     }
 
+    #[tokio::test]
+    async fn delayed_reads_cannot_publish_into_reused_uid_after_a_mailbox_reset() {
+        let (_root, ctx) = context().await;
+        let (id, uid, config) = ctx
+            .db
+            .write(|conn| {
+                let (_, id) =
+                    crate::db::testutil::seed_message(conn, "old@example.test", "reset", false);
+                let uid = repo::messages::get_row(conn, id)?.unwrap().uid.unwrap() as u32;
+                let tx = conn.transaction()?;
+                repo::folders::reset_uid_mappings(&tx, 1)?;
+                repo::folders::set_uid_state(&tx, 1, Some(11), Some(i64::from(uid) + 1), None)?;
+                // Both database row and numeric UID survive the reset and are rebound.
+                tx.execute("UPDATE messages SET uid=?2 WHERE id=?1", (id, uid))?;
+                tx.commit()?;
+                Ok((id, uid, repo::accounts::get_config(conn, 1)?.unwrap()))
+            })
+            .await
+            .unwrap();
+
+        let old = FolderEpoch {
+            id: 1,
+            validity: Some(10),
+        };
+        let current = FolderEpoch {
+            id: 1,
+            validity: Some(11),
+        };
+        let stale = SelectivePersistGuard::Background(old);
+        let content = attachment_only_content(attachment_only_item(id, uid)).unwrap();
+        assert_eq!(
+            persist_selective_batch(&ctx, 1, stale, vec![content])
+                .await
+                .unwrap(),
+            0
+        );
+        let first = b"From: old@example.test\r\nSubject: old\r\n\r\nPrevious mailbox";
+        persist_body(&ctx, &config, id, uid, first, stale)
+            .await
+            .unwrap();
+        record_content_failure(
+            &ctx,
+            stale,
+            id,
+            i64::from(uid),
+            &CoreError::Mime("old response".into()),
+        )
+        .await;
+        ctx.db
+            .write(move |c| {
+                let row = repo::messages::get_row(c, id)?.unwrap();
+                assert_eq!(row.body_state, "none");
+                assert!(row.raw_path.is_none());
+                assert!(repo::messages::mime_plan(c, id)?.is_none());
+                for table in ["attachments", "message_bodies", "sync_failures"] {
+                    let count: i64 = c.query_row(
+                        &format!("SELECT COUNT(*) FROM {table} WHERE message_id=?1"),
+                        [id],
+                        |r| r.get(0),
+                    )?;
+                    assert_eq!(count, 0, "{table}");
+                }
+                let (folder, claimed_uid, _) = claim_body_request(c, id)?.unwrap();
+                assert_eq!((folder.uidvalidity, claimed_uid), (Some(11), uid));
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let dir = ctx.paths.mail_dir(1);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+
+        let fresh = b"From: current@example.test\r\nSubject: new\r\n\r\nCurrent mailbox";
+        release_body_requests(
+            &ctx,
+            vec![(
+                id,
+                CurrentBodyRow {
+                    folder_id: Some(1),
+                    uid_validity: old.validity,
+                    uid: Some(i64::from(uid)),
+                    body_state: "fetching".into(),
+                },
+            )],
+        )
+        .await;
+        let old_priority = SelectivePersistGuard::Priority(old);
+        persist_body(&ctx, &config, id, uid, first, old_priority)
+            .await
+            .unwrap();
+        persist_body(
+            &ctx,
+            &config,
+            id,
+            uid,
+            fresh,
+            SelectivePersistGuard::Priority(current),
+        )
+        .await
+        .unwrap();
+        // A late second response must not overwrite or unlink the accepted file.
+        persist_body(&ctx, &config, id, uid, first, old_priority)
+            .await
+            .unwrap();
+        let path = ctx
+            .db
+            .read(move |c| {
+                let body: String = c.query_row(
+                    "SELECT text_body FROM message_bodies WHERE message_id=?1",
+                    [id],
+                    |r| r.get(0),
+                )?;
+                assert_eq!(body.trim(), "Current mailbox");
+                Ok(repo::messages::get_row(c, id)?.unwrap().raw_path.unwrap())
+            })
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), fresh);
+        assert_eq!(std::fs::read_dir(dir).unwrap().count(), 1);
+    }
+
     #[test]
     fn background_row_guard_rejects_stale_location_and_state() {
         let current = CurrentBodyRow {
+            uid_validity: Some(10),
             folder_id: Some(7),
             uid: Some(42),
             body_state: "none".into(),
         };
-        assert!(is_current_background_row(&current, 7, 42));
+        let epoch = FolderEpoch {
+            id: 7,
+            validity: Some(10),
+        };
+        assert!(is_current_background_row(&current, epoch, 42));
 
         for stale in [
             CurrentBodyRow {
                 folder_id: Some(8),
-                ..current_body_row_copy(&current)
+                ..current.clone()
             },
             CurrentBodyRow {
                 uid: Some(43),
-                ..current_body_row_copy(&current)
+                ..current.clone()
             },
             CurrentBodyRow {
                 body_state: "fetching".into(),
-                ..current_body_row_copy(&current)
+                ..current.clone()
             },
             CurrentBodyRow {
                 body_state: "cached".into(),
-                ..current_body_row_copy(&current)
+                ..current.clone()
             },
         ] {
-            assert!(!is_current_background_row(&stale, 7, 42));
-        }
-    }
-
-    fn current_body_row_copy(row: &CurrentBodyRow) -> CurrentBodyRow {
-        CurrentBodyRow {
-            folder_id: row.folder_id,
-            uid: row.uid,
-            body_state: row.body_state.clone(),
+            assert!(!is_current_background_row(&stale, epoch, 42));
         }
     }
 
@@ -4178,12 +4440,12 @@ async fn run_backfill_pool(
 
 fn background_body_candidates(
     conn: &rusqlite::Connection,
-    folder_id: i64,
+    epoch: FolderEpoch,
 ) -> Result<Vec<(i64, i64)>> {
     let mut candidates = Vec::new();
-    for (message_id, uid) in repo::messages::missing_bodies(conn, folder_id, i64::MAX)? {
+    for (message_id, uid) in repo::messages::missing_bodies(conn, epoch.id, i64::MAX)? {
         if current_body_row(conn, message_id)?
-            .is_some_and(|row| is_current_background_row(&row, folder_id, uid))
+            .is_some_and(|row| is_current_background_row(&row, epoch, uid))
         {
             candidates.push((message_id, uid));
         }
@@ -4223,10 +4485,10 @@ async fn drain_missing_bodies(ctx: &SyncCtx, config: &AccountConfig) -> Result<(
             if folder.role.as_deref() == Some(roles::ALL) && config.provider != Provider::Gmail {
                 continue;
             }
-            let fid = folder.id;
+            let epoch = folder.into();
             let missing = ctx
                 .db
-                .read(move |conn| background_body_candidates(conn, fid))
+                .read(move |conn| background_body_candidates(conn, epoch))
                 .await?;
             let missing: Vec<(i64, i64)> = {
                 let skip = skip.lock().unwrap();
@@ -4404,14 +4666,17 @@ async fn body_worker(
                                     error = %connect_error,
                                     "body worker: reconnect after unparseable response failed"
                                 );
+                                record_content_failure(
+                                    &ctx,
+                                    SelectivePersistGuard::Background(retry.epoch()),
+                                    message_id,
+                                    uid,
+                                    &error,
+                                )
+                                .await;
                                 if !retry.items.is_empty() {
                                     queue.lock().await.push_front(retry);
                                 }
-                                let _ = record_content_failure_details(
-                                    &ctx,
-                                    vec![(message_id, error.to_string())],
-                                )
-                                .await;
                                 return Err(error);
                             }
                         };
@@ -4551,7 +4816,7 @@ async fn fetch_body_chunk(
         *selected = Some((chunk.folder_name.clone(), mailbox.uid_validity));
     }
 
-    let (planned, mut failures) = prepare_body_fetches(ctx, session, chunk.folder_id, &chunk.items)
+    let (planned, mut failures) = prepare_body_fetches(ctx, session, chunk.epoch(), &chunk.items)
         .await
         .map_err(classify_body_chunk_error)?;
     let mut groups: std::collections::BTreeMap<Vec<String>, Vec<PlannedBodyFetch>> =
@@ -4584,9 +4849,7 @@ async fn fetch_body_chunk(
     let mut cached = persist_selective_batch(
         ctx,
         config.id,
-        SelectivePersistGuard::Background {
-            folder_id: chunk.folder_id,
-        },
+        SelectivePersistGuard::Background(chunk.epoch()),
         metadata_only,
     )
     .await
@@ -4600,7 +4863,7 @@ async fn fetch_body_chunk(
             // A priority reader, action, expunge, or UID reset may have changed
             // rows while plans were being discovered. Check again immediately
             // before constructing the UID set.
-            let batch = revalidate_background_fetches(ctx, chunk.folder_id, batch)
+            let batch = revalidate_background_fetches(ctx, chunk.epoch(), batch)
                 .await
                 .map_err(BodyChunkError::Fatal)?;
             if batch.is_empty() {
@@ -4650,9 +4913,7 @@ async fn fetch_body_chunk(
             cached += persist_selective_batch(
                 ctx,
                 config.id,
-                SelectivePersistGuard::Background {
-                    folder_id: chunk.folder_id,
-                },
+                SelectivePersistGuard::Background(chunk.epoch()),
                 decoded,
             )
             .await
@@ -4668,7 +4929,7 @@ async fn fetch_body_chunk(
 async fn prepare_body_fetches(
     ctx: &SyncCtx,
     session: &mut Session,
-    folder_id: i64,
+    epoch: FolderEpoch,
     items: &[(i64, i64)],
 ) -> Result<(Vec<PlannedBodyFetch>, Vec<(i64, String)>)> {
     let rows = items.to_vec();
@@ -4682,7 +4943,7 @@ async fn prepare_body_fetches(
                 };
                 // A priority reader, move, expunge, or UID reset may have
                 // changed this message after the background queue was built.
-                if !is_current_background_row(&current, folder_id, uid) {
+                if !is_current_background_row(&current, epoch, uid) {
                     continue;
                 }
                 result.push((
@@ -4738,7 +4999,7 @@ async fn prepare_body_fetches(
                         let Some(current) = current_body_row(&tx, message_id)? else {
                             continue;
                         };
-                        if !is_current_background_row(&current, folder_id, uid) {
+                        if !is_current_background_row(&current, epoch, uid) {
                             continue;
                         }
                         repo::messages::set_mime_plan(&tx, message_id, Some(&plan))?;
@@ -4765,7 +5026,7 @@ async fn prepare_body_fetches(
                 let Some(current) = current_body_row(conn, message_id)? else {
                     continue;
                 };
-                if is_current_background_row(&current, folder_id, uid) {
+                if is_current_background_row(&current, epoch, uid) {
                     current_rows.push((message_id, uid, plan));
                 }
             }
@@ -4799,7 +5060,7 @@ async fn prepare_body_fetches(
 /// being loaded. Missing rows are normal during concurrent expunge cleanup.
 async fn revalidate_background_fetches(
     ctx: &SyncCtx,
-    folder_id: i64,
+    epoch: FolderEpoch,
     items: Vec<PlannedBodyFetch>,
 ) -> Result<Vec<PlannedBodyFetch>> {
     ctx.db
@@ -4809,7 +5070,7 @@ async fn revalidate_background_fetches(
                 let Some(current) = current_body_row(conn, item.message_id)? else {
                     continue;
                 };
-                if is_current_background_row(&current, folder_id, i64::from(item.uid)) {
+                if is_current_background_row(&current, epoch, i64::from(item.uid)) {
                     current_items.push(item);
                 }
             }
@@ -4877,43 +5138,63 @@ async fn fetch_one_body(
     session: &mut Session,
     message_id: i64,
 ) -> Result<()> {
-    let row = ctx
+    let claim = ctx
         .db
-        .read(move |conn| repo::messages::get_row(conn, message_id))
-        .await?
-        .ok_or_else(|| CoreError::NotFound("message".into()))?;
-    if row.body_state == "cached" {
-        return Ok(());
-    }
-    let (Some(folder_id), Some(uid)) = (row.folder_id, row.uid) else {
+        .write(move |conn| claim_body_request(conn, message_id))
+        .await?;
+    let Some((folder, uid, row)) = claim else {
         return Ok(());
     };
-    let folder = ctx
-        .db
-        .read(move |conn| repo::folders::get(conn, folder_id))
-        .await?
-        .ok_or_else(|| CoreError::NotFound("folder".into()))?;
-    select_folder_for_remote_read(ctx, session, &folder).await?;
-    if !remote_location_is_current(ctx, message_id, folder_id, uid).await? {
-        reset_bodies_none(ctx, std::iter::once(message_id)).await;
-        return Ok(());
+    let result = async {
+        select_folder_for_remote_read(ctx, session, &folder).await?;
+        if !remote_location_is_current(ctx, message_id, (&folder).into(), i64::from(uid)).await? {
+            return Err(CoreError::NotFound(
+                "message location changed while opening".into(),
+            ));
+        }
+        fetch_selective_content(ctx, config, session, message_id, &folder, uid).await
     }
-    store_one_body(ctx, config, session, message_id, folder_id, uid as u32).await
+    .await;
+    release_body_requests(ctx, vec![(message_id, row)]).await;
+    result
 }
 
-async fn store_one_body(
+fn claim_body_request(
+    conn: &mut rusqlite::Connection,
+    id: i64,
+) -> Result<Option<(Folder, u32, CurrentBodyRow)>> {
+    let tx = conn.transaction()?;
+    let row = current_body_row(&tx, id)?.ok_or_else(|| CoreError::NotFound("message".into()))?;
+    if row.body_state == "cached" {
+        return Ok(None);
+    }
+    let Some((folder_id, uid)) = row
+        .folder_id
+        .zip(row.uid.and_then(|uid| u32::try_from(uid).ok()))
+    else {
+        return Err(CoreError::NotFound("message remote location".into()));
+    };
+    let folder =
+        repo::folders::get(&tx, folder_id)?.ok_or_else(|| CoreError::NotFound("folder".into()))?;
+    // Forward may be the first read, before opening the thread has claimed its body.
+    repo::messages::set_body_state(&tx, id, "fetching")?;
+    tx.commit()?;
+    Ok(Some((folder, uid, row)))
+}
+
+async fn record_content_failure(
     ctx: &SyncCtx,
-    config: &AccountConfig,
-    session: &mut Session,
+    guard: SelectivePersistGuard,
     message_id: i64,
-    folder_id: i64,
-    uid: u32,
-) -> Result<()> {
-    fetch_selective_content(ctx, config, session, message_id, folder_id, uid, true).await
-}
-
-async fn record_content_failure(ctx: &SyncCtx, message_id: i64, error: &CoreError) {
-    let _ = record_content_failure_details(ctx, vec![(message_id, error.to_string())]).await;
+    uid: i64,
+    error: &CoreError,
+) {
+    let _ = record_content_failures_for_location(
+        ctx,
+        vec![(message_id, error.to_string())],
+        Some((guard, [(message_id, uid)].into_iter().collect())),
+    )
+    .await;
 }
 
 fn content_retry_delay_ms(previous_attempts: i64) -> i64 {
@@ -4928,11 +5209,15 @@ async fn record_background_content_failures(
     record_content_failures_for_location(
         ctx,
         failures,
-        Some((chunk.folder_id, chunk.items.iter().copied().collect())),
+        Some((
+            SelectivePersistGuard::Background(chunk.epoch()),
+            chunk.items.iter().copied().collect(),
+        )),
     )
     .await
 }
 
+#[cfg(test)]
 async fn record_content_failure_details(ctx: &SyncCtx, failures: Vec<(i64, String)>) -> Result<()> {
     record_content_failures_for_location(ctx, failures, None).await
 }
@@ -4940,7 +5225,7 @@ async fn record_content_failure_details(ctx: &SyncCtx, failures: Vec<(i64, Strin
 async fn record_content_failures_for_location(
     ctx: &SyncCtx,
     failures: Vec<(i64, String)>,
-    expected: Option<(i64, std::collections::HashMap<i64, i64>)>,
+    expected: Option<(SelectivePersistGuard, std::collections::HashMap<i64, i64>)>,
 ) -> Result<()> {
     if failures.is_empty() {
         return Ok(());
@@ -4952,8 +5237,8 @@ async fn record_content_failures_for_location(
                 let Some(current) = current_body_row(&tx, message_id)? else {
                     continue;
                 };
-                if let Some((folder_id, identities)) = &expected {
-                    if !identities.get(&message_id).is_some_and(|uid| is_current_background_row(&current, *folder_id, *uid)) {
+                if let Some((guard, identities)) = &expected {
+                    if !identities.get(&message_id).and_then(|uid| u32::try_from(*uid).ok()).is_some_and(|uid| can_persist_selective_content(&current, *guard, uid)) {
                         continue;
                     }
                 }
@@ -5056,9 +5341,8 @@ async fn fetch_selective_content(
     config: &AccountConfig,
     session: &mut Session,
     message_id: i64,
-    folder_id: i64,
+    folder: &Folder,
     uid: u32,
-    allow_open_fallback: bool,
 ) -> Result<()> {
     let mut plan = ctx
         .db
@@ -5075,23 +5359,21 @@ async fn fetch_selective_content(
     }
 
     if plan.is_none() {
-        if !remote_location_is_current(ctx, message_id, folder_id, i64::from(uid)).await? {
+        if !remote_location_is_current(ctx, message_id, folder.into(), i64::from(uid)).await? {
             return Err(CoreError::NotFound(
                 "message remote location changed before MIME-plan fetch".into(),
             ));
         }
         let plans = match imap::fetch_mime_plans_batch(session, &[uid]).await {
             Ok(plans) => plans,
-            Err(error) if allow_open_fallback && imap::unparseable_response(&error).is_some() => {
+            Err(error) if imap::unparseable_response(&error).is_some() => {
                 tracing::warn!(
                     message_id,
                     %error,
                     "BODYSTRUCTURE can't be parsed; using explicit-open full MIME fallback"
                 );
-                return open_fallback_after(
-                    ctx, config, session, message_id, folder_id, uid, &error,
-                )
-                .await;
+                return open_fallback_after(ctx, config, session, message_id, folder, uid, &error)
+                    .await;
             }
             Err(error) => return Err(error),
         };
@@ -5101,20 +5383,23 @@ async fn fetch_selective_content(
             .map(|fetched| fetched.plan);
         if let Some(discovered) = plan.as_ref() {
             let discovered = discovered.clone();
+            let guard = SelectivePersistGuard::Priority(folder.into());
             ctx.db
                 .write(move |conn| {
-                    let Some(current) = current_body_row(conn, message_id)? else {
+                    let tx = conn.transaction()?;
+                    let Some(current) = current_body_row(&tx, message_id)? else {
                         return Ok(());
                     };
-                    if current.folder_id != Some(folder_id) || current.uid != Some(i64::from(uid)) {
+                    if !can_persist_selective_content(&current, guard, uid) {
                         return Ok(());
                     }
-                    repo::messages::set_mime_plan(conn, message_id, Some(&discovered))?;
+                    repo::messages::set_mime_plan(&tx, message_id, Some(&discovered))?;
                     repo::messages::upsert_planned_attachments(
-                        conn,
+                        &tx,
                         message_id,
                         &discovered.attachments,
                     )?;
+                    tx.commit()?;
                     Ok(())
                 })
                 .await?;
@@ -5122,19 +5407,13 @@ async fn fetch_selective_content(
     }
 
     let Some(plan) = plan else {
-        if allow_open_fallback {
-            return fetch_full_open_fallback(ctx, config, session, message_id, folder_id, uid)
-                .await;
-        }
-        return Err(CoreError::Mime(
-            "server did not provide a usable BODYSTRUCTURE".into(),
-        ));
+        return fetch_full_open_fallback(ctx, config, session, message_id, folder, uid).await;
     };
 
     // Keep persistence errors distinct: only selective protocol/decode
     // failures are eligible for the user-open full-MIME fallback.
     let selective = async {
-        if !remote_location_is_current(ctx, message_id, folder_id, i64::from(uid)).await? {
+        if !remote_location_is_current(ctx, message_id, folder.into(), i64::from(uid)).await? {
             return Err(CoreError::NotFound(
                 "message remote location changed before content fetch".into(),
             ));
@@ -5153,21 +5432,20 @@ async fn fetch_selective_content(
     .await;
     let content = match selective {
         Ok(content) => content,
-        Err(error) if allow_open_fallback => {
+        Err(error) => {
             tracing::warn!(
                 message_id,
                 error = %error,
                 "selective content unavailable; using explicit-open full MIME fallback"
             );
-            return open_fallback_after(ctx, config, session, message_id, folder_id, uid, &error)
+            return open_fallback_after(ctx, config, session, message_id, folder, uid, &error)
                 .await;
         }
-        Err(error) => return Err(error),
     };
     persist_selective_batch(
         ctx,
         config.id,
-        SelectivePersistGuard::Priority { folder_id },
+        SelectivePersistGuard::Priority(folder.into()),
         vec![content],
     )
     .await
@@ -5179,10 +5457,10 @@ async fn fetch_full_open_fallback(
     config: &AccountConfig,
     session: &mut Session,
     message_id: i64,
-    folder_id: i64,
+    folder: &Folder,
     uid: u32,
 ) -> Result<()> {
-    if !remote_location_is_current(ctx, message_id, folder_id, i64::from(uid)).await? {
+    if !remote_location_is_current(ctx, message_id, folder.into(), i64::from(uid)).await? {
         return Err(CoreError::NotFound(
             "message remote location changed before full content fetch".into(),
         ));
@@ -5194,10 +5472,9 @@ async fn fetch_full_open_fallback(
         ctx,
         config,
         message_id,
-        folder_id,
         uid,
         &raw,
-        SelectivePersistGuard::Priority { folder_id },
+        SelectivePersistGuard::Priority(folder.into()),
     )
     .await
 }
@@ -5210,19 +5487,14 @@ async fn open_fallback_after(
     config: &AccountConfig,
     session: &mut Session,
     message_id: i64,
-    folder_id: i64,
+    folder: &Folder,
     uid: u32,
     error: &CoreError,
 ) -> Result<()> {
     if imap::unparseable_response(error).is_some() {
-        let folder = ctx
-            .db
-            .read(move |conn| repo::folders::get(conn, folder_id))
-            .await?
-            .ok_or_else(|| CoreError::NotFound("folder".into()))?;
-        reopen_folder(ctx, config, session, &folder).await?;
+        reopen_folder(ctx, config, session, folder).await?;
     }
-    fetch_full_open_fallback(ctx, config, session, message_id, folder_id, uid).await
+    fetch_full_open_fallback(ctx, config, session, message_id, folder, uid).await
 }
 
 /// Largest message the background reads whole when the server's BODYSTRUCTURE
@@ -5256,7 +5528,7 @@ async fn read_unparseable_body(
                 if mailbox.uid_validity != chunk.uid_validity {
                     return Err(CoreError::NotFound("folder UIDVALIDITY changed".into()));
                 }
-                if !remote_location_is_current(ctx, message_id, chunk.folder_id, i64::from(uid))
+                if !remote_location_is_current(ctx, message_id, chunk.epoch(), i64::from(uid))
                     .await?
                 {
                     return Ok(());
@@ -5268,12 +5540,9 @@ async fn read_unparseable_body(
                     ctx,
                     config,
                     message_id,
-                    chunk.folder_id,
                     uid,
                     &raw,
-                    SelectivePersistGuard::Background {
-                        folder_id: chunk.folder_id,
-                    },
+                    SelectivePersistGuard::Background(chunk.epoch()),
                 )
                 .await
             }
@@ -5292,7 +5561,14 @@ async fn read_unparseable_body(
         error,
         CoreError::Imap(_) | CoreError::Network(_) | CoreError::Offline
     );
-    let _ = record_content_failure_details(ctx, vec![(message_id, error.to_string())]).await;
+    record_content_failure(
+        ctx,
+        SelectivePersistGuard::Background(chunk.epoch()),
+        message_id,
+        uid,
+        &error,
+    )
+    .await;
     usable
 }
 
@@ -5367,24 +5643,26 @@ async fn persist_body(
     ctx: &SyncCtx,
     config: &AccountConfig,
     message_id: i64,
-    folder_id: i64,
     uid: u32,
     raw: &[u8],
     guard: SelectivePersistGuard,
 ) -> Result<()> {
-    if !remote_location_is_current(ctx, message_id, folder_id, i64::from(uid)).await? {
-        return Ok(());
-    }
-    // Persist raw MIME to disk.
+    let parsed = crate::mime::parse_message(raw)?;
+    // Each fetch owns a separate file until its guarded DB transaction commits.
+    // A cancelled or stale fetch cannot unlink a newer reader's raw message.
     let dir = ctx.paths.mail_dir(config.id);
     tokio::fs::create_dir_all(&dir).await?;
-    // Include the guarded remote identity so a stale in-flight read can never
-    // overwrite a newer location's raw cache file for the same local row.
-    let path = dir.join(format!("{message_id}.{folder_id}.{uid}.eml"));
-    tokio::fs::write(&path, raw).await?;
-    let path_str = path.to_string_lossy().to_string();
-
-    let parsed = crate::mime::parse_message(raw)?;
+    let (file, staged) = tempfile::Builder::new()
+        .prefix(&format!("{message_id}-"))
+        .suffix(".eml")
+        .tempfile_in(dir)?
+        .into_parts();
+    let mut file = tokio::fs::File::from_std(file);
+    use tokio::io::AsyncWriteExt;
+    file.write_all(raw).await?;
+    file.flush().await?;
+    drop(file);
+    let path_str = staged.to_string_lossy().into_owned();
     // Parse invites here rather than on the DB writer thread.
     let calendar_events: Vec<crate::calendar::IcsEvent> = parsed
         .calendar_parts
@@ -5392,15 +5670,15 @@ async fn persist_body(
         .flat_map(|ics| crate::calendar::parse_ics_guarded(ics))
         .collect();
     let config_id = config.id;
-    let (persisted, thread_id) = ctx
+    let thread_id = ctx
         .db
         .write(move |conn| {
             let tx = conn.transaction()?;
             let Some(current) = current_body_row(&tx, message_id)? else {
-                return Ok((false, None));
+                return Ok(None);
             };
             if !can_persist_selective_content(&current, guard, uid) {
-                return Ok((false, None));
+                return Ok(None);
             }
             repo::messages::store_body(
                 &tx,
@@ -5439,15 +5717,14 @@ async fn persist_body(
             if let Some(tid) = tid {
                 repo::threads::recompute(&tx, tid)?;
             }
-            tx.commit()?;
-            Ok((true, tid))
+            let path = staged.keep().map_err(|e| e.error)?;
+            if let Err(error) = tx.commit() {
+                let _ = std::fs::remove_file(path);
+                return Err(error.into());
+            }
+            Ok(tid)
         })
         .await?;
-
-    if !persisted {
-        let _ = tokio::fs::remove_file(&path).await;
-        return Ok(());
-    }
 
     if let Some(tid) = thread_id {
         ctx.bus.emit(CoreEvent::MailUpdated {
