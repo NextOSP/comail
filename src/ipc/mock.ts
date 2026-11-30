@@ -4183,7 +4183,7 @@ export async function mockInvoke(
         accountId == null
           ? [...mockCalendars]
           : mockCalendars.filter((c) => c.accountId === accountId);
-      return delay(hits, 40);
+      return delay(hits.map((calendar) => ({ ...calendar })), 40);
     }
 
     case "set_calendar_enabled": {
@@ -4208,8 +4208,17 @@ export async function mockInvoke(
       return delay(undefined, 60);
     }
 
-    case "calendar_sync_now":
-      return delay(undefined, 150);
+    case "calendar_sync_now": {
+      const { accountId } = a;
+      await delay(undefined, 150);
+      const syncedAt = Date.now();
+      for (const calendar of mockCalendars) {
+        if (calendar.enabled && (accountId == null || calendar.accountId === accountId)) {
+          calendar.lastSyncedAt = syncedAt;
+        }
+      }
+      return;
+    }
 
     case "connect_contacts": {
       const args = a.args as {

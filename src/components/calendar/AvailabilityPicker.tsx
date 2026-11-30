@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
@@ -11,7 +12,7 @@ import {
 } from "../../lib/availability";
 import { useBetaUi } from "../../lib/betaUi";
 import { startOfDayMs } from "../../lib/calendarGrid";
-import { useCalendarEvents } from "../../queries/hooks";
+import { availabilityEventsQuery } from "../../queries/availability";
 import { Dialog, DialogContent } from "../kit/dialog/dialog";
 import { Select as KitSelect } from "../kit/select/select";
 import { Button } from "../ui/Button";
@@ -43,7 +44,10 @@ export function AvailabilityPicker({
     () => availabilityDays({ now, days, skipWeekends: DEFAULT_SLOT_OPTIONS.skipWeekends }),
     [now, days],
   );
-  const query = useCalendarEvents(dates[0], startOfDayMs(dates[dates.length - 1], 1));
+  const query = useQuery(availabilityEventsQuery({
+    startMs: dates[0],
+    endMs: startOfDayMs(dates[dates.length - 1], 1),
+  }));
   const events = query.isSuccess && !query.isPlaceholderData && query.fetchStatus === "idle"
     ? query.data : undefined;
   const slots = useMemo(() => events

@@ -4,6 +4,7 @@ import {
   useMutation,
   useQueries,
   useQuery,
+  type QueryFilters,
 } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { call } from "../ipc/commands";
@@ -346,7 +347,7 @@ export function useDeleteEvent() {
 
 /**
  * Drag move/resize: same backend call as useUpdateEvent, but with an
- * optimistic patch of every cached `["events", …]` range so the block lands
+ * optimistic patch of cached event ranges so the block lands
  * where it was dropped instead of snapping back until the refetch.
  */
 export function useMoveEvent() {
@@ -355,8 +356,12 @@ export function useMoveEvent() {
     mutationFn: (args: import("../ipc/types").UpdateEventArgs) =>
       call("update_event", { args }),
     onMutate: async (args) => {
-      await queryClient.cancelQueries({ queryKey: ["events"] });
-      const snapshot = queryClient.getQueriesData<EventList>({ queryKey: ["events"] });
+      const ranges: QueryFilters = {
+        queryKey: ["events"],
+        predicate: (query) => typeof query.queryKey[1] === "number",
+      };
+      await queryClient.cancelQueries(ranges);
+      const snapshot = queryClient.getQueriesData<EventList>(ranges);
       for (const [key, list] of snapshot) {
         if (!list) continue;
         queryClient.setQueryData<EventList>(
