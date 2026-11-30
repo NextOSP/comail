@@ -1582,7 +1582,8 @@ impl Core {
 
                         // Header sync dedupes by account and Message-ID. Without that
                         // header it could reinsert the old UID while a move is pending.
-                        // Keep the original server draft in place in that case.
+                        // Keep the original server draft in place if sync cannot
+                        // dedupe it or the account lacks a usable Trash folder.
                         let trash = repo::folders::by_role(&tx, row.account_id, roles::TRASH)?;
                         if let Some(trash) = trash.filter(|f| {
                             f.id != source.id && row.message_id.as_deref().is_some_and(|id| !id.trim().is_empty())
@@ -1718,7 +1719,7 @@ impl Core {
 
     /// Opening for editing explicitly withdraws a scheduled send while SMTP can still be cancelled.
     pub async fn reopen_draft(&self, draft_id: i64) -> Result<SaveDraftArgs> {
-        let (draft, cancelled_thread) = self
+        let (draft, cancelled_action, cancelled_thread) = self
             .db
             .write(move |conn| {
                 let tx = conn.transaction()?;
@@ -1731,15 +1732,25 @@ impl Core {
                         |row| row.get::<_, i64>(0),
                     )
                     .optional()?;
-                if let Some(action_id) = pending {
-                    repo::actions::try_cancel(&tx, action_id)?;
+                if let Some(action_id) = pending
+                    && !repo::actions::try_cancel(&tx, action_id)?
+                {
+                    return Err(CoreError::ActionDeferred("delivery in progress".into()));
                 }
                 // An in-flight or unresolved delivery must not be edited in place.
                 let row = editable_draft(&tx, draft_id)?;
                 tx.commit()?;
-                Ok((draft, pending.and(row.thread_id)))
+                Ok((draft, pending, pending.and(row.thread_id)))
             })
             .await?;
+        if let Some(action_id) = cancelled_action {
+            self.bus.emit(CoreEvent::ActionState {
+                action_id,
+                kind: "send".into(),
+                state: "cancelled".into(),
+                error: None,
+            });
+        }
         if let Some(thread_id) = cancelled_thread {
             self.bus.emit(CoreEvent::MailUpdated {
                 thread_ids: vec![thread_id],
@@ -1749,7 +1760,7 @@ impl Core {
     }
 
     pub async fn delete_draft(&self, draft_id: i64) -> Result<()> {
-        let (thread_id, nudge_account) = self
+        let (thread_id, nudge_account, cancelled_action) = self
             .db
             .write(move |conn| {
                 let tx = conn.transaction()?;
@@ -1787,11 +1798,14 @@ impl Core {
                         |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?)),
                     )
                     .optional()?;
-                if let Some((action, phase)) = sending {
+                let cancelled_action = if let Some((action, phase)) = sending {
                     if phase.is_some() || !repo::actions::try_cancel(&tx, action)? {
                         return Err(CoreError::ActionDeferred("delivery in progress".into()));
                     }
-                }
+                    Some(action)
+                } else {
+                    None
+                };
                 let mut nudge_account = None;
                 if row.3.is_some() && row.5 != roles::TRASH {
                     // This draft exists on IMAP. Move it optimistically and
@@ -1819,9 +1833,17 @@ impl Core {
                     repo::threads::recompute(&tx, tid)?;
                 }
                 tx.commit()?;
-                Ok((row.1, nudge_account))
+                Ok((row.1, nudge_account, cancelled_action))
             })
             .await?;
+        if let Some(action_id) = cancelled_action {
+            self.bus.emit(CoreEvent::ActionState {
+                action_id,
+                kind: "send".into(),
+                state: "cancelled".into(),
+                error: None,
+            });
+        }
         if let Some(thread_id) = thread_id {
             self.bus.emit(CoreEvent::MailUpdated {
                 thread_ids: vec![thread_id],
@@ -1844,6 +1866,7 @@ impl Core {
             .db
             .write(move |conn| {
                 let tx = conn.transaction()?;
+                ensure_draft_content_available(&tx, draft_id)?;
                 let result = repo::actions::queue_send(&tx, draft_id, dispatch_at)?;
                 tx.commit()?;
                 Ok(result)
@@ -5879,7 +5902,56 @@ fn safe_filename(name: &str) -> String {
     }
 }
 
+// Sync puts imported files in attachments, while compose and send only use
+// draft_attachments. There is no mapping that would let us substitute one for
+// the other or prove a staged file represents the original.
+fn ensure_draft_content_available(conn: &rusqlite::Connection, draft_id: i64) -> Result<()> {
+    let content = conn
+        .query_row(
+            "SELECT m.body_state != 'cached' OR (b.text_body IS NULL AND b.html_body IS NULL),
+                    EXISTS (SELECT 1 FROM attachments WHERE message_id = m.id)
+                      OR (m.has_attachments AND NOT EXISTS (
+                          SELECT 1 FROM draft_attachments WHERE draft_id = m.id)),
+                    m.to_json, m.cc_json, m.bcc_json,
+                    dm.message_id IS NULL AND EXISTS (
+                        SELECT 1 FROM message_refs WHERE message_id = m.id)
+             FROM messages m
+             LEFT JOIN message_bodies b ON b.message_id = m.id
+             LEFT JOIN drafts_meta dm ON dm.message_id = m.id
+             WHERE m.id = ?1 AND m.is_draft = 1
+               AND (m.uid IS NOT NULL OR m.message_id IS NOT NULL OR dm.message_id IS NULL)",
+            [draft_id],
+            |row| {
+                Ok((
+                    row.get::<_, bool>(0)?,
+                    row.get::<_, bool>(1)?,
+                    [
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
+                    ],
+                    row.get::<_, bool>(5)?,
+                ))
+            },
+        )
+        .optional()?;
+    if let Some((missing_body, missing_files, recipients, missing_reply)) = content
+        && (missing_body
+            || missing_files
+            || missing_reply
+            || recipients
+                .iter()
+                .any(|field| serde_json::from_str::<Vec<Address>>(field).is_err()))
+    {
+        return Err(CoreError::ActionRejected(
+            "This server draft has content Comail cannot preserve. Open the original draft in your mail provider to edit it with its body, recipients, and files.".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn load_draft(conn: &rusqlite::Connection, draft_id: i64) -> Result<SaveDraftArgs> {
+    ensure_draft_content_available(conn, draft_id)?;
     let mut draft = conn
         .query_row(
             "SELECT m.account_id, m.to_json, m.cc_json, m.bcc_json, m.subject,
@@ -5941,6 +6013,7 @@ fn editable_draft(conn: &rusqlite::Connection, id: i64) -> Result<repo::messages
     if is_draft != Some(true) {
         return Err(CoreError::NotFound("draft".into()));
     }
+    ensure_draft_content_available(conn, id)?;
     let queued: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM pending_actions WHERE message_id = ?1
          AND kind = 'send' AND (state IN ('pending', 'inflight') OR send_phase IS NOT NULL))",

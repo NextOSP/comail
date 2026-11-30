@@ -1173,6 +1173,7 @@ async fn send_action(
     let (detail, references) = ctx
         .db
         .read(move |conn| {
+            crate::ensure_draft_content_available(conn, draft_id)?;
             let detail = repo::messages::detail(conn, draft_id)?;
             // Reference chain from the replied-to message.
             let irt: Option<i64> = conn

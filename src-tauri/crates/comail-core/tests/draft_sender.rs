@@ -1,5 +1,6 @@
 use comail_core::Core;
 use comail_core::config::Paths;
+use comail_core::events::CoreEvent;
 use comail_core::models::{QueueSendArgs, SaveDraftArgs, now_ms};
 
 fn draft_args(account_id: i64) -> SaveDraftArgs {
@@ -101,7 +102,13 @@ async fn changing_sender_moves_saved_reply_and_queues_under_selected_account() {
         .await
         .unwrap();
 
+    let mut events = core.bus.subscribe();
     let reopened = core.reopen_draft(draft_id).await.unwrap();
+    assert!(
+        matches!(events.try_recv().unwrap(), CoreEvent::ActionState {
+        action_id: id, kind, state, error: None,
+    } if id == action_id && kind == "send" && state == "cancelled")
+    );
     assert_eq!(core.save_draft(reopened).await.unwrap(), draft_id);
     let replacement = core.queue_send(queue()).await.unwrap().action_id;
     assert_ne!(replacement, action_id);
@@ -124,7 +131,13 @@ async fn changing_sender_moves_saved_reply_and_queues_under_selected_account() {
         .await
         .unwrap()
         .action_id;
+    let mut events = core.bus.subscribe();
     core.delete_draft(other_draft).await.unwrap();
+    assert!(
+        matches!(events.try_recv().unwrap(), CoreEvent::ActionState {
+        action_id, kind, state, error: None,
+    } if action_id == scheduled && kind == "send" && state == "cancelled")
+    );
     core.db
         .read(move |conn| {
             let state: String = conn.query_row(
@@ -284,4 +297,111 @@ async fn changing_remote_draft_sender_keeps_the_source_identity_in_its_account()
             .await
             .unwrap();
     }
+}
+
+#[tokio::test]
+async fn imported_drafts_require_complete_content_before_editing_or_sending() {
+    let tmp = tempfile::tempdir().unwrap();
+    let core = Core::start(Paths::for_tests(tmp.path())).await.unwrap();
+    core.db
+        .write(|conn| {
+            conn.execute_batch(
+                "INSERT INTO accounts
+                   (id,email,provider,auth_kind,username,imap_host,imap_port,smtp_host,smtp_port,created_at)
+                   VALUES (1,'first@example.invalid','imap','password','first','localhost',993,'localhost',465,0),
+                          (2,'second@example.invalid','imap','password','second','localhost',993,'localhost',465,0);
+                 INSERT INTO folders (id,account_id,imap_name,role,uidvalidity)
+                   VALUES (1,1,'Drafts','drafts',91), (2,2,'Drafts','drafts',92),
+                          (3,1,'Trash','trash',93);
+                 INSERT INTO threads (id,account_id,subject_norm) VALUES (1,1,'imported');
+                 INSERT INTO messages
+                   (id,account_id,thread_id,folder_id,uid,message_id,subject,date,is_draft,body_state)
+                   VALUES (10,1,1,1,10,'body@example.invalid','missing body',0,1,'none'),
+                          (11,1,1,1,11,'files@example.invalid','original files',0,1,'cached'),
+                          (12,1,1,1,12,'bcc@example.invalid','unknown Bcc',0,1,'cached'),
+                          (13,1,1,1,13,'plain@example.invalid','complete draft',0,1,'cached'),
+                          (14,1,1,1,14,'to@example.invalid','unknown To',0,1,'cached'),
+                          (15,1,1,1,15,'cc@example.invalid','unknown Cc',0,1,'cached');
+                 INSERT INTO message_bodies (message_id,text_body)
+                   VALUES (11,'original body'), (12,'original body'), (13,'original body'),
+                          (14,'original body'), (15,'original body');
+                 INSERT INTO attachments (message_id,part_id,filename,is_inline)
+                   VALUES (11,'2','original.png',1);
+                 UPDATE messages SET bcc_json = 'null' WHERE id = 12;
+                 UPDATE messages SET to_json = 'null' WHERE id = 14;
+                 UPDATE messages SET cc_json = 'null' WHERE id = 15;",
+            )?;
+            let bcc = vec![comail_core::models::Address {
+                name: None,
+                email: "blind@example.invalid".into(),
+            }];
+            conn.execute(
+                "UPDATE messages SET bcc_json = ?1 WHERE id = 13",
+                [serde_json::to_string(&bcc)?],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    for draft_id in [10, 11, 12, 14, 15] {
+        let mut stale = draft_args(2);
+        stale.draft_id = Some(draft_id);
+        let send = QueueSendArgs {
+            draft_id,
+            send_at: Some(now_ms() + 86_400_000),
+        };
+        let errors = [
+            core.get_draft(draft_id).await.unwrap_err(),
+            core.reopen_draft(draft_id).await.unwrap_err(),
+            core.save_draft(stale).await.unwrap_err(),
+            core.queue_send(send).await.unwrap_err(),
+        ];
+        for error in errors {
+            assert!(error.to_string().contains("Open the original draft"));
+        }
+    }
+
+    core.db
+        .read(|conn| {
+            let retained: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM messages WHERE id IN (10, 11, 12, 14, 15)
+                 AND id = uid AND account_id = 1 AND folder_id = 1",
+                [],
+                |r| r.get(0),
+            )?;
+            assert_eq!(retained, 5);
+            let body: String = conn.query_row(
+                "SELECT text_body FROM message_bodies WHERE message_id = 11",
+                [],
+                |r| r.get(0),
+            )?;
+            assert_eq!(body, "original body");
+            let filename: String = conn.query_row(
+                "SELECT filename FROM attachments WHERE message_id = 11",
+                [],
+                |r| r.get(0),
+            )?;
+            assert_eq!(filename, "original.png");
+            let (messages, actions): (i64, i64) = conn.query_row(
+                "SELECT (SELECT COUNT(*) FROM messages), (SELECT COUNT(*) FROM pending_actions)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            assert_eq!((messages, actions), (6, 0));
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let mut plain = core.reopen_draft(13).await.unwrap();
+    assert_eq!(plain.body_text, "original body");
+    assert_eq!(plain.bcc[0].email, "blind@example.invalid");
+    plain.account_id = 2;
+    let moved = core.save_draft(plain).await.unwrap();
+    assert_ne!(moved, 13);
+    let reopened = core.get_draft(moved).await.unwrap();
+    assert_eq!(reopened.account_id, 2);
+    assert_eq!(reopened.body_text, "original body");
+    assert_eq!(reopened.bcc[0].email, "blind@example.invalid");
 }
