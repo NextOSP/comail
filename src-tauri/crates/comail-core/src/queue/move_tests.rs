@@ -95,13 +95,14 @@ impl MoveRemote for FakeRemote {
     }
 
     async fn search_key(&mut self, key: &crate::provider::RemoteKey) -> Result<Vec<u32>> {
-        let crate::provider::RemoteKey::Header { message_id, .. } = key else {
-            panic!("unexpected key")
-        };
-        self.searched.push(format!(
-            "<{}>",
-            message_id.trim_start_matches('<').trim_end_matches('>')
-        ));
+        self.searched.push(match key {
+            crate::provider::RemoteKey::Header { message_id, .. } => format!(
+                "<{}>",
+                message_id.trim_start_matches('<').trim_end_matches('>')
+            ),
+            crate::provider::RemoteKey::GmailMsgId(id) => format!("Gmail object {id}"),
+            crate::provider::RemoteKey::EmailId(_) => panic!("unsupported key"),
+        });
         Ok(self.matches.clone())
     }
 
@@ -329,7 +330,7 @@ async fn source_and_target_must_belong_to_action_account() {
 }
 
 #[tokio::test]
-async fn lost_ack_with_absent_source_stays_pending_without_destination_guess() {
+async fn lost_ack_and_absent_source_preserves_cached_mail_without_destination_guess() {
     let fixture = fixture(json!({"srcUid": 7, "srcUidValidity": 9})).await;
     let mut remote = FakeRemote::new(&fixture);
     remote.fail_move = true;
@@ -355,7 +356,10 @@ async fn lost_ack_with_absent_source_stays_pending_without_destination_guess() {
     remote.exists = false;
     remote.matches.clear();
     let outcome = move_action(&fixture.ctx, &mut remote, &retry).await;
-    assert!(matches!(outcome, Err(CoreError::ActionDeferred(_))));
+    assert_eq!(
+        outcome.as_ref().unwrap_err().message_key(),
+        Some("move_location_unknown")
+    );
     record_outcomes(&fixture.ctx, &[retry], &outcome)
         .await
         .unwrap();
@@ -365,7 +369,7 @@ async fn lost_ack_with_absent_source_stays_pending_without_destination_guess() {
         .read(move |conn| Ok(repo::actions::get(conn, id)?.unwrap()))
         .await
         .unwrap();
-    assert_eq!(stored.state, "pending");
+    assert_eq!(stored.state, "failed");
     assert_eq!(stored.attempts, 1);
     assert_eq!(remote.moved.len(), 1);
     assert_eq!(remote.selected, ["INBOX", "INBOX"]);
@@ -526,7 +530,7 @@ async fn expired_move_deferral_rolls_back_using_persisted_source() {
 }
 
 #[tokio::test]
-async fn missing_copyuid_searches_destination_and_keeps_ambiguous_uid_null() {
+async fn missing_copyuid_preserves_cache_even_if_one_destination_shares_its_headers() {
     for hits in [vec![61], vec![], vec![61, 62]] {
         let fixture = fixture(json!({"srcUid":7,"srcUidValidity":9})).await;
         let message = fixture.message_id;
@@ -542,9 +546,13 @@ async fn missing_copyuid_searches_destination_and_keeps_ambiguous_uid_null() {
         let mut remote = FakeRemote::new(&fixture);
         remote.destination = None;
         remote.matches = hits.clone();
-        move_action(&fixture.ctx, &mut remote, &fixture.action)
-            .await
-            .unwrap();
+        assert_eq!(
+            move_action(&fixture.ctx, &mut remote, &fixture.action)
+                .await
+                .unwrap_err()
+                .message_key(),
+            Some("move_location_unknown")
+        );
         assert_eq!(remote.selected, ["INBOX", "Trash"]);
         let row = fixture
             .ctx
@@ -553,38 +561,30 @@ async fn missing_copyuid_searches_destination_and_keeps_ambiguous_uid_null() {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(row.uid, if hits.len() == 1 { Some(61) } else { None });
+        assert_eq!((row.folder_id, row.uid), (None, None));
     }
 }
 
 #[tokio::test]
-async fn changed_target_namespace_discards_unverified_copyuid_and_updates_epoch() {
+async fn unrelated_destination_cannot_replace_an_invalid_copyuid_receipt() {
     let fixture = fixture(json!({"srcUid":7,"srcUidValidity":9})).await;
-    fixture
-        .ctx
-        .db
-        .write(|conn| {
-            conn.execute("UPDATE folders SET uidvalidity=8 WHERE id=2", [])?;
-            Ok(())
-        })
-        .await
-        .unwrap();
     let mut remote = FakeRemote::new(&fixture);
     remote.verified = false;
     remote.matches = vec![61];
-    move_action(&fixture.ctx, &mut remote, &fixture.action)
-        .await
-        .unwrap();
-    let message = fixture.message_id;
+    assert_eq!(
+        move_action(&fixture.ctx, &mut remote, &fixture.action)
+            .await
+            .unwrap_err()
+            .message_key(),
+        Some("move_location_unknown")
+    );
+    let mid = fixture.message_id;
     fixture
         .ctx
         .db
         .read(move |conn| {
-            assert_eq!(repo::folders::get(conn, 2)?.unwrap().uidvalidity, Some(9));
-            assert_eq!(
-                repo::messages::get_row(conn, message)?.unwrap().uid,
-                Some(61)
-            );
+            let row = repo::messages::get_row(conn, mid)?.unwrap();
+            assert_eq!((row.folder_id, row.uid), (None, None));
             Ok(())
         })
         .await
@@ -592,14 +592,26 @@ async fn changed_target_namespace_discards_unverified_copyuid_and_updates_epoch(
 }
 
 #[tokio::test]
-async fn lost_move_ack_relinks_new_copy_without_replaying_or_rolling_back() {
+async fn lost_move_ack_does_not_bind_followup_actions_to_an_independent_target() {
     let fixture = fixture(json!({"srcUid":7,"srcUidValidity":9})).await;
     let mid = fixture.message_id;
     fixture
         .ctx
         .db
         .write(move |conn| {
-            conn.execute("UPDATE messages SET uid=NULL WHERE id=?1", [mid])?;
+            conn.execute(
+                "UPDATE messages SET uid=NULL,size=100,internal_date=7000 WHERE id=?1",
+                [mid],
+            )?;
+            repo::actions::enqueue(
+                conn,
+                1,
+                "star",
+                Some(mid),
+                None,
+                &json!({"folderId":2,"uid":501,"uidValidity":9}),
+                None,
+            )?;
             Ok(())
         })
         .await
@@ -626,20 +638,88 @@ async fn lost_move_ack_relinks_new_copy_without_replaying_or_rolling_back() {
         .await
         .unwrap();
     remote.exists = false;
-    // A copy with the same Message-ID already present at dispatch is ignored.
+    // A different message arrived after dispatch. Even matching metadata
+    // cannot authorize a later flag change on this independent arrival.
     remote.matches = vec![3, 501];
-    move_action(&fixture.ctx, &mut remote, &retry)
+    let outcome = move_action(&fixture.ctx, &mut remote, &retry).await;
+    assert_eq!(
+        outcome.as_ref().unwrap_err().message_key(),
+        Some("move_location_unknown")
+    );
+    record_outcomes(&fixture.ctx, &[retry], &outcome)
         .await
         .unwrap();
     assert_eq!(remote.moved.len(), 1);
-    let row = fixture
+    assert!(remote.deleted.is_empty());
+    let queued = fixture
         .ctx
         .db
-        .read(move |c| repo::messages::get_row(c, mid))
+        .read(move |c| {
+            let row = repo::messages::get_row(c, mid)?.unwrap();
+            assert_eq!((row.folder_id, row.uid), (None, None));
+            assert!(repo::messages::move_location_unverified(c, mid)?);
+            assert!(repo::messages::by_message_id(c, 1, "<source@test.dev>")?.is_none());
+            assert!(repo::messages::message_id_candidates(c, 1, "<source@test.dev>")?.is_empty());
+            assert!(
+                repo::actions::enqueue(c, 1, "trash", Some(mid), None, &json!({}), None).is_err()
+            );
+            let queued_id = c.query_row(
+                "SELECT id FROM pending_actions WHERE kind='star' AND message_id=?1",
+                [mid],
+                |r| r.get::<_, i64>(0),
+            )?;
+            Ok(repo::actions::get(c, queued_id)?.unwrap())
+        })
         .await
-        .unwrap()
         .unwrap();
-    assert_eq!((row.folder_id, row.uid), (Some(2), Some(501)));
+    assert_eq!(queued.state, "failed");
+    let selects = remote.selected.len();
+    assert_eq!(
+        resolve_remote(&fixture.ctx, &mut remote, &queued)
+            .await
+            .unwrap_err()
+            .message_key(),
+        Some("move_location_unknown")
+    );
+    assert_eq!(remote.selected.len(), selects);
+}
+
+#[tokio::test]
+async fn immutable_provider_id_can_relink_an_unconfirmed_move_after_source_disappears() {
+    let fixture = fixture(json!({"srcUid":7,"srcUidValidity":9,"movePhase":"moving",
+        "moveTargetUidValidity":9,"moveTargetUidNext":50}))
+    .await;
+    let mid = fixture.message_id;
+    fixture
+        .ctx
+        .db
+        .write(move |c| {
+            c.execute(
+                "UPDATE messages SET uid=NULL,gm_msgid='12345678' WHERE id=?1",
+                [mid],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let mut remote = FakeRemote::new(&fixture);
+    remote.exists = false;
+    remote.matches = vec![12, 61];
+    move_action(&fixture.ctx, &mut remote, &fixture.action)
+        .await
+        .unwrap();
+    assert_eq!(remote.searched, ["Gmail object 12345678"]);
+    assert!(remote.moved.is_empty() && remote.deleted.is_empty());
+    fixture
+        .ctx
+        .db
+        .read(move |c| {
+            let row = repo::messages::get_row(c, mid)?.unwrap();
+            assert_eq!((row.folder_id, row.uid), (Some(2), Some(61)));
+            Ok(())
+        })
+        .await
+        .unwrap();
 }
 
 #[tokio::test]

@@ -59,6 +59,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/052_legacy_move_recovery.sql"),
     include_str!("migrations/053_sent_attachments.sql"),
     include_str!("migrations/054_reset_message_identity.sql"),
+    include_str!("migrations/055_recover_legacy_reset_rows.sql"),
+    include_str!("migrations/056_unverified_move_messages.sql"),
 ];
 
 pub fn run(conn: &mut Connection) -> Result<()> {
@@ -93,6 +95,11 @@ fn apply(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+pub(crate) fn run_through(conn: &mut Connection, version: usize) {
+    apply(conn, &MIGRATIONS[..version]).unwrap();
 }
 
 #[cfg(test)]
@@ -537,10 +544,6 @@ mod tests {
                 "{}"
             ]
         );
-    }
-
-    fn run_through(conn: &mut Connection, version: usize) {
-        apply(conn, &MIGRATIONS[..version]).unwrap();
     }
 
     #[test]

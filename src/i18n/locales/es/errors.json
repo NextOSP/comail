@@ -25,6 +25,7 @@
   "label_name_exists": "Ya existe una etiqueta con ese nombre.",
   "label_tab_exists": "Esta etiqueta ya tiene una pestaña en la bandeja de entrada.",
   "move_copy_interrupted": "Se interrumpió la copia. El original sigue en su carpeta.",
+  "move_location_unknown": "Comail conservó el mensaje guardado, pero no pudo confirmar su ubicación en el servidor.",
   "crash": {
     "title": "Algo salió mal",
     "body": "Esta vista encontró un error inesperado. Tu correo está a salvo: inténtalo de nuevo o recarga la aplicación.",

@@ -18,6 +18,9 @@ mod deferred_tests;
 mod delete_tests;
 #[cfg(test)]
 mod identity_tests;
+mod legacy_move;
+#[cfg(test)]
+mod legacy_move_tests;
 #[cfg(test)]
 mod move_tests;
 
@@ -848,6 +851,13 @@ async fn resolve_remote(
         .read(move |conn| repo::messages::get_row(conn, message_id))
         .await?;
     let Some(row) = row else { return Ok(None) };
+    if ctx
+        .db
+        .read(move |conn| repo::messages::move_location_unverified(conn, message_id))
+        .await?
+    {
+        return Err(move_location_unknown_error());
+    }
     let snapshot = action.clone();
     let candidates = ctx
         .db
@@ -986,6 +996,11 @@ fn load_move_identity(
     conn: &rusqlite::Connection,
     action: &repo::actions::PendingAction,
 ) -> Result<MoveIdentity> {
+    if let Some(mid) = action.message_id
+        && repo::messages::move_location_unverified(conn, mid)?
+    {
+        return Err(move_location_unknown_error());
+    }
     let folder = |key: &str| -> Result<repo::folders::Folder> {
         let id = action.payload[key]
             .as_i64()
@@ -1206,7 +1221,8 @@ async fn move_destination_uid(
             return Ok(Some(uid));
         }
     }
-    let Some(key) = &identity.key else {
+    // Shared headers, sizes and dates do not distinguish independent copies.
+    let Some(key) = identity.key.as_ref().filter(|key| key.is_stable()) else {
         return Ok(None);
     };
     let hits: Vec<_> = remote
@@ -1232,10 +1248,37 @@ async fn record_retained_move_source(ctx: &SyncCtx, action_id: i64) -> Result<Co
             Ok(())
         })
         .await?;
-    Ok(CoreError::ActionRejected(
-        "Copy was interrupted. The original is still in its folder.".into(),
+    Ok(retained_move_source_error())
+}
+
+fn retained_move_source_error() -> CoreError {
+    CoreError::ActionRejected("Copy was interrupted. The original is still in its folder.".into())
+        .localized("move_copy_interrupted")
+}
+
+async fn unverified_move_location(
+    ctx: &SyncCtx,
+    action: &repo::actions::PendingAction,
+) -> Result<CoreError> {
+    if let Some(mid) = action.message_id {
+        let aid = action.id;
+        ctx.db
+            .write(move |conn| {
+                let tx = conn.transaction()?;
+                repo::messages::detach_unverified_move(&tx, aid, mid)?;
+                tx.commit()?;
+                Ok(())
+            })
+            .await?;
+    }
+    Ok(move_location_unknown_error())
+}
+
+fn move_location_unknown_error() -> CoreError {
+    CoreError::ActionRejected(
+        "Comail kept the saved message, but could not confirm its location on the server.".into(),
     )
-    .localized("move_copy_interrupted"))
+    .localized("move_location_unknown")
 }
 
 /// A lost reply can cover a completed MOVE or the COPY half of an older
@@ -1247,6 +1290,12 @@ async fn recover_move(
     identity: &MoveIdentity,
     phase: &str,
 ) -> Result<(Option<u32>, Option<i64>)> {
+    if phase == "legacy" && identity.uid_validity.is_none() {
+        return legacy_move::reconcile(ctx, remote, action, identity).await;
+    }
+    if phase == "location_unknown" {
+        return Err(unverified_move_location(ctx, action).await?);
+    }
     let uncertain = || {
         CoreError::ActionDeferred(
             "The earlier move could not yet be verified in both folders".into(),
@@ -1282,11 +1331,11 @@ async fn recover_move(
         None
     };
     let destination = move_destination_uid(remote, identity, reported, floor).await?;
-    if phase == "moved" {
-        return Ok((destination, target_epoch));
-    }
-    if !source_exists {
-        return Ok((Some(destination.ok_or_else(uncertain)?), target_epoch));
+    if phase == "moved" || !source_exists {
+        return match destination {
+            Some(uid) => Ok((Some(uid), target_epoch)),
+            None => Err(unverified_move_location(ctx, action).await?),
+        };
     }
 
     // Recheck the epoch after changing the selected mailbox back to the source.
@@ -1409,8 +1458,12 @@ async fn move_action(
         (destination, validity)
     };
     let Some(validity) = validity.filter(|v| *v > 0 && u32::try_from(*v).is_ok()) else {
-        return Ok(());
+        return Err(unverified_move_location(ctx, action).await?);
     };
+    let Some(destination) = destination else {
+        return Err(unverified_move_location(ctx, action).await?);
+    };
+    let action_id = action.id;
     let message_id = action.message_id;
     let target = identity.target;
     ctx.db
@@ -1425,6 +1478,14 @@ async fn move_action(
                 }
                 repo::folders::reset_uid_mappings(&tx, target.id)?;
                 repo::folders::set_uid_state(&tx, target.id, Some(validity), None, None)?;
+            }
+            if let Some(mid) = message_id
+                && repo::messages::by_folder_uid(&tx, target.id, i64::from(destination))?
+                    .is_some_and(|mapped| mapped.id != mid)
+            {
+                repo::messages::detach_unverified_move(&tx, action_id, mid)?;
+                tx.commit()?;
+                return Err(move_location_unknown_error());
             }
             tx.execute(
                 "UPDATE messages SET uid=?1 WHERE id=?2 AND folder_id=?3 AND uid IS NULL",

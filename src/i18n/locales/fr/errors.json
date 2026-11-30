@@ -25,6 +25,7 @@
   "label_name_exists": "Un libellé portant ce nom existe déjà.",
   "label_tab_exists": "Ce libellé a déjà un onglet dans la boîte de réception.",
   "move_copy_interrupted": "La copie a été interrompue. L’original se trouve toujours dans son dossier.",
+  "move_location_unknown": "Comail a conservé le message enregistré, mais n’a pas pu confirmer son emplacement sur le serveur.",
   "crash": {
     "title": "Une erreur s’est produite",
     "body": "Cette vue a rencontré une erreur inattendue. Vos e-mails sont en sécurité : réessayez ou rechargez l’application.",

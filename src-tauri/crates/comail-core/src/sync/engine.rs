@@ -453,11 +453,14 @@ mod mutation_worker_tests {
         })
         .await
         .unwrap();
-        assert_eq!(
-            uids.1,
-            Some(7),
-            "non-canonical folders keep conservative relink"
-        );
+        assert_eq!(uids.1, None, "the old cache has no stable identity");
+        db.read(move |conn| {
+            let replacement = repo::messages::by_folder_uid(conn, 3, 7)?.unwrap();
+            assert_ne!(replacement.id, other_msg);
+            Ok(())
+        })
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
@@ -3031,6 +3034,9 @@ fn relink_allowed(
     existing: &repo::messages::MessageRow,
     folder_id: i64,
 ) -> Result<bool> {
+    if repo::messages::move_location_unverified(conn, existing.id)? {
+        return Ok(false);
+    }
     let sent_unfiled: bool = existing.folder_id.is_none()
         && conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM folders f JOIN messages m ON m.account_id=f.account_id
@@ -3050,6 +3056,7 @@ fn relink_allowed(
     }
     let matches: i64 = conn.query_row(
         "SELECT COUNT(*) FROM messages m WHERE m.account_id=?1 AND m.message_id=?2
+           AND NOT EXISTS(SELECT 1 FROM reset_message_rows r WHERE r.message_id=m.id AND r.retired=1)
            AND (m.folder_id=?3 OR (m.folder_id IS NULL AND m.is_outgoing=1 AND m.is_draft=0
                 AND EXISTS (SELECT 1 FROM folders WHERE id=?3 AND role='sent')
                 AND EXISTS (SELECT 1 FROM pending_actions WHERE message_id=m.id
@@ -3152,32 +3159,12 @@ fn header_during_move(
     Ok(false)
 }
 
-fn reset_headers_agree(
-    conn: &rusqlite::Connection,
-    row_id: i64,
-    parsed: &crate::mime::ParsedHeaders,
-) -> Result<bool> {
-    // INTERNALDATE and size can collide. Check the stored envelope as well
-    // before associating a body cached in an earlier mailbox with this UID.
-    Ok(conn.query_row(
-        "SELECT NOT EXISTS(SELECT 1 FROM reset_message_rows WHERE message_id=m.id)
-             OR (m.subject=?2 AND m.from_addr IS ?3 COLLATE NOCASE AND m.to_json=?4 AND m.cc_json=?5)
-         FROM messages m WHERE m.id=?1",
-        rusqlite::params![
-            row_id, parsed.subject, parsed.from.as_ref().map(|sender| &sender.email),
-            serde_json::to_string(&parsed.to)?, serde_json::to_string(&parsed.cc)?
-        ],
-        |r| r.get(0),
-    )?)
-}
-
 fn reuse_header(
     tx: &rusqlite::Transaction,
     folder: &Folder,
     gmail: bool,
     mid: &str,
     fh: &FetchedHeader,
-    parsed: &crate::mime::ParsedHeaders,
 ) -> Result<bool> {
     let (account_id, folder_id) = (folder.account_id, folder.id);
     let identity = imap::FetchedIdentity {
@@ -3210,12 +3197,11 @@ fn reuse_header(
                 |r| r.get(0),
             )?;
         let stable = key.as_ref().is_some_and(|key| key.is_stable());
+        // A completed local send can acquire its first Sent UID. A row which
+        // lost a UID can carry its cached bytes only with a stable provider ID.
         if matches
-            && (stable
-                || (existing.internal_date.is_some() && existing.size.is_some())
-                || local_sent)
+            && (stable || (local_sent && !repo::messages::detached_by_uid_reset(tx, existing.id)?))
             && relink_allowed(tx, account_id, mid, &existing, folder_id)?
-            && (stable || reset_headers_agree(tx, existing.id, parsed)?)
         {
             repo::messages::set_uid_and_folder(tx, existing.id, folder_id, Some(fh.uid.into()))?;
             update_fetched_metadata(tx, existing.id, folder_id, fh)?;
@@ -3252,7 +3238,7 @@ fn update_fetched_metadata(
 }
 
 /// Returns all updated and fresh notification-eligible thread IDs.
-async fn store_headers(
+pub(crate) async fn store_headers(
     ctx: &SyncCtx,
     config: &AccountConfig,
     folder: &Folder,
@@ -3315,7 +3301,7 @@ async fn store_headers(
                 };
 
                 let handled = match &parsed.message_id {
-                    Some(mid) => reuse_header(&tx, &folder, gmail, mid, fh, &parsed)?,
+                    Some(mid) => reuse_header(&tx, &folder, gmail, mid, fh)?,
                     None => header_during_move(
                         &tx,
                         None,
@@ -3611,8 +3597,10 @@ fn retire_reset_rows(
     gmail: bool,
 ) -> Result<Vec<i64>> {
     let mut stmt = tx.prepare(
-        "SELECT m.id,m.thread_id FROM reset_message_rows r JOIN messages m ON m.id=r.message_id
-         WHERE r.folder_id=?1 AND m.folder_id=?1 AND m.uid IS NULL
+        "SELECT m.id,m.thread_id,r.require_matching_copy,
+                EXISTS(SELECT 1 FROM drafts_meta WHERE in_reply_to_message_id=m.id)
+         FROM reset_message_rows r JOIN messages m ON m.id=r.message_id
+         WHERE r.folder_id=?1 AND r.retired=0 AND m.folder_id=?1 AND m.uid IS NULL
            AND NOT EXISTS(SELECT 1 FROM drafts_meta WHERE message_id=m.id)
            AND NOT EXISTS(SELECT 1 FROM draft_attachments WHERE draft_id=m.id)
            AND NOT EXISTS(SELECT 1 FROM pending_actions WHERE message_id=m.id
@@ -3620,7 +3608,12 @@ fn retire_reset_rows(
     )?;
     let stale = stmt
         .query_map([folder_id], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?))
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, Option<i64>>(1)?,
+                r.get::<_, bool>(2)?,
+                r.get::<_, bool>(3)?,
+            ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     if stale.is_empty() {
@@ -3645,8 +3638,41 @@ fn retire_reset_rows(
         }
     }
     let mut threads = std::collections::BTreeSet::new();
-    for (id, thread) in stale {
-        repo::messages::delete(tx, id)?;
+    let mut copies = tx.prepare(
+        "SELECT copy.uid FROM messages m JOIN messages copy ON copy.account_id=m.account_id
+         AND copy.folder_id=m.folder_id AND copy.uid IS NOT NULL
+         WHERE m.id=?1 AND (
+           (m.gm_msgid IS NOT NULL AND m.gm_msgid=copy.gm_msgid)
+           OR (m.gm_msgid IS NULL AND m.message_id=copy.message_id
+               AND (m.size IS NULL OR m.size=copy.size)
+               AND (m.internal_date IS NULL OR m.internal_date=copy.internal_date)
+               AND ((m.size IS NOT NULL AND m.internal_date IS NOT NULL) OR m.date=copy.date)
+               AND m.subject=copy.subject AND m.from_addr IS copy.from_addr COLLATE NOCASE
+               AND m.to_json=copy.to_json AND m.cc_json=copy.cc_json))",
+    )?;
+    for (id, thread, require_copy, reply_parent) in stale {
+        if require_copy {
+            let mut matched = false;
+            for uid in copies.query_map([id], |r| r.get::<_, u32>(0))? {
+                if remote.binary_search(&uid?).is_ok() {
+                    matched = true;
+                    break;
+                }
+            }
+            if !matched {
+                continue;
+            }
+        }
+        if require_copy || reply_parent {
+            // Old databases cannot establish provenance, and a reply's source
+            // supplies its References at send time. Retain those rows and bytes.
+            tx.execute(
+                "UPDATE reset_message_rows SET retired=1 WHERE message_id=?1",
+                [id],
+            )?;
+        } else {
+            repo::messages::delete(tx, id)?;
+        }
         threads.extend(thread);
     }
     for &thread in &threads {

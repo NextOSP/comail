@@ -25,6 +25,7 @@
   "label_name_exists": "Đã có nhãn mang tên này.",
   "label_tab_exists": "Nhãn này đã có một tab trong hộp thư đến.",
   "move_copy_interrupted": "Quá trình sao chép bị gián đoạn. Thư gốc vẫn nằm trong thư mục ban đầu.",
+  "move_location_unknown": "Comail đã giữ lại thư đã lưu nhưng không thể xác nhận vị trí của thư trên máy chủ.",
   "crash": {
     "title": "Đã xảy ra lỗi",
     "body": "Màn hình này gặp lỗi không mong muốn. Thư của bạn vẫn an toàn — hãy thử lại hoặc tải lại ứng dụng.",

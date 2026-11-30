@@ -105,7 +105,8 @@ fn candidates(
         return Ok(Vec::new());
     }
     let mut stmt = conn.prepare(
-        "SELECT id FROM messages WHERE folder_id=?1 AND account_id=?2
+        "SELECT id FROM messages m WHERE folder_id=?1 AND account_id=?2
+        AND NOT EXISTS (SELECT 1 FROM reset_message_rows r WHERE r.message_id=m.id AND r.retired=1)
         AND (uid IS NULL OR (?3 AND gm_msgid IS NULL))",
     )?;
     let ids = stmt
@@ -310,6 +311,38 @@ fn repair_row(
     {
         return Ok(None);
     }
+    // Header matches cannot establish that a cache from the old mailbox is
+    // this remote message. The header worker creates a fresh row and the
+    // completed reset sweep retires stale rows, preserving draft references.
+    let stable_match = provider::remote_key(&row)
+        .is_some_and(|key| key.is_stable() && remote.is_some_and(|r| r.matches(&key)));
+    if !stable_match {
+        if repo::messages::detached_by_uid_reset(&tx, row.id)? {
+            return Ok(None);
+        }
+        if remote.is_some()
+            && tx.query_row(
+                "SELECT body_state <> 'none' OR raw_path IS NOT NULL OR mime_plan_json IS NOT NULL
+                 OR reply_to_json IS NOT NULL OR bcc_json <> '[]'
+                 OR EXISTS(SELECT 1 FROM attachments WHERE message_id=m.id)
+                 OR EXISTS(SELECT 1 FROM message_bodies WHERE message_id=m.id)
+             FROM messages m WHERE id=?1",
+                [row.id],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            return Ok(None);
+        }
+    }
+    if absent
+        && tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM drafts_meta WHERE in_reply_to_message_id=?1)",
+            [row.id],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        return Ok(None);
+    }
     if let Some(remote) = remote {
         if remote.uid == 0
             || repo::messages::by_folder_uid(&tx, folder_id, remote.uid as i64)?.is_some()
@@ -445,6 +478,23 @@ mod tests {
         conn.execute("UPDATE messages SET uid=NULL WHERE id=?1", [row.id])
             .unwrap();
         assert_eq!(candidates(&conn, 2, 1, false).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn trash_reset_carries_cache_only_for_a_matching_stable_server_id() {
+        for stable in [false, true] {
+            let (mut conn, row) = setup();
+            conn.execute(
+                "UPDATE messages SET uid=4,gm_msgid=?2 WHERE id=?1",
+                rusqlite::params![row.id, stable.then_some("123")],
+            )
+            .unwrap();
+            repo::folders::reset_uid_mappings(&conn, 2).unwrap();
+            let row = repo::messages::get_row(&conn, row.id).unwrap().unwrap();
+            repair_row(&mut conn, &row, Some(&identity(7)), false, Some(9)).unwrap();
+            let actual = repo::messages::get_row(&conn, row.id).unwrap().unwrap().uid;
+            assert_eq!(actual, stable.then_some(7));
+        }
     }
 
     #[test]

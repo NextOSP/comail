@@ -152,7 +152,7 @@ async fn distinct_uids_and_independent_folder_copies_survive_repeated_ids() {
 }
 
 #[tokio::test]
-async fn inbox_reset_relinks_its_original_copy_even_when_archive_has_the_same_message() {
+async fn inbox_reset_rebuilds_its_copy_even_when_archive_has_the_same_message() {
     let (_dir, ctx, cfg, inbox) = fixture().await;
     let archive = ctx
         .db
@@ -182,11 +182,14 @@ async fn inbox_reset_relinks_its_original_copy_even_when_archive_has_the_same_me
         .await
         .unwrap();
     ctx.db
-        .read(move |conn| {
-            assert_eq!(
-                repo::messages::by_folder_uid(conn, 1, 8)?.unwrap().id,
-                original
-            );
+        .write(move |conn| {
+            let tx = conn.transaction()?;
+            repo::folders::set_last_seen_uid(&tx, 1, 8)?;
+            repo::folders::set_backfill(&tx, 1, Some(1), true)?;
+            let local = repo::messages::uids_in_folder(&tx, 1)?;
+            retire_reset_rows(&tx, 1, &[8], &local, false)?;
+            tx.commit()?;
+            assert!(repo::messages::get_row(conn, original)?.is_none());
             assert_ne!(
                 repo::messages::by_folder_uid(conn, archive.id, 4)?
                     .unwrap()
@@ -206,6 +209,116 @@ async fn inbox_reset_relinks_its_original_copy_even_when_archive_has_the_same_me
         })
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn same_uid_and_headers_after_reset_fetch_a_new_body_and_attachment() {
+    let (_dir, ctx, config, old_folder) = fixture().await;
+    let envelope = "From: writer@test.dev\r\nTo: reader@test.dev\r\nCc: copy@test.dev\r\nMessage-ID: <same@test.dev>\r\nSubject: Shared\r\nDate: Mon, 1 Jan 2024 00:00:00 +0000\r\nContent-Type: multipart/mixed; boundary=m\r\n";
+    let payload = |text: &str| {
+        format!("{envelope}\r\n--m\r\nContent-Type: text/plain\r\n\r\n{text}\r\n--m\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=bytes.bin\r\n\r\n{text}\r\n--m--\r\n").into_bytes()
+    };
+    let before = payload("ALPHA");
+    let after = payload("BRAVO");
+    assert_eq!(before.len(), after.len());
+    let fetched = || {
+        let mut h = header(7, "Shared");
+        h.header_bytes = format!("{envelope}\r\n").into_bytes();
+        h.size = Some(before.len() as u32);
+        h.has_attachments = true;
+        h
+    };
+    store_headers(&ctx, &config, &old_folder, vec![fetched()], None)
+        .await
+        .unwrap();
+    let first = ctx
+        .db
+        .read(|c| Ok(repo::messages::by_folder_uid(c, 1, 7)?.unwrap().id))
+        .await
+        .unwrap();
+    persist_body(
+        &ctx,
+        &config,
+        first,
+        7,
+        &before,
+        SelectivePersistGuard::Background((&old_folder).into()),
+    )
+    .await
+    .unwrap();
+    let fresh = ctx
+        .db
+        .write(move |c| {
+            let original = repo::messages::detail(c, first)?;
+            assert_eq!(original.text_body.unwrap().trim(), "ALPHA");
+            assert_eq!(original.attachments.len(), 1);
+            c.execute(
+                "UPDATE attachments SET file_path='previous-attachment' WHERE message_id=?1",
+                [first],
+            )?;
+            c.execute(
+                "UPDATE messages SET reply_to_json='[{\"email\":\"old@test.dev\"}]' WHERE id=?1",
+                [first],
+            )?;
+            let tx = c.transaction()?;
+            repo::folders::reset_uid_mappings(&tx, 1)?;
+            repo::folders::set_uid_state(&tx, 1, Some(6), Some(8), None)?;
+            let f = repo::folders::get(&tx, 1)?.unwrap();
+            tx.commit()?;
+            Ok(f)
+        })
+        .await
+        .unwrap();
+    store_headers(&ctx, &config, &fresh, vec![fetched()], None)
+        .await
+        .unwrap();
+    let replacement = ctx
+        .db
+        .write(move |c| {
+            let tx = c.transaction()?;
+            repo::folders::set_last_seen_uid(&tx, 1, 7)?;
+            repo::folders::set_backfill(&tx, 1, Some(1), true)?;
+            let local = repo::messages::uids_in_folder(&tx, 1)?;
+            retire_reset_rows(&tx, 1, &[7], &local, false)?;
+            let row = repo::messages::by_folder_uid(&tx, 1, 7)?.unwrap();
+            assert_ne!(row.id, first);
+            let m = repo::messages::detail(&tx, row.id)?;
+            assert_eq!(m.body_state, "none");
+            assert!(m.text_body.is_none() && row.raw_path.is_none() && m.attachments.is_empty());
+            assert!(m.reply_to.unwrap().is_empty());
+            let old_search_terms: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH 'alpha'",
+                [],
+                |r| r.get(0),
+            )?;
+            assert_eq!(old_search_terms, 0);
+            tx.commit()?;
+            Ok(row.id)
+        })
+        .await
+        .unwrap();
+    persist_body(
+        &ctx,
+        &config,
+        replacement,
+        7,
+        &after,
+        SelectivePersistGuard::Background((&fresh).into()),
+    )
+    .await
+    .unwrap();
+    ctx.db.read(move |c| {
+        let m=repo::messages::detail(c,replacement)?;
+        assert_eq!(m.text_body.unwrap().trim(),"BRAVO");
+        assert_eq!(m.attachments.len(),1);
+        let (path,part):(String,String)=c.query_row(
+            "SELECT m.raw_path,a.part_id FROM messages m JOIN attachments a ON a.message_id=m.id WHERE m.id=?1 AND a.file_path IS NULL",
+            [replacement],|r|Ok((r.get(0)?,r.get(1)?)))?;
+        let raw=std::fs::read(path)?;
+        assert_eq!(raw,after);
+        assert_eq!(crate::mime::extract_attachment(&raw,&part)?.0,b"BRAVO");
+        Ok(())
+    }).await.unwrap();
 }
 
 #[tokio::test]
@@ -250,7 +363,7 @@ async fn ambiguous_reset_rows_retire_only_after_every_remote_copy_is_stored() {
     )
     .await
     .unwrap();
-    let (fresh, protected) = ctx
+    let (fresh, protected, parent) = ctx
         .db
         .write(|conn| {
             let tx = conn.transaction()?;
@@ -264,6 +377,17 @@ async fn ambiguous_reset_rows_retire_only_after_every_remote_copy_is_stored() {
                 [],
             )?;
             let queued = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT INTO messages(account_id,folder_id,uid,date,message_id)
+                        VALUES(1,1,4,1,'reply-parent@test')",
+                [],
+            )?;
+            let parent = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT INTO drafts_meta(message_id,in_reply_to_message_id,mode)
+                        VALUES(?1,?2,'reply')",
+                params![draft, parent],
+            )?;
             repo::actions::enqueue(
                 &tx,
                 1,
@@ -278,7 +402,7 @@ async fn ambiguous_reset_rows_retire_only_after_every_remote_copy_is_stored() {
             repo::folders::set_last_seen_uid(&tx, 1, 9)?;
             let folder = repo::folders::get(&tx, 1)?.unwrap();
             tx.commit()?;
-            Ok((folder, [draft, queued]))
+            Ok((folder, [draft, queued], parent))
         })
         .await
         .unwrap();
@@ -311,6 +435,19 @@ async fn ambiguous_reset_rows_retire_only_after_every_remote_copy_is_stored() {
             assert!(retire_reset_rows(&tx, 1, &[7, 9], &local, false)?.is_empty());
             repo::sync_failures::clear_header(&tx, 1, 5)?;
             assert_eq!(retire_reset_rows(&tx, 1, &[7, 9], &local, false)?.len(), 2);
+            assert!(retire_reset_rows(&tx, 1, &[7, 9], &local, false)?.is_empty());
+            assert_eq!(
+                repo::messages::get_row(&tx, parent)?
+                    .unwrap()
+                    .message_id
+                    .as_deref(),
+                Some("reply-parent@test")
+            );
+            assert!(!tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM visible_messages WHERE id=?1)",
+                [parent],
+                |r| r.get::<_, bool>(0)
+            )?);
             assert_eq!(
                 repo::messages::message_id_candidates(&tx, 1, "same@test.dev")?.len(),
                 2
@@ -330,6 +467,119 @@ async fn ambiguous_reset_rows_retire_only_after_every_remote_copy_is_stored() {
         })
         .await
         .unwrap();
+}
+
+#[test]
+fn upgraded_inbox_duplicate_retains_reply_source_and_uncertain_cached_bytes() {
+    for (size, internal_date) in [
+        (Some(100), Some(1000)),
+        (None, Some(1000)),
+        (Some(100), None),
+        (None, None),
+    ] {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        crate::db::migrations::run_through(&mut conn, 52);
+        testutil::seed_account(&conn);
+        let archive = repo::folders::upsert(&conn, 1, "Archive", None, Some("archive")).unwrap();
+        let mut ids = vec![];
+        for (folder, uid) in [(1, None), (1, Some(7)), (archive, Some(4))] {
+            let (_, id) = testutil::seed_message(&conn, "writer@test", "Original", false);
+            conn.execute(
+                "UPDATE messages SET uid=?2,folder_id=?3,message_id='same@test',
+                internal_date=1000,size=100 WHERE id=?1",
+                params![id, uid, folder],
+            )
+            .unwrap();
+            ids.push(id);
+        }
+        let old = ids[0];
+        conn.execute(
+            "UPDATE messages SET size=?2,internal_date=?3 WHERE id=?1",
+            params![old, size, internal_date],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO message_bodies(message_id,text_body) VALUES(?1,'old original bytes')",
+            [old],
+        )
+        .unwrap();
+        let (_, reply) = testutil::seed_message(&conn, "me@test", "My reply", false);
+        conn.execute(
+            "UPDATE messages SET uid=NULL,folder_id=NULL,is_outgoing=1,is_draft=1 WHERE id=?1",
+            [reply],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO drafts_meta(message_id,in_reply_to_message_id,mode) VALUES(?1,?2,'reply')",
+            [reply, old],
+        )
+        .unwrap();
+        // This UID-less message shares only an ID with the server. Its own
+        // original copy cannot be accounted for, so it must remain visible.
+        let (_, other) = testutil::seed_message(&conn, "unrelated@test", "Different mail", false);
+        conn.execute(
+            "UPDATE messages SET uid=NULL,message_id='same@test' WHERE id=?1",
+            [other],
+        )
+        .unwrap();
+        crate::db::migrations::run(&mut conn).unwrap();
+        repo::folders::set_uid_state(&conn, 1, Some(9), Some(10), None).unwrap();
+        repo::folders::set_last_seen_uid(&conn, 1, 9).unwrap();
+        repo::folders::set_backfill(&conn, 1, Some(1), true).unwrap();
+
+        let tx = conn.transaction().unwrap();
+        let count = |folder| {
+            tx.query_row(
+                "SELECT count(*) FROM visible_messages WHERE folder_id=?1 AND subject='Original'",
+                [folder],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(count(1), 2);
+        let local = repo::messages::uids_in_folder(&tx, 1).unwrap();
+        // The only matching UID in the cache isn't in this server listing.
+        assert!(
+            retire_reset_rows(&tx, 1, &[], &local, false)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(count(1), 2);
+        assert_eq!(
+            retire_reset_rows(&tx, 1, &[7], &local, false)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(
+            retire_reset_rows(&tx, 1, &[7], &local, false)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!((count(1), count(archive)), (1, 1));
+        assert!(
+            tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM visible_messages WHERE id=?1)",
+                [other],
+                |r| r.get::<_, bool>(0)
+            )
+            .unwrap()
+        );
+        let (resolved, body): (String, String) = tx.query_row(
+            "SELECT m.message_id,b.text_body FROM drafts_meta d JOIN messages m ON m.id=d.in_reply_to_message_id
+             JOIN message_bodies b ON b.message_id=m.id WHERE d.message_id=?1", [reply], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
+        assert_eq!(
+            (resolved.as_str(), body.as_str()),
+            ("same@test", "old original bytes")
+        );
+        assert!(
+            repo::messages::message_id_candidates(&tx, 1, "same@test")
+                .unwrap()
+                .iter()
+                .all(|row| row.id != old)
+        );
+    }
 }
 
 #[test]

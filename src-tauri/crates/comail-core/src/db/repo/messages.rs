@@ -79,6 +79,65 @@ pub fn get_row(conn: &Connection, id: i64) -> Result<Option<MessageRow>> {
     Ok(stmt.query_row(params![id], row_basic).optional()?)
 }
 
+pub fn move_location_unverified(conn: &Connection, message_id: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM unverified_move_messages WHERE message_id=?1)",
+        [message_id],
+        |r| r.get(0),
+    )?)
+}
+
+pub fn detach_unverified_move(
+    conn: &rusqlite::Transaction<'_>,
+    action_id: i64,
+    message_id: i64,
+) -> Result<()> {
+    let Some(action) = super::actions::get(conn, action_id)? else {
+        return Ok(());
+    };
+    let Some(row) = get_row(conn, message_id)? else {
+        return Ok(());
+    };
+    if action.message_id != Some(message_id)
+        || action.account_id != row.account_id
+        || action.state != "inflight"
+    {
+        return Err(crate::error::CoreError::ActionDeferred(
+            "Move is no longer claimed".into(),
+        ));
+    }
+    conn.execute(
+        "INSERT OR IGNORE INTO unverified_move_messages(message_id) VALUES(?1)",
+        [message_id],
+    )?;
+    conn.execute(
+        "DELETE FROM reset_message_rows WHERE message_id=?1",
+        [message_id],
+    )?;
+    conn.execute(
+        "UPDATE messages SET uid=NULL,folder_id=NULL WHERE id=?1",
+        [message_id],
+    )?;
+    conn.execute(
+        "UPDATE drafts_meta SET remote_uid=NULL WHERE message_id=?1",
+        [message_id],
+    )?;
+    conn.execute(
+        "UPDATE pending_actions SET state='failed',finished_at=?3,last_error='The saved message has no verified server location'
+         WHERE message_id=?1 AND id<>?2 AND state IN ('pending','inflight') AND kind NOT IN ('send','file_sent')",
+        rusqlite::params![message_id,action_id,crate::models::now_ms()],
+    )?;
+    conn.execute("UPDATE pending_actions SET payload=json_set(payload,'$.movePhase','location_unknown') WHERE id=?1", [action_id])?;
+    conn.execute(
+        "UPDATE folders SET backfill_cursor=NULL,backfill_done=0 WHERE account_id=?1 AND id IN (?2,?3)",
+        rusqlite::params![row.account_id,action.payload["srcFolderId"].as_i64(),action.payload["targetFolderId"].as_i64()],
+    )?;
+    if let Some(id) = row.thread_id {
+        super::threads::recompute(conn, id)?;
+    }
+    Ok(())
+}
+
 pub fn by_folder_uid(conn: &Connection, folder_id: i64, uid: i64) -> Result<Option<MessageRow>> {
     let mut stmt = conn.prepare("SELECT * FROM messages WHERE folder_id = ?1 AND uid = ?2")?;
     Ok(stmt
@@ -93,11 +152,23 @@ pub fn by_message_id(
     account_id: i64,
     message_id: &str,
 ) -> Result<Option<MessageRow>> {
-    let mut stmt =
-        conn.prepare("SELECT * FROM messages WHERE account_id = ?1 AND message_id = ?2 LIMIT 1")?;
+    let mut stmt = conn.prepare(
+        "SELECT m.* FROM messages m WHERE m.account_id = ?1 AND m.message_id = ?2
+             AND NOT EXISTS(SELECT 1 FROM unverified_move_messages WHERE message_id=m.id) LIMIT 1",
+    )?;
     Ok(stmt
         .query_row(params![account_id, message_id], row_basic)
         .optional()?)
+}
+
+/// The previous UID referred to an earlier namespace. Only a stable server
+/// identity can carry cached content from this row into the new mailbox.
+pub(crate) fn detached_by_uid_reset(conn: &Connection, id: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM reset_message_rows WHERE message_id=?1)",
+        [id],
+        |r| r.get(0),
+    )?)
 }
 
 /// Header sync must consider all candidates: Message-ID alone is not a
@@ -107,7 +178,11 @@ pub(crate) fn message_id_candidates(
     account_id: i64,
     message_id: &str,
 ) -> Result<Vec<MessageRow>> {
-    let mut stmt = conn.prepare("SELECT * FROM messages WHERE account_id=?1 AND message_id=?2")?;
+    let mut stmt = conn.prepare(
+        "SELECT m.* FROM messages m WHERE m.account_id=?1 AND m.message_id=?2
+        AND NOT EXISTS(SELECT 1 FROM unverified_move_messages WHERE message_id=m.id)
+        AND NOT EXISTS(SELECT 1 FROM reset_message_rows r WHERE r.message_id=m.id AND r.retired=1)",
+    )?;
     Ok(stmt
         .query_map(params![account_id, message_id], row_basic)?
         .collect::<rusqlite::Result<_>>()?)

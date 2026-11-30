@@ -6830,8 +6830,9 @@ fn apply_thread_action_tx(
     let include_drafts = matches!(kind, ActionKind::Archive | ActionKind::Trash);
     let mut stmt = tx.prepare(
         "SELECT m.id, m.folder_id, m.uid, m.is_read, m.is_starred, COALESCE(f.role,'')
-         FROM messages m LEFT JOIN folders f ON f.id = m.folder_id
-         WHERE m.thread_id = ?1 AND (m.is_draft = 0 OR ?2 = 1)",
+         FROM visible_messages m LEFT JOIN folders f ON f.id = m.folder_id
+         WHERE m.thread_id = ?1 AND (m.is_draft = 0 OR ?2 = 1)
+           AND NOT EXISTS(SELECT 1 FROM unverified_move_messages WHERE message_id=m.id)",
     )?;
     #[allow(clippy::type_complexity)]
     let msgs: Vec<(i64, Option<i64>, Option<i64>, bool, bool, String)> = stmt
@@ -6847,6 +6848,12 @@ fn apply_thread_action_tx(
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     drop(stmt);
+    if msgs.is_empty() && tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM unverified_move_messages u JOIN messages m ON m.id=u.message_id WHERE m.thread_id=?1)",
+        [thread_id], |r| r.get::<_,bool>(0)
+    )? {
+        return Err(CoreError::ActionRejected("This saved message has no verified server location".into()).localized("move_location_unknown"));
+    }
 
     fn folder_of(tx: &rusqlite::Transaction, account_id: i64, role: &str) -> Result<Option<i64>> {
         Ok(repo::folders::by_role(tx, account_id, role)?.map(|f| f.id))
