@@ -17,8 +17,9 @@
   }
 }
 /* The exit copy Menu.tsx leaves behind (lib/exitAnimation.ts). Its outer
-   layer fades, so the menu only settles back. */
-:global([data-co-leaving]) .menu {
+   layer fades, so the menu only settles back. The doubled attribute outranks
+   app.css's generic rule for copies. */
+:global([data-co-leaving][data-co-leaving]) .menu {
   animation: menu-out var(--duration-fast) ease-out forwards;
 }
 @keyframes menu-out {

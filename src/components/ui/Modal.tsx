@@ -76,6 +76,9 @@ export function Modal({
           // closes nested overlays in order; `closeOnEsc` dialogs close
           // themselves in the capture listener above.
           onEscapeKeyDown={(e) => e.preventDefault()}
+          // The parent unmounts this whole dialog on close, so the kit's own
+          // exit never runs; leave copies of both layers to animate out.
+          layerRef={overlayExit}
           // Bare: the caller's className (Tailwind layout like `flex flex-col
           // overflow-hidden`) goes on an inner box, because the kit's unlayered
           // module CSS (overflow:auto, height:fit-content) would beat those

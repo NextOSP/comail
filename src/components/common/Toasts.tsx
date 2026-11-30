@@ -23,8 +23,8 @@ export function Toasts() {
     return () => clearInterval(t);
   }, [hasCountdown]);
 
+  // Stays mounted while empty so the last toast has somewhere to animate out.
   if (beta) {
-    if (toasts.length === 0) return null;
     return (
       <div className={s.toastRegion}>
         {toasts.map((t) => (
@@ -34,7 +34,6 @@ export function Toasts() {
     );
   }
 
-  // Stays mounted while empty so the last toast has somewhere to animate out.
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex flex-col items-center gap-2">
       {toasts.map((t) => {
@@ -153,6 +152,7 @@ function BetaToast({
   const Glyph = isError ? CircleAlert : Info;
   return (
     <div
+      ref={toastExit}
       role={isError ? "alert" : "status"}
       aria-live={isError ? "assertive" : "polite"}
       className={s.toast}

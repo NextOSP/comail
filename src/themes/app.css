@@ -284,7 +284,7 @@ textarea {
   }
 }
 .co-chip-pop {
-  animation: co-chip-pop 240ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  animation: co-chip-pop 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .co-toast-in {
   animation: co-toast-in 200ms cubic-bezier(0.16, 1, 0.3, 1);
@@ -315,14 +315,15 @@ textarea {
     transform: translateX(-100%);
   }
 }
-[data-co-leaving],
-[data-co-leaving] * {
+/* Doubled attribute: outranks single-class entrance rules (here and in CSS
+   modules) whatever the load order, so nothing inside a copy replays. */
+[data-co-leaving][data-co-leaving],
+[data-co-leaving][data-co-leaving] * {
   animation: none;
   transition: none;
   pointer-events: none !important;
 }
-[data-co-leaving],
-.co-overlay[data-co-leaving] {
+[data-co-leaving][data-co-leaving] {
   animation: co-fade-out 150ms ease-out forwards;
 }
 [data-co-leaving] .co-pop-in {
