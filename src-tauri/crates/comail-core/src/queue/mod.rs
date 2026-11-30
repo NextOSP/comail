@@ -1643,7 +1643,7 @@ async fn send_action(
             let private_copy = needs_private_copy.then(|| with_bcc.unwrap_or(raw));
             ctx.db
                 .write(move |conn| {
-                    repo::actions::accept_send(
+                    repo::actions::accept_send_with_copy(
                         conn,
                         id,
                         private_copy

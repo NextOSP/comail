@@ -114,13 +114,21 @@ pub fn begin_send(conn: &Connection, id: i64) -> Result<bool> {
     )? == 1)
 }
 
+pub fn accept_send(conn: &Connection, id: i64) -> Result<()> {
+    accept_send_with_copy(conn, id, None)
+}
+
 /// Record acceptance and the private Sent copy together. A crash after this
 /// commit can leave IMAP filing outstanding, but cannot resubmit the email.
-pub fn accept_send(conn: &mut Connection, id: i64, sent_copy: Option<(&str, &[u8])>) -> Result<()> {
+pub(crate) fn accept_send_with_copy(
+    conn: &Connection,
+    id: i64,
+    sent_copy: Option<(&str, &[u8])>,
+) -> Result<()> {
     let synchronous: i64 = conn.pragma_query_value(None, "synchronous", |row| row.get(0))?;
     conn.pragma_update(None, "synchronous", "FULL")?;
     let result = (|| {
-        let tx = conn.transaction()?;
+        let tx = conn.unchecked_transaction()?;
         let (account, message, thread) = tx.query_row(
             "UPDATE pending_actions SET send_phase = 'accepted'
              WHERE id = ?1 AND kind = 'send' AND state = 'inflight' AND send_phase = 'dispatching'
@@ -450,7 +458,7 @@ mod tests {
 
     #[test]
     fn smtp_slice_skips_unrelated_imap_backlog_and_sent_copy_survives_restarts() {
-        let mut conn = testutil::conn();
+        let conn = testutil::conn();
         testutil::seed_account(&conn);
         let (_, draft) = testutil::seed_message(&conn, "sender@example.test", "draft", false);
         conn.execute("UPDATE messages SET is_draft = 1 WHERE id = ?1", [draft])
@@ -472,9 +480,9 @@ mod tests {
         assert!(try_claim(&conn, id).unwrap());
         assert!(begin_send(&conn, id).unwrap());
         let mime = b"Bcc: hidden@example.test\r\n\r\nprivate copy";
-        accept_send(&mut conn, id, Some(("sample@example.test", mime))).unwrap();
+        accept_send_with_copy(&conn, id, Some(("sample@example.test", mime))).unwrap();
         // A second acceptance cannot create another filing action.
-        assert!(accept_send(&mut conn, id, Some(("sample@example.test", mime))).is_err());
+        assert!(accept_send_with_copy(&conn, id, Some(("sample@example.test", mime))).is_err());
         recover_inflight(&conn).unwrap();
         assert!(
             due_mail_actions(&conn, 1, i64::MAX, 1, true)
@@ -572,7 +580,7 @@ mod tests {
 
     #[test]
     fn accepted_send_is_parked_if_sent_bookkeeping_is_interrupted() {
-        let mut conn = testutil::conn();
+        let conn = testutil::conn();
         testutil::seed_account(&conn);
         let (_, draft) = testutil::seed_message(&conn, "sender@example.test", "draft", false);
         conn.execute("UPDATE messages SET is_draft = 1 WHERE id = ?1", [draft])
@@ -580,7 +588,7 @@ mod tests {
         let (id, _, _) = queue_send(&conn, draft, 100).unwrap();
         assert!(try_claim(&conn, id).unwrap());
         assert!(begin_send(&conn, id).unwrap());
-        accept_send(&mut conn, id, None).unwrap();
+        accept_send(&conn, id).unwrap();
         assert_eq!(recover_account_inflight(&conn, 1).unwrap(), 1);
         assert_eq!(recover_inflight(&conn).unwrap(), 0);
         assert!(due(&conn, 1, i64::MAX, 10).unwrap().is_empty());

@@ -3081,7 +3081,8 @@ fn persist_remote_identity(
 /// queue owns ambiguous destination matches and verifies them before adoption.
 fn header_during_move(
     tx: &rusqlite::Transaction,
-    row_id: i64,
+    row_id: Option<i64>,
+    account_id: i64,
     folder_id: i64,
     validity: Option<i64>,
     uid: i64,
@@ -3091,12 +3092,16 @@ fn header_during_move(
         return Ok(false);
     };
     let mut stmt = tx.prepare(
-        "SELECT payload FROM pending_actions WHERE message_id=?1
+        "SELECT p.payload,p.state FROM pending_actions p JOIN messages m ON m.id=p.message_id
+         WHERE p.account_id=?2 AND (p.message_id=?1 OR (?1 IS NULL AND m.message_id IS NULL))
          AND kind IN ('archive','unarchive','trash','spam','not_spam','move')
-         AND state IN ('pending','inflight')",
+         AND p.state IN ('pending','inflight')",
     )?;
-    for payload in stmt.query_map([row_id], |r| r.get::<_, String>(0))? {
-        let data: serde_json::Value = serde_json::from_str(&payload?)?;
+    for row in stmt.query_map(rusqlite::params![row_id, account_id], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })? {
+        let (payload, state) = row?;
+        let data: serde_json::Value = serde_json::from_str(&payload)?;
         if data["srcFolderId"].as_i64() == Some(folder_id)
             && data["srcUidValidity"].as_i64() == Some(validity)
             && data["srcUid"].as_i64() == Some(uid)
@@ -3104,14 +3109,17 @@ fn header_during_move(
             repo::sync_failures::clear_header(tx, folder_id, uid)?;
             return Ok(true);
         }
-        if identity_matches
-            && data["targetFolderId"].as_i64() == Some(folder_id)
+        let confirmed = data["moveCopiedUidValidity"].as_i64() == Some(validity)
+            && data["moveCopiedUid"].as_i64() == Some(uid);
+        // While a keyless COPY is on the wire, its COPYUID may be arriving
+        // on the mutation connection. Let that receipt establish the mapping.
+        let possible = (identity_matches || (row_id.is_none() && state == "inflight"))
             && !data["movePhase"].is_null()
             && data["moveTargetUidValidity"].as_i64() == Some(validity)
             && data["moveTargetUidNext"]
                 .as_i64()
-                .is_some_and(|floor| uid >= floor)
-        {
+                .is_some_and(|floor| uid >= floor);
+        if data["targetFolderId"].as_i64() == Some(folder_id) && (confirmed || possible) {
             let at = header_retry_at(tx, folder_id, uid)?;
             repo::sync_failures::record_header(
                 tx,
@@ -3147,7 +3155,8 @@ fn reuse_header(
         let matches = key.as_ref().is_some_and(|key| identity.matches(key));
         if header_during_move(
             tx,
-            existing.id,
+            Some(existing.id),
+            account_id,
             folder_id,
             folder.uidvalidity,
             fh.uid.into(),
@@ -3266,11 +3275,22 @@ async fn store_headers(
                     }
                 };
 
-                if let Some(mid) = &parsed.message_id
-                    && reuse_header(&tx, &folder, gmail, mid, fh)?
-                {
+                let handled = match &parsed.message_id {
+                    Some(mid) => reuse_header(&tx, &folder, gmail, mid, fh)?,
+                    None => header_during_move(
+                        &tx,
+                        None,
+                        account_id,
+                        folder_id,
+                        folder.uidvalidity,
+                        fh.uid.into(),
+                        false,
+                    )?,
+                };
+                if handled {
                     continue;
                 }
+
                 let date_ms = sane_date_ms(parsed.date_ms, fh.internal_date_ms, now_ms());
 
                 let from_email = parsed

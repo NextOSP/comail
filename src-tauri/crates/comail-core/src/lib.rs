@@ -1270,7 +1270,7 @@ impl Core {
     /// iframe. No-op when the body has no cid: references. On any failure the
     /// original HTML is returned unchanged.
     async fn inline_cid_images(&self, message_id: i64, html: String) -> String {
-        if !html.contains("cid:") {
+        if !crate::mime::has_cid_src(&html) {
             return html;
         }
         let atts = self
@@ -1342,7 +1342,7 @@ impl Core {
         let mut out: HashMap<i64, String> = HashMap::new();
         let mut need: Vec<(i64, String)> = Vec::new();
         for (id, html) in pairs {
-            if html.contains("cid:") {
+            if crate::mime::has_cid_src(&html) {
                 need.push((id, html));
             } else {
                 out.insert(id, html);

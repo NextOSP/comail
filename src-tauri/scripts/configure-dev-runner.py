@@ -47,7 +47,13 @@ def merged_config(config, original, runner):
     candidates = [source + "\n" + stanza, f"target.'{target}'." + entry + source]
     lines = source.splitlines(keepends=True)
     for i, line in enumerate(lines):
-        if line.lstrip().startswith("[") and target in line:
+        if not line.lstrip().startswith("["):
+            continue
+        try:
+            is_target = tomllib.loads(line) == {"target": {target: {}}}
+        except tomllib.TOMLDecodeError:
+            continue
+        if is_target:
             candidates.append("".join(lines[:i + 1]) + "\n" + entry + "".join(lines[i + 1:]))
     for candidate in candidates:
         try:

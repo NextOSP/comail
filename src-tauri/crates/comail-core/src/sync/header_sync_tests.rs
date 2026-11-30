@@ -243,13 +243,19 @@ fn move_source_namespace_and_destination_floor_limit_header_deferral() {
         "srcFolderId":1,"srcUidValidity":5,"srcUid":7,
         "targetFolderId":2,"movePhase":"dispatched","moveTargetUidValidity":9,"moveTargetUidNext":10
     }),None).unwrap();
-    assert!(header_during_move(&tx, id, 1, Some(5), 7, true).unwrap());
-    assert!(!header_during_move(&tx, id, 1, Some(6), 7, true).unwrap());
-    assert!(!header_during_move(&tx, id, 2, Some(9), 8, true).unwrap());
-    assert!(!header_during_move(&tx, id, 2, Some(9), 10, false).unwrap());
-    assert!(header_during_move(&tx, id, 2, Some(9), 10, true).unwrap());
+    assert!(header_during_move(&tx, Some(id), 1, 1, Some(5), 7, true).unwrap());
+    assert!(!header_during_move(&tx, Some(id), 1, 1, Some(6), 7, true).unwrap());
+    assert!(!header_during_move(&tx, Some(id), 1, 2, Some(9), 8, true).unwrap());
+    assert!(!header_during_move(&tx, Some(id), 1, 2, Some(9), 10, false).unwrap());
+    assert!(header_during_move(&tx, Some(id), 1, 2, Some(9), 10, true).unwrap());
     assert_eq!(
         repo::sync_failures::due_headers(&tx, 1, i64::MAX, 10).unwrap()[0].uid,
         Some(10)
     );
+    tx.execute("UPDATE messages SET message_id=NULL WHERE id=?1", [id])
+        .unwrap();
+    tx.execute("UPDATE pending_actions SET payload=json_set(payload,'$.moveCopiedUid',12,'$.moveCopiedUidValidity',9)
+                  WHERE message_id=?1", [id]).unwrap();
+    assert!(header_during_move(&tx, None, 1, 2, Some(9), 12, false).unwrap());
+    assert!(!header_during_move(&tx, None, 1, 2, Some(8), 12, false).unwrap());
 }
