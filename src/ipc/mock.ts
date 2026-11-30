@@ -2603,41 +2603,41 @@ const draftIndex = new Map<number, DraftLoc>();
 const draftArgsById = new Map<number, SaveDraftArgs>();
 
 function saveDraft(args: SaveDraftArgs): { draftId: number } {
-  let loc = args.draftId != null ? draftIndex.get(args.draftId) : undefined;
-  let thread: MockThread | undefined;
-  let msg: MockMessage | undefined;
+  const account = accounts.find((account) => account.id === args.accountId);
+  if (!account) throw new Error("Account not found");
 
-  if (loc) {
-    thread = threads.find((t) => t.id === loc!.threadId);
-    msg = thread?.messages.find((m) => m.id === loc!.messageId);
-  }
-
-  if (!msg) {
-    // Locate the thread (reply/forward attach to the original thread)
-    if (args.inReplyToMessageId != null) {
-      thread = threads.find((t) =>
-        t.messages.some((m) => m.id === args.inReplyToMessageId),
+  const saved = args.draftId == null ? undefined : getEditableDraft(args.draftId);
+  const parentId = saved?.inReplyToMessageId ?? args.inReplyToMessageId;
+  const location = args.draftId == null ? undefined : draftIndex.get(args.draftId);
+  const oldThread = threads.find((t) => t.id === location?.threadId);
+  let msg = oldThread?.messages.find((m) => m.id === args.draftId);
+  let thread = oldThread?.accountId === args.accountId
+    ? oldThread
+    : threads.find((t) =>
+        t.accountId === args.accountId && t.messages.some((m) => m.id === parentId),
       );
-    }
-    if (!thread) {
-      thread = {
-        id: id(),
-        accountId: args.accountId,
-        subject: args.subject || "(no subject)",
-        folder: "drafts",
-        isStarred: false,
-        snoozedUntil: null,
-        labels: [],
-        routedTab: null,
-        messages: [],
-      };
-      threads.push(thread);
-    }
+
+  if (!thread) {
+    thread = {
+      id: id(),
+      accountId: args.accountId,
+      subject: args.subject || "(no subject)",
+      folder: "drafts",
+      isStarred: false,
+      snoozedUntil: null,
+      labels: [],
+      routedTab: null,
+      messages: [],
+    };
+    threads.push(thread);
+  }
+  const from = { name: account.displayName, email: account.email };
+  if (!msg) {
     msg = {
       id: id(),
       threadId: thread.id,
       accountId: args.accountId,
-      from: SELF[args.accountId] ?? { name: null, email: "me@example.com" },
+      from,
       to: args.to,
       cc: args.cc,
       subject: args.subject || thread.subject,
@@ -2655,9 +2655,6 @@ function saveDraft(args: SaveDraftArgs): { draftId: number } {
       listUnsubscribePost: null,
       via: null,
     };
-    thread.messages.push(msg);
-    loc = { threadId: thread.id, messageId: msg.id };
-    draftIndex.set(msg.id, loc);
   } else {
     msg.to = args.to;
     msg.cc = args.cc;
@@ -2665,9 +2662,20 @@ function saveDraft(args: SaveDraftArgs): { draftId: number } {
     msg.textBody = args.bodyText;
     msg.htmlBody = args.bodyHtml ?? null;
     msg.date = Date.now();
-    if (thread && thread.folder === "drafts")
+    if (thread.folder === "drafts")
       thread.subject = args.subject || thread.subject;
   }
+  if (thread !== oldThread) {
+    if (oldThread) {
+      oldThread.messages = oldThread.messages.filter((m) => m !== msg);
+      if (oldThread.messages.length === 0) threads.splice(threads.indexOf(oldThread), 1);
+    }
+    thread.messages.push(msg);
+  }
+  msg.threadId = thread.id;
+  msg.accountId = account.id;
+  msg.from = from;
+  draftIndex.set(msg.id, { threadId: thread.id, messageId: msg.id });
   // Staged files replace the draft's attachment set on every save.
   msg.attachments = (args.attachments ?? []).map((a) => ({
     id: id(),
@@ -2679,6 +2687,8 @@ function saveDraft(args: SaveDraftArgs): { draftId: number } {
   draftArgsById.set(msg.id, {
     ...args,
     draftId: msg.id,
+    mode: saved?.mode ?? args.mode,
+    inReplyToMessageId: parentId,
     to: [...args.to],
     cc: [...args.cc],
     bcc: [...args.bcc],
@@ -2711,6 +2721,12 @@ function getDraft(draftId: number): SaveDraftArgs {
     return args;
   }
   throw new Error(`Draft ${draftId} not found`);
+}
+
+function getEditableDraft(draftId: number): SaveDraftArgs {
+  const draft = getDraft(draftId);
+  if (pendingSends.has(draftId)) throw new Error("Draft already queued");
+  return draft;
 }
 
 function dispatchSend(draftId: number) {
@@ -3504,6 +3520,7 @@ export async function mockInvoke(
 
     case "queue_send": {
       const q = a.args as QueueSendArgs;
+      getEditableDraft(q.draftId);
       const dispatchAt =
         q.sendAt ?? Date.now() + settings.undoSendSeconds * 1000;
       const actionId = id();

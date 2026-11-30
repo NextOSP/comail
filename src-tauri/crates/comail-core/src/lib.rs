@@ -1529,7 +1529,7 @@ impl Core {
                 filename: att.filename.clone(),
             });
         }
-        let (draft_id, thread_id) = self
+        let (draft_id, thread_ids) = self
             .db
             .write(move |conn| {
                 let tx = conn.transaction()?;
@@ -1537,44 +1537,56 @@ impl Core {
                 let drafts_folder =
                     repo::folders::by_role(&tx, args.account_id, roles::DRAFTS)?.map(|f| f.id);
 
-                // Thread: replies join the parent's thread.
-                let thread_id = if let Some(parent_id) = args.in_reply_to_message_id {
-                    repo::messages::get_row(&tx, parent_id)?.and_then(|r| r.thread_id)
-                } else {
-                    None
+                let previous = args.draft_id.map(|id| editable_draft(&tx, id)).transpose()?;
+                let old_thread = previous.as_ref().and_then(|row| row.thread_id);
+                // A reopened cross-account reply may lack the original in its conversation.
+                let parent_id = match args.draft_id {
+                    Some(id) => tx.query_row(
+                        "SELECT in_reply_to_message_id FROM drafts_meta WHERE message_id = ?1",
+                        [id],
+                        |row| row.get::<_, Option<i64>>(0),
+                    ).optional()?.flatten().or(args.in_reply_to_message_id),
+                    None => args.in_reply_to_message_id,
                 };
+                let local_thread = tx.query_row(
+                    "SELECT t.id FROM threads t
+                     WHERE t.account_id = ?1 AND t.id IN (
+                         SELECT thread_id FROM messages WHERE id = ?2 AND account_id = ?1
+                         UNION SELECT ?3
+                     ) ORDER BY t.id = ?3 DESC LIMIT 1",
+                    rusqlite::params![args.account_id, parent_id, old_thread],
+                    |row| row.get(0),
+                ).optional()?;
+                let tid = match local_thread {
+                    Some(tid) => tid,
+                    None => repo::threads::create(
+                        &tx, args.account_id, None, &crate::mime::normalize_subject(&args.subject),
+                    )?,
+                };
+                let account_email: String = tx.query_row(
+                    "SELECT email FROM accounts WHERE id = ?1",
+                    [args.account_id],
+                    |row| row.get(0),
+                )?;
 
-                let draft_id = match args.draft_id {
-                    Some(id) => {
+                let draft_id = match previous {
+                    Some(row) => {
                         tx.execute(
                             "UPDATE messages SET subject = ?2, to_json = ?3, cc_json = ?4,
-                                    bcc_json = ?5, date = ?6 WHERE id = ?1 AND is_draft = 1",
+                                    bcc_json = ?5, date = ?6, account_id = ?7, folder_id = ?8,
+                                    thread_id = ?9, from_addr = ?10,
+                                    from_name = CASE WHEN account_id = ?7 THEN from_name END,
+                                    uid = CASE WHEN account_id = ?7 AND folder_id IS ?8 THEN uid END
+                             WHERE id = ?1",
                             rusqlite::params![
-                                id,
-                                args.subject,
-                                serde_json::to_string(&args.to)?,
-                                serde_json::to_string(&args.cc)?,
-                                serde_json::to_string(&args.bcc)?,
-                                now_ms(),
+                                row.id, args.subject, serde_json::to_string(&args.to)?,
+                                serde_json::to_string(&args.cc)?, serde_json::to_string(&args.bcc)?,
+                                now_ms(), args.account_id, drafts_folder, tid, account_email,
                             ],
                         )?;
-                        id
+                        row.id
                     }
                     None => {
-                        let account_email: String = tx.query_row(
-                            "SELECT email FROM accounts WHERE id = ?1",
-                            rusqlite::params![args.account_id],
-                            |r| r.get(0),
-                        )?;
-                        let tid = match thread_id {
-                            Some(t) => t,
-                            None => repo::threads::create(
-                                &tx,
-                                args.account_id,
-                                None,
-                                &crate::mime::normalize_subject(&args.subject),
-                            )?,
-                        };
                         let nm = repo::messages::NewMessage {
                             account_id: args.account_id,
                             folder_id: drafts_folder.unwrap_or(0),
@@ -1605,15 +1617,15 @@ impl Core {
                             list_unsubscribe_post: None,
                             sender_addr: None,
                         };
-                        let id = repo::messages::insert(&tx, &nm, tid)?;
-                        tx.execute(
-                            "INSERT INTO drafts_meta (message_id, mode, in_reply_to_message_id)
-                             VALUES (?1, ?2, ?3)",
-                            rusqlite::params![id, args.mode, args.in_reply_to_message_id],
-                        )?;
-                        id
+                        repo::messages::insert(&tx, &nm, tid)?
                     }
                 };
+                tx.execute(
+                    "INSERT INTO drafts_meta (message_id, mode, in_reply_to_message_id)
+                     VALUES (?1, ?2, ?3)
+                     ON CONFLICT(message_id) DO UPDATE SET in_reply_to_message_id = excluded.in_reply_to_message_id",
+                    rusqlite::params![draft_id, args.mode, parent_id],
+                )?;
 
                 tx.execute(
                     "INSERT INTO message_bodies (message_id, text_body, html_body) VALUES (?1, ?2, ?3)
@@ -1640,20 +1652,17 @@ impl Core {
                     "UPDATE messages SET has_attachments = ?2 WHERE id = ?1",
                     rusqlite::params![draft_id, (!staged.is_empty()) as i64],
                 )?;
-                let thread_id =
-                    repo::messages::get_row(&tx, draft_id)?.and_then(|r| r.thread_id);
-                if let Some(tid) = thread_id {
-                    repo::threads::recompute(&tx, tid)?;
+                let mut thread_ids = vec![tid];
+                repo::threads::recompute(&tx, tid)?;
+                if let Some(old) = old_thread.filter(|old| *old != tid) {
+                    repo::threads::recompute(&tx, old)?;
+                    thread_ids.push(old);
                 }
                 tx.commit()?;
-                Ok((draft_id, thread_id))
+                Ok((draft_id, thread_ids))
             })
             .await?;
-        if let Some(thread_id) = thread_id {
-            self.bus.emit(CoreEvent::MailUpdated {
-                thread_ids: vec![thread_id],
-            });
-        }
+        self.bus.emit(CoreEvent::MailUpdated { thread_ids });
         Ok(draft_id)
     }
 
@@ -1798,8 +1807,7 @@ impl Core {
         let (action_id, account_id) = self
             .db
             .write(move |conn| {
-                let row = repo::messages::get_row(conn, draft_id)?
-                    .ok_or_else(|| CoreError::NotFound("draft".into()))?;
+                let row = editable_draft(conn, draft_id)?;
                 let payload = serde_json::json!({ "draftId": draft_id });
                 let aid = repo::actions::enqueue(
                     conn,
@@ -5841,6 +5849,27 @@ fn safe_filename(name: &str) -> String {
     } else {
         base.to_string()
     }
+}
+
+fn editable_draft(conn: &rusqlite::Connection, id: i64) -> Result<repo::messages::MessageRow> {
+    let is_draft = conn
+        .query_row("SELECT is_draft FROM messages WHERE id = ?1", [id], |row| {
+            row.get::<_, bool>(0)
+        })
+        .optional()?;
+    if is_draft != Some(true) {
+        return Err(CoreError::NotFound("draft".into()));
+    }
+    let queued: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pending_actions WHERE message_id = ?1
+         AND kind = 'send' AND state IN ('pending', 'inflight'))",
+        [id],
+        |row| row.get(0),
+    )?;
+    if queued {
+        return Err(CoreError::Other("draft already queued".into()));
+    }
+    repo::messages::get_row(conn, id)?.ok_or_else(|| CoreError::NotFound("draft".into()))
 }
 
 /// Copy a composer-picked file into the app-managed draft-attachment staging

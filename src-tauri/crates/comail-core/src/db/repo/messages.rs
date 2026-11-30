@@ -110,7 +110,7 @@ pub fn insert(conn: &Connection, m: &NewMessage, thread_id: i64) -> Result<i64> 
         params![
             m.account_id,
             thread_id,
-            m.folder_id,
+            Some(m.folder_id).filter(|id| *id != 0),
             m.uid,
             m.message_id,
             m.gm_msgid,
