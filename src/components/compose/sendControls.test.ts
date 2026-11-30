@@ -193,3 +193,18 @@ it("sends the older toast's message now and keeps the newer keyboard Undo", asyn
   await vi.advanceTimersByTimeAsync(150);
   expect(ui().composer?.draftId).toBe(second.draftId);
 });
+
+it("leaves a newer composer open when a send cancellation finishes", async () => {
+  const queued = await queueDraft("Undo from the toast");
+  const toast = sendToast(queued);
+  toast.undo();
+  const newer: ComposerState = { mode: "new", initial: { subject: "New editor" } };
+  ui().openComposer(newer);
+  await vi.advanceTimersByTimeAsync(150);
+
+  expect(vi.mocked(call).mock.calls.filter(([cmd]) => cmd === "cancel_send")).toEqual([
+    ["cancel_send", { actionId: queued.actionId }],
+  ]);
+  expect(call).not.toHaveBeenCalledWith("get_draft", { draftId: queued.draftId });
+  expect(ui().composer).toBe(newer);
+});

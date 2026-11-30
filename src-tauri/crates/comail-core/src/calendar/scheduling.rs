@@ -717,6 +717,7 @@ pub(crate) fn update_notices(
         {
             let raw = previous.ical_raw.as_deref().ok_or_else(|| {
                 in_provider("The original calendar data is missing for this guest removal")
+                    .localized("calendar_remove_guest_original_missing")
             })?;
             let single_master = caldav::ical_edit::resource_identity(raw)
                 .ok()
@@ -728,7 +729,7 @@ pub(crate) fn update_notices(
             if !single_master {
                 return Err(in_provider(
                     "This meeting has separate occurrences whose guest lists must be changed in the original calendar",
-                ));
+                ).localized("calendar_remove_guest_series"));
             }
         }
         previous.sequence = saved.sequence;
@@ -797,7 +798,6 @@ pub(crate) fn acknowledge_put(
         return Ok(None);
     };
 
-    // Persist acceptance before an independent worker can claim either notice.
     let synchronous: i64 = conn.pragma_query_value(None, "synchronous", |row| row.get(0))?;
     conn.pragma_update(None, "synchronous", "FULL")?;
     let result = (|| {

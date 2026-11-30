@@ -31,7 +31,7 @@ import { RichBody, type RichBodyHandle } from "./RichBody";
 import { deleteDrafts, performThreadAction } from "../../queries/actions";
 import { queryClient } from "../../queries/client";
 import { useAccounts, useSettings, useSnippets } from "../../queries/hooks";
-import { savedComposer, useUi, type ComposerState, type Undoable } from "../../stores/ui";
+import { savedComposer, useUi, workspaceScreen, type ComposerState, type Undoable } from "../../stores/ui";
 import { TimePopover } from "../common/TimePopover";
 import { AvailabilityPicker } from "../calendar/AvailabilityPicker";
 import { Button } from "../ui/Button";
@@ -69,6 +69,7 @@ export function showSendUndo({
 
   const undo = async () => {
     if (handled) return;
+    const origin = useUi.getState();
     finish();
     try {
       const { cancelled } = await call("cancel_send", { actionId });
@@ -82,7 +83,14 @@ export function showSendUndo({
     }
     void queryClient.invalidateQueries({ queryKey: ["threads"] });
     void queryClient.invalidateQueries({ queryKey: ["thread"] });
-    useUi.getState().openComposer(async () => {
+    const current = useUi.getState();
+    if (
+      current.composerSession !== origin.composerSession ||
+      current.composer !== origin.composer ||
+      current.openThreadId !== origin.openThreadId ||
+      workspaceScreen(current) !== workspaceScreen(origin)
+    ) return;
+    current.openComposer(async () => {
       try {
         const draft = await call("get_draft", { draftId: reopen.draftId });
         return savedComposer(draft, reopen.replyTo);

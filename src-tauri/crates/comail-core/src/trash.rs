@@ -739,7 +739,8 @@ async fn fail_target(
         kind: KIND.into(),
         state: "failed".into(),
         error: Some(reason.into()),
-        message_key: None,
+        message_key: (reason == UNVERIFIED_TRASH_LOCATION)
+            .then(|| "delete_location_unknown".into()),
     });
     ctx.bus.emit(CoreEvent::MailUpdated {
         thread_ids: thread_id.into_iter().collect(),

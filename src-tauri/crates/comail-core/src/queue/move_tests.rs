@@ -163,8 +163,6 @@ async fn null_uid_chained_move_resolves_and_persists_before_remote_write() {
     let mid = fixture.message_id;
     let original = fixture.action.id;
     fixture.action = fixture.ctx.db.write(move |conn| {
-        // The cached row already points to a third folder. Only the first
-        // action's receipt identifies the message in the intermediate mailbox.
         conn.execute("INSERT INTO folders(id,account_id,imap_name,uidvalidity) VALUES(3,1,'Later',9)", [])?;
         conn.execute("UPDATE messages SET folder_id=3 WHERE id=?1", [mid])?;
         conn.execute("UPDATE pending_actions SET payload=json_set(payload,'$.srcFolderId',3,'$.targetFolderId',1,'$.moveCopiedUid',41,'$.moveCopiedUidValidity',9) WHERE id=?1", [original])?;

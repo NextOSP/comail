@@ -224,7 +224,7 @@ mod tests {
 
     #[tokio::test]
     async fn manual_sync_reports_transport_setup_errors_and_releases_the_claim() {
-        let (db, _dir) = crate::caldav::sync::tests::seed_db().await;
+        let (db, dir) = crate::caldav::sync::tests::seed_db().await;
         let action = db.write(|conn| {
             conn.execute("UPDATE caldav_config SET kind = 'google', base_url = 'invalid' WHERE account_id = 1", [])?;
             let id = repo::calendar::insert_local(conn, 1, Some(10), "pending-create", "Meeting",
@@ -237,7 +237,13 @@ mod tests {
             .store_initial(1, "fixture-token".into(), None, None)
             .await
             .unwrap();
-        let handle = spawn(db.clone(), EventBus::new(), tokens, 1);
+        let handle = spawn(
+            db.clone(),
+            EventBus::new(),
+            tokens,
+            1,
+            dir.path().to_path_buf(),
+        );
         let outcome = handle.sync_now().await.unwrap().unwrap_err();
         assert!(outcome.contains("invalid DAV server URL"));
         db.read(move |conn| {

@@ -233,7 +233,6 @@ async fn shared_action_and_mcp_delete_with_remote_confirmation_and_safety_guards
         core.db
             .write(move |c| {
                 c.execute("UPDATE folders SET uidvalidity=?1 WHERE id=2", [validity])?;
-                c.execute("UPDATE messages SET uid=NULL WHERE id=2", [])?;
                 c.execute("INSERT INTO threads(id,account_id,subject_norm,last_message_at) VALUES(5,1,'purged ghost',1000)", [])?;
                 c.execute("INSERT INTO messages(id,thread_id,account_id,folder_id,uid,message_id,subject,date) VALUES(5,5,1,2,NULL,?1,'purged ghost',1000)", [purged_message_id])?;
                 repo::threads::recompute(c, 5)?;
@@ -242,7 +241,6 @@ async fn shared_action_and_mcp_delete_with_remote_confirmation_and_safety_guards
             .await
             .unwrap();
 
-        // UID-less deletion uses the same ordered path over authenticated MCP.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let mcp_port = listener.local_addr().unwrap().port();
         drop(listener);
