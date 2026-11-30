@@ -271,8 +271,7 @@ pub(super) const HAS_VISIBLE_STAR: &str = "EXISTS (
       AND COALESCE(vf.role, '') NOT IN ('trash', 'spam'))";
 
 pub fn list(conn: &Connection, args: &ListArgs) -> Result<ThreadPage> {
-    let mut where_clauses: Vec<String> =
-        vec!["EXISTS (SELECT 1 FROM visible_messages m WHERE m.thread_id = t.id)".into()];
+    let mut where_clauses: Vec<String> = Vec::new();
     let mut bind: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
 
     // `t.id IN (…)`, not a correlated EXISTS: the folder's thread set is built
@@ -380,8 +379,17 @@ pub fn list(conn: &Connection, args: &ListArgs) -> Result<ThreadPage> {
     } else {
         format!("WHERE {}", where_clauses.join(" AND "))
     };
+    // The sorter can discard rows after computing their subject and labels.
+    // Materialize the page first so only returned rows run those subqueries.
     let sql = format!(
-        "{SUMMARY_SELECT} {where_sql} ORDER BY t.last_message_at DESC, t.id DESC LIMIT {}",
+        "WITH page AS MATERIALIZED (
+             SELECT t.id FROM threads t
+             LEFT JOIN snoozes s ON s.thread_id = t.id
+             {where_sql}
+             ORDER BY t.last_message_at DESC, t.id DESC LIMIT {}
+         )
+         {SUMMARY_SELECT} JOIN page ON page.id = t.id
+         ORDER BY t.last_message_at DESC, t.id DESC",
         args.limit + 1
     );
 
