@@ -1715,7 +1715,7 @@ fn extract_data_uri_images(html: &str) -> (String, Vec<InlineImage>) {
     (out, images)
 }
 
-/// Build a raw RFC 5322 message. Returns (message_id, raw_bytes).
+/// Build the recipient-visible RFC 5322 message. Bcc belongs to the SMTP envelope.
 pub fn build_message(out: &OutgoingMessage) -> Result<(String, Vec<u8>)> {
     let msg_id = format!(
         "<{}.{}@{}>",
@@ -1734,12 +1734,6 @@ pub fn build_message(out: &OutgoingMessage) -> Result<(String, Vec<u8>)> {
         .iter()
         .map(|a| (a.name.clone().unwrap_or_default(), a.email.clone()))
         .collect();
-    let bcc_mb: Vec<(String, String)> = out
-        .bcc
-        .iter()
-        .map(|a| (a.name.clone().unwrap_or_default(), a.email.clone()))
-        .collect();
-
     let mut builder = mail_builder::MessageBuilder::new()
         .message_id(msg_id.trim_matches(['<', '>']).to_string())
         .from((
@@ -1793,9 +1787,6 @@ pub fn build_message(out: &OutgoingMessage) -> Result<(String, Vec<u8>)> {
     if !cc_mb.is_empty() {
         builder = builder.cc(cc_mb);
     }
-    if !bcc_mb.is_empty() {
-        builder = builder.bcc(bcc_mb);
-    }
     if let Some(irt) = out.in_reply_to {
         builder = builder.in_reply_to(irt.trim_matches(['<', '>']).to_string());
     }
@@ -1812,6 +1803,28 @@ pub fn build_message(out: &OutgoingMessage) -> Result<(String, Vec<u8>)> {
         .write_to_vec()
         .map_err(|e| CoreError::Mime(e.to_string()))?;
     Ok((msg_id, raw))
+}
+
+/// The sender's private IMAP copy retains the blind recipients and the original Message-ID.
+pub(crate) fn sent_copy<'a>(
+    delivery: &'a [u8],
+    bcc: &[Address],
+) -> Result<std::borrow::Cow<'a, [u8]>> {
+    use mail_builder::headers::{Header, address::Address as Mailbox};
+
+    if bcc.is_empty() {
+        return Ok(delivery.into());
+    }
+    let recipients = Mailbox::new_list(
+        bcc.iter()
+            .map(|a| Mailbox::new_address(a.name.as_deref(), a.email.as_str()))
+            .collect(),
+    );
+    let mut copy = b"Bcc: ".to_vec();
+    recipients.write_header(&mut copy, 5)?;
+    copy.reserve_exact(delivery.len());
+    copy.extend_from_slice(delivery);
+    Ok(copy.into())
 }
 
 pub(crate) fn rand_token() -> String {
@@ -1951,6 +1964,28 @@ mod tests {
             message_id_domain: "example.com",
             attachments: Vec::new(),
         }
+    }
+
+    #[test]
+    fn blind_recipients_are_private_to_the_sent_copy() {
+        let bcc = [Address {
+            name: Some("Renée".into()),
+            email: "blind@example.test".into(),
+        }];
+        let mut out = outgoing("hello", None);
+        out.bcc = &bcc;
+        let (_, delivery) = build_message(&out).unwrap();
+        let visible = parse_message(&delivery).unwrap();
+        assert!(visible.headers.bcc.is_empty());
+        assert!(!String::from_utf8_lossy(&delivery).contains("blind@example.test"));
+
+        let copy = sent_copy(&delivery, out.bcc).unwrap();
+        let saved = parse_message(&copy).unwrap();
+        assert_eq!(saved.headers.bcc[0].email, bcc[0].email);
+        assert_eq!(saved.headers.bcc[0].name, bcc[0].name);
+        assert_eq!(saved.headers.message_id, visible.headers.message_id);
+        assert!(copy.ends_with(&delivery));
+        assert_eq!(sent_copy(&delivery, &[]).unwrap().as_ref(), delivery);
     }
 
     #[test]

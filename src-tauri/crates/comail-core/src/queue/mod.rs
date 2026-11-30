@@ -1263,7 +1263,8 @@ async fn send_action(
             })
             .await?;
         if let Some(sent) = sent {
-            match imap::append(session, &sent.imap_name, &raw, true).await {
+            let copy = crate::mime::sent_copy(&raw, &bcc)?;
+            match imap::append(session, &sent.imap_name, &copy, true).await {
                 Ok(_) => tracing::debug!(
                     account_id = config.id,
                     folder = %sent.imap_name,
