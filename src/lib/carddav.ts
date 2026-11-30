@@ -31,9 +31,9 @@ function provider(host: string): "fastmail" | "icloud" | null {
 export function sameServer(target: string, configured: string): boolean {
   const a = davUrl(target);
   const b = davUrl(configured);
-  if (!a || !b) return false;
+  if (!a || !b || a.protocol !== "https:" || b.protocol !== "https:") return false;
   if (a.origin === b.origin) return true;
-  if (a.protocol !== "https:" || b.protocol !== "https:" || a.port || b.port) return false;
+  if (a.port || b.port) return false;
   const known = provider(b.hostname);
   return known !== null && provider(a.hostname) === known;
 }

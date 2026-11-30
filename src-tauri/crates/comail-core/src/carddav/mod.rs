@@ -51,7 +51,9 @@ pub fn same_server(target: &str, configured: &str) -> bool {
     let (Some(base), Some(target)) = (parse_dav_url(configured), parse_dav_url(target)) else {
         return false;
     };
-    trusted_destination(&base, &target, true)
+    base.scheme() == "https"
+        && target.scheme() == "https"
+        && trusted_destination(&base, &target, true)
 }
 
 #[cfg(test)]
@@ -86,6 +88,7 @@ mod tests {
                 false,
             ),
             ("http://dav.example.org", "https://dav.example.org", false),
+            ("http://dav.example.org", "http://dav.example.org", false),
             ("https://dav.example.org", "https://example.org", false),
             (
                 "https://contacts.example.org",

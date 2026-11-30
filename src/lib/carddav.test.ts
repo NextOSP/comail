@@ -22,6 +22,7 @@ describe("sameServer (mirrors carddav::same_server)", () => {
     expect(sameServer("https://dav.example.com:443/path", "dav.example.com")).toBe(true);
     expect(sameServer("https://dav.example.com:8443", "dav.example.com")).toBe(false);
     expect(sameServer("http://dav.example.com", "dav.example.com")).toBe(false);
+    expect(sameServer("http://dav.example.com", "http://dav.example.com")).toBe(false);
     expect(sameServer("https://contacts.icloud.com:8443", "p42-caldav.icloud.com")).toBe(false);
     expect(sameServer("example.icloud.com", "p42-caldav.icloud.com")).toBe(false);
     expect(sameServer("https://name@dav.example.com", "dav.example.com")).toBe(false);
