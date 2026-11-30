@@ -96,7 +96,7 @@ pub async fn transport_for(
             DavAuth::Basic(user, pass)
         }
     };
-    Ok(Some(HttpTransport::new(auth)?))
+    Ok(Some(HttpTransport::new(auth, &cfg.base_url)?))
 }
 
 async fn run_cycle(db: &Db, bus: &EventBus, tokens: &TokenProvider, account_id: i64) -> Result<()> {

@@ -39,28 +39,31 @@ pub(crate) async fn propfind(
     url: &str,
     depth: &str,
     body: String,
-) -> Result<xml::Multistatus> {
+) -> Result<(xml::Multistatus, String)> {
     let resp = t
         .request("PROPFIND", url, Some(depth), &[], Some(body))
         .await?;
     if resp.status != 207 {
         return Err(err(format!("PROPFIND {url}: HTTP {}", resp.status)));
     }
-    xml::parse_multistatus(&resp.body)
+    let effective = resp
+        .effective_url
+        .map_or_else(|| url.to_string(), |url| url.into());
+    Ok((xml::parse_multistatus(&resp.body)?, effective))
 }
 
 /// Full discovery from `base_url`. Connection test = this succeeding with at
 /// least one usable collection.
 pub async fn discover(t: &dyn Transport, base_url: &str) -> Result<Discovery> {
     // Shortcut: the URL is itself a calendar collection.
-    if let Ok(ms) = propfind(t, base_url, "0", xml::propfind_collections()).await {
+    if let Ok((ms, effective)) = propfind(t, base_url, "0", xml::propfind_collections()).await {
         if let Some(item) = ms.items.first() {
             if item.is_vevent_calendar() {
                 return Ok(Discovery {
                     principal_url: None,
-                    home_set_url: base_url.to_string(),
+                    home_set_url: effective.clone(),
                     calendars: vec![DiscoveredCalendar {
-                        url: base_url.to_string(),
+                        url: effective,
                         display_name: item.displayname.clone(),
                         color: item.color.clone(),
                     }],
@@ -76,13 +79,13 @@ pub async fn discover(t: &dyn Transport, base_url: &str) -> Result<Discovery> {
         resolve(base_url, "/.well-known/caldav")?,
     ] {
         match propfind(t, &candidate, "0", xml::propfind_principal()).await {
-            Ok(ms) => {
+            Ok((ms, effective)) => {
                 if let Some(p) = ms
                     .items
                     .iter()
                     .find_map(|i| i.current_user_principal.clone())
                 {
-                    principal = Some(resolve(&candidate, &p)?);
+                    principal = Some(resolve(&effective, &p)?);
                     break;
                 }
             }
@@ -95,16 +98,16 @@ pub async fn discover(t: &dyn Transport, base_url: &str) -> Result<Discovery> {
     let principal = principal.ok_or_else(|| err("no current-user-principal found"))?;
 
     // Principal -> calendar home set.
-    let ms = propfind(t, &principal, "0", xml::propfind_home_set()).await?;
+    let (ms, effective) = propfind(t, &principal, "0", xml::propfind_home_set()).await?;
     let home = ms
         .items
         .iter()
         .find_map(|i| i.calendar_home_set.clone())
         .ok_or_else(|| err("no calendar-home-set on principal"))?;
-    let home = resolve(&principal, &home)?;
+    let home = resolve(&effective, &home)?;
 
     // Home set -> collections.
-    let ms = propfind(t, &home, "1", xml::propfind_collections()).await?;
+    let (ms, home) = propfind(t, &home, "1", xml::propfind_collections()).await?;
     let calendars: Vec<DiscoveredCalendar> = ms
         .items
         .iter()
@@ -135,6 +138,7 @@ mod tests {
 
     fn ms(body: &str) -> DavResponse {
         DavResponse {
+            effective_url: None,
             status: 207,
             etag: None,
             body: body.into(),
@@ -163,6 +167,26 @@ mod tests {
         assert_eq!(d.calendars.len(), 1);
         assert_eq!(d.calendars[0].url, "https://dav.example.com/cal/me/work/");
         assert_eq!(d.calendars[0].display_name.as_deref(), Some("Work"));
+    }
+
+    #[tokio::test]
+    async fn resolves_discovery_hrefs_against_the_response_url() {
+        let principal = DavResponse {
+            effective_url: Some(Url::parse("https://dav.example.com/redirected/").unwrap()),
+            ..ms(&PRINCIPAL.replace("/principals/me/", "principals/me/"))
+        };
+        let t = MockTransport::new(vec![
+            ms(NOT_A_CALENDAR),
+            principal,
+            ms(HOME),
+            ms(COLLECTIONS),
+        ]);
+        let result = discover(&t, "https://dav.example.com/").await.unwrap();
+        assert_eq!(
+            result.principal_url.as_deref(),
+            Some("https://dav.example.com/redirected/principals/me/")
+        );
+        assert_eq!(t.seen.lock().unwrap()[2].1, result.principal_url.unwrap());
     }
 
     #[tokio::test]

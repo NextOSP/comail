@@ -397,6 +397,7 @@ mod tests {
 
     fn ms207(body: &str) -> DavResponse {
         DavResponse {
+            effective_url: None,
             status: 207,
             etag: None,
             body: body.into(),
@@ -558,6 +559,7 @@ END:VCARD</card:address-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:pr
         .unwrap();
 
         let expired = DavResponse {
+            effective_url: None,
             status: 403,
             etag: None,
             body: r#"<d:error xmlns:d="DAV:"><d:valid-sync-token/></d:error>"#.into(),
@@ -596,6 +598,7 @@ END:VCARD</card:address-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:pr
     async fn failing_book_is_reported_without_stopping_the_pull() {
         let (db, _dir) = seed_db().await;
         let server_error = DavResponse {
+            effective_url: None,
             status: 500,
             etag: None,
             body: String::new(),

@@ -530,6 +530,7 @@ mod tests {
             .unwrap();
 
         let ok = DavResponse {
+            effective_url: None,
             status: 204,
             etag: Some("\"e1\"".into()),
             body: String::new(),
@@ -597,6 +598,7 @@ mod tests {
             .unwrap();
 
         let ok = DavResponse {
+            effective_url: None,
             status: 201,
             etag: Some("\"n1\"".into()),
             body: String::new(),
@@ -633,11 +635,13 @@ mod tests {
             .unwrap();
 
         let precondition = DavResponse {
+            effective_url: None,
             status: 412,
             etag: None,
             body: String::new(),
         };
         let server_copy = DavResponse {
+            effective_url: None,
             status: 200,
             etag: Some("\"srv\"".into()),
             body: "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:p1@server\r\nSUMMARY:Server truth\r\nDTSTART:20260801T090000Z\r\nDTEND:20260801T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR".into(),
@@ -671,6 +675,7 @@ mod tests {
             .unwrap();
 
         let ok = DavResponse {
+            effective_url: None,
             status: 204,
             etag: None,
             body: String::new(),
@@ -730,6 +735,7 @@ mod tests {
         let _ = id;
 
         let ok = DavResponse {
+            effective_url: None,
             status: 204,
             etag: Some("\"i1\"".into()),
             body: String::new(),

@@ -32,14 +32,14 @@ pub async fn discover(t: &dyn Transport, base_url: &str) -> Result<Discovery> {
 
 async fn discover_inner(t: &dyn Transport, base_url: &str) -> Result<Discovery> {
     // Shortcut: the URL is itself an address book.
-    if let Ok(ms) = propfind(t, base_url, "0", xml::propfind_addressbooks()).await
+    if let Ok((ms, effective)) = propfind(t, base_url, "0", xml::propfind_addressbooks()).await
         && let Some(item) = ms.items.first().filter(|i| i.is_addressbook)
     {
         return Ok(Discovery {
             principal_url: None,
-            home_set_url: base_url.to_string(),
+            home_set_url: effective.clone(),
             books: vec![DiscoveredBook {
-                url: base_url.to_string(),
+                url: effective,
                 display_name: item.displayname.clone(),
             }],
         });
@@ -52,13 +52,13 @@ async fn discover_inner(t: &dyn Transport, base_url: &str) -> Result<Discovery> 
         resolve(base_url, "/.well-known/carddav")?,
     ] {
         match propfind(t, &candidate, "0", xml::propfind_principal()).await {
-            Ok(ms) => {
+            Ok((ms, effective)) => {
                 if let Some(p) = ms
                     .items
                     .iter()
                     .find_map(|i| i.current_user_principal.clone())
                 {
-                    principal = Some(resolve(&candidate, &p)?);
+                    principal = Some(resolve(&effective, &p)?);
                     break;
                 }
             }
@@ -69,16 +69,17 @@ async fn discover_inner(t: &dyn Transport, base_url: &str) -> Result<Discovery> 
     let principal = principal.ok_or_else(|| err("no current-user-principal found"))?;
 
     // Principal -> address book home set.
-    let ms = propfind(t, &principal, "0", xml::propfind_addressbook_home_set()).await?;
+    let (ms, effective) =
+        propfind(t, &principal, "0", xml::propfind_addressbook_home_set()).await?;
     let home = ms
         .items
         .iter()
         .find_map(|i| i.addressbook_home_set.clone())
         .ok_or_else(|| err("no addressbook-home-set on principal (is this a CardDAV server?)"))?;
-    let home = resolve(&principal, &home)?;
+    let home = resolve(&effective, &home)?;
 
     // Home set -> address books.
-    let ms = propfind(t, &home, "1", xml::propfind_addressbooks()).await?;
+    let (ms, home) = propfind(t, &home, "1", xml::propfind_addressbooks()).await?;
     let books: Vec<DiscoveredBook> = ms
         .items
         .iter()
@@ -108,6 +109,7 @@ mod tests {
 
     fn ms(body: &str) -> DavResponse {
         DavResponse {
+            effective_url: None,
             status: 207,
             etag: None,
             body: body.into(),
@@ -116,6 +118,7 @@ mod tests {
 
     fn status(code: u16) -> DavResponse {
         DavResponse {
+            effective_url: None,
             status: code,
             etag: None,
             body: String::new(),

@@ -4,34 +4,38 @@
 
 import type { CalendarLogin } from "../ipc/types";
 
-/** Lowercased host of a typed server URL (https:// assumed); null if unusable. */
-export function hostOf(url: string): string | null {
-  const trimmed = url.trim();
+function davUrl(input: string): URL | null {
+  const trimmed = input.trim();
   if (!trimmed) return null;
   try {
-    const host = new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`).hostname;
-    return host ? host.toLowerCase() : null;
+    const url = new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`);
+    if (!["http:", "https:"].includes(url.protocol) || !url.hostname || url.username || url.password) {
+      return null;
+    }
+    return url;
   } catch {
     return null;
   }
 }
 
-const isDomain = (d: string) => d.includes(".") && !/^[\d.]+$/.test(d);
-const parent = (h: string) => {
-  const dot = h.indexOf(".");
-  return dot === -1 ? null : h.slice(dot + 1);
-};
+export function hostOf(url: string): string | null {
+  return davUrl(url)?.hostname ?? null;
+}
 
-/** Whether a login that works on `known` may be offered for `host`: the same
- *  host, one inside the other, or siblings under one parent domain
- *  (caldav./carddav. on Fastmail, p42-caldav./contacts. on iCloud). */
-export function sameServer(host: string, known: string): boolean {
-  const a = host.toLowerCase();
-  const b = known.toLowerCase();
-  if (a === b) return true;
-  if ((isDomain(b) && a.endsWith(`.${b}`)) || (isDomain(a) && b.endsWith(`.${a}`))) return true;
-  const pa = parent(a);
-  return pa !== null && pa === parent(b) && isDomain(pa);
+function provider(host: string): "fastmail" | "icloud" | null {
+  if (host === "caldav.fastmail.com" || host === "carddav.fastmail.com") return "fastmail";
+  if (/^(?:p[0-9]+-)?(?:caldav|contacts)\.icloud\.com$/.test(host)) return "icloud";
+  return null;
+}
+
+export function sameServer(target: string, configured: string): boolean {
+  const a = davUrl(target);
+  const b = davUrl(configured);
+  if (!a || !b) return false;
+  if (a.origin === b.origin) return true;
+  if (a.protocol !== "https:" || b.protocol !== "https:" || a.port || b.port) return false;
+  const known = provider(b.hostname);
+  return known !== null && provider(a.hostname) === known;
 }
 
 /** The calendar login a CardDAV connection to `url` could reuse, preferring
@@ -41,8 +45,6 @@ export function reusableLogin(
   logins: CalendarLogin[],
   accountId: number,
 ): CalendarLogin | null {
-  const host = hostOf(url);
-  if (!host) return null;
-  const matching = logins.filter((l) => l.hosts.some((h) => sameServer(host, h)));
+  const matching = logins.filter((login) => sameServer(url, login.origin));
   return matching.find((l) => l.accountId === accountId) ?? matching[0] ?? null;
 }

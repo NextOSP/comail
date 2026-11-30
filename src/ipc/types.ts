@@ -744,8 +744,8 @@ export interface ContactServer {
 export interface CalendarLogin {
   accountId: number;
   username: string;
-  /** Hosts the login works on: the configured server and its calendars'. */
-  hosts: string[];
+  /** Origin of the configured calendar server. */
+  origin: string;
 }
 
 export interface CardEmail {

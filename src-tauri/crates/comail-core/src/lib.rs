@@ -2593,7 +2593,7 @@ impl Core {
                 caldav::DavAuth::Basic(user, pass)
             }
         };
-        let transport = caldav::HttpTransport::new(auth)?;
+        let transport = caldav::HttpTransport::new(auth, &base_url)?;
         let discovery = caldav::discovery::discover(&transport, &base_url).await?;
 
         // Persist: keyring first, then config + collections.
@@ -2958,8 +2958,8 @@ impl Core {
         let account_id = args.account_id;
         let base_url = carddav::normalize_url(&args.url)
             .ok_or_else(|| CoreError::CardDav("server URL is required".into()))?;
-        let host = carddav::host_of(&base_url)
-            .ok_or_else(|| CoreError::CardDav(format!("bad server URL {base_url}")))?;
+        let origin = carddav::origin_of(&base_url)
+            .ok_or_else(|| CoreError::CardDav("invalid DAV server URL".into()))?;
 
         let (username, password) = match args.reuse_calendar_account_id {
             Some(cal_account) => {
@@ -2969,10 +2969,9 @@ impl Core {
                     .into_iter()
                     .find(|l| l.account_id == cal_account)
                     .ok_or_else(|| CoreError::CardDav("no calendar sign-in to reuse".into()))?;
-                // The calendar password only ever goes to its own server.
-                if !login.hosts.iter().any(|h| carddav::same_server(&host, h)) {
+                if !carddav::same_server(&origin, &login.origin) {
                     return Err(CoreError::CardDav(format!(
-                        "the calendar sign-in belongs to a different server than {host}"
+                        "the calendar sign-in belongs to a different server than {origin}"
                     )));
                 }
                 let pass = credentials::load_async(cal_account, Slot::CaldavPassword).await?;
@@ -2988,9 +2987,11 @@ impl Core {
             }
         };
 
-        let transport =
-            caldav::HttpTransport::new(caldav::DavAuth::Basic(username.clone(), password.clone()))
-                .map_err(carddav::as_carddav)?;
+        let transport = caldav::HttpTransport::new(
+            caldav::DavAuth::Basic(username.clone(), password.clone()),
+            &base_url,
+        )
+        .map_err(carddav::as_carddav)?;
         let discovery = carddav::discovery::discover(&transport, &base_url).await?;
 
         // Persist: keyring first, then config + address books.
@@ -3119,21 +3120,13 @@ impl Core {
                     if cfg.kind != "generic" {
                         continue;
                     }
-                    let calendars = repo::caldav::list_calendars(conn, Some(cfg.account_id))?;
-                    let mut hosts: Vec<String> = Vec::new();
-                    for url in
-                        std::iter::once(&cfg.base_url).chain(calendars.iter().map(|c| &c.url))
-                    {
-                        if let Some(h) = carddav::host_of(url) {
-                            if !hosts.contains(&h) {
-                                hosts.push(h);
-                            }
-                        }
-                    }
+                    let Some(origin) = carddav::origin_of(&cfg.base_url) else {
+                        continue;
+                    };
                     out.push(CalendarLogin {
                         account_id: cfg.account_id,
                         username: cfg.username.unwrap_or_default(),
-                        hosts,
+                        origin,
                     });
                 }
                 Ok(out)

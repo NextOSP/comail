@@ -4135,17 +4135,16 @@ export async function mockInvoke(
     case "list_calendar_logins": {
       const logins: CalendarLogin[] = [];
       for (const cal of mockCalendars) {
-        const host = new URL(cal.url).host;
+        const origin = new URL(cal.url).origin;
         let login = logins.find((l) => l.accountId === cal.accountId);
         if (!login) {
           login = {
             accountId: cal.accountId,
             username: accounts.find((x) => x.id === cal.accountId)?.email ?? "",
-            hosts: [],
+            origin,
           };
           logins.push(login);
         }
-        if (!login.hosts.includes(host)) login.hosts.push(host);
       }
       return delay(logins, 30);
     }

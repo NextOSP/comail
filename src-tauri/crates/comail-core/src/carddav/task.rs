@@ -61,7 +61,9 @@ async fn transport_for(db: &Db, account_id: i64) -> Result<Option<HttpTransport>
     };
     let user = cfg.username.unwrap_or_default();
     let pass = credentials::load_async(account_id, Slot::CarddavPassword).await?;
-    Ok(Some(HttpTransport::new(DavAuth::Basic(user, pass))?))
+    Ok(Some(
+        HttpTransport::new(DavAuth::Basic(user, pass), &cfg.base_url).map_err(super::as_carddav)?,
+    ))
 }
 
 /// One pull; records its outcome on the config row and tells the UI.

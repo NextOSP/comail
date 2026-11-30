@@ -325,6 +325,7 @@ pub(crate) mod tests {
 
     pub(crate) fn ms207(body: &str) -> DavResponse {
         DavResponse {
+            effective_url: None,
             status: 207,
             etag: None,
             body: body.into(),
@@ -386,6 +387,7 @@ END:VCALENDAR</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:
             .unwrap();
 
         let invalid = DavResponse {
+            effective_url: None,
             status: 409,
             etag: None,
             body: "<d:error xmlns:d=\"DAV:\"><d:valid-sync-token/></d:error>".into(),
@@ -431,6 +433,7 @@ END:VCALENDAR</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:
         // push_dirty PUT fails with 500 (row stays dirty); the pull then sees
         // a changed etag for the same href and must not clobber the edit.
         let put_fail = DavResponse {
+            effective_url: None,
             status: 500,
             etag: None,
             body: String::new(),

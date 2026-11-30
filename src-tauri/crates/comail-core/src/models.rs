@@ -1796,9 +1796,8 @@ pub struct ContactServer {
 pub struct CalendarLogin {
     pub account_id: i64,
     pub username: String,
-    /// Hosts the login is known to work on: the configured server and the
-    /// hosts its calendars live on.
-    pub hosts: Vec<String>,
+    /// Origin of the configured calendar server.
+    pub origin: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
