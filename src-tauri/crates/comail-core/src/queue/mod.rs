@@ -998,6 +998,40 @@ fn payload_uid(payload: &serde_json::Value, key: &str) -> Result<Option<u32>> {
         })
 }
 
+/// Only the preceding move can hand off its destination as this action's source.
+pub(crate) fn prior_move_receipt(
+    conn: &rusqlite::Connection,
+    action: &repo::actions::PendingAction,
+    folder_id: i64,
+) -> Result<Option<imap::CopiedUid>> {
+    let Some(message_id) = action.message_id else {
+        return Ok(None);
+    };
+    let predecessor: Option<i64> = conn.query_row(
+        "SELECT max(id) FROM pending_actions WHERE id<?1 AND account_id=?2 AND message_id=?3
+         AND kind IN ('move','trash','archive','unarchive','spam','not_spam')",
+        rusqlite::params![action.id, action.account_id, message_id],
+        |row| row.get(0),
+    )?;
+    let Some(predecessor) = predecessor else {
+        return Ok(None);
+    };
+    let Some(previous) = repo::actions::get(conn, predecessor)?.filter(|previous| {
+        previous.state == "done" && previous.payload["targetFolderId"].as_i64() == Some(folder_id)
+    }) else {
+        return Ok(None);
+    };
+    Ok(
+        match (
+            payload_uid(&previous.payload, "moveCopiedUid")?,
+            payload_uid(&previous.payload, "moveCopiedUidValidity")?,
+        ) {
+            (Some(uid), Some(validity)) => Some(imap::CopiedUid { uid, validity }),
+            _ => None,
+        },
+    )
+}
+
 fn load_move_identity(
     conn: &rusqlite::Connection,
     action: &repo::actions::PendingAction,
@@ -1044,7 +1078,10 @@ fn load_move_identity(
             "move message belongs to another account".into(),
         ));
     }
-    let mut key = row.as_ref().and_then(crate::provider::remote_key);
+    let key = row
+        .as_ref()
+        .and_then(crate::provider::remote_key)
+        .filter(|key| key.is_stable());
     let message_id = match &action.payload["srcMessageId"] {
         serde_json::Value::Null => row.and_then(|row| row.message_id),
         serde_json::Value::String(value) => Some(value.clone()),
@@ -1065,11 +1102,6 @@ fn load_move_identity(
             "invalid source Message-ID".into(),
         ));
     }
-    if let Some(message_id) = &message_id
-        && key.is_none()
-    {
-        key = crate::provider::key_from_parts(None, Some(message_id), None, None);
-    }
     Ok(MoveIdentity {
         key,
         source,
@@ -1086,11 +1118,10 @@ fn unique_source_uid(mut matches: Vec<u32>) -> Result<u32> {
     match matches.as_slice() {
         [uid] if *uid > 0 => Ok(*uid),
         [] => Err(CoreError::ActionDeferred(
-            "move source Message-ID not found; awaiting source sync or remote reconciliation"
-                .into(),
+            "move source provider identity not found; awaiting remote reconciliation".into(),
         )),
         _ => Err(CoreError::ActionDeferred(
-            "move source Message-ID is ambiguous; refusing to choose a UID".into(),
+            "move source provider identity is ambiguous; refusing to choose a UID".into(),
         )),
     }
 }
@@ -1123,9 +1154,6 @@ async fn persist_move_identity(
     }).await
 }
 
-/// A chained move's optimistic row can already point at a later destination.
-/// Only the captured source epoch/UID or an exact remote Message-ID match may
-/// identify the source. In particular, never borrow the local row's new UID.
 async fn resolve_source(
     ctx: &SyncCtx,
     remote: &mut impl MoveRemote,
@@ -1140,34 +1168,30 @@ async fn resolve_source(
         .ok_or_else(|| {
             CoreError::ActionDeferred("source SELECT did not provide valid UIDVALIDITY".into())
         })?;
-    if identity.uid_validity.is_some_and(|old| old != validity)
-        && !identity.key.as_ref().is_some_and(|key| key.is_stable())
-    {
-        // This move was queued before sync discovered that the source
-        // mailbox restarted its UID sequence. Its cached row may already
-        // point at the optimistic destination and lack a reset marker.
-        return Err(unverified_move_location(ctx, action).await?);
-    }
-    let uid = if let Some(uid) = identity
-        .uid
-        .filter(|_| identity.uid_validity == Some(validity))
-    {
-        if remote.uid_exists(uid).await? {
-            Some(uid)
-        } else {
-            None
-        }
+    let (uid, epoch) = if identity.uid.is_none() {
+        let action = action.clone();
+        let folder_id = identity.source.id;
+        ctx.db
+            .read(move |conn| prior_move_receipt(conn, &action, folder_id))
+            .await?
+            .map_or((None, identity.uid_validity), |receipt| {
+                (Some(receipt.uid), Some(receipt.validity))
+            })
     } else {
-        None
+        (identity.uid, identity.uid_validity)
     };
-    let uid = match uid {
-        Some(uid) => uid,
-        None => {
-            let key = identity.key.as_ref().ok_or_else(|| CoreError::ActionDeferred(
-                "move lacks verified source UID/UIDVALIDITY and remote key; awaiting identity reconciliation".into(),
-            ))?;
-            unique_source_uid(remote.search_key(key).await?)?
-        }
+    let uid = if let Some(uid) = uid.filter(|_| epoch == Some(validity))
+        && remote.uid_exists(uid).await?
+    {
+        uid
+    } else if let Some(key) = &identity.key {
+        unique_source_uid(remote.search_key(key).await?)?
+    } else if epoch.is_some_and(|old| old != validity) || (uid.is_some() && epoch.is_some()) {
+        return Err(unverified_move_location(ctx, action).await?);
+    } else {
+        return Err(CoreError::ActionDeferred(
+            "move lacks a verified source UID or stable provider identity".into(),
+        ));
     };
     persist_move_identity(ctx, action, identity, uid, validity).await?;
     Ok(uid)
@@ -1296,6 +1320,29 @@ fn move_location_unknown_error() -> CoreError {
     .localized("move_location_unknown")
 }
 
+async fn record_move_receipt(
+    ctx: &SyncCtx,
+    action_id: i64,
+    phase: &'static str,
+    receipt: Option<imap::CopiedUid>,
+) -> Result<()> {
+    ctx.db
+        .write(move |conn| {
+            conn.execute(
+                "UPDATE pending_actions SET payload=json_set(payload,'$.movePhase',?2,
+             '$.moveCopiedUid',?3,'$.moveCopiedUidValidity',?4) WHERE id=?1 AND state='inflight'",
+                rusqlite::params![
+                    action_id,
+                    phase,
+                    receipt.map(|r| r.uid),
+                    receipt.map(|r| r.validity)
+                ],
+            )?;
+            Ok(())
+        })
+        .await
+}
+
 /// A lost reply can cover a completed MOVE or the COPY half of an older
 /// server's move. Never issue another COPY while its outcome is unknown.
 async fn recover_move(
@@ -1388,6 +1435,7 @@ async fn recover_move(
         let result = remote
             .transfer_uid(imap::MovePlan::Move, source_uid, &identity.target.imap_name)
             .await?;
+        record_move_receipt(ctx, action.id, "moved", result).await?;
         let validity = remote.select_source(&identity.target.imap_name).await?;
         if validity != target_epoch {
             return Err(uncertain());
@@ -1476,11 +1524,12 @@ async fn move_action(
             }
             Err(error) => return Err(error),
         };
-        ctx.db.write(move |conn| {
-            conn.execute("UPDATE pending_actions SET payload=json_set(payload,'$.movePhase',?2,'$.moveCopiedUid',?3,'$.moveCopiedUidValidity',?4) WHERE id=?1 AND state='inflight'",
-                rusqlite::params![id, if plan == imap::MovePlan::Move {"moved"} else {"copied"}, copied_uid.map(|c|c.uid), copied_uid.map(|c|c.validity)])?;
-            Ok(())
-        }).await?;
+        let phase = if plan == imap::MovePlan::Move {
+            "moved"
+        } else {
+            "copied"
+        };
+        record_move_receipt(ctx, id, phase, copied_uid).await?;
         if plan == imap::MovePlan::CopyDeleteExpunge {
             remote.delete_copied_source(uid).await?;
         }

@@ -134,6 +134,13 @@ async fn exact_identity_search_and_chained_move_with_missing_uid() {
     }
     core.db
         .read(|conn| {
+            let first = repo::actions::get(conn, 1)?.unwrap();
+            let second = repo::actions::get(conn, 2)?.unwrap();
+            assert_eq!(second.payload["srcUid"], first.payload["moveCopiedUid"]);
+            assert_eq!(
+                second.payload["srcUidValidity"],
+                first.payload["moveCopiedUidValidity"]
+            );
             for id in [1, 2] {
                 let action = repo::actions::get(conn, id)?.unwrap();
                 assert_eq!(action.state, "done", "action {} must complete", id);

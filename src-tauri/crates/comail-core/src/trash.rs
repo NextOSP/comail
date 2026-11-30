@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub const KIND: &str = "delete_permanently";
+const UNVERIFIED_TRASH_LOCATION: &str =
+    "The original message no longer has a verified Trash location";
 pub(crate) mod reconcile;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -316,8 +318,9 @@ pub(crate) async fn execute_batch(
     let behavior = provider::behavior_for(config.provider, &caps);
     let selected = imap::select(session, &folder.imap_name).await?;
     let mut prepared = Vec::new();
+    let mut deferred = None;
     for action in actions {
-        let mut target: Target = serde_json::from_value(action.payload.clone())
+        let target: Target = serde_json::from_value(action.payload.clone())
             .map_err(|_| CoreError::DeleteRejected("Invalid deletion identity".into()))?;
         if target.account_id != account_id
             || target.folder_id != folder_id
@@ -326,61 +329,49 @@ pub(crate) async fn execute_batch(
             || action.message_id.is_some_and(|id| id != target.message_id)
             || action.thread_id.is_some_and(|id| id != target.thread_id)
         {
-            fail_target(ctx, action, "Deletion identity does not match action").await?;
-            continue;
-        }
-        // A preceding move may have learned a new UID or stronger provider key.
-        let id = target.message_id;
-        let snapshot = target.clone();
-        let queued = action.clone();
-        let epoch = selected.uid_validity;
-        let (row, recent_move, eligible) = ctx
-            .db
-            .read(move |conn| {
-                Ok((
-                    repo::messages::get_row(conn, id)?,
-                    reconcile::recent_completed_move(conn, id)?,
-                    delete_target_is_current(conn, &queued, &snapshot, epoch)?,
-                ))
-            })
-            .await?;
-        if !eligible {
-            fail_target(
+            stop_target(
                 ctx,
                 action,
-                "The original message no longer has a verified Trash location",
+                "Deletion identity does not match action",
+                &mut deferred,
             )
             .await?;
             continue;
         }
+        let id = target.message_id;
+        let queued = action.clone();
+        let epoch = selected.uid_validity;
+        let (target, row, recent_move, eligible) = ctx
+            .db
+            .read(move |conn| {
+                let target = queued_delete_target(conn, &queued, target, epoch)?;
+                let eligible = delete_target_is_current(conn, &queued, &target, epoch)?;
+                Ok((
+                    target,
+                    repo::messages::get_row(conn, id)?,
+                    reconcile::recent_completed_move(conn, id)?,
+                    eligible,
+                ))
+            })
+            .await?;
         if row.as_ref().is_some_and(|row| {
             action.message_id == Some(row.id)
                 && row.account_id == account_id
                 && row.folder_id != Some(folder_id)
                 && key_matches_row(target.remote_key.as_ref(), row)
         }) {
-            fail_target(
+            stop_target(
                 ctx,
                 action,
                 "Message is not in canonical Trash; the preceding move may have failed",
+                &mut deferred,
             )
             .await?;
             continue;
         }
-        if let Some(row) = row.filter(|r| {
-            action.message_id == Some(r.id)
-                && r.account_id == account_id
-                && r.folder_id == Some(folder_id)
-                && key_matches_row(target.remote_key.as_ref(), r)
-        }) {
-            target.remote_key = provider::remote_key(&row).or(target.remote_key);
-            if folder.uidvalidity == selected.uid_validity {
-                target.uid = row
-                    .uid
-                    .and_then(|uid| u32::try_from(uid).ok())
-                    .filter(|uid| *uid > 0);
-                target.uid_validity = folder.uidvalidity;
-            }
+        if !eligible {
+            stop_target(ctx, action, UNVERIFIED_TRASH_LOCATION, &mut deferred).await?;
+            continue;
         }
         prepared.push((action, target, recent_move));
     }
@@ -391,6 +382,7 @@ pub(crate) async fn execute_batch(
                 .then_some(target.uid)
                 .flatten()
         })
+        .filter(|uid| *uid > 0)
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect::<Vec<_>>();
@@ -413,7 +405,6 @@ pub(crate) async fn execute_batch(
         expected_exists: selected.exists,
     };
     let mut verified = Vec::new();
-    let mut deferred = None;
     for (action, mut target, recent_move) in prepared {
         let resolution =
             resolve_target(&mut remote, &target, selected.uid_validity, recent_move).await;
@@ -423,17 +414,10 @@ pub(crate) async fn execute_batch(
             }
             Ok(found) => {
                 learn_remote_identity(ctx, action.id, &mut target, &found).await?;
-                verified.push((action.clone(), target, found));
-            }
-            Err(CoreError::DeleteRejected(reason))
-                if action.payload["remoteAttempted"].as_bool() != Some(true) =>
-            {
-                fail_target(ctx, action, &reason).await?;
+                verified.push((action.id, target, found));
             }
             Err(CoreError::DeleteRejected(reason)) => {
-                deferred.get_or_insert(CoreError::Other(format!(
-                    "Deletion outcome requires verification: {reason}"
-                )));
+                stop_target(ctx, action, &reason, &mut deferred).await?;
             }
             Err(error @ CoreError::ActionDeferred(_)) => {
                 deferred.get_or_insert(error);
@@ -445,30 +429,37 @@ pub(crate) async fn execute_batch(
         // Persist uncertainty before STORE. Verification retries are bounded by
         // the queue, so a lost acknowledgement cannot lock a thread forever.
         let epoch = selected.uid_validity;
-        let (accepted, uids, rejected) = ctx.db.write(move |conn| {
-            let tx = conn.transaction()?;
-            let mut accepted = Vec::new();
-            let mut rejected = Vec::new();
-            let mut uids = BTreeSet::new();
-            for (action, target, found) in verified {
-                if !delete_target_is_current(&tx, &action, &target, epoch)? {
-                    rejected.push(action);
-                    continue;
+        let (accepted, uids, rejected) = ctx
+            .db
+            .write(move |conn| {
+                let tx = conn.transaction()?;
+                let mut accepted = Vec::new();
+                let mut rejected = Vec::new();
+                let mut uids = BTreeSet::new();
+                for (id, target, found) in verified {
+                    let Some(action) =
+                        repo::actions::get(&tx, id)?.filter(|action| action.state == "inflight")
+                    else {
+                        continue;
+                    };
+                    if !delete_target_is_current(&tx, &action, &target, epoch)? {
+                        rejected.push(action);
+                        continue;
+                    }
+                    tx.execute(
+                        "UPDATE pending_actions SET payload=json_set(payload,
+                    '$.remoteAttempted',json('true'),'$.uid',?2,'$.uidValidity',?3) WHERE id=?1",
+                        params![action.id, target.uid, target.uid_validity],
+                    )?;
+                    uids.extend(found.into_iter().map(|identity| identity.uid));
+                    accepted.push((action.id, target));
                 }
-                tx.execute("UPDATE pending_actions SET payload=json_set(payload,'$.remoteAttempted',json('true')) WHERE id=?1", [action.id])?;
-                uids.extend(found.into_iter().map(|identity| identity.uid));
-                accepted.push((action.id, target));
-            }
-            tx.commit()?;
-            Ok((accepted,uids.into_iter().collect::<Vec<_>>(),rejected))
-        }).await?;
-        for action in rejected {
-            fail_target(
-                ctx,
-                &action,
-                "The original message no longer has a verified Trash location",
-            )
+                tx.commit()?;
+                Ok((accepted, uids.into_iter().collect::<Vec<_>>(), rejected))
+            })
             .await?;
+        for action in rejected {
+            stop_target(ctx, &action, UNVERIFIED_TRASH_LOCATION, &mut deferred).await?;
         }
         if !uids.is_empty() {
             behavior
@@ -500,13 +491,33 @@ fn key_matches_row(key: Option<&RemoteKey>, row: &repo::messages::MessageRow) ->
     key.is_none_or(|key| key.matches_row(row))
 }
 
+fn queued_delete_target(
+    conn: &Connection,
+    action: &repo::actions::PendingAction,
+    mut target: Target,
+    selected: Option<i64>,
+) -> Result<Target> {
+    if target.remote_key.as_ref().is_some_and(RemoteKey::is_stable) {
+        if target.uid_validity != selected {
+            target.uid = None;
+            target.uid_validity = selected;
+        }
+    } else if target.uid.is_none()
+        && let Some(receipt) = crate::queue::prior_move_receipt(conn, action, target.folder_id)?
+    {
+        target.uid = Some(receipt.uid);
+        target.uid_validity = Some(i64::from(receipt.validity));
+    }
+    Ok(target)
+}
+
 fn delete_target_is_current(
     conn: &Connection,
     action: &repo::actions::PendingAction,
     target: &Target,
     selected: Option<i64>,
 ) -> Result<bool> {
-    if selected.is_none()
+    if selected.is_none_or(|epoch| epoch <= 0)
         || repo::messages::remote_mutation_blocked(conn, target.message_id)?
         || repo::folders::get(conn, target.folder_id)?.is_none_or(|f| f.uidvalidity != selected)
     {
@@ -515,29 +526,24 @@ fn delete_target_is_current(
     if target.remote_key.as_ref().is_some_and(RemoteKey::is_stable) {
         return Ok(true);
     }
+    if target.uid_validity != selected {
+        return Ok(false);
+    }
+    // Sync can remove the row after an uncertain expunge. The action still
+    // has its queued identity, and local cleanup requires the original FK.
+    if action.message_id.is_none() && action.payload["remoteAttempted"].as_bool() == Some(true) {
+        return Ok(true);
+    }
     let Some(row) = repo::messages::get_row(conn, target.message_id)? else {
         return Ok(false);
     };
-    if action.message_id != Some(row.id)
-        || row.account_id != target.account_id
-        || row.folder_id != Some(target.folder_id)
-        || !key_matches_row(target.remote_key.as_ref(), &row)
-    {
-        return Ok(false);
-    }
-    if target.uid_validity == selected {
-        return Ok(target.uid.is_none_or(|uid| row.uid == Some(i64::from(uid))));
-    }
-    // An offline move can precede a delete before Trash has been selected.
-    // Its explicit COPYUID receipt can supply the missing destination epoch.
-    if target.uid_validity.is_some() || target.uid.is_some() || row.uid.is_none() {
-        return Ok(false);
-    }
-    Ok(conn.query_row("SELECT EXISTS(SELECT 1 FROM pending_actions WHERE id<?1 AND account_id=?2
-        AND message_id=?3 AND kind IN ('move','trash') AND state='done' AND CASE WHEN json_valid(payload)
-        THEN json_extract(payload,'$.targetFolderId')=?4 AND json_extract(payload,'$.moveCopiedUidValidity')=?5
-         AND json_extract(payload,'$.moveCopiedUid')=?6 ELSE 0 END)",
-        params![action.id,target.account_id,row.id,target.folder_id,selected,row.uid], |r|r.get(0))?)
+    Ok(action.message_id == Some(row.id)
+        && row.account_id == target.account_id
+        && row.folder_id == Some(target.folder_id)
+        && key_matches_row(target.remote_key.as_ref(), &row)
+        && row
+            .uid
+            .is_none_or(|uid| Some(uid) == target.uid.map(i64::from)))
 }
 
 async fn learn_remote_identity(
@@ -546,7 +552,11 @@ async fn learn_remote_identity(
     target: &mut Target,
     found: &[imap::FetchedIdentity],
 ) -> Result<()> {
-    let Some(identity) = found.first().cloned() else {
+    let Some(identity) = found
+        .first()
+        .filter(|identity| Some(identity.uid) == target.uid)
+        .cloned()
+    else {
         return Ok(());
     };
     let snapshot = target.clone();
@@ -647,53 +657,60 @@ async fn resolve_target(
         .remote_key
         .as_ref()
         .ok_or_else(|| CoreError::DeleteRejected("Message has no safe remote identity".into()))?;
-    if key.is_header() && (validity.is_none() || target.uid_validity != validity) {
+    if validity.is_none_or(|epoch| epoch <= 0)
+        || (key.is_header() && target.uid_validity != validity)
+    {
         return Err(CoreError::DeleteRejected(
             "Server UIDVALIDITY changed; deletion stopped".into(),
         ));
     }
-    if let Some(uid) = target.uid {
-        if target.uid_validity != validity || validity.is_none() {
-            return Err(CoreError::DeleteRejected(
-                "Server UIDVALIDITY changed; deletion stopped".into(),
-            ));
-        }
-        if let Some(identity) = session.verify(uid, key).await? {
-            return Ok(vec![identity]);
-        }
-        // An absent old UID may already be gone. Search still verifies that
-        // identity; a reused UID is never deleted merely because it exists.
+    let uid = target
+        .uid
+        .filter(|uid| *uid > 0 && target.uid_validity == validity);
+    if let Some(uid) = uid
+        && let Some(identity) = session
+            .verify(uid, key)
+            .await?
+            .filter(|identity| identity.uid == uid)
+    {
+        return Ok(vec![identity]);
     }
     let found = session.search(key).await?;
-    if found.is_empty() && key.is_header() {
-        if recent_move {
-            return Err(CoreError::ActionDeferred(
-                "Header identity was not found after a recent move; waiting for Trash to settle"
-                    .into(),
-            ));
-        }
-        if session.confirm_absent(key).await? {
-            return Ok(Vec::new());
-        }
+    if key.allows_multiple_matches() {
+        return Ok(found);
     }
-    validate_hits(key, found)
+    if !found.is_empty() {
+        return found
+            .into_iter()
+            .find(|identity| Some(identity.uid) == uid)
+            .map(|identity| vec![identity])
+            .ok_or_else(|| CoreError::DeleteRejected(UNVERIFIED_TRASH_LOCATION.into()));
+    }
+    if recent_move {
+        return Err(CoreError::ActionDeferred(
+            "Header identity was not found after a recent move; waiting for Trash to settle".into(),
+        ));
+    }
+    if session.confirm_absent(key).await? {
+        return Ok(Vec::new());
+    }
+    Err(CoreError::ActionDeferred(
+        "Header identity was not found; a complete Trash listing is required to confirm absence"
+            .into(),
+    ))
 }
 
-fn validate_hits(
-    key: &RemoteKey,
-    hits: Vec<imap::FetchedIdentity>,
-) -> Result<Vec<imap::FetchedIdentity>> {
-    if hits.is_empty() && key.is_header() {
-        return Err(CoreError::ActionDeferred(
-            "Header identity was not found; a complete Trash listing is required to confirm absence".into(),
-        ));
+async fn stop_target(
+    ctx: &SyncCtx,
+    action: &repo::actions::PendingAction,
+    reason: &str,
+    deferred: &mut Option<CoreError>,
+) -> Result<()> {
+    if action.payload["remoteAttempted"].as_bool() == Some(true) {
+        deferred.get_or_insert_with(|| preflight_error(true, reason));
+        return Ok(());
     }
-    if hits.len() > 1 && !key.allows_multiple_matches() {
-        return Err(CoreError::DeleteRejected(
-            "Ambiguous Message-ID in Trash; message was not deleted".into(),
-        ));
-    }
-    Ok(hits)
+    fail_target(ctx, action, reason).await
 }
 
 async fn fail_target(

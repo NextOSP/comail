@@ -383,6 +383,50 @@ fn uncertain_remote_attempt_is_not_a_terminal_preflight_failure() {
     ));
 }
 
+#[tokio::test]
+async fn attempted_delete_can_confirm_absence_after_its_local_row_is_replaced() {
+    let (mut conn, tid, mid) = fixture();
+    let id = enqueue(&mut conn, &[tid]).unwrap()[0].0;
+    assert!(repo::actions::try_claim(&conn, id).unwrap());
+    let queued = repo::actions::get(&conn, id).unwrap().unwrap();
+    repo::messages::delete(&conn, mid).unwrap();
+    conn.execute("INSERT INTO messages(id,account_id,thread_id,folder_id,uid,message_id,subject,date) VALUES(?1,1,?2,2,8,'<delete@example.invalid>','replacement',1)", params![mid, tid]).unwrap();
+    let target: Target = serde_json::from_value(queued.payload).unwrap();
+    let unattempted = repo::actions::get(&conn, id).unwrap().unwrap();
+    assert_eq!(unattempted.message_id, None);
+    assert!(!delete_target_is_current(&conn, &unattempted, &target, Some(42)).unwrap());
+
+    conn.execute("UPDATE pending_actions SET payload=json_set(payload,'$.remoteAttempted',json('true')) WHERE id=?1", [id]).unwrap();
+    let attempted = repo::actions::get(&conn, id).unwrap().unwrap();
+    assert!(delete_target_is_current(&conn, &attempted, &target, Some(42)).unwrap());
+    let mut fake = FakeIdentity {
+        complete_absent: true,
+        verified: false,
+        hits: vec![8],
+        calls: vec![],
+    };
+    assert!(matches!(
+        resolve_target(&mut fake, &target, Some(42), false).await,
+        Err(CoreError::DeleteRejected(_))
+    ));
+    fake.hits.clear();
+    assert!(
+        resolve_target(&mut fake, &target, Some(42), false)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    commit_confirmed(&mut conn, &[(id, target)]).unwrap();
+    assert_eq!(
+        repo::actions::get(&conn, id).unwrap().unwrap().state,
+        "done"
+    );
+    assert_eq!(
+        repo::messages::get_row(&conn, mid).unwrap().unwrap().uid,
+        Some(8)
+    );
+}
+
 struct FakeIdentity {
     complete_absent: bool,
     verified: bool,
@@ -444,7 +488,7 @@ fn target(key: RemoteKey, uid: Option<u32>) -> Target {
 }
 
 #[tokio::test]
-async fn known_uid_is_verified_for_every_key_and_stale_namespace_stops_before_fetch() {
+async fn known_uid_is_verified_only_in_its_captured_epoch() {
     for key in keys() {
         let mut fake = FakeIdentity {
             complete_absent: false,
@@ -452,7 +496,7 @@ async fn known_uid_is_verified_for_every_key_and_stale_namespace_stops_before_fe
             hits: vec![],
             calls: vec![],
         };
-        let t = target(key, Some(7));
+        let t = target(key.clone(), Some(7));
         assert_eq!(
             uids(
                 resolve_target(&mut fake, &t, Some(42), false)
@@ -463,11 +507,14 @@ async fn known_uid_is_verified_for_every_key_and_stale_namespace_stops_before_fe
         );
         assert_eq!(fake.calls, ["verify"]);
         fake.calls.clear();
-        assert!(matches!(
-            resolve_target(&mut fake, &t, Some(43), false).await,
-            Err(CoreError::DeleteRejected(_))
-        ));
-        assert!(fake.calls.is_empty());
+        let stale = resolve_target(&mut fake, &t, Some(43), false).await;
+        if key.is_stable() {
+            assert!(stale.unwrap().is_empty());
+            assert_eq!(fake.calls, ["search"]);
+        } else {
+            assert!(matches!(stale, Err(CoreError::DeleteRejected(_))));
+            assert!(fake.calls.is_empty());
+        }
     }
 }
 
@@ -488,7 +535,7 @@ async fn unknown_uid_zero_one_many_hits_per_key() {
                     matches!(result, Err(CoreError::ActionDeferred(_))),
                     "Header SEARCH cannot prove absence"
                 );
-            } else if hits.len() > 1 && !key.allows_multiple_matches() {
+            } else if key.is_header() {
                 assert!(matches!(result, Err(CoreError::DeleteRejected(_))));
             } else {
                 assert_eq!(uids(result.unwrap()), hits);
@@ -572,14 +619,12 @@ async fn recent_move_defers_header_absence_but_not_verified_or_stable_identity()
         );
         assert!(fake.calls.contains(&"listing"));
         fake.hits = vec![7];
-        assert_eq!(
-            uids(
-                resolve_target(&mut fake, &target(key, uid), Some(42), true)
-                    .await
-                    .unwrap()
-            ),
-            vec![7]
-        );
+        let result = resolve_target(&mut fake, &target(key, uid), Some(42), true).await;
+        if uid.is_some() {
+            assert_eq!(uids(result.unwrap()), vec![7]);
+        } else {
+            assert!(matches!(result, Err(CoreError::DeleteRejected(_))));
+        }
         fake.hits.clear();
         assert!(
             resolve_target(
@@ -596,7 +641,7 @@ async fn recent_move_defers_header_absence_but_not_verified_or_stable_identity()
 }
 
 #[tokio::test]
-async fn reused_uid_is_never_deleted_without_identity_verification() {
+async fn stable_provider_key_can_authorize_a_different_uid() {
     let mut fake = FakeIdentity {
         complete_absent: false,
         verified: false,
@@ -620,7 +665,33 @@ async fn reused_uid_is_never_deleted_without_identity_verification() {
 }
 
 #[tokio::test]
-async fn verified_known_and_unknown_uid_matches_backfill_and_persist_stronger_key() {
+async fn header_search_requires_the_captured_uid_and_never_returns_its_lookalike() {
+    let key = keys().pop().unwrap();
+    let t = target(key, Some(7));
+    let mut fake = FakeIdentity {
+        complete_absent: false,
+        verified: false,
+        hits: vec![8],
+        calls: vec![],
+    };
+    assert!(matches!(
+        resolve_target(&mut fake, &t, Some(42), false).await,
+        Err(CoreError::DeleteRejected(_))
+    ));
+    assert_eq!(fake.calls, ["verify", "search"]);
+    fake.hits.push(7);
+    assert_eq!(
+        uids(
+            resolve_target(&mut fake, &t, Some(42), false)
+                .await
+                .unwrap()
+        ),
+        [7]
+    );
+}
+
+#[tokio::test]
+async fn only_an_exact_uid_can_backfill_and_persist_a_stable_key() {
     for uid in [Some(7_i64), None] {
         let root = tempfile::tempdir().unwrap();
         let paths = crate::config::Paths::for_tests(root.path());
@@ -643,10 +714,17 @@ async fn verified_known_and_unknown_uid_matches_backfill_and_persist_stronger_ke
             paths: std::sync::Arc::new(paths),
             tokens: crate::oauth::tokens::TokenProvider::new(),
         };
+        learn_remote_identity(&ctx, action_id, &mut target, &[fetched(8)])
+            .await
+            .unwrap();
+        assert!(target.remote_key.as_ref().unwrap().is_header());
         learn_remote_identity(&ctx, action_id, &mut target, &[fetched(7)])
             .await
             .unwrap();
-        assert_eq!(target.remote_key, Some(RemoteKey::GmailMsgId(123)));
+        assert_eq!(
+            target.remote_key.as_ref().unwrap().is_stable(),
+            uid.is_some()
+        );
         let (row, payload) = ctx
             .db
             .read(move |conn| {
@@ -657,10 +735,10 @@ async fn verified_known_and_unknown_uid_matches_backfill_and_persist_stronger_ke
             })
             .await
             .unwrap();
-        assert_eq!(row.gm_msgid.as_deref(), Some("123"));
+        assert_eq!(row.gm_msgid.as_deref(), uid.map(|_| "123"));
         assert_eq!(
             payload["remoteKey"],
-            serde_json::to_value(RemoteKey::GmailMsgId(123)).unwrap()
+            serde_json::to_value(target.remote_key).unwrap()
         );
         assert_eq!(
             row.uid, uid,
@@ -775,7 +853,7 @@ fn queued_permanent_delete_cannot_transfer_to_a_matching_copy_after_reset() {
 }
 
 #[test]
-fn queued_permanent_delete_without_namespace_requires_a_matching_move_receipt() {
+fn queued_uidless_delete_uses_only_the_prior_move_receipt() {
     let (mut conn, thread, original) = cached_trash_fixture();
     let receipt = repo::actions::enqueue(
         &conn,
@@ -789,17 +867,30 @@ fn queued_permanent_delete_without_namespace_requires_a_matching_move_receipt() 
     .unwrap();
     let id = enqueue(&mut conn, &[thread]).unwrap()[0].0;
     let action = repo::actions::get(&conn, id).unwrap().unwrap();
-    let mut legacy: Target = serde_json::from_value(action.payload.clone()).unwrap();
-    legacy.uid = None;
-    legacy.uid_validity = None;
+    for captured_epoch in [None, Some(42)] {
+        let mut uidless: Target = serde_json::from_value(action.payload.clone()).unwrap();
+        uidless.uid = None;
+        uidless.uid_validity = captured_epoch;
 
-    assert!(!delete_target_is_current(&conn, &action, &legacy, Some(42)).unwrap());
-    repo::actions::set_state(&conn, receipt, "done", None).unwrap();
-    assert!(delete_target_is_current(&conn, &action, &legacy, Some(42)).unwrap());
+        repo::actions::set_state(&conn, receipt, "pending", None).unwrap();
+        let target = queued_delete_target(&conn, &action, uidless.clone(), Some(42)).unwrap();
+        assert_eq!(target.uid, None);
+        assert!(!delete_target_is_current(&conn, &action, &target, Some(42)).unwrap());
+
+        repo::actions::set_state(&conn, receipt, "done", None).unwrap();
+        let target = queued_delete_target(&conn, &action, uidless.clone(), Some(42)).unwrap();
+        assert_eq!((target.uid, target.uid_validity), (Some(7), Some(42)));
+        assert!(delete_target_is_current(&conn, &action, &target, Some(42)).unwrap());
+    }
     conn.execute(
-        "UPDATE pending_actions SET payload=json_set(payload,'$.moveCopiedUid',8) WHERE id=?1",
-        [receipt],
+        "UPDATE messages SET uid=8,gm_msgid='123' WHERE id=?1",
+        [original],
     )
     .unwrap();
-    assert!(!delete_target_is_current(&conn, &action, &legacy, Some(42)).unwrap());
+    let mut uidless: Target = serde_json::from_value(action.payload.clone()).unwrap();
+    uidless.uid = None;
+    let target = queued_delete_target(&conn, &action, uidless, Some(42)).unwrap();
+    assert_eq!(target.uid, Some(7));
+    assert!(target.remote_key.as_ref().unwrap().is_header());
+    assert!(!delete_target_is_current(&conn, &action, &target, Some(42)).unwrap());
 }
