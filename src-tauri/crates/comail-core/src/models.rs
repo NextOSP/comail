@@ -1641,6 +1641,11 @@ pub struct CalendarEvent {
     pub calendar_id: Option<i64>,
     /// Raw RRULE when the event repeats (UI badges "repeats").
     pub rrule: Option<String>,
+    /// Master dates for an expanded occurrence. Edits operate on the series.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub series_starts_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub series_ends_at: Option<i64>,
     pub starts_at: i64,
     pub ends_at: Option<i64>,
     pub all_day: bool,
@@ -1703,10 +1708,49 @@ pub struct RsvpEventArgs {
     pub response: String,
 }
 
+/// The values the user saw when opening an editor or starting a drag.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarEditSnapshot {
+    pub summary: Option<String>,
+    pub description: Option<String>,
+    pub location: Option<String>,
+    pub join_url: Option<String>,
+    pub starts_at: i64,
+    pub ends_at: Option<i64>,
+    pub all_day: bool,
+    /// Responses are owned by guests and merge independently from organizer edits.
+    pub attendees: Vec<Address>,
+}
+
+impl From<&CalendarEvent> for CalendarEditSnapshot {
+    fn from(event: &CalendarEvent) -> Self {
+        Self {
+            summary: event.summary.clone(),
+            description: event.description.clone(),
+            location: event.location.clone(),
+            join_url: event.join_url.clone(),
+            starts_at: event.starts_at,
+            ends_at: event.ends_at,
+            all_day: event.all_day,
+            attendees: event
+                .attendees
+                .iter()
+                .map(|guest| Address {
+                    email: guest.email.clone(),
+                    name: guest.name.clone(),
+                })
+                .collect(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateEventArgs {
     pub event_id: i64,
+    #[serde(default)]
+    pub expected: Option<CalendarEditSnapshot>,
     pub summary: String,
     #[serde(default)]
     pub description: Option<String>,

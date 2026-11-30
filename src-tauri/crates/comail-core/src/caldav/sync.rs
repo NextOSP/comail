@@ -3,12 +3,14 @@
 //! sync-collection REPORT (RFC 6578) when we hold a token, a calendar-query
 //! fallback otherwise, and calendar-multiget for changed resources.
 
-use crate::calendar::parse_ics;
+use std::collections::{HashMap, HashSet};
+
+use crate::calendar::{IcsEvent, parse_ics};
 use crate::db::Db;
 use crate::db::repo;
 use crate::error::{CoreError, Result};
 use crate::events::{CoreEvent, EventBus, NewEventInfo};
-use crate::models::now_ms;
+use crate::models::{Calendar, now_ms};
 
 use super::{Transport, err, push, xml};
 
@@ -31,7 +33,11 @@ pub async fn sync_account(
     account_id: i64,
 ) -> Result<bool> {
     // Local changes first - their PUTs establish etags the pull then agrees with.
-    let pushed = push::push_dirty(db, bus, t, account_id).await?;
+    let (pushed, mut first_error) = match push::push_dirty(db, bus, t, account_id).await {
+        Ok(pushed) => (pushed, None),
+        Err(CoreError::NeedsReauth) => return Err(CoreError::NeedsReauth),
+        Err(e) => (false, Some(e)),
+    };
 
     let calendars = db
         .read(move |conn| repo::caldav::list_calendars(conn, Some(account_id)))
@@ -40,7 +46,7 @@ pub async fn sync_account(
     let mut new_events: Vec<NewEventInfo> = Vec::new();
 
     for cal in calendars.into_iter().filter(|c| c.enabled) {
-        match sync_calendar(db, t, account_id, cal.id, &cal.url).await {
+        match sync_calendar(db, t, &cal).await {
             Ok((changed, fresh)) => {
                 changed_any |= changed;
                 new_events.extend(fresh);
@@ -48,9 +54,7 @@ pub async fn sync_account(
             Err(CoreError::NeedsReauth) => return Err(CoreError::NeedsReauth),
             Err(e) => {
                 tracing::warn!("calendar {} sync failed: {e}", cal.id);
-                let msg = e.to_string();
-                db.write(move |conn| repo::caldav::set_config_error(conn, account_id, Some(&msg)))
-                    .await?;
+                first_error.get_or_insert(e);
             }
         }
     }
@@ -64,16 +68,20 @@ pub async fn sync_account(
             events: new_events,
         });
     }
-    Ok(changed_any)
+    first_error.map_or(Ok(changed_any), Err)
 }
 
 async fn sync_calendar(
     db: &Db,
     t: &dyn Transport,
-    account_id: i64,
-    calendar_id: i64,
-    calendar_url: &str,
+    calendar: &Calendar,
 ) -> Result<(bool, Vec<NewEventInfo>)> {
+    let Calendar {
+        id: calendar_id,
+        account_id,
+        ..
+    } = *calendar;
+    let calendar_url = &calendar.url;
     let (stored_ctag, stored_token) = db
         .read(move |conn| repo::caldav::sync_state(conn, calendar_id))
         .await?;
@@ -90,24 +98,36 @@ async fn sync_calendar(
         .await?;
     let (ctag, current_token) = if resp.status == 207 {
         let ms = xml::parse_multistatus(&resp.body)?;
-        let item = ms.items.first();
-        (
-            item.and_then(|i| i.ctag.clone()),
-            item.and_then(|i| i.sync_token.clone()),
-        )
+        let items = ms.requested_items(&[href_path(calendar_url)])?;
+        let item = &items[0];
+        // Some servers implement neither optional collection property.
+        (item.ctag.clone(), item.sync_token.clone())
     } else {
         (None, None)
     };
-    if ctag.is_some() && ctag == stored_ctag {
+    if calendar.last_synced_at.is_some()
+        && (ctag.is_some() || current_token.is_some())
+        && ctag
+            .as_ref()
+            .is_none_or(|v| Some(v) == stored_ctag.as_ref())
+        && current_token
+            .as_ref()
+            .is_none_or(|v| Some(v) == stored_token.as_ref())
+    {
         return Ok((false, Vec::new()));
     }
 
-    // Changed hrefs via incremental sync, else the time-range fallback.
-    let mut removed: Vec<String> = Vec::new();
-    let mut changed: Vec<(String, Option<String>)> = Vec::new(); // (href, etag)
-    let mut new_token: Option<String> = None;
-
-    let mut incremental_ok = false;
+    let local: HashMap<String, Option<String>> = db
+        .read(move |conn| repo::calendar::hrefs_for_calendar(conn, calendar_id))
+        .await?
+        .into_iter()
+        .map(|(_, href, etag)| (href, etag))
+        .collect();
+    let collection_path = href_path(calendar_url);
+    let mut removed = Vec::new();
+    let mut changed = Vec::new();
+    let mut missing_from_listing = HashSet::new();
+    let mut incremental_token = None;
     if let Some(token) = &stored_token {
         let resp = t
             .request(
@@ -118,26 +138,37 @@ async fn sync_calendar(
                 Some(xml::report_sync_collection(token)),
             )
             .await?;
-        if resp.status == 207 && !resp.body.contains("valid-sync-token") {
-            let ms = xml::parse_multistatus(&resp.body)?;
-            for item in &ms.items {
+        let report = match resp.status {
+            207 => Some(xml::parse_multistatus(&resp.body)?),
+            403 | 405 | 409 | 501 => None,
+            status => return Err(err(format!("sync-collection: HTTP {status}"))),
+        };
+        if let Some(ms) = report.filter(|ms| !ms.invalid_sync_token) {
+            let token = ms
+                .sync_token
+                .ok_or_else(|| err("sync-collection omitted sync token"))?;
+            let mut seen = HashSet::new();
+            for item in ms.items {
                 let path = href_path(&item.href);
-                if path.is_empty() || path == href_path(calendar_url) {
-                    continue;
+                if !seen.insert(path.clone()) {
+                    return Err(err("duplicate resource in sync-collection"));
                 }
-                if item.status == 404 {
+                if matches!(item.response_status, Some(404 | 410)) && path != collection_path {
                     removed.push(path);
-                } else {
-                    changed.push((path, item.etag.clone()));
+                } else if !(200..300).contains(&item.status) {
+                    return Err(err(format!(
+                        "sync-collection: resource HTTP {}",
+                        item.status
+                    )));
+                } else if path != collection_path && !item.is_collection {
+                    changed.push((path, item.etag));
                 }
             }
-            new_token = ms.sync_token.or_else(|| current_token.clone());
-            incremental_ok = true;
+            incremental_token = Some(token);
         }
-        // 403/409/507 or valid-sync-token error: fall through to full query.
     }
-
-    if !incremental_ok {
+    let incremental = incremental_token.is_some();
+    if !incremental {
         let resp = t
             .request(
                 "REPORT",
@@ -151,43 +182,32 @@ async fn sync_calendar(
             return Err(err(format!("calendar-query: HTTP {}", resp.status)));
         }
         let ms = xml::parse_multistatus(&resp.body)?;
-        let server: Vec<(String, Option<String>)> = ms
-            .items
-            .iter()
-            .filter(|i| i.status == 200 && !i.href.is_empty())
-            .map(|i| (href_path(&i.href), i.etag.clone()))
-            .collect();
-
-        // Local rows in the window that vanished server-side are removals.
-        let local = db
-            .read(move |conn| repo::calendar::hrefs_for_calendar(conn, calendar_id))
-            .await?;
-        let server_set: std::collections::HashSet<&str> =
-            server.iter().map(|(h, _)| h.as_str()).collect();
-        for (_, href, _) in &local {
-            if !server_set.contains(href.as_str()) {
-                removed.push(href.clone());
+        let mut listed = HashSet::new();
+        for item in ms.items {
+            if !(200..300).contains(&item.status) {
+                return Err(err(format!(
+                    "calendar-query: resource HTTP {}",
+                    item.status
+                )));
+            }
+            let path = href_path(&item.href);
+            if !listed.insert(path.clone()) {
+                return Err(err("duplicate resource in calendar-query"));
+            }
+            if path != collection_path && !item.is_collection {
+                changed.push((path, item.etag));
             }
         }
-        changed = server;
-        new_token = current_token.clone();
+        // An omitted resource alone is not evidence of deletion. Confirm the
+        // difference by querying its exact href, including for an empty listing.
+        missing_from_listing.extend(local.keys().filter(|h| !listed.contains(*h)).cloned());
     }
-
-    // Drop unchanged etags before fetching bodies.
-    {
-        let local = db
-            .read(move |conn| repo::calendar::hrefs_for_calendar(conn, calendar_id))
-            .await?;
-        let etags: std::collections::HashMap<String, Option<String>> = local
-            .into_iter()
-            .map(|(_, href, etag)| (href, etag))
-            .collect();
-        changed.retain(|(href, etag)| match etags.get(href) {
-            Some(stored) => etag.is_none() || stored != etag,
-            None => true,
-        });
+    let new_token = incremental_token.or(current_token);
+    if calendar.last_synced_at.is_some() {
+        changed.retain(|(href, etag)| etag.is_none() || local.get(href) != Some(etag));
     }
-
+    let mut fetch: Vec<_> = changed.into_iter().map(|(h, _)| h).collect();
+    fetch.extend(missing_from_listing.iter().cloned());
     let mut changed_any = false;
     // Events inserted for the first time, surfaced as "new event" notifications
     // - but only for an incremental pull. The initial full sync would otherwise
@@ -195,33 +215,48 @@ async fn sync_calendar(
     let mut new_events: Vec<NewEventInfo> = Vec::new();
 
     // Fetch changed resources in batches.
-    for batch in changed.chunks(MULTIGET_BATCH) {
-        let hrefs: Vec<String> = batch.iter().map(|(h, _)| h.clone()).collect();
+    for hrefs in fetch.chunks(MULTIGET_BATCH) {
         let resp = t
             .request(
                 "REPORT",
                 calendar_url,
                 Some("1"),
                 &[],
-                Some(xml::report_multiget(&hrefs)),
+                Some(xml::report_multiget(hrefs)),
             )
             .await?;
         if resp.status != 207 {
             return Err(err(format!("multiget: HTTP {}", resp.status)));
         }
         let ms = xml::parse_multistatus(&resp.body)?;
-        let items: Vec<(String, String, String)> = ms
-            .items
-            .iter()
-            .filter(|i| i.status == 200)
-            .filter_map(|i| {
-                Some((
-                    href_path(&i.href),
-                    i.etag.clone().unwrap_or_default(),
-                    i.calendar_data.clone()?,
-                ))
-            })
-            .collect();
+        let mut items = Vec::new();
+        for item in ms.requested_items(hrefs)? {
+            let path = href_path(&item.href);
+            if matches!(item.response_status, Some(404 | 410)) {
+                removed.push(path);
+                continue;
+            }
+            if !(200..300).contains(&item.status) {
+                return Err(err(format!("multiget: resource HTTP {}", item.status)));
+            }
+            let etag = item
+                .etag
+                .ok_or_else(|| err("calendar-multiget omitted etag"))?;
+            let ics = item
+                .calendar_data
+                .ok_or_else(|| err("calendar-multiget omitted calendar-data"))?;
+            let Some(master) = parse_resource(&ics)? else {
+                // An incremental listing can include tasks from a mixed collection.
+                if local.contains_key(&path) {
+                    removed.push(path);
+                }
+                continue;
+            };
+            if missing_from_listing.contains(&path) {
+                return Err(err("calendar-query omitted an existing event"));
+            }
+            items.push((path, etag, ics, master));
+        }
         if items.is_empty() {
             continue;
         }
@@ -230,17 +265,7 @@ async fn sync_calendar(
             .write(move |conn| {
                 let tx = conn.transaction()?;
                 let mut fresh: Vec<NewEventInfo> = Vec::new();
-                for (href, etag, ics) in &items {
-                    // The master is the VEVENT without RECURRENCE-ID; overrides
-                    // ride along inside ical_raw for the expander.
-                    let events = parse_ics(ics);
-                    let Some(master) = events
-                        .iter()
-                        .find(|e| e.recurrence_id_ms.is_none())
-                        .or_else(|| events.first())
-                    else {
-                        continue;
-                    };
+                for (href, etag, ics, master) in &items {
                     let inserted = repo::calendar::upsert_remote(
                         &tx,
                         account_id,
@@ -267,35 +292,47 @@ async fn sync_calendar(
 
     // Only the incremental path yields genuinely-new events worth announcing;
     // the initial/fallback full pull inserts the whole collection.
-    if !incremental_ok {
+    if !incremental {
         new_events.clear();
     }
 
-    if !removed.is_empty() {
-        changed_any = true;
-        db.write(move |conn| {
-            let tx = conn.transaction()?;
-            for href in &removed {
-                repo::calendar::delete_by_href(&tx, calendar_id, href)?;
-            }
-            tx.commit()?;
-            Ok(())
-        })
-        .await?;
-    }
-
+    changed_any |= !removed.is_empty();
     let synced_at = now_ms();
     db.write(move |conn| {
+        let tx = conn.transaction()?;
+        for href in &removed {
+            repo::calendar::delete_by_href(&tx, calendar_id, href)?;
+        }
         repo::caldav::set_sync_state(
-            conn,
+            &tx,
             calendar_id,
             ctag.as_deref(),
             new_token.as_deref(),
             synced_at,
-        )
+        )?;
+        tx.commit()?;
+        Ok(())
     })
     .await?;
     Ok((changed_any, new_events))
+}
+
+/// DAV collections can contain tasks and detached instances. Preserve the master
+/// and its raw exceptions together, and reject a partially parseable resource.
+pub(super) fn parse_resource(ics: &str) -> Result<Option<IcsEvent>> {
+    let Some((uid, expected)) = super::ical_edit::resource_identity(ics)? else {
+        return Ok(None);
+    };
+    let mut events = std::panic::catch_unwind(|| parse_ics(ics))
+        .map_err(|_| err("unreadable calendar resource"))?;
+    if events.is_empty() || events.len() != expected || events.iter().any(|e| e.uid != uid) {
+        return Err(err("calendar resource contains an unreadable event"));
+    }
+    let master = events
+        .iter()
+        .position(|e| e.recurrence_id_ms.is_none())
+        .unwrap_or(0);
+    Ok(Some(events.swap_remove(master)))
 }
 
 #[cfg(test)]
@@ -407,20 +444,181 @@ END:VCALENDAR</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:
         assert_eq!(events.len(), 1);
     }
 
+    const EMPTY: &str = r#"<d:multistatus xmlns:d="DAV:"/>"#;
+    async fn pull(db: &Db, t: &dyn Transport) -> Result<(bool, Vec<NewEventInfo>)> {
+        let calendar = db
+            .read(|c| repo::caldav::get_calendar(c, 10))
+            .await?
+            .unwrap();
+        sync_calendar(db, t, &calendar).await
+    }
+
+    async fn seeded_calendar() -> (Db, tempfile::TempDir) {
+        let (db, dir) = seed_db().await;
+        let t = MockTransport::new(vec![ms207(CTAG_1), ms207(QUERY_ONE), ms207(MULTIGET_ONE)]);
+        pull(&db, &t).await.unwrap();
+        (db, dir)
+    }
+
+    async fn assert_cached(db: &Db) {
+        let (state, hrefs) = db
+            .read(|conn| {
+                Ok((
+                    repo::caldav::sync_state(conn, 10)?,
+                    repo::calendar::hrefs_for_calendar(conn, 10)?,
+                ))
+            })
+            .await
+            .unwrap();
+        assert_eq!(state, (Some("c1".into()), Some("tok-1".into())));
+        assert_eq!(hrefs.len(), 1);
+        assert_eq!(hrefs[0].2.as_deref(), Some("\"e1\""));
+    }
+
+    #[tokio::test]
+    async fn omission_in_full_query_requires_confirmation_before_delete() {
+        let (db, _dir) = seeded_calendar().await;
+        let gate = CTAG_1.replace("c1", "c2").replace("tok-1", "tok-2");
+        let expired = || DavResponse {
+            status: 409,
+            ..ms207("")
+        };
+        for unconfirmed in [EMPTY, MULTIGET_ONE] {
+            let t = MockTransport::new(vec![
+                ms207(&gate),
+                expired(),
+                ms207(EMPTY),
+                ms207(unconfirmed),
+            ]);
+            assert!(pull(&db, &t).await.is_err());
+            assert_cached(&db).await;
+        }
+        let t = MockTransport::new(vec![
+            ms207(&gate),
+            expired(),
+            ms207(EMPTY),
+            ms207(SYNC_REMOVE),
+        ]);
+        assert!(pull(&db, &t).await.unwrap().0);
+        let rows = db
+            .read(|conn| repo::calendar::hrefs_for_calendar(conn, 10))
+            .await
+            .unwrap();
+        assert!(rows.is_empty());
+    }
+
+    #[tokio::test]
+    async fn failed_member_in_full_listing_does_not_remove_other_cached_events() {
+        let (db, _dir) = seeded_calendar().await;
+        let gate = CTAG_1.replace("c1", "c2");
+        let expired = ms207(
+            r#"<d:multistatus xmlns:d="DAV:"><d:response><d:href>/cal/me/work/</d:href>
+            <d:status>HTTP/1.1 403 Forbidden</d:status><d:error><d:valid-sync-token/></d:error>
+            </d:response></d:multistatus>"#,
+        );
+        let listing = QUERY_ONE.replace("a.ics", "b.ics").replace("</d:multistatus>",
+            "<d:response><d:href>/cal/me/work/c.ics</d:href><d:status>HTTP/1.1 503 Unavailable</d:status></d:response></d:multistatus>");
+        let t = MockTransport::new(vec![ms207(&gate), expired, ms207(&listing)]);
+        assert!(pull(&db, &t).await.is_err());
+        assert_eq!(t.seen.lock().unwrap().len(), 3);
+        assert_cached(&db).await;
+    }
+
+    #[tokio::test]
+    async fn incomplete_incremental_response_retries_from_last_good_token() {
+        let (db, _dir) = seeded_calendar().await;
+        let gate = CTAG_1.replace("tok-1", "tok-2"); // conflicting ctag and token still requires a pull
+        let changed = QUERY_ONE.replace("e1", "e2").replace(
+            "</d:multistatus>",
+            "<d:sync-token>tok-2</d:sync-token></d:multistatus>",
+        );
+        let failed_status = SYNC_REMOVE.replace("404 Not Found", "503 Unavailable");
+        let no_token = changed.replace("<d:sync-token>tok-2</d:sync-token>", "");
+        for body in [&failed_status, &no_token] {
+            let t = MockTransport::new(vec![ms207(&gate), ms207(body)]);
+            assert!(pull(&db, &t).await.is_err());
+            assert_cached(&db).await;
+        }
+        for body in [
+            EMPTY,
+            QUERY_ONE,
+            &MULTIGET_ONE.replace("END:VCALENDAR", ""),
+            &failed_status,
+        ] {
+            let t = MockTransport::new(vec![ms207(&gate), ms207(&changed), ms207(body)]);
+            assert!(pull(&db, &t).await.is_err());
+            assert_cached(&db).await;
+        }
+        let t = MockTransport::new(vec![
+            ms207(&gate),
+            ms207(&changed),
+            ms207(&MULTIGET_ONE.replace("e1", "e2")),
+        ]);
+        assert!(pull(&db, &t).await.unwrap().0);
+        let (token, etag) = db
+            .read(|conn| {
+                Ok((
+                    repo::caldav::sync_state(conn, 10)?.1,
+                    repo::calendar::hrefs_for_calendar(conn, 10)?[0].2.clone(),
+                ))
+            })
+            .await
+            .unwrap();
+        assert_eq!(token.as_deref(), Some("tok-2"));
+        assert_eq!(etag.as_deref(), Some("\"e2\""));
+    }
+
+    #[tokio::test]
+    async fn keeps_master_and_detached_exception_from_multiget() {
+        let (db, _dir) = seed_db().await;
+        let series = MULTIGET_ONE.replace("END:VEVENT", "RRULE:FREQ=DAILY;COUNT=3\nEND:VEVENT").replace("END:VCALENDAR",
+            "BEGIN:VEVENT\nUID:a@server\nRECURRENCE-ID:20260802T090000Z\nDTSTART:20260802T110000Z\nSUMMARY:Moved\nEND:VEVENT\nEND:VCALENDAR");
+        let t = MockTransport::new(vec![ms207(CTAG_1), ms207(QUERY_ONE), ms207(&series)]);
+        assert!(pull(&db, &t).await.unwrap().0);
+        let (summary, raw): (String, String) = db
+            .read(|c| {
+                Ok(c.query_row(
+                    "SELECT summary, ical_raw FROM calendar_events WHERE ical_uid='a@server'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(summary, "Pulled");
+        assert!(raw.contains("SUMMARY:Moved"));
+    }
+
+    #[tokio::test]
+    async fn reset_checkpoint_repairs_even_a_matching_cached_etag() {
+        let (db, _dir) = seeded_calendar().await;
+        db.write(|c| {
+            c.execute(
+                "UPDATE calendar_events SET ical_raw='partial data', summary='truncated'",
+                [],
+            )?;
+            c.execute(
+                "UPDATE calendars SET ctag=NULL, sync_token=NULL, last_synced_at=NULL",
+                [],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        let t = MockTransport::new(vec![ms207(CTAG_1), ms207(QUERY_ONE), ms207(MULTIGET_ONE)]);
+        assert!(pull(&db, &t).await.unwrap().0);
+        let events = db
+            .read(|c| repo::calendar::list_range(c, 0, i64::MAX / 2))
+            .await
+            .unwrap();
+        assert_eq!(events[0].summary.as_deref(), Some("Pulled"));
+    }
+
     #[tokio::test]
     async fn dirty_local_edit_survives_pull() {
-        let (db, _dir) = seed_db().await;
+        let (db, _dir) = seeded_calendar().await;
         let bus = EventBus::new();
-
         db.write(|c| {
-            let ev = crate::calendar::IcsEvent {
-                uid: "a@server".into(),
-                summary: Some("Server".into()),
-                starts_at_ms: 1_000,
-                ends_at_ms: Some(2_000),
-                ..Default::default()
-            };
-            repo::calendar::upsert_remote(c, 1, 10, "/cal/me/work/a.ics", "\"e0\"", "RAW", &ev)?;
             c.execute(
                 "UPDATE calendar_events SET summary = 'Mine', dirty = 1 WHERE ical_uid = 'a@server'",
                 [],
@@ -430,26 +628,41 @@ END:VCALENDAR</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:
         .await
         .unwrap();
 
-        // push_dirty PUT fails with 500 (row stays dirty); the pull then sees
-        // a changed etag for the same href and must not clobber the edit.
+        // The local PUT fails. An independent remote insertion still arrives,
+        // and the caller must see that a write needs retrying.
         let put_fail = DavResponse {
-            effective_url: None,
             status: 500,
-            etag: None,
-            body: String::new(),
+            ..ms207("")
         };
-        let ctag2 = CTAG_1.replace("c1", "c9");
+        let gate = CTAG_1.replace("c1", "c2").replace("tok-1", "tok-2");
+        let delta = QUERY_ONE.replace("a.ics", "b.ics").replace(
+            "</d:multistatus>",
+            "<d:sync-token>tok-2</d:sync-token></d:multistatus>",
+        );
+        let inserted = MULTIGET_ONE
+            .replace("a.ics", "b.ics")
+            .replace("a@server", "b@server");
         let t = MockTransport::new(vec![
             put_fail,
-            ms207(&ctag2),
-            ms207(QUERY_ONE),
-            ms207(MULTIGET_ONE),
+            ms207(&gate),
+            ms207(&delta),
+            ms207(&inserted),
         ]);
-        let _ = sync_account(&db, &bus, &t, 1).await;
+        assert!(sync_account(&db, &bus, &t, 1).await.is_err());
         let events = db
             .read(|c| repo::calendar::list_range(c, 0, i64::MAX / 2))
             .await
             .unwrap();
-        assert_eq!(events[0].summary.as_deref(), Some("Mine"));
+        assert_eq!(events.len(), 2);
+        assert!(
+            events
+                .iter()
+                .any(|ev| ev.summary.as_deref() == Some("Mine"))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|ev| ev.summary.as_deref() == Some("Pulled"))
+        );
     }
 }

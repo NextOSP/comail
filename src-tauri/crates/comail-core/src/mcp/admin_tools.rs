@@ -536,6 +536,7 @@ pub(super) async fn call(core: &Core, name: &str, args: &Value) -> Option<ToolRe
             let s = |k: &str| cur_json[k].as_str().map(str::to_string);
             let ev = core
                 .update_event(UpdateEventArgs {
+                    expected: Some(crate::models::CalendarEditSnapshot::from(&cur)),
                     event_id,
                     summary: opt_str(args, "title").or_else(|| s("summary")).unwrap_or_default(),
                     description: opt_str(args, "description").or_else(|| s("description")),

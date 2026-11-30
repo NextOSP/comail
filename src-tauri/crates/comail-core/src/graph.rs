@@ -21,6 +21,19 @@ pub struct GraphAttendee {
     pub name: Option<String>,
 }
 
+/// Compose the Outlook HTML body from Comail's plain-text notes and optional link.
+pub(crate) fn event_body_html(notes: Option<&str>, join_url: Option<&str>) -> Option<String> {
+    let notes = ammonia::clean_text(notes.unwrap_or("")).replace('\n', "<br>");
+    if let Some(url) = join_url {
+        Some(format!(
+            r#"{notes}<p><a href="{}">Join the meeting</a></p>"#,
+            ammonia::clean_text(url)
+        ))
+    } else {
+        Some(notes).filter(|html| !html.is_empty())
+    }
+}
+
 /// A calendar event to create in the user's Microsoft 365 calendar.
 pub struct GraphEvent<'a> {
     pub subject: &'a str,
@@ -41,21 +54,32 @@ async fn request_raw(
     access_token: &str,
     path_or_url: &str,
     body: Option<&serde_json::Value>,
+    time_zone: Option<&str>,
 ) -> Result<(u16, String)> {
+    let url = graph_url(path_or_url)?;
+    let allow_redirect = method == reqwest::Method::GET;
     let client = reqwest::Client::builder()
         .user_agent("comail-graph/0.1")
         .timeout(std::time::Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if allow_redirect
+                && attempt.previous().len() < 5
+                && graph_url(attempt.url().as_str()).is_ok()
+            {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }))
         .build()
         .map_err(|e| CoreError::Network(format!("graph http client: {e}")))?;
 
-    let url = if path_or_url.contains("://") {
-        path_or_url.to_string()
-    } else {
-        format!("{GRAPH_BASE}{path_or_url}")
-    };
     // reqwest is built without the `json` feature here, so set the body/headers
     // by hand rather than `.json()`.
     let mut req = client.request(method, url).bearer_auth(access_token);
+    if let Some(zone) = time_zone {
+        req = req.header("Prefer", format!(r#"outlook.timezone="{zone}""#));
+    }
     if let Some(body) = body {
         req = req
             .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -64,14 +88,43 @@ async fn request_raw(
     let resp = req
         .send()
         .await
-        .map_err(|e| CoreError::Network(format!("graph request failed: {e}")))?;
+        .map_err(|e| CoreError::Network(format!("graph request failed: {}", e.without_url())))?;
 
     let status = resp.status();
-    let text = resp.text().await.unwrap_or_default();
     if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
         return Err(CoreError::NeedsReauth);
     }
+    // Errors can echo event contents or a URL containing a private sync token.
+    if !status.is_success() {
+        return Ok((status.as_u16(), String::new()));
+    }
+    let text = resp
+        .text()
+        .await
+        .map_err(|e| CoreError::Network(format!("graph response body: {}", e.without_url())))?;
     Ok((status.as_u16(), text))
+}
+
+/// Graph returns absolute continuation addresses, including ones stored across restarts.
+fn graph_url(path_or_url: &str) -> Result<reqwest::Url> {
+    let base = reqwest::Url::parse(GRAPH_BASE).expect("valid Graph endpoint");
+    let url = if path_or_url.starts_with('/') && !path_or_url.starts_with("//") {
+        reqwest::Url::parse(&format!("{GRAPH_BASE}{path_or_url}"))
+    } else {
+        reqwest::Url::parse(path_or_url)
+    }
+    .map_err(|_| CoreError::CalDav("invalid Graph request address".into()))?;
+    if url.origin() != base.origin()
+        || !url.path().starts_with("/v1.0/")
+        || url.fragment().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(CoreError::CalDav(
+            "unexpected Graph request destination".into(),
+        ));
+    }
+    Ok(url)
 }
 
 /// Like `request_raw`, but any non-2xx is an error and the body is parsed.
@@ -82,14 +135,11 @@ async fn request_json(
     body: Option<&serde_json::Value>,
 ) -> Result<serde_json::Value> {
     let m = method.clone();
-    let (status, text) = request_raw(method, access_token, path_or_url, body).await?;
+    let (status, text) = request_raw(method, access_token, path_or_url, body, None).await?;
     if !(200..300).contains(&status) {
-        return Err(CoreError::Network(format!(
-            "graph {m} {path_or_url} failed ({status}): {text}"
-        )));
+        return Err(CoreError::Network(format!("graph {m} failed ({status})")));
     }
-    serde_json::from_str(&text)
-        .map_err(|e| CoreError::Other(format!("graph response parse: {e}: {text}")))
+    serde_json::from_str(&text).map_err(|e| CoreError::Other(format!("graph response parse: {e}")))
 }
 
 async fn post(
@@ -128,7 +178,10 @@ pub async fn create_online_meeting(
     Ok(OnlineMeeting { join_url })
 }
 
-fn event_payload(ev: &GraphEvent<'_>) -> Result<serde_json::Value> {
+pub(crate) fn event_payload(
+    ev: &GraphEvent<'_>,
+    transaction_id: Option<&str>,
+) -> Result<serde_json::Value> {
     let attendees: Vec<serde_json::Value> = ev
         .attendees
         .iter()
@@ -153,6 +206,9 @@ fn event_payload(ev: &GraphEvent<'_>) -> Result<serde_json::Value> {
     if let Some(loc) = ev.location {
         payload["location"] = serde_json::json!({ "displayName": loc });
     }
+    if let Some(id) = transaction_id {
+        payload["transactionId"] = serde_json::json!(id);
+    }
     Ok(payload)
 }
 
@@ -164,12 +220,14 @@ pub async fn create_calendar_event(
     access_token: &str,
     calendar_id: Option<&str>,
     ev: &GraphEvent<'_>,
+    transaction_id: Option<&str>,
 ) -> Result<String> {
     let path = match calendar_id {
         Some(id) => format!("/me/calendars/{id}/events"),
         None => "/me/events".to_string(),
     };
-    let created = post(access_token, &path, &event_payload(ev)?).await?;
+    let payload = event_payload(ev, transaction_id)?;
+    let created = post(access_token, &path, &payload).await?;
     Ok(created
         .get("id")
         .and_then(|v| v.as_str())
@@ -177,17 +235,33 @@ pub async fn create_calendar_event(
         .to_string())
 }
 
-/// Update an existing event via `PATCH /me/events/{id}`.
+/// Read the editable fields before PATCHing a legacy row or an online meeting body.
+pub async fn get_calendar_event(access_token: &str, event_id: &str) -> Result<DeltaEvent> {
+    let mut value = request_json(
+        reqwest::Method::GET,
+        access_token,
+        &format!("/me/events/{event_id}"),
+        None,
+    )
+    .await?;
+    resolve_all_day_dates(access_token, &mut value).await?;
+    let event = parse_delta_event(&value)
+        .filter(|e| !e.removed && e.id == event_id)
+        .ok_or_else(|| CoreError::CalDav("incomplete Graph event".into()))?;
+    Ok(event)
+}
+
+/// Send only edited properties; Graph retains all omitted fields.
 pub async fn update_calendar_event(
     access_token: &str,
     event_id: &str,
-    ev: &GraphEvent<'_>,
+    patch: &serde_json::Value,
 ) -> Result<()> {
     request_json(
         reqwest::Method::PATCH,
         access_token,
         &format!("/me/events/{event_id}"),
-        Some(&event_payload(ev)?),
+        Some(patch),
     )
     .await
     .map(|_| ())
@@ -196,10 +270,11 @@ pub async fn update_calendar_event(
 /// Delete an event via `DELETE /me/events/{id}`. A 404 counts as success
 /// (already gone remotely).
 pub async fn delete_calendar_event(access_token: &str, event_id: &str) -> Result<()> {
-    let (status, text) = request_raw(
+    let (status, _) = request_raw(
         reqwest::Method::DELETE,
         access_token,
         &format!("/me/events/{event_id}"),
+        None,
         None,
     )
     .await?;
@@ -207,7 +282,7 @@ pub async fn delete_calendar_event(access_token: &str, event_id: &str) -> Result
         Ok(())
     } else {
         Err(CoreError::Network(format!(
-            "graph DELETE event failed ({status}): {text}"
+            "graph DELETE event failed ({status})"
         )))
     }
 }
@@ -227,17 +302,22 @@ pub async fn list_calendars(access_token: &str) -> Result<Vec<GraphCalendar>> {
     let mut out = Vec::new();
     let mut url =
         "/me/calendars?$select=id,name,hexColor,isDefaultCalendar,canEdit&$top=100".to_string();
+    let mut visited = std::collections::HashSet::new();
     loop {
+        if !visited.insert(url.clone()) {
+            return Err(CoreError::CalDav(
+                "Graph repeated a calendar list page".into(),
+            ));
+        }
         let page = request_json(reqwest::Method::GET, access_token, &url, None).await?;
-        for c in page
-            .get("value")
-            .and_then(|v| v.as_array())
-            .into_iter()
-            .flatten()
-        {
-            let Some(id) = c.get("id").and_then(|v| v.as_str()) else {
-                continue;
-            };
+        let calendars = page["value"]
+            .as_array()
+            .ok_or_else(|| CoreError::CalDav("missing Graph calendar list".into()))?;
+        for c in calendars {
+            let id = c["id"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| CoreError::CalDav("Graph calendar has no id".into()))?;
             out.push(GraphCalendar {
                 id: id.to_string(),
                 name: c
@@ -256,8 +336,14 @@ pub async fn list_calendars(access_token: &str) -> Result<Vec<GraphCalendar>> {
                 can_edit: c.get("canEdit").and_then(|v| v.as_bool()).unwrap_or(true),
             });
         }
-        match page.get("@odata.nextLink").and_then(|v| v.as_str()) {
-            Some(next) => url = next.to_string(),
+        match page.get("@odata.nextLink") {
+            Some(link) => {
+                url = link
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| CoreError::CalDav("invalid Graph calendar continuation".into()))?
+                    .to_owned()
+            }
             None => break,
         }
     }
@@ -278,7 +364,9 @@ pub struct DeltaEvent {
     pub series_master_id: Option<String>,
     pub etag: Option<String>,
     pub subject: Option<String>,
+    pub description: Option<String>,
     pub body_preview: Option<String>,
+    pub online_meeting: bool,
     pub location: Option<String>,
     pub organizer_email: Option<String>,
     pub attendees: Vec<(String, Option<String>, Option<String>)>, // (email, name, partstat)
@@ -315,40 +403,119 @@ pub fn delta_url(calendar_id: &str, start_ms: i64, end_ms: i64) -> Result<String
 /// means the delta token expired (`410 Gone`): the caller restarts from a
 /// fresh `delta_url`.
 pub async fn delta_page(access_token: &str, url: &str) -> Result<Option<DeltaPage>> {
-    let (status, text) = request_raw(reqwest::Method::GET, access_token, url, None).await?;
+    let (status, text) = request_raw(reqwest::Method::GET, access_token, url, None, None).await?;
     if status == 410 {
         return Ok(None);
     }
     if !(200..300).contains(&status) {
-        return Err(CoreError::Network(format!(
-            "graph delta failed ({status}): {text}"
+        return Err(CoreError::Network(format!("graph delta failed ({status})")));
+    }
+    let mut page: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| CoreError::CalDav(format!("invalid Graph calendar page: {e}")))?;
+    if let Some(items) = page["value"].as_array_mut() {
+        for item in items {
+            resolve_all_day_dates(access_token, item).await?;
+        }
+    }
+    Ok(Some(parse_delta_page(&page)?))
+}
+
+/// Windows zone names and custom zones need Outlook to render their actual
+/// civil dates when the delta response has converted midnight to a UTC time.
+async fn resolve_all_day_dates(token: &str, value: &mut serde_json::Value) -> Result<()> {
+    if value["isAllDay"].as_bool() != Some(true) {
+        return Ok(());
+    }
+    if event_time(value, "start", "originalStartTimeZone", true).is_some()
+        && event_time(value, "end", "originalEndTimeZone", true).is_some()
+    {
+        return Ok(());
+    }
+    let zone = value["originalStartTimeZone"]
+        .as_str()
+        .filter(|z| !z.is_empty() && !z.contains(['"', '\\']))
+        .ok_or_else(|| {
+            CoreError::CalDav("Microsoft all-day event lacks its original time zone".into())
+        })?;
+    let id = value["id"]
+        .as_str()
+        .ok_or_else(|| CoreError::CalDav("Microsoft event has no id".into()))?;
+    let (status, body) = request_raw(
+        reqwest::Method::GET,
+        token,
+        &format!("/me/events/{id}"),
+        None,
+        Some(zone),
+    )
+    .await?;
+    if status != 200 {
+        return Err(CoreError::CalDav(format!(
+            "Graph all-day event request failed ({status})"
         )));
     }
-    let page: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|e| CoreError::Other(format!("graph delta parse: {e}")))?;
-    let events = page
-        .get("value")
-        .and_then(|v| v.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(parse_delta_event)
-        .collect();
-    Ok(Some(DeltaPage {
+    let formatted: serde_json::Value = serde_json::from_str(&body)?;
+    if formatted["id"] != value["id"]
+        || formatted["isAllDay"].as_bool() != Some(true)
+        || !["start", "end"].iter().all(|key| {
+            graph_wall_time(&formatted[key])
+                .is_some_and(|wall| wall.time() == chrono::NaiveTime::MIN)
+        })
+    {
+        return Err(CoreError::CalDav(
+            "Microsoft did not return the original all-day dates".into(),
+        ));
+    }
+    *value = formatted;
+    Ok(())
+}
+
+pub(crate) fn parse_delta_page(page: &serde_json::Value) -> Result<DeltaPage> {
+    let link = |key| -> Result<Option<String>> {
+        page.get(key)
+            .map(|value| {
+                let link = value
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| CoreError::CalDav("invalid Graph continuation link".into()))?;
+                graph_url(link)?;
+                Ok(link.to_owned())
+            })
+            .transpose()
+    };
+    let next_link = link("@odata.nextLink")?;
+    let delta_link = link("@odata.deltaLink")?;
+    if next_link.is_some() == delta_link.is_some() {
+        return Err(CoreError::CalDav(
+            "Graph calendar page needs a continuation or final sync link".into(),
+        ));
+    }
+    let values = page["value"]
+        .as_array()
+        .ok_or_else(|| CoreError::CalDav("missing Graph calendar event list".into()))?;
+    let events = values
+        .iter()
+        .map(|v| {
+            parse_delta_event(v)
+                .ok_or_else(|| CoreError::CalDav("incomplete Graph calendar event".into()))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(DeltaPage {
         events,
-        next_link: page
-            .get("@odata.nextLink")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string()),
-        delta_link: page
-            .get("@odata.deltaLink")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string()),
-    }))
+        next_link,
+        delta_link,
+    })
 }
 
 fn parse_delta_event(v: &serde_json::Value) -> Option<DeltaEvent> {
-    let id = v.get("id").and_then(|x| x.as_str())?.to_string();
-    if v.get("@removed").is_some() {
+    let id = v.get("id")?.as_str()?.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let id = id.to_owned();
+    if let Some(removed) = v.get("@removed") {
+        if removed.get("reason")?.as_str()? != "deleted" {
+            return None;
+        }
         return Some(DeltaEvent {
             id,
             removed: true,
@@ -357,7 +524,9 @@ fn parse_delta_event(v: &serde_json::Value) -> Option<DeltaEvent> {
             series_master_id: None,
             etag: None,
             subject: None,
+            description: None,
             body_preview: None,
+            online_meeting: false,
             location: None,
             organizer_email: None,
             attendees: Vec::new(),
@@ -377,13 +546,25 @@ fn parse_delta_event(v: &serde_json::Value) -> Option<DeltaEvent> {
             .filter(|s| !s.is_empty())
             .map(|s| s.to_string())
     };
+    let body = v.get("body")?;
+    let content = body.get("content")?.as_str()?;
+    let description = match body
+        .get("contentType")?
+        .as_str()?
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "html" => mail_parser::decoders::html::html_to_text(content),
+        "text" => content.to_owned(),
+        _ => return None,
+    };
+    v.get("subject")?.as_str()?;
     let all_day = v.get("isAllDay").and_then(|x| x.as_bool()).unwrap_or(false);
     let attendees = v
         .get("attendees")
-        .and_then(|x| x.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|a| {
+        .and_then(|x| x.as_array())?
+        .iter()
+        .map(|a| {
             let email = a
                 .get("emailAddress")
                 .and_then(|e| e.get("address"))
@@ -406,7 +587,7 @@ fn parse_delta_event(v: &serde_json::Value) -> Option<DeltaEvent> {
                 });
             Some((email, name, partstat))
         })
-        .collect();
+        .collect::<Option<Vec<_>>>()?;
     Some(DeltaEvent {
         removed: false,
         ical_uid: s(&["iCalUId"]),
@@ -414,13 +595,16 @@ fn parse_delta_event(v: &serde_json::Value) -> Option<DeltaEvent> {
         series_master_id: s(&["seriesMasterId"]),
         etag: s(&["@odata.etag"]).or_else(|| s(&["changeKey"])),
         subject: s(&["subject"]),
+        description: Some(description.trim().to_owned()).filter(|s| !s.is_empty()),
         body_preview: s(&["bodyPreview"]),
+        online_meeting: v["isOnlineMeeting"].as_bool() == Some(true)
+            || v["onlineMeeting"].is_object(),
         location: s(&["location", "displayName"]),
         organizer_email: s(&["organizer", "emailAddress", "address"]),
         attendees,
         join_url: s(&["onlineMeeting", "joinUrl"]).or_else(|| s(&["onlineMeetingUrl"])),
-        start_ms: parse_graph_time(v.get("start")).unwrap_or(0),
-        end_ms: parse_graph_time(v.get("end")),
+        start_ms: event_time(v, "start", "originalStartTimeZone", all_day)?,
+        end_ms: Some(event_time(v, "end", "originalEndTimeZone", all_day)?),
         all_day,
         cancelled: v
             .get("isCancelled")
@@ -430,18 +614,55 @@ fn parse_delta_event(v: &serde_json::Value) -> Option<DeltaEvent> {
     })
 }
 
+/// For an all-day item, Comail's grid expects the event's civil date at
+/// local midnight. A UTC instant would display the previous date west of UTC.
+fn event_time(
+    event: &serde_json::Value,
+    field: &str,
+    original_zone: &str,
+    all_day: bool,
+) -> Option<i64> {
+    use chrono::TimeZone;
+    let time = event.get(field)?;
+    let wall = graph_wall_time(time)?;
+    if !all_day {
+        return parse_graph_time(Some(time));
+    }
+    let date = if wall.time() == chrono::NaiveTime::MIN {
+        wall.date()
+    } else {
+        // If Graph converted the original midnight to UTC, recover the
+        // original civil date before converting it to the device's midnight.
+        let zone: chrono_tz::Tz = event.get(original_zone)?.as_str()?.parse().ok()?;
+        let civil = wall.and_utc().with_timezone(&zone);
+        if civil.time() != chrono::NaiveTime::MIN {
+            return None;
+        }
+        civil.date_naive()
+    };
+    Some(
+        chrono::Local
+            .from_local_datetime(&date.and_time(chrono::NaiveTime::MIN))
+            .earliest()?
+            .timestamp_millis(),
+    )
+}
+
 /// Parse a Graph `{ dateTime, timeZone }` pair into epoch ms. Graph returns
 /// UTC unless a Prefer header asks otherwise (we don't), so the local-style
 /// string is interpreted as UTC.
 fn parse_graph_time(v: Option<&serde_json::Value>) -> Option<i64> {
-    let dt = v?.get("dateTime")?.as_str()?;
+    Some(graph_wall_time(v?)?.and_utc().timestamp_millis())
+}
+
+fn graph_wall_time(v: &serde_json::Value) -> Option<chrono::NaiveDateTime> {
+    let dt = v.get("dateTime")?.as_str()?;
     let fmt = if dt.contains('.') {
         "%Y-%m-%dT%H:%M:%S%.f"
     } else {
         "%Y-%m-%dT%H:%M:%S"
     };
-    let naive = chrono::NaiveDateTime::parse_from_str(dt, fmt).ok()?;
-    Some(naive.and_utc().timestamp_millis())
+    chrono::NaiveDateTime::parse_from_str(dt, fmt).ok()
 }
 
 fn rfc3339(ms: i64) -> Result<String> {
@@ -456,17 +677,37 @@ fn rfc3339(ms: i64) -> Result<String> {
 fn graph_datetime(ms: i64, all_day: bool) -> Result<String> {
     let dt = chrono::DateTime::from_timestamp_millis(ms)
         .ok_or_else(|| CoreError::Other("invalid timestamp".into()))?;
-    let fmt = if all_day {
-        "%Y-%m-%dT00:00:00"
+    Ok(if all_day {
+        dt.with_timezone(&chrono::Local)
+            .format("%Y-%m-%dT00:00:00")
+            .to_string()
     } else {
-        "%Y-%m-%dT%H:%M:%S"
-    };
-    Ok(dt.format(fmt).to_string())
+        dt.format("%Y-%m-%dT%H:%M:%S").to_string()
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn graph_requests_keep_the_configured_api_origin_and_opaque_query() {
+        let continuation = format!("{GRAPH_BASE}/me/calendarView/delta?$skiptoken=a%2Bb%3D");
+        assert_eq!(graph_url(&continuation).unwrap().as_str(), continuation);
+        assert_eq!(
+            graph_url("/me/events").unwrap().as_str(),
+            format!("{GRAPH_BASE}/me/events")
+        );
+        for unsupported in [
+            "https://calendar.example.test/v1.0/me/events",
+            "http://graph.microsoft.com/v1.0/me/events",
+            "https://graph.microsoft.com:8443/v1.0/me/events",
+            "https://graph.microsoft.com/beta/me/events",
+            "//graph.microsoft.com/v1.0/me/events",
+        ] {
+            assert!(graph_url(unsupported).is_err());
+        }
+    }
 
     #[test]
     fn parses_delta_event_fields() {
@@ -477,6 +718,7 @@ mod tests {
             "type": "singleInstance",
             "subject": "Standup",
             "bodyPreview": "daily",
+            "body":{"contentType":"html","content":"<p>daily with the complete agenda</p>"},
             "isAllDay": false,
             "isCancelled": false,
             "location": { "displayName": "Room 1" },
@@ -492,6 +734,10 @@ mod tests {
         let ev = parse_delta_event(&v).unwrap();
         assert!(!ev.removed);
         assert_eq!(ev.subject.as_deref(), Some("Standup"));
+        assert_eq!(
+            ev.description.as_deref(),
+            Some("daily with the complete agenda")
+        );
         assert_eq!(ev.ical_uid.as_deref(), Some("040000008200E0"));
         assert_eq!(ev.location.as_deref(), Some("Room 1"));
         assert_eq!(ev.organizer_email.as_deref(), Some("boss@x.com"));
@@ -510,6 +756,9 @@ mod tests {
         let v = serde_json::json!({
             "id": "AAMkAD1-occ1",
             "type": "occurrence",
+            "subject": "Recurring",
+            "attendees": [],
+            "body": {"contentType":"text","content":""},
             "seriesMasterId": "AAMkAD1-master",
             "start": { "dateTime": "2026-08-01T09:00:00.0000000", "timeZone": "UTC" },
             "end": { "dateTime": "2026-08-01T10:00:00.0000000", "timeZone": "UTC" }
@@ -543,5 +792,53 @@ mod tests {
     fn parses_time_without_fraction() {
         let v = serde_json::json!({ "dateTime": "2026-08-01T09:00:00", "timeZone": "UTC" });
         assert_eq!(parse_graph_time(Some(&v)), Some(1_785_574_800_000));
+    }
+    #[test]
+    fn all_day_dates_round_trip_across_the_date_line_and_dst() {
+        // Local dates are also tested in separate processes with TZ=New_York and Tokyo.
+        for (utc, original, expected) in [
+            ("2026-03-07T15:00:00", "Asia/Tokyo", "2026-03-08"),
+            ("2026-03-08T05:00:00", "America/New_York", "2026-03-08"),
+            ("2026-03-09T04:00:00", "America/New_York", "2026-03-09"),
+            ("2026-03-08T00:00:00", "UTC", "2026-03-08"),
+        ] {
+            let item = serde_json::json!({"start":{"dateTime":utc,"timeZone":"UTC"},"originalStartTimeZone":original});
+            let ms = event_time(&item, "start", "originalStartTimeZone", true).unwrap();
+            assert_eq!(
+                graph_datetime(ms, true).unwrap(),
+                format!("{expected}T00:00:00")
+            );
+            let local = chrono::DateTime::from_timestamp_millis(ms)
+                .unwrap()
+                .with_timezone(&chrono::Local);
+            assert_eq!(
+                local.format("%Y-%m-%d %H:%M:%S").to_string(),
+                format!("{expected} 00:00:00")
+            );
+        }
+    }
+    #[test]
+    fn retried_creates_keep_the_same_transaction_id_after_local_changes() {
+        let mut event = GraphEvent {
+            subject: "Original",
+            body_html: None,
+            location: None,
+            start_ms: 10_000_000,
+            end_ms: 11_000_000,
+            all_day: false,
+            attendees: vec![],
+        };
+        let stable_uid = "meeting-42@comail";
+        let first = event_payload(&event, Some(stable_uid)).unwrap();
+        event.subject = "Edited";
+        let retry = event_payload(&event, Some(stable_uid)).unwrap();
+        assert_eq!(first["transactionId"], stable_uid);
+        assert_eq!(retry["transactionId"], first["transactionId"]);
+        assert!(
+            event_payload(&event, None)
+                .unwrap()
+                .get("transactionId")
+                .is_none()
+        );
     }
 }

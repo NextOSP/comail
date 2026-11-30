@@ -5,6 +5,7 @@
 //! /.well-known/carddav (RFC 6764).
 
 use crate::caldav::discovery::{propfind, resolve};
+use crate::caldav::sync::href_path;
 use crate::caldav::{Transport, xml};
 use crate::error::{CoreError, Result};
 
@@ -33,7 +34,10 @@ pub async fn discover(t: &dyn Transport, base_url: &str) -> Result<Discovery> {
 async fn discover_inner(t: &dyn Transport, base_url: &str) -> Result<Discovery> {
     // Shortcut: the URL is itself an address book.
     if let Ok((ms, effective)) = propfind(t, base_url, "0", xml::propfind_addressbooks()).await
-        && let Some(item) = ms.items.first().filter(|i| i.is_addressbook)
+        && let Ok(items) = ms.requested_items(&[href_path(&effective)])
+        && let Some(item) = items
+            .first()
+            .filter(|i| i.is_addressbook && (200..300).contains(&i.status))
     {
         return Ok(Discovery {
             principal_url: None,
@@ -80,6 +84,21 @@ async fn discover_inner(t: &dyn Transport, base_url: &str) -> Result<Discovery> 
 
     // Home set -> address books.
     let (ms, home) = propfind(t, &home, "1", xml::propfind_addressbooks()).await?;
+    if !ms
+        .items
+        .iter()
+        .all(|i| (200..300).contains(&i.status) && i.saw_resourcetype)
+    {
+        return Err(err("server returned an incomplete address book listing"));
+    }
+    let home_path = href_path(&home);
+    if !ms
+        .items
+        .iter()
+        .any(|i| i.is_collection && href_path(&i.href) == home_path)
+    {
+        return Err(err("listing omitted the address book home"));
+    }
     let books: Vec<DiscoveredBook> = ms
         .items
         .iter()
@@ -100,6 +119,50 @@ async fn discover_inner(t: &dyn Transport, base_url: &str) -> Result<Discovery> 
         home_set_url: home,
         books,
     })
+}
+
+/// When reconnecting to the same address book home, absence from discovery
+/// alone cannot distinguish a deleted collection from an incomplete listing.
+pub(crate) async fn confirm_missing_books(
+    t: &dyn Transport,
+    discovery: &Discovery,
+    previous: &[String],
+) -> Result<()> {
+    for url in previous {
+        if discovery.books.iter().any(|book| book.url == *url) {
+            continue;
+        }
+        let resp = t
+            .request(
+                "PROPFIND",
+                url,
+                Some("0"),
+                &[],
+                Some(xml::propfind_addressbooks()),
+            )
+            .await
+            .map_err(as_carddav)?;
+        if matches!(resp.status, 404 | 410) {
+            continue;
+        }
+        if resp.status == 207 {
+            let path = href_path(
+                resp.effective_url
+                    .as_ref()
+                    .map_or(url.as_str(), |u| u.as_str()),
+            );
+            let items = xml::parse_multistatus(&resp.body)
+                .and_then(|ms| ms.requested_items(std::slice::from_ref(&path)))
+                .map_err(as_carddav)?;
+            if matches!(items[0].response_status, Some(404 | 410)) {
+                continue;
+            }
+        }
+        return Err(err(format!(
+            "address book {url} was omitted without a confirmed deletion"
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -178,6 +241,35 @@ mod tests {
             .unwrap();
         assert_eq!(d.books.len(), 1);
         assert_eq!(d.books[0].url, "https://dav.example.com/ab/me/default/");
+    }
+
+    #[tokio::test]
+    async fn partial_discovery_and_unconfirmed_missing_book_cannot_replace_the_saved_list() {
+        let partial = BOOKS.replace("<d:href>https://dav.example.com/addressbooks/users/me/shared/</d:href><d:propstat>", "<d:href>https://dav.example.com/addressbooks/users/me/shared/</d:href><d:status>HTTP/1.1 503 Unavailable</d:status><d:propstat>");
+        let t = MockTransport::new(vec![ms(NOT_A_BOOK), ms(PRINCIPAL), ms(HOME), ms(&partial)]);
+        assert!(discover(&t, "https://dav.example.com/").await.is_err());
+
+        let d = Discovery {
+            principal_url: None,
+            home_set_url: "https://dav.example.com/ab/".into(),
+            books: vec![],
+        };
+        let old = vec!["https://dav.example.com/ab/me/".to_string()];
+        assert!(
+            confirm_missing_books(&MockTransport::new(vec![ms(BOOKS)]), &d, &old)
+                .await
+                .is_err()
+        );
+        assert!(
+            confirm_missing_books(&MockTransport::new(vec![status(403)]), &d, &old)
+                .await
+                .is_err()
+        );
+        assert!(
+            confirm_missing_books(&MockTransport::new(vec![status(410)]), &d, &old)
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]

@@ -2,10 +2,9 @@
 //! then the changed hrefs from an incremental sync-collection REPORT when we
 //! hold a token, else from a full PROPFIND etag listing diffed against what
 //! we stored; changed cards come in through addressbook-multiget. Every
-//! batch reconciles the touched addresses into `contacts` in the same
-//! transaction. Read-only: nothing is sent back.
+//! completed pull reconciles its addresses and saves its checkpoint together. Read-only: nothing is sent back.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::caldav::sync::href_path;
 use crate::caldav::{Transport, xml};
@@ -87,6 +86,65 @@ pub(crate) fn diff_incremental(
     }
 }
 
+fn incremental_changes(
+    ms: xml::Multistatus,
+    book_path: &str,
+    local: &HashMap<String, Option<String>>,
+) -> Result<Option<(Delta, String)>> {
+    if ms.invalid_sync_token {
+        return Ok(None);
+    }
+    let new_token = ms
+        .sync_token
+        .filter(|tok| !tok.is_empty())
+        .ok_or_else(|| err("sync-collection returned no sync token"))?;
+    let mut changed = Vec::new();
+    let mut gone = Vec::new();
+    let mut seen = HashSet::new();
+    for item in ms.items {
+        let path = href_path(&item.href);
+        if !seen.insert(path.clone()) {
+            return Err(err(format!("duplicate address book member: {path}")));
+        }
+        if matches!(item.response_status, Some(404 | 410)) && path != book_path {
+            gone.push(path);
+        } else if !(200..300).contains(&item.status) {
+            return Err(err(format!(
+                "address book member {path}: HTTP {}",
+                item.status
+            )));
+        } else if path != book_path && !item.is_collection {
+            changed.push((path, item.etag));
+        }
+    }
+    Ok(Some((diff_incremental(local, &changed, &gone), new_token)))
+}
+
+fn listed_changes(
+    ms: xml::Multistatus,
+    book_path: &str,
+    local: &HashMap<String, Option<String>>,
+) -> Result<Delta> {
+    let mut server = Vec::new();
+    let mut seen = HashSet::new();
+    for item in ms.items {
+        let path = href_path(&item.href);
+        if !(200..300).contains(&item.status)
+            || !item.saw_resourcetype
+            || !seen.insert(path.clone())
+        {
+            return Err(err(format!("incomplete address book listing at {path}")));
+        }
+        if path != book_path && !item.is_collection {
+            server.push((path, item.etag));
+        }
+    }
+    if !seen.contains(book_path) {
+        return Err(err("listing omitted the address book itself"));
+    }
+    Ok(diff_full(local, &server))
+}
+
 /// One account's pull across its enabled address books.
 pub async fn sync_account(db: &Db, t: &dyn Transport, account_id: i64) -> Result<SyncOutcome> {
     let books = db
@@ -118,8 +176,7 @@ async fn sync_book(db: &Db, t: &dyn Transport, book_id: i64, book_url: &str) -> 
         .read(move |conn| repo::carddav::book_sync_state(conn, book_id))
         .await?;
 
-    // Cheap gate: an unchanged ctag (or, without one, an unchanged sync
-    // token) means nothing to do.
+    // Skip the pull only when every checkpoint the server provides agrees.
     let resp = t
         .request(
             "PROPFIND",
@@ -129,32 +186,37 @@ async fn sync_book(db: &Db, t: &dyn Transport, book_id: i64, book_url: &str) -> 
             Some(xml::propfind_ctag()),
         )
         .await?;
-    let (ctag, current_token) = if resp.status == 207 {
-        let ms = xml::parse_multistatus(&resp.body)?;
-        let item = ms.items.first();
-        (
-            item.and_then(|i| i.ctag.clone()),
-            item.and_then(|i| i.sync_token.clone()),
-        )
-    } else {
-        (None, None)
-    };
-    let unchanged = match (&ctag, &current_token) {
-        (Some(c), _) => Some(c) == stored_ctag.as_ref(),
-        (None, Some(tok)) => Some(tok) == stored_token.as_ref(),
-        (None, None) => false,
-    };
-    if unchanged {
+    if resp.status != 207 {
+        return Err(err(format!("checking address book: HTTP {}", resp.status)));
+    }
+    let book_path = href_path(resp.effective_url.as_ref().map_or(book_url, |u| u.as_str()));
+    let item = xml::parse_multistatus(&resp.body)?
+        .requested_items(std::slice::from_ref(&book_path))?
+        .pop()
+        .ok_or_else(|| err("address book omitted its sync state"))?;
+    if item
+        .response_status
+        .is_some_and(|code| !(200..300).contains(&code))
+    {
+        return Err(err(format!("checking address book: HTTP {}", item.status)));
+    }
+    let ctag = item.ctag;
+    let current_token = item.sync_token;
+    if (ctag.is_some() || current_token.is_some())
+        && ctag
+            .as_ref()
+            .is_none_or(|c| Some(c) == stored_ctag.as_ref())
+        && current_token
+            .as_ref()
+            .is_none_or(|t| Some(t) == stored_token.as_ref())
+    {
         return Ok(false);
     }
 
-    let book_path = href_path(book_url);
     let local = db
         .read(move |conn| repo::carddav::card_etags(conn, book_id))
         .await?;
-    let mut delta: Option<Delta> = None;
-    let mut new_token: Option<String> = None;
-
+    let mut incremental = None;
     if let Some(token) = &stored_token {
         let resp = t
             .request(
@@ -165,30 +227,16 @@ async fn sync_book(db: &Db, t: &dyn Transport, book_id: i64, book_url: &str) -> 
                 Some(xml::report_sync_collection(token)),
             )
             .await?;
-        // 403/409 with valid-sync-token (expired token) or no support at all:
-        // fall through to the full listing.
-        if resp.status == 207 && !resp.body.contains("valid-sync-token") {
+        if resp.status == 207 {
             let ms = xml::parse_multistatus(&resp.body)?;
-            let mut changed = Vec::new();
-            let mut gone = Vec::new();
-            for item in &ms.items {
-                let path = href_path(&item.href);
-                if path.is_empty() || path == book_path || item.is_collection {
-                    continue;
-                }
-                if item.status == 404 {
-                    gone.push(path);
-                } else if (200..300).contains(&item.status) {
-                    changed.push((path, item.etag.clone()));
-                }
-            }
-            delta = Some(diff_incremental(&local, &changed, &gone));
-            new_token = ms.sync_token.or_else(|| current_token.clone());
+            incremental = incremental_changes(ms, &book_path, &local)?;
+        } else if !matches!(resp.status, 400 | 403 | 405 | 409 | 501) {
+            return Err(err(format!("sync-collection: HTTP {}", resp.status)));
         }
     }
 
-    let delta = match delta {
-        Some(d) => d,
+    let (delta, new_token, verify_missing) = match incremental {
+        Some((delta, token)) => (delta, Some(token), HashSet::new()),
         None => {
             let resp = t
                 .request(
@@ -203,25 +251,23 @@ async fn sync_book(db: &Db, t: &dyn Transport, book_id: i64, book_url: &str) -> 
                 return Err(err(format!("listing {book_url}: HTTP {}", resp.status)));
             }
             let ms = xml::parse_multistatus(&resp.body)?;
-            let server: Vec<(String, Option<String>)> = ms
-                .items
-                .iter()
-                .filter(|i| i.status == 200 && !i.href.is_empty() && !i.is_collection)
-                .map(|i| (href_path(&i.href), i.etag.clone()))
-                .filter(|(path, _)| *path != book_path)
-                .collect();
-            // The token from the gate predates this listing, so the next
-            // incremental pull can only re-report (never miss) a change.
-            new_token = current_token.clone();
-            diff_full(&local, &server)
+            let mut delta = listed_changes(ms, &book_path, &local)?;
+            // A missing row might be a partial but otherwise successful listing.
+            // Include it in multiget and require a resource-level 404 or 410.
+            let mut verify = HashSet::new();
+            for path in delta.removed.drain(..) {
+                verify.insert(path.clone());
+                delta.fetch.push((path, None));
+            }
+            (delta, current_token, verify)
         }
     };
 
-    let mut changed_any = false;
+    let mut cards = Vec::new();
     let mut removed = delta.removed;
     for batch in delta.fetch.chunks(MULTIGET_BATCH) {
         let hrefs: Vec<String> = batch.iter().map(|(h, _)| h.clone()).collect();
-        let listed_etags: HashMap<String, Option<String>> = batch.iter().cloned().collect();
+        let listed_etags: HashMap<_, _> = batch.iter().cloned().collect();
         let resp = t
             .request(
                 "REPORT",
@@ -234,83 +280,65 @@ async fn sync_book(db: &Db, t: &dyn Transport, book_id: i64, book_url: &str) -> 
         if resp.status != 207 {
             return Err(err(format!("addressbook-multiget: HTTP {}", resp.status)));
         }
-        let ms = xml::parse_multistatus(&resp.body)?;
-        let mut cards: Vec<(String, Option<String>, Option<vcard::Card>)> = Vec::new();
-        for item in &ms.items {
+        for item in xml::parse_multistatus(&resp.body)?.requested_items(&hrefs)? {
             let path = href_path(&item.href);
-            if item.status == 404 {
-                removed.push(path); // deleted between listing and fetch
+            if matches!(item.response_status, Some(404 | 410)) {
+                removed.push(path);
                 continue;
             }
-            if item.status != 200 {
-                continue;
+            if !(200..300).contains(&item.status) || verify_missing.contains(&path) {
+                return Err(err(format!("incomplete address book response for {path}")));
             }
-            let Some(data) = item.address_data.as_deref() else {
-                continue;
-            };
+            let card = item
+                .address_data
+                .as_deref()
+                .and_then(vcard::parse)
+                .ok_or_else(|| err(format!("missing or incomplete vCard for {path}")))?;
             let etag = item
                 .etag
-                .clone()
                 .or_else(|| listed_etags.get(&path).cloned().flatten());
-            cards.push((path, etag, vcard::parse(data)));
+            cards.push((path, etag, card));
         }
-        if cards.is_empty() {
-            continue;
-        }
-        changed_any = true;
-        db.write(move |conn| {
-            let tx = conn.transaction()?;
-            if !repo::carddav::is_book_enabled(&tx, book_id)? {
-                return Ok(()); // switched off or disconnected meanwhile
-            }
-            let mut touched = Vec::new();
-            for (href, etag, card) in &cards {
-                touched.extend(repo::carddav::upsert_card(
-                    &tx,
-                    book_id,
-                    href,
-                    etag.as_deref(),
-                    card.as_ref(),
-                )?);
-            }
-            repo::carddav::reconcile_emails(&tx, &touched)?;
-            tx.commit()?;
-            Ok(())
-        })
-        .await?;
     }
 
-    removed.retain(|h| local.contains_key(h));
-    if !removed.is_empty() {
-        changed_any = true;
-        db.write(move |conn| {
-            let tx = conn.transaction()?;
-            if !repo::carddav::is_book_enabled(&tx, book_id)? {
-                return Ok(());
-            }
-            let mut touched = Vec::new();
-            for href in &removed {
-                touched.extend(repo::carddav::delete_card(&tx, book_id, href)?);
-            }
-            repo::carddav::reconcile_emails(&tx, &touched)?;
-            tx.commit()?;
-            Ok(())
-        })
-        .await?;
-    }
-
-    let synced_at = now_ms();
+    removed.retain(|href| local.contains_key(href));
+    let book_url = book_url.to_owned();
     db.write(move |conn| {
+        let tx = conn.transaction()?;
+        if !repo::carddav::book_sync_matches(
+            &tx,
+            book_id,
+            &book_url,
+            stored_ctag.as_deref(),
+            stored_token.as_deref(),
+        )? {
+            return Ok(false);
+        }
+        let mut touched = Vec::new();
+        for (href, etag, card) in &cards {
+            touched.extend(repo::carddav::upsert_card(
+                &tx,
+                book_id,
+                href,
+                etag.as_deref(),
+                card,
+            )?);
+        }
+        for href in &removed {
+            touched.extend(repo::carddav::delete_card(&tx, book_id, href)?);
+        }
+        repo::carddav::reconcile_emails(&tx, &touched)?;
         repo::carddav::set_book_sync_state(
-            conn,
+            &tx,
             book_id,
             ctag.as_deref(),
             new_token.as_deref(),
-            synced_at,
-        )
+            now_ms(),
+        )?;
+        tx.commit()?;
+        Ok(!cards.is_empty() || !removed.is_empty())
     })
-    .await?;
-    Ok(changed_any)
+    .await
 }
 
 #[cfg(test)]
@@ -549,7 +577,7 @@ END:VCARD</card:address-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:pr
                     20,
                     href,
                     Some("\"a1\""),
-                    vcard::parse(vcf).as_ref(),
+                    &vcard::parse(vcf).unwrap(),
                 )?;
                 repo::carddav::reconcile_emails(c, &touched)?;
             }
@@ -565,7 +593,10 @@ END:VCARD</card:address-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:pr
             body: r#"<d:error xmlns:d="DAV:"><d:valid-sync-token/></d:error>"#.into(),
         };
         let bob_only = MULTIGET.split("<d:response>").collect::<Vec<_>>();
-        let multiget_bob = format!("{}<d:response>{}", bob_only[0], bob_only[2]);
+        let multiget_bob = format!("{}<d:response>{}", bob_only[0], bob_only[2]).replace(
+            "</d:multistatus>",
+            "<d:response><d:href>/ab/me/contacts/zed.vcf</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response></d:multistatus>",
+        );
         let t = MockTransport::new(vec![
             ms207(&gate("c9", "tok-9")),
             expired,
@@ -576,7 +607,7 @@ END:VCARD</card:address-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:pr
         assert!(out.changed);
         {
             let seen = t.seen.lock().unwrap();
-            // Only Bob is new; Ann's etag matched.
+            // Only Bob is new. Verify Zed's deletion and skip unchanged Ann.
             let multiget = seen[3].2.as_deref().unwrap();
             assert!(multiget.contains("bob.vcf") && !multiget.contains("ann.vcf"));
         }
@@ -592,6 +623,122 @@ END:VCARD</card:address-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:pr
             .await
             .unwrap();
         assert_eq!(state, (Some("c9".into()), Some("tok-9".into())));
+    }
+
+    #[tokio::test]
+    async fn partial_or_damaged_responses_leave_contacts_and_checkpoint_intact_until_retry() {
+        let (db, _dir) = seed_db().await;
+        let initial = MockTransport::new(vec![
+            ms207(&gate("c1", "tok-1")),
+            ms207(LISTING),
+            ms207(MULTIGET),
+        ]);
+        assert!(
+            sync_account(&db, &initial, 1)
+                .await
+                .unwrap()
+                .errors
+                .is_empty()
+        );
+        let original_names = names(&db).await;
+        let snapshot = |c: &mut rusqlite::Connection| {
+            Ok((
+                repo::carddav::book_sync_state(c, 20)?,
+                repo::carddav::card_etags(c, 20)?,
+            ))
+        };
+        let original = db.read(snapshot).await.unwrap();
+        let no_token = SYNC_REPORT.replace("<d:sync-token>tok-2</d:sync-token>", "");
+        let prop_404 = MULTIGET_BOB2.replace("200 OK", "404 Not Found");
+        let failed_member = SYNC_REPORT.replace("404 Not Found", "503 Unavailable");
+        for responses in [
+            vec![ms207(&no_token)],
+            vec![ms207(&failed_member)],
+            vec![ms207(SYNC_REPORT), ms207("<d:multistatus xmlns:d='DAV:'/>")],
+            vec![ms207(SYNC_REPORT), ms207(&prop_404)],
+            vec![
+                ms207(SYNC_REPORT),
+                ms207(&MULTIGET_BOB2.replace("EMAIL:bob@example.com", "EMAIL;TYPE=work")),
+            ],
+            vec![
+                ms207(SYNC_REPORT),
+                ms207(&MULTIGET_BOB2.replace("END:VCARD", "")),
+            ],
+            vec![
+                ms207(SYNC_REPORT),
+                ms207(&MULTIGET_BOB2.replace("address-data", "unknown")),
+            ],
+        ] {
+            // The unchanged ctag alone cannot suppress a changed sync-token.
+            let mut all = vec![ms207(&gate("c1", "tok-2"))];
+            all.extend(responses);
+            let out = sync_account(&db, &MockTransport::new(all), 1)
+                .await
+                .unwrap();
+            assert!(!out.errors.is_empty() && !out.changed);
+            assert_eq!(names(&db).await, original_names);
+            assert_eq!(db.read(snapshot).await.unwrap(), original);
+        }
+        // Ann's explicit deletion and Bob's deliberate email removal are valid.
+        let no_email = MULTIGET_BOB2.replace("EMAIL:bob@example.com", "EMAIL:");
+        let retry = MockTransport::new(vec![
+            ms207(&gate("c1", "tok-2")),
+            ms207(SYNC_REPORT),
+            ms207(&no_email),
+        ]);
+        let out = sync_account(&db, &retry, 1).await.unwrap();
+        assert!(out.changed && out.errors.is_empty());
+        assert!(names(&db).await.is_empty());
+        let (checkpoint, etags) = db.read(snapshot).await.unwrap();
+        assert_eq!(checkpoint, (Some("c1".into()), Some("tok-2".into())));
+        assert_eq!(etags, local(&[("/ab/me/contacts/bob.vcf", Some("\"b2\""))]));
+    }
+
+    #[tokio::test]
+    async fn an_omission_from_a_full_listing_needs_confirmation_before_pruning() {
+        let (db, _dir) = seed_db().await;
+        let initial = MockTransport::new(vec![
+            ms207(&gate("c1", "tok-1")),
+            ms207(LISTING),
+            ms207(MULTIGET),
+        ]);
+        assert!(
+            sync_account(&db, &initial, 1)
+                .await
+                .unwrap()
+                .errors
+                .is_empty()
+        );
+        let original = names(&db).await;
+        let expired = DavResponse {
+            status: 403,
+            ..Default::default()
+        };
+        let list_without_bob = LISTING[..LISTING.find("<d:response><d:href>https://").unwrap()]
+            .to_string()
+            + "</d:multistatus>";
+        let failed_member = LISTING.replace(
+            "<d:getetag>\"b1\"</d:getetag></d:prop><d:status>HTTP/1.1 200 OK",
+            "<d:getetag>\"b1\"</d:getetag></d:prop><d:status>HTTP/1.1 503 Unavailable",
+        );
+        for mut replies in [
+            vec![ms207(&failed_member)],
+            vec![ms207(&list_without_bob), ms207(MULTIGET_BOB2)],
+        ] {
+            let mut all = vec![ms207(&gate("c2", "tok-2")), expired.clone()];
+            all.append(&mut replies);
+            let out = sync_account(&db, &MockTransport::new(all), 1)
+                .await
+                .unwrap();
+            assert!(!out.errors.is_empty() && !out.changed);
+            assert_eq!(names(&db).await, original);
+            assert_eq!(
+                db.read(|c| repo::carddav::book_sync_state(c, 20))
+                    .await
+                    .unwrap(),
+                (Some("c1".into()), Some("tok-1".into()))
+            );
+        }
     }
 
     #[tokio::test]

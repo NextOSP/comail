@@ -58,7 +58,8 @@ pub async fn discover(t: &dyn Transport, base_url: &str) -> Result<Discovery> {
     // Shortcut: the URL is itself a calendar collection.
     if let Ok((ms, effective)) = propfind(t, base_url, "0", xml::propfind_collections()).await {
         if let Some(item) = ms.items.first() {
-            if item.is_vevent_calendar() {
+            if ms.items.len() == 1 && (200..300).contains(&item.status) && item.is_vevent_calendar()
+            {
                 return Ok(Discovery {
                     principal_url: None,
                     home_set_url: effective.clone(),
@@ -108,6 +109,15 @@ pub async fn discover(t: &dyn Transport, base_url: &str) -> Result<Discovery> {
 
     // Home set -> collections.
     let (ms, home) = propfind(t, &home, "1", xml::propfind_collections()).await?;
+    if ms
+        .items
+        .iter()
+        .any(|item| !(200..300).contains(&item.status) || !item.saw_resourcetype)
+    {
+        return Err(err(
+            "calendar discovery returned an incomplete collection listing",
+        ));
+    }
     let calendars: Vec<DiscoveredCalendar> = ms
         .items
         .iter()

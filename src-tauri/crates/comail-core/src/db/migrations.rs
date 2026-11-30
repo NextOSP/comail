@@ -1,3 +1,6 @@
+#[path = "migrations/legacy_calendar_edits.rs"]
+mod legacy_calendar_edits;
+
 use crate::error::Result;
 use rusqlite::Connection;
 
@@ -44,11 +47,19 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/040_unread_messages_index.sql"),
     include_str!("migrations/041_send_dispatch.sql"),
     include_str!("migrations/042_account_contact_names.sql"),
+    include_str!("migrations/043_retry_incomplete_dav_pulls.sql"),
+    include_str!("migrations/044_microsoft_calendar_config.sql"),
+    include_str!("migrations/045_calendar_invite_exceptions.sql"),
+    include_str!("migrations/046_calendar_scheduling.sql"),
 ];
 
 pub fn run(conn: &mut Connection) -> Result<()> {
+    apply(conn, MIGRATIONS)
+}
+
+fn apply(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    for (i, sql) in MIGRATIONS.iter().enumerate() {
+    for (i, sql) in migrations.iter().enumerate() {
         let target = (i + 1) as i64;
         if version < target {
             let tx = conn.transaction()?;
@@ -64,6 +75,9 @@ pub fn run(conn: &mut Connection) -> Result<()> {
             tx.execute_batch(sql)?;
             if target == 33 {
                 crate::db::repo::folders::normalize_roles(&tx, None)?;
+            }
+            if target == 43 {
+                legacy_calendar_edits::recover(&tx)?;
             }
             tx.pragma_update(None, "user_version", target)?;
             tx.commit()?;
@@ -90,6 +104,184 @@ mod tests {
             .unwrap();
         assert_eq!(existing.imap_security, crate::models::ImapSecurity::Tls);
         assert!(existing.trusted_certificate.is_none());
+    }
+
+    #[test]
+    fn migration_045_remembers_the_stored_order_of_existing_invitations() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_through(&mut conn, 44);
+        crate::db::testutil::seed_account(&conn);
+        let (_, msg) = crate::db::testutil::seed_message(&conn, "a@test", "Meeting", false);
+        conn.execute(
+            "INSERT INTO calendar_events (account_id,message_id,ical_uid,starts_at,method,status,sequence)
+             VALUES (1,?1,'accepted',1,'REQUEST','CONFIRMED',4),
+                    (1,?1,'cancelled',2,'CANCEL','CANCELLED',6),
+                    (1,NULL,'local',3,'REQUEST','CONFIRMED',1)",
+            [msg],
+        ).unwrap();
+        run(&mut conn).unwrap();
+        let saved: Vec<(String, Option<i64>, bool)> = conn
+            .prepare("SELECT ical_uid,last_invite_sequence,last_invite_cancelled FROM calendar_events ORDER BY starts_at")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap()
+            .collect::<rusqlite::Result<_>>().unwrap();
+        assert_eq!(
+            saved,
+            [
+                ("accepted".into(), Some(4), false),
+                ("cancelled".into(), Some(6), true),
+                ("local".into(), None, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn migration_044_preserves_calendar_connections_and_accepts_microsoft() {
+        use crate::db::repo::caldav;
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        run_through(&mut conn, 43);
+        crate::db::testutil::seed_account(&conn);
+        conn.execute_batch("
+            INSERT INTO accounts (id,email,provider,auth_kind,username,imap_host,imap_port,smtp_host,smtp_port,created_at) VALUES
+                (2,'dav@example.test','imap','password','two','h',993,'h',587,0),
+                (3,'ms@example.test','imap','password','three','h',993,'h',587,0);
+            INSERT INTO caldav_config (account_id,kind,base_url,username,principal_url,home_set_url,enabled,last_error) VALUES
+                (1,'google','first',NULL,NULL,NULL,1,NULL),
+                (2,'generic','second','dav user','principal','home',0,'offline');
+            CREATE TEMP TABLE old_configs AS SELECT * FROM caldav_config;
+        ").unwrap();
+        run(&mut conn).unwrap();
+        let missing: u64 = conn.query_row("SELECT count(*) FROM (SELECT * FROM old_configs EXCEPT SELECT * FROM caldav_config)", [], |r| r.get(0)).unwrap();
+        assert_eq!(missing, 0);
+        let microsoft = caldav::CaldavConfig {
+            account_id: 3,
+            kind: "microsoft".into(),
+            base_url: "https://graph.microsoft.com/v1.0".into(),
+            username: None,
+            principal_url: None,
+            home_set_url: None,
+            enabled: true,
+            last_error: None,
+        };
+        caldav::upsert_config(&conn, &microsoft).unwrap();
+        assert_eq!(
+            caldav::get_config(&conn, 3).unwrap().unwrap().kind,
+            "microsoft"
+        );
+        conn.execute("DELETE FROM accounts WHERE id = 3", [])
+            .unwrap();
+        assert!(caldav::get_config(&conn, 3).unwrap().is_none());
+    }
+
+    #[test]
+    fn migration_043_retries_dav_pulls_without_losing_cached_content_or_pending_writes() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_through(&mut conn, 42);
+        crate::db::testutil::seed_account(&conn);
+        conn.execute_batch("
+            INSERT INTO calendars (id,account_id,url,ctag,sync_token,last_synced_at)
+                VALUES (1,1,'https://example.test/cal/','old','token',99);
+            INSERT INTO calendar_events (calendar_id,account_id,ical_uid,starts_at,summary,etag,dirty,deleted) VALUES
+                (1,1,'synced',1,'Cached event','e1',0,0),
+                (1,1,'edited',2,'Offline edit','e2',1,0),
+                (1,1,'removed',3,'Pending deletion','e3',1,1);
+            INSERT INTO address_books (id,account_id,url,ctag,sync_token,last_synced_at,enabled)
+                VALUES (1,1,'https://example.test/book/','old','token',99,0);
+            INSERT INTO contact_cards (id,address_book_id,href,etag,full_name,phones_json)
+                VALUES (1,1,'/old.vcf','bad-tag','Old name','[]');
+            INSERT INTO contact_card_emails (card_id,email,position) VALUES (1,'old@example.test',0);
+        ").unwrap();
+        run(&mut conn).unwrap();
+        let count = |sql| conn.query_row(sql, [], |r| r.get::<_, u64>(0)).unwrap();
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM calendars WHERE ctag IS NULL AND sync_token IS NULL AND last_synced_at IS NULL"
+            ),
+            1
+        );
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM address_books WHERE ctag IS NULL AND sync_token IS NULL AND last_synced_at = 99 AND enabled = 0"
+            ),
+            1
+        );
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM contact_cards c JOIN contact_card_emails e ON e.card_id = c.id WHERE c.etag IS NULL AND c.full_name = 'Old name' AND e.email = 'old@example.test'"
+            ),
+            1
+        );
+        assert_eq!(count("SELECT count(*) FROM calendar_events WHERE
+            (summary,etag,dirty,deleted) IN (('Cached event','e1',0,0),('Offline edit','e2',1,0),('Pending deletion','e3',1,1))"), 3);
+        conn.execute("UPDATE calendars SET sync_token = 'new'", [])
+            .unwrap();
+        run(&mut conn).unwrap();
+        let resumed: String = conn
+            .query_row("SELECT sync_token FROM calendars", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(resumed, "new");
+    }
+
+    #[test]
+    fn migration_043_detaches_only_previously_queued_ambiguous_calendar_edits() {
+        use crate::db::repo;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("legacy.db");
+        let mut conn = Connection::open(&path).unwrap();
+        run_through(&mut conn, 42);
+        crate::db::testutil::seed_account(&conn);
+        let calendar =
+            repo::caldav::upsert_calendar(&conn, 1, "/work/", None, None, false).unwrap();
+        for (uid, description) in [
+            ("unclear", "Alarm"),
+            ("ordinary", "Meeting"),
+            ("damaged", "Alarm"),
+        ] {
+            let data = format!(
+                "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nDTSTART:20261130T090000Z\r\nDTEND:20261130T100000Z\r\nSUMMARY:Original\r\nDESCRIPTION:Meeting\r\nATTACH:https://example.test/agenda\r\nBEGIN:VALARM\r\nDESCRIPTION:Alarm\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+            );
+            let raw = if uid == "damaged" {
+                data.trim_end_matches("END:VCALENDAR\r\n")
+            } else {
+                &data
+            };
+            conn.execute("INSERT INTO calendar_events (account_id,calendar_id,ical_uid,caldav_href,etag,ical_raw,is_local,dirty,sequence,summary,description,starts_at,ends_at)
+                VALUES (1,?1,?2,?3,'etag',?4,1,1,1,'My offline title',?5,1796029200000,1796032800000)",
+                params![calendar,uid,format!("/work/{uid}.ics"),raw,description]).unwrap();
+        }
+        run(&mut conn).unwrap();
+        let value = |sql| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(
+            value(
+                "SELECT COUNT(*) FROM calendar_events WHERE ical_uid='unclear' AND summary='Original' AND description='Meeting' AND dirty=0 AND etag='etag'"
+            ),
+            1
+        );
+        assert_eq!(
+            value(
+                "SELECT COUNT(*) FROM calendar_events WHERE calendar_id IS NULL AND caldav_href IS NULL AND summary='My offline title (conflict copy)' AND description='Alarm' AND dirty=0 AND is_local=1 AND ical_raw LIKE '%ATTACH:https://example.test/agenda%'"
+            ),
+            1
+        );
+        assert_eq!(
+            value(
+                "SELECT COUNT(*) FROM calendar_events WHERE ical_uid IN ('ordinary','damaged') AND dirty=1 AND summary='My offline title'"
+            ),
+            2
+        );
+        assert_eq!(value("SELECT COUNT(*) FROM pending_actions"), 0);
+        assert_eq!(value("SELECT COUNT(*) FROM messages"), 0);
+        drop(conn);
+        for _ in 0..2 {
+            let mut reopened = Connection::open(&path).unwrap();
+            run(&mut reopened).unwrap();
+            let counts = reopened.query_row(
+                "SELECT (SELECT COUNT(*) FROM calendar_events),(SELECT COUNT(*) FROM pending_actions)",
+                [], |r| Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?)),
+            ).unwrap();
+            assert_eq!(counts, (4, 0));
+        }
     }
 
     #[test]
@@ -180,13 +372,7 @@ mod tests {
     }
 
     fn run_through(conn: &mut Connection, version: usize) {
-        for (i, sql) in MIGRATIONS.iter().take(version).enumerate() {
-            let target = (i + 1) as i64;
-            let tx = conn.transaction().unwrap();
-            tx.execute_batch(sql).unwrap();
-            tx.pragma_update(None, "user_version", target).unwrap();
-            tx.commit().unwrap();
-        }
+        apply(conn, &MIGRATIONS[..version]).unwrap();
     }
 
     #[test]

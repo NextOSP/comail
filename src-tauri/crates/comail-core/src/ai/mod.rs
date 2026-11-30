@@ -1518,7 +1518,7 @@ pub fn summarize_prompt(subject: &str, context: &str) -> Vec<ChatMessage> {
                       suggest an event when the thread contains a reliable explicit date or \
                       date-time for a meeting, appointment, deadline, or event. Use ISO-8601 \
                       for start/end (YYYY-MM-DD for all-day items; include a timezone offset \
-                      when the thread provides one). Never invent a missing date or time. \
+                      when the thread provides one). An all-day end date is the day after the last included day. Never invent a missing date or time. \
                       When several dated items exist, choose the nearest future item useful \
                       to the reader.\n\
                       Be concise and specific; prefer names, numbers, and dates from the \
@@ -2508,6 +2508,38 @@ fn parse_local_iso(s: &str) -> Option<i64> {
         .map(|t| t.timestamp_millis())
 }
 
+fn intent_event_times(
+    start: Option<&str>,
+    end: Option<&str>,
+    all_day: bool,
+) -> (Option<i64>, Option<i64>) {
+    use chrono::{Local, NaiveDate, TimeZone};
+    if all_day {
+        let date =
+            |s: &str| NaiveDate::parse_from_str(s.trim().split('T').next()?, "%Y-%m-%d").ok();
+        let midnight = |d: NaiveDate| {
+            Some(
+                Local
+                    .from_local_datetime(&d.and_hms_opt(0, 0, 0)?)
+                    .earliest()?
+                    .timestamp_millis(),
+            )
+        };
+        let start_date = start.and_then(date);
+        let end_date = start_date.and_then(|s| {
+            end.and_then(date)
+                .filter(|e| *e > s)
+                .or_else(|| s.succ_opt())
+        });
+        return (start_date.and_then(midnight), end_date.and_then(midnight));
+    }
+    let starts_at = start.and_then(parse_local_iso);
+    let ends_at = end
+        .and_then(parse_local_iso)
+        .or_else(|| starts_at.map(|s| s + 60 * 60 * 1000));
+    (starts_at, ends_at)
+}
+
 fn intent_prompt(query: &str) -> Vec<ChatMessage> {
     let now = chrono::Local::now();
     let system = format!(
@@ -2519,7 +2551,7 @@ fn intent_prompt(query: &str) -> Vec<ChatMessage> {
          emit that converted local time. Do the timezone math yourself.\n\
          Tools (pick exactly one kind):\n\
          - create_event: {{\"kind\":\"create_event\",\"summary\":str,\"startsAtIso\":\"YYYY-MM-DDTHH:MM\",\"endsAtIso\":str?,\"location\":str?,\"allDay\":bool?}}\n\
-           Default duration 60 minutes. If no time of day was given, use allDay:true. \
+           Timed events default to 60 minutes. If no time of day was given, use allDay:true. For all-day events, emit dates only and use the day AFTER the last included day as endsAtIso. \
            Put any place, venue, or city in `location` - never in the summary.\n\
          - compose: {{\"kind\":\"compose\",\"to\":[email]?,\"subject\":str?,\"body\":str?}}\n\
          - search: {{\"kind\":\"search\",\"query\":str}}\n\
@@ -2559,12 +2591,11 @@ pub async fn intent(cfg: &AiConfig, query: &str) -> Result<crate::models::AiInte
     let raw: RawIntent = serde_json::from_str(json)
         .map_err(|_| CoreError::Other(format!("unparseable ai intent: {json}")))?;
 
-    let starts_at = raw.starts_at_iso.as_deref().and_then(parse_local_iso);
-    let ends_at = raw
-        .ends_at_iso
-        .as_deref()
-        .and_then(parse_local_iso)
-        .or_else(|| starts_at.map(|s| s + 60 * 60 * 1000));
+    let (starts_at, ends_at) = intent_event_times(
+        raw.starts_at_iso.as_deref(),
+        raw.ends_at_iso.as_deref(),
+        raw.all_day == Some(true),
+    );
 
     Ok(crate::models::AiIntent {
         kind: raw.kind,
@@ -2596,9 +2627,23 @@ mod intent_tests {
 
     #[test]
     fn end_defaults_to_one_hour_after_start() {
-        let s = parse_local_iso("2026-07-12T20:00").unwrap();
-        let e = parse_local_iso("2026-07-12T21:00").unwrap();
-        assert_eq!(e - s, 60 * 60 * 1000);
+        let (start, end) = intent_event_times(Some("2026-07-12T20:00"), None, false);
+        assert_eq!(end.unwrap() - start.unwrap(), 60 * 60 * 1000);
+    }
+
+    #[test]
+    fn all_day_intent_uses_local_midnight_and_an_exclusive_end() {
+        let midnight = |day: &str| parse_local_iso(&format!("{day}T00:00"));
+        let (start, end) = intent_event_times(Some("2026-03-08"), None, true);
+        assert_eq!(
+            (start, end),
+            (midnight("2026-03-08"), midnight("2026-03-09"))
+        );
+        let (start, end) = intent_event_times(Some("2026-03-08T09:00"), Some("2026-03-11"), true);
+        assert_eq!(
+            (start, end),
+            (midnight("2026-03-08"), midnight("2026-03-11"))
+        );
     }
 }
 

@@ -103,16 +103,15 @@ impl HttpTransport {
     }
 }
 
-#[async_trait::async_trait]
-impl Transport for HttpTransport {
-    async fn request(
+impl HttpTransport {
+    async fn send(
         &self,
         method: &str,
         url: &str,
         depth: Option<&str>,
         extra: &[(&str, &str)],
         body: Option<String>,
-    ) -> Result<DavResponse> {
+    ) -> Result<(reqwest::Response, Url)> {
         let mut method = reqwest::Method::from_bytes(method.as_bytes())
             .map_err(|_| CoreError::CalDav(format!("bad method {method}")))?;
         let mut target = parse_dav_url(url)
@@ -139,9 +138,13 @@ impl Transport for HttpTransport {
                 req = req.header(*k, *v);
             }
             if let Some(b) = &body {
-                req = req
-                    .header("Content-Type", "application/xml; charset=utf-8")
-                    .body(b.clone());
+                if !extra
+                    .iter()
+                    .any(|(key, _)| key.eq_ignore_ascii_case("content-type"))
+                {
+                    req = req.header("Content-Type", "application/xml; charset=utf-8");
+                }
+                req = req.body(b.clone());
             }
             let resp = req.send().await.map_err(|e| {
                 if e.is_connect() || e.is_timeout() {
@@ -177,6 +180,39 @@ impl Transport for HttpTransport {
         if status == 401 {
             return Err(CoreError::NeedsReauth);
         }
+        Ok((resp, target))
+    }
+
+    pub(crate) async fn auto_schedules(&self, url: &str) -> Result<bool> {
+        let (resp, _) = self.send("OPTIONS", url, None, &[], None).await?;
+        let capabilities: Vec<&str> = resp
+            .headers()
+            .get_all("dav")
+            .iter()
+            .filter_map(|header| header.to_str().ok())
+            .flat_map(|value| value.split(',').map(str::trim))
+            .collect();
+        if !resp.status().is_success() || !capabilities.contains(&"calendar-access") {
+            return Err(super::err(
+                "Could not verify who sends guest notices. Open this meeting in your calendar provider to finish the change.",
+            ));
+        }
+        Ok(capabilities.contains(&"calendar-auto-schedule"))
+    }
+}
+
+#[async_trait::async_trait]
+impl Transport for HttpTransport {
+    async fn request(
+        &self,
+        method: &str,
+        url: &str,
+        depth: Option<&str>,
+        extra: &[(&str, &str)],
+        body: Option<String>,
+    ) -> Result<DavResponse> {
+        let (resp, target) = self.send(method, url, depth, extra, body).await?;
+        let status = resp.status().as_u16();
         let etag = resp
             .headers()
             .get("etag")

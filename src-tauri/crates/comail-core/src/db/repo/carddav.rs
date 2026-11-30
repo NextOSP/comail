@@ -197,17 +197,20 @@ pub fn prune_address_books(conn: &Connection, account_id: i64, keep_urls: &[Stri
     Ok(())
 }
 
-/// False for a book that was switched off or deleted while a pull was in
-/// flight; the pull then drops what it fetched instead of resurrecting it.
-pub fn is_book_enabled(conn: &Connection, id: i64) -> Result<bool> {
-    Ok(conn
-        .query_row(
-            "SELECT enabled FROM address_books WHERE id = ?1",
-            params![id],
-            |r| r.get::<_, i64>(0),
-        )
-        .optional()?
-        .is_some_and(|e| e != 0))
+/// A pull still belongs to this book and started from the current checkpoint.
+pub fn book_sync_matches(
+    conn: &Connection,
+    id: i64,
+    url: &str,
+    ctag: Option<&str>,
+    token: Option<&str>,
+) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM address_books WHERE id = ?1 AND enabled = 1
+             AND url = ?2 AND ctag IS ?3 AND sync_token IS ?4)",
+        params![id, url, ctag, token],
+        |row| row.get(0),
+    )?)
 }
 
 pub fn list_address_books(conn: &Connection, account_id: Option<i64>) -> Result<Vec<AddressBook>> {
@@ -300,19 +303,17 @@ pub fn card_etags(conn: &Connection, book_id: i64) -> Result<HashMap<String, Opt
     Ok(rows)
 }
 
-/// Store a fetched card (None = unparseable; kept with its etag so it isn't
-/// fetched again every cycle). Returns the emails it had and has now.
+/// Store a parsed card and return the email addresses it had and has now.
 pub fn upsert_card(
     conn: &Connection,
     book_id: i64,
     href: &str,
     etag: Option<&str>,
-    card: Option<&Card>,
+    card: &Card,
 ) -> Result<Vec<String>> {
     let mut affected = emails_of_href(conn, book_id, href)?;
-    let phones = card.map(|c| c.phones.as_slice()).unwrap_or_default();
-    let name = card.and_then(Card::display_name);
-    let nickname = card.and_then(|c| c.nickname.as_deref());
+    let name = card.display_name();
+    let nickname = card.nickname.as_deref();
     let folded = fold(&format!(
         "{} {}",
         name.as_deref().unwrap_or(""),
@@ -330,12 +331,12 @@ pub fn upsert_card(
             book_id,
             href,
             etag,
-            card.and_then(|c| c.uid.clone()),
+            card.uid,
             name,
             nickname,
-            card.and_then(|c| c.org.clone()),
-            card.and_then(|c| c.title.clone()),
-            serde_json::to_string(phones)?,
+            card.org,
+            card.title,
+            serde_json::to_string(&card.phones)?,
             folded,
         ],
     )?;
@@ -349,7 +350,7 @@ pub fn upsert_card(
         params![card_id],
     )?;
     // Contact groups list members, not addresses of their own.
-    if let Some(card) = card.filter(|c| !c.is_group) {
+    if !card.is_group {
         let mut stmt = conn.prepare_cached(
             "INSERT OR IGNORE INTO contact_card_emails (card_id, email, kind, pref, position)
              VALUES (?1,?2,?3,?4,?5)",
@@ -561,8 +562,8 @@ mod tests {
     }
 
     fn put(c: &Connection, book: i64, href: &str, vcf: &str) {
-        let card = vcard::parse(vcf);
-        let emails = upsert_card(c, book, href, Some("\"e\""), card.as_ref()).unwrap();
+        let card = vcard::parse(vcf).unwrap();
+        let emails = upsert_card(c, book, href, Some("\"e\""), &card).unwrap();
         reconcile_emails(c, &emails).unwrap();
     }
 
@@ -729,7 +730,7 @@ mod tests {
     }
 
     #[test]
-    fn groups_and_unparseable_cards_contribute_no_addresses() {
+    fn groups_contribute_no_addresses() {
         let c = testutil::conn();
         let book = seed(&c);
         put(
@@ -738,10 +739,9 @@ mod tests {
             "/ab/g.vcf",
             "BEGIN:VCARD\nVERSION:4.0\nKIND:group\nFN:Club\nEMAIL:club@example.com\nEND:VCARD",
         );
-        put(&c, book, "/ab/junk.vcf", "garbage");
         assert_eq!(row(&c, "club@example.com"), None);
-        // Both are remembered by etag so they aren't fetched again.
-        assert_eq!(card_etags(&c, book).unwrap().len(), 2);
+        // A valid group is remembered even though it has no mail contact.
+        assert_eq!(card_etags(&c, book).unwrap().len(), 1);
         assert_eq!(list_address_books(&c, Some(1)).unwrap()[0].card_count, 0);
     }
 

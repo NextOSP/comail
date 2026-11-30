@@ -509,8 +509,7 @@ pub async fn calendar_sync_now(
     state: State<'_, AppState>,
     account_id: Option<i64>,
 ) -> CmdResult<()> {
-    state.core.calendar_sync_now(account_id).await;
-    Ok(())
+    state.core.calendar_sync_now(account_id).await.map_err(err)
 }
 
 // ---------- carddav (read-only contacts) ----------

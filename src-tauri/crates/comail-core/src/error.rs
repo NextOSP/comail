@@ -24,6 +24,10 @@ pub enum CoreError {
     Mime(String),
     #[error("caldav error: {0}")]
     CalDav(String),
+    #[error(
+        "This event changed since you opened it. Reopen it to review the latest version before saving."
+    )]
+    CalendarEventChanged,
     #[error("carddav error: {0}")]
     CardDav(String),
     #[error("not found: {0}")]
@@ -59,6 +63,7 @@ impl CoreError {
             CoreError::Keyring(_) => "keyring",
             CoreError::Mime(_) => "mime",
             CoreError::CalDav(_) => "caldav",
+            CoreError::CalendarEventChanged => "calendar_event_changed",
             CoreError::CardDav(_) => "carddav",
             CoreError::NotFound(_) => "not_found",
             CoreError::Offline => "offline",

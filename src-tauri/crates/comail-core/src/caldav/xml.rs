@@ -4,8 +4,10 @@
 //! CardDAV (`crate::carddav`) shares this parser and the HTTP layer.
 
 use crate::error::Result;
-use quick_xml::Reader;
-use quick_xml::events::{BytesStart, Event};
+use quick_xml::events::Event;
+use quick_xml::name::{Namespace, ResolveResult};
+use quick_xml::reader::NsReader;
+use std::collections::HashSet;
 
 use super::err;
 
@@ -16,6 +18,9 @@ pub struct DavItem {
     /// Per-response status ("HTTP/1.1 404 Not Found" -> 404); 200 when only
     /// propstat statuses are present and one of them is 2xx.
     pub status: u16,
+    /// Resource-level status. A missing property is not a missing resource.
+    pub response_status: Option<u16>,
+    pub saw_resourcetype: bool,
     pub etag: Option<String>,
     pub calendar_data: Option<String>,
     // -- discovery props --
@@ -42,6 +47,8 @@ pub struct DavItem {
 #[derive(Debug, Clone, Default)]
 pub struct Multistatus {
     pub items: Vec<DavItem>,
+    /// A provider can report an expired token inside the multistatus.
+    pub invalid_sync_token: bool,
     pub sync_token: Option<String>,
 }
 
@@ -57,215 +64,195 @@ fn parse_status_line(s: &str) -> u16 {
         .unwrap_or(0)
 }
 
-/// Parse a 207 body. Tolerant by design: unknown elements are skipped, text
-/// is collected per element, and element identity ignores prefixes.
+/// A well-formed 207 can report failures for individual resources and properties.
+/// Use only successful property blocks, even when the status follows the values.
 pub fn parse_multistatus(body: &str) -> Result<Multistatus> {
-    let mut reader = Reader::from_str(body);
-    // No per-event trimming: entity references split text into separate
-    // events, and trimming each would eat the spaces around them. Values are
-    // trimmed once at the closing tag instead.
-    reader.config_mut().trim_text(false);
+    let mut reader = NsReader::from_str(body);
+    reader.config_mut().expand_empty_elements = true;
 
     let mut out = Multistatus::default();
-    let mut cur: Option<DavItem> = None;
-    // Element path of local names, so we can tell response-level <status>
-    // from propstat-level, and top-level sync-token from an item's.
+    let mut root_seen = false;
     let mut path: Vec<String> = Vec::new();
-    let mut text = String::new();
-    // Inside <current-user-principal>/<calendar-home-set>, the value is an
-    // <href>; track which wrapper we're in.
-    let mut href_target: Option<&'static str> = None;
-    let mut propstat_status: u16 = 0;
-    let mut buf = Vec::new();
-
+    let mut value = String::new();
+    let mut item = DavItem::default();
+    let mut propstat_status = None;
+    let mut properties: Vec<(String, String)> = Vec::new();
     loop {
-        match reader
-            .read_event_into(&mut buf)
-            .map_err(|e| err(format!("xml: {e}")))?
-        {
+        match reader.read_event().map_err(|e| err(format!("xml: {e}")))? {
             Event::Start(e) => {
                 let name = local_name(e.name().as_ref());
-                match name.as_str() {
-                    "response" => {
-                        cur = Some(DavItem::default());
-                        propstat_status = 0;
+                let parent = path.last().map(String::as_str);
+                if path.is_empty() {
+                    let (namespace, _) = reader.resolver().resolve_element(e.name());
+                    if root_seen
+                        || name != "multistatus"
+                        || namespace != ResolveResult::Bound(Namespace(b"DAV:"))
+                    {
+                        return Err(err("expected a DAV multistatus response"));
                     }
-                    "current-user-principal" => href_target = Some("principal"),
-                    "calendar-home-set" => href_target = Some("home"),
-                    "addressbook-home-set" => href_target = Some("abhome"),
-                    "resourcetype" => {}
-                    "supported-calendar-component-set" => {
-                        if let Some(item) = cur.as_mut() {
-                            item.saw_component_set = true;
+                    root_seen = true;
+                } else if name == "valid-sync-token" && parent == Some("error") {
+                    out.invalid_sync_token = true;
+                } else if name == "response" {
+                    if path.len() != 1 {
+                        return Err(err("unexpected nested DAV response"));
+                    }
+                    item = DavItem::default();
+                } else if name == "propstat" && parent == Some("response") {
+                    properties.clear();
+                    propstat_status = None;
+                } else if name == "comp" && parent == Some("supported-calendar-component-set") {
+                    for attr in e.attributes() {
+                        let attr = attr.map_err(|e| err(format!("xml attribute: {e}")))?;
+                        if local_name(attr.key.as_ref()) == "name"
+                            && attr.value.eq_ignore_ascii_case(b"VEVENT")
+                        {
+                            properties.push(("vevent".into(), String::new()));
                         }
                     }
-                    _ => {}
                 }
-                mark_marker(&e, &name, &path, cur.as_mut());
                 path.push(name);
-                text.clear();
-            }
-            Event::Empty(e) => {
-                let name = local_name(e.name().as_ref());
-                mark_marker(&e, &name, &path, cur.as_mut());
+                value.clear();
             }
             Event::Text(t) => {
-                text.push_str(&t.decode().map_err(|e| err(format!("xml text: {e}")))?);
+                let decoded = t.decode().map_err(|e| err(format!("xml text: {e}")))?;
+                if path.is_empty() && !decoded.trim().is_empty() {
+                    return Err(err("unexpected text outside DAV multistatus"));
+                }
+                value.push_str(&decoded);
             }
-            Event::GeneralRef(r) => {
-                let ent = crate::preview::xml_entity(&r)
-                    .ok_or_else(|| err(format!("xml entity: {r:?}")))?;
-                text.push_str(&ent);
-            }
+            Event::GeneralRef(r) => value.push_str(
+                &crate::preview::xml_entity(&r).ok_or_else(|| err(format!("xml entity: {r:?}")))?,
+            ),
             Event::CData(t) => {
-                text.push_str(&String::from_utf8_lossy(&t.into_inner()));
+                value.push_str(&t.decode().map_err(|e| err(format!("xml text: {e}")))?)
             }
-            Event::End(e) => {
-                let name = local_name(e.name().as_ref());
-                path.pop();
-                let value = text.trim().to_string();
-                text.clear();
-                match name.as_str() {
-                    "response" => {
-                        if let Some(mut item) = cur.take() {
-                            if item.status == 0 {
-                                item.status = if propstat_status != 0 {
-                                    propstat_status
-                                } else {
-                                    200
-                                };
+            Event::End(_) => {
+                let name = path.pop().ok_or_else(|| err("unmatched DAV end tag"))?;
+                let parent = path.last().map(String::as_str);
+                let text = value.trim();
+                match (name.as_str(), parent) {
+                    ("response", Some("multistatus")) => {
+                        if item.href.is_empty() || item.status == 0 {
+                            return Err(err("DAV response missing href or status"));
+                        }
+                        out.items.push(std::mem::take(&mut item));
+                    }
+                    ("href", Some("response")) => {
+                        if !item.href.is_empty() {
+                            return Err(err("ambiguous DAV response href"));
+                        }
+                        item.href = text.to_string();
+                    }
+                    ("status", Some("response" | "propstat")) => {
+                        let code = parse_status_line(text);
+                        if !(100..600).contains(&code) {
+                            return Err(err("invalid DAV status"));
+                        }
+                        if parent == Some("response") {
+                            if item.response_status.replace(code).is_some() {
+                                return Err(err("duplicate DAV response status"));
                             }
-                            out.items.push(item);
+                            item.status = code;
+                        } else if propstat_status.replace(code).is_some() {
+                            return Err(err("duplicate DAV property status"));
                         }
                     }
-                    "href" => {
-                        if let Some(item) = cur.as_mut() {
-                            match href_target {
-                                Some("principal") => {
-                                    item.current_user_principal = Some(value);
-                                }
-                                Some("home") => item.calendar_home_set = Some(value),
-                                Some("abhome") => item.addressbook_home_set = Some(value),
-                                _ => {
-                                    if item.href.is_empty() {
-                                        item.href = value;
-                                    }
-                                }
-                            }
+                    ("propstat", Some("response")) => {
+                        let code = propstat_status
+                            .take()
+                            .ok_or_else(|| err("DAV properties missing status"))?;
+                        if item.response_status.is_none()
+                            && (item.status == 0 || (200..300).contains(&code))
+                        {
+                            item.status = code;
                         }
-                    }
-                    "current-user-principal" | "calendar-home-set" | "addressbook-home-set" => {
-                        href_target = None
-                    }
-                    // `<addressbook></addressbook>` spelled out instead of
-                    // self-closing.
-                    "addressbook" | "collection"
-                        if path.last().is_some_and(|p| p == "resourcetype") =>
-                    {
-                        if let Some(item) = cur.as_mut() {
-                            mark_resourcetype(item, &name);
-                        }
-                    }
-                    "address-data" => {
-                        if let Some(item) = cur.as_mut() {
-                            item.address_data = Some(value);
-                        }
-                    }
-                    "status" => {
-                        let code = parse_status_line(&value);
-                        // <status> directly under <response> is the item's
-                        // status (sync-collection 404s); under <propstat> it
-                        // qualifies the props.
-                        if path.last().is_some_and(|p| p == "response") {
-                            if let Some(item) = cur.as_mut() {
-                                item.status = code;
-                            }
-                        } else if (200..300).contains(&code) || propstat_status == 0 {
-                            propstat_status = code;
-                        }
-                    }
-                    "getetag" => {
-                        if let Some(item) = cur.as_mut() {
-                            item.etag = Some(value);
-                        }
-                    }
-                    "calendar-data" => {
-                        if let Some(item) = cur.as_mut() {
-                            item.calendar_data = Some(value);
-                        }
-                    }
-                    "displayname" => {
-                        if let Some(item) = cur.as_mut() {
-                            if !value.is_empty() {
-                                item.displayname = Some(value);
+                        if (200..300).contains(&code) {
+                            for (property, value) in properties.drain(..) {
+                                item.set_property(&property, value);
                             }
                         }
                     }
-                    "calendar-color" => {
-                        if let Some(item) = cur.as_mut() {
-                            if !value.is_empty() {
-                                item.color = Some(value);
-                            }
+                    ("sync-token", Some("multistatus")) => {
+                        if text.is_empty() || out.sync_token.replace(text.to_owned()).is_some() {
+                            return Err(err("invalid DAV sync token"));
                         }
                     }
-                    "getctag" => {
-                        if let Some(item) = cur.as_mut() {
-                            item.ctag = Some(value);
-                        }
+                    (
+                        "href",
+                        Some(
+                            wrapper @ ("current-user-principal"
+                            | "calendar-home-set"
+                            | "addressbook-home-set"),
+                        ),
+                    ) => {
+                        properties.push((wrapper.to_owned(), text.to_owned()));
                     }
-                    "sync-token" => {
-                        if let Some(item) = cur.as_mut() {
-                            item.sync_token = Some(value.clone());
-                        } else {
-                            out.sync_token = Some(value);
-                        }
+                    ("calendar" | "collection" | "addressbook", Some("resourcetype")) => {
+                        properties.push((name, String::new()));
                     }
+                    (
+                        "current-user-principal" | "calendar-home-set" | "addressbook-home-set",
+                        _,
+                    ) => {}
+                    (_, Some("prop")) => properties.push((name, text.to_owned())),
                     _ => {}
                 }
+                value.clear();
             }
             Event::Eof => break,
             _ => {}
         }
-        buf.clear();
+    }
+    if !root_seen || !path.is_empty() {
+        return Err(err("incomplete DAV multistatus"));
     }
     Ok(out)
 }
 
-/// Markers that carry meaning by presence (`<C:calendar/>` inside
-/// resourcetype, `<C:comp name="VEVENT"/>`). Servers may write them
-/// self-closed or with an explicit end tag (Go's encoding/xml does the
-/// latter), so this runs for both Empty and Start events.
-fn mark_marker(e: &BytesStart<'_>, name: &str, path: &[String], cur: Option<&mut DavItem>) {
-    let Some(item) = cur else { return };
-    let in_resourcetype = path.last().is_some_and(|p| p == "resourcetype");
-    match name {
-        "calendar" if in_resourcetype => item.is_calendar = true,
-        "addressbook" | "collection" if in_resourcetype => mark_resourcetype(item, name),
-        "comp" => {
-            for attr in e.attributes().flatten() {
-                if local_name(attr.key.as_ref()) == "name"
-                    && attr.value.eq_ignore_ascii_case(b"VEVENT")
-                {
-                    item.supports_vevent = true;
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-fn mark_resourcetype(item: &mut DavItem, local_name: &str) {
-    match local_name {
-        "addressbook" => item.is_addressbook = true,
-        "collection" => item.is_collection = true,
-        _ => {}
-    }
-}
-
 impl DavItem {
-    /// A collection we can sync VEVENTs with.
+    fn set_property(&mut self, name: &str, value: String) {
+        match name {
+            "getetag" if !value.is_empty() => self.etag = Some(value),
+            "calendar-data" => self.calendar_data = Some(value),
+            "address-data" => self.address_data = Some(value),
+            "displayname" if !value.is_empty() => self.displayname = Some(value),
+            "calendar-color" if !value.is_empty() => self.color = Some(value),
+            "current-user-principal" if !value.is_empty() => {
+                self.current_user_principal = Some(value)
+            }
+            "calendar-home-set" if !value.is_empty() => self.calendar_home_set = Some(value),
+            "addressbook-home-set" if !value.is_empty() => self.addressbook_home_set = Some(value),
+            "getctag" if !value.is_empty() => self.ctag = Some(value),
+            "sync-token" if !value.is_empty() => self.sync_token = Some(value),
+            "resourcetype" => self.saw_resourcetype = true,
+            "calendar" => self.is_calendar = true,
+            "collection" => self.is_collection = true,
+            "addressbook" => self.is_addressbook = true,
+            "supported-calendar-component-set" => self.saw_component_set = true,
+            "vevent" => self.supports_vevent = true,
+            _ => {}
+        }
+    }
+
     pub fn is_vevent_calendar(&self) -> bool {
         self.is_calendar && (self.supports_vevent || !self.saw_component_set)
+    }
+}
+
+impl Multistatus {
+    /// Match each requested resource exactly once before trusting a multiget.
+    pub(crate) fn requested_items(self, hrefs: &[String]) -> Result<Vec<DavItem>> {
+        let mut missing: HashSet<_> = hrefs.iter().map(String::as_str).collect();
+        for item in &self.items {
+            if !missing.remove(super::sync::href_path(&item.href).as_str()) {
+                return Err(err("unexpected or duplicate resource in DAV multiget"));
+            }
+        }
+        if !missing.is_empty() {
+            return Err(err("DAV multiget omitted a requested resource"));
+        }
+        Ok(self.items)
     }
 }
 
@@ -470,6 +457,41 @@ END:VCALENDAR</c:calendar-data>
 </d:multistatus>"#;
 
     #[test]
+    fn requires_complete_dav_xml_and_member_status() {
+        for body in [
+            "",
+            "<html>Oops</html>",
+            "<multistatus xmlns=\"wrong\"/>",
+            "<multistatus xmlns=\"DAV:\"><response><href>/one</href></response></multistatus>",
+            "<multistatus xmlns=\"DAV:\"><response><status>HTTP/1.1 404 Gone</status></response></multistatus>",
+            "<multistatus xmlns=\"DAV:\"><response><href>/one</href><status>HTTP/1.1 503 Retry</status></response>",
+            "<multistatus xmlns=\"DAV:\"/><multistatus xmlns=\"DAV:\"/>",
+        ] {
+            assert!(parse_multistatus(body).is_err(), "accepted: {body}");
+        }
+        assert!(
+            parse_multistatus(r#"<multistatus xmlns="DAV:"/>"#)
+                .unwrap()
+                .items
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn failed_property_does_not_supply_data_or_delete_resource() {
+        let body = r#"<multistatus xmlns="DAV:"><response><href>/one</href>
+        <propstat><prop><getetag>new</getetag></prop><status>HTTP/1.1 200 OK</status></propstat>
+        <propstat><prop><calendar-data>partial</calendar-data><resourcetype><collection/></resourcetype></prop>
+        <status>HTTP/1.1 404 Not Found</status></propstat></response></multistatus>"#;
+        let item = parse_multistatus(body).unwrap().items.remove(0);
+        assert_eq!(item.status, 200);
+        assert_eq!(item.response_status, None);
+        assert_eq!(item.etag.as_deref(), Some("new"));
+        assert!(item.calendar_data.is_none());
+        assert!(!item.saw_resourcetype && !item.is_collection);
+    }
+
+    #[test]
     fn parses_google_principal() {
         let ms = parse_multistatus(GOOGLE_PRINCIPAL).unwrap();
         assert_eq!(ms.items.len(), 1);
@@ -650,7 +672,7 @@ END:VCARD</C:address-data></D:prop>
             propfind_etags(),
             report_addressbook_multiget(&["/a b.vcf".into(), "/c&d.vcf".into()]),
         ] {
-            let mut reader = Reader::from_str(&body);
+            let mut reader = quick_xml::Reader::from_str(&body);
             let mut buf = Vec::new();
             loop {
                 match reader.read_event_into(&mut buf) {
