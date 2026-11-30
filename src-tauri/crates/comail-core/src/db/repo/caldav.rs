@@ -98,6 +98,7 @@ pub fn set_config_error(conn: &Connection, account_id: i64, error: Option<&str>)
 /// Drop the config and detach its events (they stay local; sync bookkeeping
 /// is cleared so a later reconnect re-adopts them by UID).
 pub fn delete_config(conn: &Connection, account_id: i64) -> Result<()> {
+    super::actions::discard_held_guest_notices(conn, account_id, None)?;
     conn.execute(
         "UPDATE calendar_events SET calendar_id = NULL, caldav_href = NULL, etag = NULL,
                 dirty = 0 WHERE account_id = ?1",

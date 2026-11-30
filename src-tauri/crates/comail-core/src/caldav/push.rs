@@ -3,7 +3,9 @@
 //! the server wins - its copy replaces the local row and the user's edit is
 //! preserved as a detached local-only duplicate (nobody is emailed).
 
-use crate::calendar::{escape, fmt_utc, fold, push_prop};
+use std::path::Path;
+
+use crate::calendar::{escape, fmt_utc, fold, push_prop, scheduling};
 use crate::db::Db;
 use crate::db::repo;
 use crate::db::repo::calendar::SyncRow;
@@ -20,6 +22,7 @@ pub async fn push_dirty(
     bus: &EventBus,
     t: &dyn Transport,
     account_id: i64,
+    staging: &Path,
 ) -> Result<bool> {
     let rows = db
         .read(move |conn| repo::calendar::dirty_rows(conn, account_id))
@@ -27,7 +30,7 @@ pub async fn push_dirty(
     let mut any = false;
     let mut first_error = None;
     for row in rows {
-        match push_row(db, bus, t, account_id, &row).await {
+        match push_row(db, bus, t, account_id, &row, staging).await {
             Ok(()) => any = true,
             Err(CoreError::NeedsReauth) => return Err(CoreError::NeedsReauth),
             Err(CoreError::Offline) => return Err(CoreError::Offline),
@@ -49,6 +52,7 @@ async fn push_row(
     t: &dyn Transport,
     account_id: i64,
     row: &SyncRow,
+    staging: &Path,
 ) -> Result<()> {
     if row.deleted {
         return push_delete(db, bus, t, row).await;
@@ -124,17 +128,23 @@ async fn push_row(
     // A later HEAD could describe another writer's change. Only associate
     // the bytes we sent with a validator returned by this PUT.
     let sent = row.clone();
-    db.write(move |conn| {
-        repo::calendar::clear_dirty_set_etag(
-            conn,
-            &sent,
-            calendar_id,
-            &href_path,
-            resp.etag.as_deref(),
-            &body,
-        )
-    })
-    .await?;
+    let staging = staging.to_path_buf();
+    let notices = db
+        .write(move |conn| {
+            scheduling::acknowledge_put(
+                conn,
+                &staging,
+                &sent,
+                calendar_id,
+                &href_path,
+                resp.etag.as_deref(),
+                &body,
+            )
+        })
+        .await?;
+    if let Some((thread_ids, _)) = notices {
+        bus.emit(CoreEvent::MailUpdated { thread_ids });
+    }
     Ok(())
 }
 
@@ -217,7 +227,8 @@ async fn resolve_conflict(
         // Never attach a vanished remote identity to a retry.
         let sent = row.clone();
         db.write(move |conn| {
-            conn.execute(
+            let tx = conn.transaction()?;
+            let detached = tx.execute(
                 "UPDATE calendar_events SET caldav_href = NULL, etag = NULL
                  WHERE id = ?1 AND ical_uid = ?2 AND calendar_id IS ?3 AND caldav_href IS ?4
                    AND etag IS ?5 AND dirty = 1",
@@ -229,6 +240,14 @@ async fn resolve_conflict(
                     sent.etag
                 ],
             )?;
+            if detached != 0 {
+                repo::actions::discard_held_guest_notices(
+                    &tx,
+                    sent.event.account_id,
+                    Some(sent.event.id),
+                )?;
+            }
+            tx.commit()?;
             Ok(())
         })
         .await?;
@@ -288,6 +307,7 @@ async fn install_server_copy(
                 "the event changed while resolving a calendar conflict",
             ));
         }
+        repo::actions::discard_held_guest_notices(&tx, sent.event.account_id, Some(sent.event.id))?;
         if !sent.deleted {
             save_conflict_copy(&tx, &sent)?;
         }
@@ -596,7 +616,11 @@ mod tests {
                 },
                 server,
             ]);
-            assert!(push_dirty(&db, &EventBus::new(), &t, 1).await.is_err());
+            assert!(
+                push_dirty(&db, &EventBus::new(), &t, 1, _dir.path())
+                    .await
+                    .is_err()
+            );
             let dirty = db.read(|c| repo::calendar::dirty_rows(c, 1)).await.unwrap();
             assert_eq!(dirty.len(), 1);
             assert_eq!(dirty[0].event.summary.as_deref(), Some("Edited"));
@@ -619,7 +643,7 @@ mod tests {
             body: String::new(),
         };
         let t = MockTransport::new(vec![ok]);
-        assert!(push_dirty(&db, &bus, &t, 1).await.unwrap());
+        assert!(push_dirty(&db, &bus, &t, 1, _dir.path()).await.unwrap());
 
         let seen = t.seen.lock().unwrap();
         assert_eq!(seen[0].0, "PUT");
@@ -691,7 +715,7 @@ mod tests {
             body: String::new(),
         };
         let t = MockTransport::new(vec![ok]);
-        assert!(push_dirty(&db, &bus, &t, 1).await.unwrap());
+        assert!(push_dirty(&db, &bus, &t, 1, _dir.path()).await.unwrap());
         let headers = t.headers_seen.lock().unwrap();
         assert_eq!(
             headers[0].get("If-None-Match").map(String::as_str),
@@ -734,7 +758,7 @@ mod tests {
             body: "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:p1@server\r\nSUMMARY:Server truth\r\nDTSTART:20260801T090000Z\r\nDTEND:20260801T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR".into(),
         };
         let t = MockTransport::new(vec![precondition, server_copy]);
-        push_dirty(&db, &bus, &t, 1).await.unwrap();
+        push_dirty(&db, &bus, &t, 1, _dir.path()).await.unwrap();
 
         let events = db
             .read(|c| repo::calendar::list_range(c, 0, i64::MAX / 2))
@@ -788,7 +812,7 @@ mod tests {
             },
         ]);
         assert!(
-            push_dirty(&db, &EventBus::new(), &t, 1)
+            push_dirty(&db, &EventBus::new(), &t, 1, _dir.path())
                 .await
                 .unwrap_err()
                 .to_string()
@@ -820,7 +844,7 @@ mod tests {
             body: String::new(),
         };
         let t = MockTransport::new(vec![ok]);
-        push_dirty(&db, &bus, &t, 1).await.unwrap();
+        push_dirty(&db, &bus, &t, 1, _dir.path()).await.unwrap();
         let seen = t.seen.lock().unwrap();
         assert_eq!(seen[0].0, "DELETE");
         drop(seen);
@@ -880,7 +904,7 @@ mod tests {
             body: String::new(),
         };
         let t = MockTransport::new(vec![ok]);
-        push_dirty(&db, &bus, &t, 1).await.unwrap();
+        push_dirty(&db, &bus, &t, 1, _dir.path()).await.unwrap();
         let seen = t.seen.lock().unwrap();
         let body = seen[0].2.as_ref().unwrap();
         assert!(

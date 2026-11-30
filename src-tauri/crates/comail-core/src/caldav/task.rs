@@ -2,7 +2,10 @@
 //! (a slow calendar server must never stall mail sync). Wakes every POLL_SECS
 //! or when nudged (local mutation queued, "sync now", scheduler due-check).
 
-use std::time::Duration;
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use rusqlite::OptionalExtension;
 
@@ -40,7 +43,13 @@ impl CalTaskHandle {
     }
 }
 
-pub fn spawn(db: Db, bus: EventBus, tokens: TokenProvider, account_id: i64) -> CalTaskHandle {
+pub fn spawn(
+    db: Db,
+    bus: EventBus,
+    tokens: TokenProvider,
+    account_id: i64,
+    staging: PathBuf,
+) -> CalTaskHandle {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let handle = CalTaskHandle { account_id, tx };
     tokio::spawn(async move {
@@ -56,7 +65,7 @@ pub fn spawn(db: Db, bus: EventBus, tokens: TokenProvider, account_id: i64) -> C
             while let Ok(request) = rx.try_recv() {
                 waiters.extend(request);
             }
-            let outcome = run_cycle(&db, &bus, &tokens, account_id).await;
+            let outcome = run_cycle(&db, &bus, &tokens, account_id, &staging).await;
             if let Err(error) = &outcome {
                 tracing::warn!("calendar sync for account {account_id} failed: {error}");
                 let detail = match error {
@@ -106,7 +115,13 @@ pub async fn transport_for(
     Ok(Some(HttpTransport::new(auth, &cfg.base_url)?))
 }
 
-async fn run_cycle(db: &Db, bus: &EventBus, tokens: &TokenProvider, account_id: i64) -> Result<()> {
+async fn run_cycle(
+    db: &Db,
+    bus: &EventBus,
+    tokens: &TokenProvider,
+    account_id: i64,
+    staging: &Path,
+) -> Result<()> {
     let cfg = db
         .read(move |conn| repo::caldav::get_config(conn, account_id))
         .await?;
@@ -136,7 +151,7 @@ async fn run_cycle(db: &Db, bus: &EventBus, tokens: &TokenProvider, account_id: 
         crate::graphcal::sync_account(db, bus, tokens, account_id).await
     } else {
         match transport_for(db, tokens, account_id).await {
-            Ok(Some(transport)) => sync_account(db, bus, &transport, account_id).await,
+            Ok(Some(transport)) => sync_account(db, bus, &transport, account_id, staging).await,
             Ok(None) => Ok(false),
             Err(error) => Err(error),
         }

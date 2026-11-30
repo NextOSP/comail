@@ -238,6 +238,21 @@ pub fn due_calendar(
     Ok(rows)
 }
 
+pub(crate) fn discard_held_guest_notices(
+    conn: &Connection,
+    account_id: i64,
+    event_id: Option<i64>,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE pending_actions SET payload = json_remove(payload, '$.guestNotices')
+         WHERE account_id = ?1 AND kind = 'cal_put'
+           AND CASE WHEN json_valid(payload) THEN json_type(payload, '$.guestNotices') IS NOT NULL
+             AND (?2 IS NULL OR json_extract(payload, '$.eventId') = ?2) ELSE 0 END",
+        params![account_id, event_id],
+    )?;
+    Ok(())
+}
+
 pub fn next_due_at(conn: &Connection) -> Result<Option<i64>> {
     Ok(conn
         .query_row(

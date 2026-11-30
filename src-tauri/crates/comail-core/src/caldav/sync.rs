@@ -4,6 +4,7 @@
 //! fallback otherwise, and calendar-multiget for changed resources.
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 use crate::calendar::{IcsEvent, parse_ics};
 use crate::db::Db;
@@ -31,9 +32,10 @@ pub async fn sync_account(
     bus: &EventBus,
     t: &dyn Transport,
     account_id: i64,
+    staging: &Path,
 ) -> Result<bool> {
     // Local changes first - their PUTs establish etags the pull then agrees with.
-    let (pushed, mut first_error) = match push::push_dirty(db, bus, t, account_id).await {
+    let (pushed, mut first_error) = match push::push_dirty(db, bus, t, account_id, staging).await {
         Ok(pushed) => (pushed, None),
         Err(CoreError::NeedsReauth) => return Err(CoreError::NeedsReauth),
         Err(e) => (false, Some(e)),
@@ -388,7 +390,7 @@ END:VCALENDAR</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:
 
         // Cycle 1: no token yet -> ctag probe, calendar-query, multiget.
         let t = MockTransport::new(vec![ms207(CTAG_1), ms207(QUERY_ONE), ms207(MULTIGET_ONE)]);
-        let changed = sync_account(&db, &bus, &t, 1).await.unwrap();
+        let changed = sync_account(&db, &bus, &t, 1, _dir.path()).await.unwrap();
         assert!(changed);
         let events = db
             .read(|c| repo::calendar::list_range(c, 0, i64::MAX / 2))
@@ -399,14 +401,14 @@ END:VCALENDAR</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:
 
         // Cycle 2: same ctag -> nothing else fetched.
         let t = MockTransport::new(vec![ms207(CTAG_1)]);
-        let changed = sync_account(&db, &bus, &t, 1).await.unwrap();
+        let changed = sync_account(&db, &bus, &t, 1, _dir.path()).await.unwrap();
         assert!(!changed);
         assert_eq!(t.seen.lock().unwrap().len(), 1);
 
         // Cycle 3: new ctag, incremental removal via stored token.
         let ctag2 = CTAG_1.replace("c1", "c2").replace("tok-1", "tok-2");
         let t = MockTransport::new(vec![ms207(&ctag2), ms207(SYNC_REMOVE)]);
-        let changed = sync_account(&db, &bus, &t, 1).await.unwrap();
+        let changed = sync_account(&db, &bus, &t, 1, _dir.path()).await.unwrap();
         assert!(changed);
         let events = db
             .read(|c| repo::calendar::list_range(c, 0, i64::MAX / 2))
@@ -435,7 +437,7 @@ END:VCALENDAR</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:
             ms207(QUERY_ONE),
             ms207(MULTIGET_ONE),
         ]);
-        let changed = sync_account(&db, &bus, &t, 1).await.unwrap();
+        let changed = sync_account(&db, &bus, &t, 1, _dir.path()).await.unwrap();
         assert!(changed);
         let events = db
             .read(|c| repo::calendar::list_range(c, 0, i64::MAX / 2))
@@ -648,7 +650,7 @@ END:VCALENDAR</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:
             ms207(&delta),
             ms207(&inserted),
         ]);
-        assert!(sync_account(&db, &bus, &t, 1).await.is_err());
+        assert!(sync_account(&db, &bus, &t, 1, _dir.path()).await.is_err());
         let events = db
             .read(|c| repo::calendar::list_range(c, 0, i64::MAX / 2))
             .await

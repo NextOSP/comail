@@ -5,7 +5,11 @@ use crate::caldav;
 use crate::db::repo;
 use crate::db::repo::calendar::SyncRow;
 use crate::error::{CoreError, Result};
+use crate::models::{CalendarEvent, SaveDraftArgs};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use std::path::Path;
 
 fn in_provider(reason: &str) -> CoreError {
     CoreError::CalDav(format!(
@@ -48,6 +52,19 @@ fn guest_agents(raw: &str) -> BTreeSet<Agent> {
     agents
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum ClientNotices {
+    None,
+    Local,
+    CalDav(i64),
+}
+
+impl ClientNotices {
+    pub(crate) fn sends(self) -> bool {
+        !matches!(self, Self::None)
+    }
+}
+
 /// Decide who will notify guests before the edit can change their meeting.
 pub(crate) async fn client_notifies(
     core: &Core,
@@ -56,7 +73,7 @@ pub(crate) async fn client_notifies(
     original: Option<&str>,
     notify: bool,
     adding_guests: bool,
-) -> Result<bool> {
+) -> Result<ClientNotices> {
     let Some((cfg, collection, cached)) = core
         .db
         .read(move |conn| {
@@ -84,7 +101,11 @@ pub(crate) async fn client_notifies(
         })
         .await?
     else {
-        return Ok(notify);
+        return Ok(if notify {
+            ClientNotices::Local
+        } else {
+            ClientNotices::None
+        });
     };
     let calendar_id = collection.id;
     if !cfg.enabled
@@ -141,7 +162,11 @@ pub(crate) async fn client_notifies(
     if server_notifies && !notify {
         return Err(CoreError::CalDav("This calendar automatically notifies guests. Choose to notify them before saving or deleting this meeting.".into()));
     }
-    Ok(notify && !server_notifies)
+    Ok(if notify && !server_notifies {
+        ClientNotices::CalDav(calendar_id)
+    } else {
+        ClientNotices::None
+    })
 }
 
 #[derive(Default)]
@@ -455,19 +480,28 @@ pub(crate) struct QueuedNotice {
     dispatch_at: i64,
 }
 
+#[derive(Serialize, Deserialize)]
+struct PreparedNotice {
+    draft: SaveDraftArgs,
+    ics: String,
+}
+
 /// The event, calendar action and mail queue have a single commit. A file
 /// that fails to stage or a queue failure rolls back all three.
 pub(crate) fn queue_notice(
     tx: &rusqlite::Transaction<'_>,
-    staging: &std::path::Path,
+    staging: &Path,
     row: &SyncRow,
     kind: NoticeKind,
 ) -> Result<QueuedNotice> {
-    use crate::models::{Address, CreateEventArgs, DraftAttachmentIn, SaveDraftArgs, now_ms};
-    use std::io::Write;
+    queue_prepared_notice(tx, staging, prepare_notice(tx, row, kind)?)
+}
+
+fn prepare_notice(conn: &Connection, row: &SyncRow, kind: NoticeKind) -> Result<PreparedNotice> {
+    use crate::models::{Address, CreateEventArgs, now_ms};
     let cancel = kind == NoticeKind::Cancel;
     let ev = &row.event;
-    let account = repo::accounts::get(tx, ev.account_id)?
+    let account = repo::accounts::get(conn, ev.account_id)?
         .ok_or_else(|| CoreError::NotFound("account".into()))?;
     let organizer = Address {
         name: account.display_name,
@@ -550,14 +584,7 @@ pub(crate) fn queue_notice(
             }),
         )
     };
-    std::fs::create_dir_all(staging)?;
-    let mut file = tempfile::Builder::new()
-        .prefix("invite-")
-        .suffix(".ics")
-        .tempfile_in(staging)?;
-    file.write_all(ics.as_bytes())?;
-    let file = file.into_temp_path();
-    let args = SaveDraftArgs {
+    let draft = SaveDraftArgs {
         draft_id: None,
         account_id: ev.account_id,
         to: guests,
@@ -570,11 +597,29 @@ pub(crate) fn queue_notice(
         in_reply_to_message_id: None,
         attachments: vec![],
     };
+    Ok(PreparedNotice { draft, ics })
+}
+
+fn queue_prepared_notice(
+    tx: &rusqlite::Transaction<'_>,
+    staging: &Path,
+    notice: PreparedNotice,
+) -> Result<QueuedNotice> {
+    use crate::models::{DraftAttachmentIn, now_ms};
+    use std::io::Write;
+
+    std::fs::create_dir_all(staging)?;
+    let mut file = tempfile::Builder::new()
+        .prefix("invite-")
+        .suffix(".ics")
+        .tempfile_in(staging)?;
+    file.write_all(notice.ics.as_bytes())?;
+    let file = file.into_temp_path();
     let attachment = DraftAttachmentIn {
         filename: "invite.ics".into(),
         file_path: file.to_string_lossy().into_owned(),
     };
-    let (draft_id, threads, _) = crate::persist_draft(tx, args, &[attachment])?;
+    let (draft_id, threads, _) = crate::persist_draft(tx, notice.draft, &[attachment])?;
     let dispatch_at = now_ms() + repo::settings::get(tx)?.undo_send_seconds * 1000;
     repo::actions::queue_send(tx, draft_id, dispatch_at)?;
     Ok(QueuedNotice {
@@ -584,15 +629,79 @@ pub(crate) fn queue_notice(
     })
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HeldGuestNotices {
+    uid: String,
+    sequence: i64,
+    calendar_id: i64,
+    href: Option<String>,
+    // A later edit can supersede the PUT before anybody saw its guest list.
+    previous: CalendarEvent,
+    notices: Vec<PreparedNotice>,
+}
+
+fn held_guest_notices(conn: &Connection, row: &SyncRow) -> Result<Option<HeldGuestNotices>> {
+    let json: Option<String> = conn
+        .query_row(
+            "SELECT json_extract(payload, '$.guestNotices') FROM pending_actions
+             WHERE account_id = ?1 AND kind = 'cal_put'
+               AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.eventId') = ?2
+                 AND json_extract(payload, '$.guestNotices.uid') = ?3
+                 AND json_extract(payload, '$.guestNotices.sequence') = ?4 ELSE 0 END",
+            params![
+                row.event.account_id,
+                row.event.id,
+                row.ical_uid,
+                row.sequence
+            ],
+            |r| r.get(0),
+        )
+        .optional()?;
+    json.map(|json| serde_json::from_str(&json).map_err(Into::into))
+        .transpose()
+}
+
+pub(crate) fn has_held_guest_notices(conn: &Connection, row: &SyncRow) -> Result<bool> {
+    Ok(held_guest_notices(conn, row)?.is_some())
+}
+
 /// Removed guests receive their own cancellation for the last meeting they
 /// saw. Retained/new guests receive the updated details and never that CANCEL.
 pub(crate) fn update_notices(
     tx: &rusqlite::Transaction<'_>,
-    staging: &std::path::Path,
+    staging: &Path,
     mut previous: SyncRow,
     saved: &SyncRow,
+    delivery: ClientNotices,
 ) -> Result<Vec<QueuedNotice>> {
+    let account_id = saved.event.account_id;
+    let event_id = saved.event.id;
+    let held = if matches!(delivery, ClientNotices::CalDav(_)) {
+        held_guest_notices(tx, &previous)?
+    } else {
+        None
+    };
+    repo::actions::discard_held_guest_notices(tx, account_id, Some(event_id))?;
+    let action_id = queue_put(tx, event_id, account_id)?;
+    if !delivery.sends() {
+        return Ok(Vec::new());
+    }
+
+    let baseline = match (delivery, held) {
+        (ClientNotices::CalDav(calendar_id), Some(held)) => {
+            let mut baseline = held.previous;
+            if held.calendar_id != calendar_id
+                || held.href.is_some() && held.href != saved.caldav_href
+            {
+                baseline.attendees.clear();
+            }
+            baseline
+        }
+        _ => previous.event.clone(),
+    };
     let mut notices = Vec::new();
+    previous.event = baseline.clone();
     previous.event.attendees.retain(|old| {
         !saved
             .event
@@ -600,7 +709,8 @@ pub(crate) fn update_notices(
             .iter()
             .any(|a| a.email.eq_ignore_ascii_case(&old.email))
     });
-    if !previous.event.attendees.is_empty() {
+    let removes_guests = !previous.event.attendees.is_empty();
+    if removes_guests {
         if previous.caldav_href.is_some()
             || previous.ical_raw.is_some()
             || previous.event.rrule.is_some()
@@ -622,20 +732,46 @@ pub(crate) fn update_notices(
             }
         }
         previous.sequence = saved.sequence;
-        notices.push(queue_notice(tx, staging, &previous, NoticeKind::Remove)?);
+        notices.push(prepare_notice(tx, &previous, NoticeKind::Remove)?);
     }
     if !saved.event.attendees.is_empty() {
-        notices.push(queue_notice(tx, staging, saved, NoticeKind::Update)?);
+        notices.push(prepare_notice(tx, saved, NoticeKind::Update)?);
     }
-    Ok(notices)
+    if let ClientNotices::CalDav(calendar_id) = delivery
+        && removes_guests
+    {
+        let action_id = action_id.ok_or(CoreError::CalendarEventChanged)?;
+        let held = HeldGuestNotices {
+            uid: saved.ical_uid.clone(),
+            sequence: saved.sequence,
+            calendar_id,
+            href: saved.caldav_href.clone(),
+            previous: baseline,
+            notices,
+        };
+        tx.execute(
+            "UPDATE pending_actions SET payload = json_set(payload, '$.guestNotices', json(?2))
+             WHERE id = ?1",
+            params![action_id, serde_json::to_string(&held)?],
+        )?;
+        return Ok(Vec::new());
+    }
+    notices
+        .into_iter()
+        .map(|notice| queue_prepared_notice(tx, staging, notice))
+        .collect()
 }
 
-pub(crate) fn queue_put(tx: &rusqlite::Transaction<'_>, id: i64, account_id: i64) -> Result<bool> {
+pub(crate) fn queue_put(
+    tx: &rusqlite::Transaction<'_>,
+    id: i64,
+    account_id: i64,
+) -> Result<Option<i64>> {
     if repo::caldav::get_config(tx, account_id)?.is_none() {
-        return Ok(false);
+        return Ok(None);
     }
     repo::calendar::mark_dirty(tx, id)?;
-    repo::actions::enqueue(
+    let action_id = repo::actions::enqueue(
         tx,
         account_id,
         "cal_put",
@@ -644,7 +780,49 @@ pub(crate) fn queue_put(tx: &rusqlite::Transaction<'_>, id: i64, account_id: i64
         &serde_json::json!({"eventId":id}),
         None,
     )?;
-    Ok(true)
+    Ok(Some(action_id))
+}
+
+pub(crate) fn acknowledge_put(
+    conn: &mut Connection,
+    staging: &Path,
+    sent: &SyncRow,
+    calendar_id: i64,
+    href: &str,
+    etag: Option<&str>,
+    ical_raw: &str,
+) -> Result<Option<(Vec<i64>, i64)>> {
+    let Some(held) = held_guest_notices(conn, sent)? else {
+        repo::calendar::clear_dirty_set_etag(conn, sent, calendar_id, href, etag, ical_raw)?;
+        return Ok(None);
+    };
+
+    // Persist acceptance before an independent worker can claim either notice.
+    let synchronous: i64 = conn.pragma_query_value(None, "synchronous", |row| row.get(0))?;
+    conn.pragma_update(None, "synchronous", "FULL")?;
+    let result = (|| {
+        let tx = conn.transaction()?;
+        let accepted =
+            repo::calendar::clear_dirty_set_etag(&tx, sent, calendar_id, href, etag, ical_raw)?;
+        let mut queued = Vec::new();
+        if accepted {
+            repo::actions::discard_held_guest_notices(
+                &tx,
+                sent.event.account_id,
+                Some(sent.event.id),
+            )?;
+            if held.calendar_id == calendar_id
+                && held.href.as_deref().is_none_or(|original| original == href)
+            {
+                for notice in held.notices {
+                    queued.push(queue_prepared_notice(&tx, staging, notice)?);
+                }
+            }
+        }
+        commit(tx, queued)
+    })();
+    conn.pragma_update(None, "synchronous", synchronous)?;
+    result
 }
 
 pub(crate) fn commit(
@@ -666,6 +844,7 @@ pub(crate) fn commit(
 mod tests {
     use super::*;
     use crate::{
+        caldav::http::{DavResponse, MockTransport},
         config::Paths,
         db::testutil,
         models::{Address, UpdateEventArgs},
@@ -685,7 +864,7 @@ mod tests {
             conn.execute("INSERT INTO caldav_config (account_id,kind,base_url) VALUES (1,?1,'https://dav.sample.invalid/')",[kind])?;
             conn.execute("UPDATE calendars SET auto_schedules=?1 WHERE id=?2",(auto,cal))?;
             let ev=crate::calendar::parse_ics(&raw).into_iter().find(|e|e.recurrence_id_ms.is_none()).unwrap();
-            repo::calendar::upsert_remote(conn,1,cal,"/work/sample","e1",&raw,&ev)?;
+            repo::calendar::upsert_remote(conn,1,cal,"/work/sample","\"initial\"",&raw,&ev)?;
             // A Comail-created meeting that the organizer subsequently enriched on the server.
             conn.execute("UPDATE calendar_events SET is_local=1 WHERE ical_uid='sample'",[])?;
             Ok(conn.query_row("SELECT id FROM calendar_events WHERE ical_uid='sample'",[],|r|r.get(0))?)
@@ -736,6 +915,303 @@ mod tests {
             let files=stmt.query_map([],|r|r.get::<_,String>(0))?.collect::<std::result::Result<Vec<_>,_>>()?;
             files.into_iter().map(|p|std::fs::read_to_string(p).map_err(Into::into)).collect()
         }).await.unwrap()
+    }
+
+    const TWO_GUESTS: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:sample\r\nSEQUENCE:4\r\nDTSTART:20261201T160000Z\r\nDTEND:20261201T170000Z\r\nSUMMARY:Original planning\r\nORGANIZER:mailto:me@test.dev\r\nATTENDEE:mailto:guest@sample.invalid\r\nATTENDEE:mailto:removed@sample.invalid\r\nEND:VEVENT\r\nEND:VCALENDAR";
+
+    async fn remove_guest(core: &Core, id: i64) -> crate::models::CalendarEvent {
+        let event = core
+            .db
+            .read(move |c| repo::calendar::get(c, id))
+            .await
+            .unwrap()
+            .unwrap();
+        core.update_event(edit_args(event, new_guests().attendees, true))
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn caldav_guest_notices_wait_for_a_successful_put() {
+        let (_temp, core, id) = fixture(TWO_GUESTS.into(), "generic", false).await;
+        remove_guest(&core, id).await;
+        assert!(mail(&core).await.is_empty());
+
+        let staging = core.paths.draft_attachments_dir();
+        let transport = MockTransport::new(vec![
+            DavResponse {
+                status: 503,
+                ..Default::default()
+            },
+            DavResponse {
+                status: 204,
+                etag: Some("\"saved\"".into()),
+                ..Default::default()
+            },
+        ]);
+        assert!(
+            caldav::push::push_dirty(&core.db, &core.bus, &transport, 1, &staging)
+                .await
+                .is_err()
+        );
+        assert!(mail(&core).await.is_empty());
+        assert!(
+            caldav::push::push_dirty(&core.db, &core.bus, &transport, 1, &staging)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !caldav::push::push_dirty(&core.db, &core.bus, &transport, 1, &staging)
+                .await
+                .unwrap()
+        );
+
+        let notices = mail(&core).await;
+        assert_eq!(notices.len(), 2);
+        assert!(notices[0].contains("METHOD:CANCEL"));
+        assert!(notices[0].contains("SUMMARY:Original planning"));
+        assert!(notices[0].contains("removed@sample.invalid"));
+        assert!(!notices[0].contains("mailto:guest@sample.invalid"));
+        assert!(notices[1].contains("METHOD:REQUEST"));
+        assert!(!notices[1].contains("removed@sample.invalid"));
+    }
+
+    async fn push(core: &Core, responses: Vec<DavResponse>) -> Result<bool> {
+        let transport = MockTransport::new(responses);
+        let staging = core.paths.draft_attachments_dir();
+        let result = caldav::push::push_dirty(&core.db, &core.bus, &transport, 1, &staging).await;
+        assert!(transport.responses.lock().unwrap().is_empty());
+        result
+    }
+
+    fn saved() -> DavResponse {
+        DavResponse {
+            status: 204,
+            etag: Some("\"saved\"".into()),
+            ..Default::default()
+        }
+    }
+
+    struct EditDuringPut<'a> {
+        core: &'a Core,
+        edit: std::sync::Mutex<Option<UpdateEventArgs>>,
+    }
+
+    #[async_trait::async_trait]
+    impl caldav::Transport for EditDuringPut<'_> {
+        async fn request(
+            &self,
+            method: &str,
+            _url: &str,
+            _depth: Option<&str>,
+            _extra: &[(&str, &str)],
+            _body: Option<String>,
+        ) -> Result<DavResponse> {
+            assert_eq!(method, "PUT");
+            let edit = self.edit.lock().unwrap().take().unwrap();
+            self.core.update_event(edit).await?;
+            Ok(saved())
+        }
+    }
+
+    #[tokio::test]
+    async fn caldav_conflict_drops_guest_notices_even_when_a_later_edit_reuses_the_sequence() {
+        let (_temp, core, id) = fixture(TWO_GUESTS.into(), "generic", false).await;
+        remove_guest(&core, id).await;
+        let server = TWO_GUESTS.replace("Original planning", "Server planning");
+        assert!(
+            push(
+                &core,
+                vec![
+                    DavResponse {
+                        status: 412,
+                        ..Default::default()
+                    },
+                    DavResponse {
+                        status: 200,
+                        etag: Some("\"server\"".into()),
+                        body: server,
+                        ..Default::default()
+                    },
+                ]
+            )
+            .await
+            .unwrap()
+        );
+        assert!(mail(&core).await.is_empty());
+        let event = core
+            .db
+            .read(move |c| repo::calendar::get(c, id))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(event.summary.as_deref(), Some("Server planning"));
+        assert_eq!(event.attendees.len(), 2);
+
+        update(&core, id, false).await.unwrap();
+        assert!(push(&core, vec![saved()]).await.unwrap());
+        assert!(mail(&core).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn caldav_recreating_a_missing_resource_does_not_release_old_guest_notices() {
+        let (_temp, core, id) = fixture(TWO_GUESTS.into(), "generic", false).await;
+        remove_guest(&core, id).await;
+        assert!(
+            push(
+                &core,
+                vec![
+                    DavResponse {
+                        status: 412,
+                        ..Default::default()
+                    },
+                    DavResponse {
+                        status: 404,
+                        ..Default::default()
+                    },
+                ]
+            )
+            .await
+            .is_err()
+        );
+        assert!(
+            push(
+                &core,
+                vec![DavResponse {
+                    status: 201,
+                    ..saved()
+                },]
+            )
+            .await
+            .unwrap()
+        );
+        assert!(mail(&core).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn caldav_upload_to_a_new_default_cannot_release_the_old_destinations_notices() {
+        let (_temp, core, _) = fixture(TWO_GUESTS.into(), "generic", false).await;
+        let mut args = new_guests();
+        args.attendees.push(Address {
+            name: None,
+            email: "removed@sample.invalid".into(),
+        });
+        let created = core.create_event(args).await.unwrap();
+        remove_guest(&core, created.id).await;
+        core.db
+            .write(|conn| {
+                let id = repo::caldav::upsert_calendar(
+                    conn,
+                    1,
+                    "https://dav.sample.invalid/other/",
+                    None,
+                    None,
+                    false,
+                )?;
+                repo::caldav::set_default_calendar(conn, 1, id)
+            })
+            .await
+            .unwrap();
+        assert!(
+            push(
+                &core,
+                vec![DavResponse {
+                    status: 201,
+                    ..saved()
+                }]
+            )
+            .await
+            .unwrap()
+        );
+        let notices = mail(&core).await;
+        assert_eq!(notices.len(), 1);
+        assert!(notices[0].contains("METHOD:REQUEST"));
+    }
+
+    #[tokio::test]
+    async fn caldav_superseding_edit_cancels_only_guests_from_the_last_notified_list() {
+        let (_temp, core, id) = fixture(TWO_GUESTS.into(), "generic", false).await;
+        let mut guests = new_guests().attendees;
+        let retained = guests[0].clone();
+        let restored = Address {
+            name: None,
+            email: "removed@sample.invalid".into(),
+        };
+        guests.push(Address {
+            name: None,
+            email: "never-invited@sample.invalid".into(),
+        });
+        let original = core
+            .db
+            .read(move |c| repo::calendar::get(c, id))
+            .await
+            .unwrap()
+            .unwrap();
+        let revised = core
+            .update_event(edit_args(original, guests, true))
+            .await
+            .unwrap();
+        let transport = EditDuringPut {
+            core: &core,
+            edit: std::sync::Mutex::new(Some(edit_args(revised, vec![restored], true))),
+        };
+        let staging = core.paths.draft_attachments_dir();
+        assert!(
+            caldav::push::push_dirty(&core.db, &core.bus, &transport, 1, &staging)
+                .await
+                .unwrap()
+        );
+        assert!(mail(&core).await.is_empty());
+        assert!(
+            push(
+                &core,
+                vec![DavResponse {
+                    etag: Some("\"latest\"".into()),
+                    ..saved()
+                }]
+            )
+            .await
+            .unwrap()
+        );
+
+        let notices = mail(&core).await;
+        assert_eq!(notices.len(), 2);
+        assert!(notices[0].contains("METHOD:CANCEL"));
+        assert!(notices[0].contains(&retained.email));
+        assert!(!notices[0].contains("removed@sample.invalid"));
+        assert!(!notices[0].contains("never-invited@sample.invalid"));
+        assert!(notices[0].contains("SEQUENCE:6"));
+        assert!(notices[1].contains("METHOD:REQUEST"));
+        assert!(notices[1].contains("removed@sample.invalid"));
+    }
+
+    #[tokio::test]
+    async fn caldav_guest_release_rolls_back_with_the_put_acknowledgement() {
+        let (_temp, core, id) = fixture(TWO_GUESTS.into(), "generic", false).await;
+        remove_guest(&core, id).await;
+        core.db.write(|conn| {
+            conn.execute_batch(
+                "CREATE TRIGGER fail_second_notice BEFORE INSERT ON pending_actions
+                 WHEN NEW.kind = 'send' AND EXISTS(SELECT 1 FROM pending_actions WHERE kind = 'send')
+                 BEGIN SELECT RAISE(ABORT, 'mail queue unavailable'); END;"
+            )?;
+            Ok(())
+        }).await.unwrap();
+        assert!(push(&core, vec![saved()]).await.is_err());
+        assert!(mail(&core).await.is_empty());
+        core.db
+            .read(move |conn| {
+                let row = repo::calendar::sync_row_for(conn, id)?.unwrap();
+                assert!(row.dirty);
+                assert_eq!(row.etag.as_deref(), Some("\"initial\""));
+                assert!(has_held_guest_notices(conn, &row)?);
+                let drafts: i64 =
+                    conn.query_row("SELECT COUNT(*) FROM messages", [], |r| r.get(0))?;
+                assert_eq!(drafts, 0);
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 
     #[tokio::test]
@@ -831,7 +1307,15 @@ mod tests {
             let (_temp, core, id) = fixture(RICH.into(), kind, true).await;
             assert!(update(&core, id, false).await.is_err());
             assert!(core.delete_event(id, false).await.is_err());
-            update(&core, id, true).await.unwrap();
+            let event = core
+                .db
+                .read(move |c| repo::calendar::get(c, id))
+                .await
+                .unwrap()
+                .unwrap();
+            core.update_event(edit_args(event, vec![], true))
+                .await
+                .unwrap();
             core.delete_event(id, true).await.unwrap();
             assert!(mail(&core).await.is_empty());
             core.db.read(|conn|{

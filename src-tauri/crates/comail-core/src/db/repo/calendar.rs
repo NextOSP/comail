@@ -605,29 +605,33 @@ pub fn clear_dirty_set_etag(
     href: &str,
     etag: Option<&str>,
     ical_raw: &str,
-) -> Result<()> {
-    conn.execute(
-        "UPDATE calendar_events
+) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            "UPDATE calendar_events
          SET dirty = CASE WHEN sequence = ?2 AND rsvp_status IS ?3 AND deleted = 0
                           THEN 0 ELSE dirty END,
              calendar_id = ?4, caldav_href = ?5, etag = ?6, ical_raw = ?7
          WHERE id = ?1 AND ical_uid = ?8 AND calendar_id IS ?9 AND caldav_href IS ?10
-           AND etag IS ?11 AND (dirty = 1 OR deleted = 1)",
-        params![
-            sent.event.id,
-            sent.sequence,
-            sent.event.rsvp_status,
-            calendar_id,
-            href,
-            etag,
-            ical_raw,
-            sent.ical_uid,
-            sent.event.calendar_id,
-            sent.caldav_href,
-            sent.etag
-        ],
-    )?;
-    Ok(())
+           AND etag IS ?11 AND (dirty = 1 OR deleted = 1)
+         RETURNING dirty = 0 AND deleted = 0",
+            params![
+                sent.event.id,
+                sent.sequence,
+                sent.event.rsvp_status,
+                calendar_id,
+                href,
+                etag,
+                ical_raw,
+                sent.ical_uid,
+                sent.event.calendar_id,
+                sent.caldav_href,
+                sent.etag
+            ],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or(false))
 }
 
 /// A completed provider deletion can only settle the tombstone that was sent.

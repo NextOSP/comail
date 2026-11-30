@@ -532,6 +532,7 @@ impl Core {
                     self.bus.clone(),
                     self.tokens.clone(),
                     account_id,
+                    self.paths.draft_attachments_dir(),
                 )
             });
     }
@@ -2155,7 +2156,8 @@ impl Core {
                 true,
                 true,
             )
-            .await?;
+            .await?
+            .sends();
         let ev = args.clone();
         let staging = self.paths.draft_attachments_dir();
         let organizer = account.email;
@@ -2190,7 +2192,7 @@ impl Core {
                 } else {
                     None
                 };
-                let managed = calendar::scheduling::queue_put(&tx, id, account_id)?;
+                let managed = calendar::scheduling::queue_put(&tx, id, account_id)?.is_some();
                 let notice = calendar::scheduling::commit(tx, notice)?;
                 Ok((saved.event, managed, notice))
             })
@@ -2331,13 +2333,24 @@ impl Core {
     /// attendees get an updated REQUEST ICS (bumped SEQUENCE) when `notify`,
     /// and CalDAV-backed events are flagged for the next push.
     pub async fn update_event(&self, mut args: UpdateEventArgs) -> Result<CalendarEvent> {
+        use calendar::scheduling::ClientNotices;
+
         if args.summary.trim().is_empty() {
             return Err(CoreError::Other("event needs a title".into()));
         }
         let event_id = args.event_id;
-        let stored = self
+        let (stored, has_held_notices) = self
             .db
-            .read(move |conn| repo::calendar::sync_row_for(conn, event_id))
+            .read(move |conn| {
+                let row = repo::calendar::sync_row_for(conn, event_id)?;
+                let has_held = match &row {
+                    Some(row) if row.event.attendees.is_empty() => {
+                        calendar::scheduling::has_held_guest_notices(conn, row)?
+                    }
+                    _ => false,
+                };
+                Ok(row.map(|row| (row, has_held)))
+            })
             .await?
             .ok_or_else(|| {
                 if args.expected.is_some() {
@@ -2368,15 +2381,16 @@ impl Core {
         let existing = &stored.event;
 
         let account_id = existing.account_id;
-        let has_guests = !args.attendees.is_empty() || !existing.attendees.is_empty();
+        let has_guests =
+            has_held_notices || !args.attendees.is_empty() || !existing.attendees.is_empty();
         let adding = args.attendees.iter().any(|new| {
             !existing
                 .attendees
                 .iter()
                 .any(|old| old.email.eq_ignore_ascii_case(&new.email))
         });
-        let send_notice = has_guests
-            && calendar::scheduling::client_notifies(
+        let delivery = if has_guests {
+            calendar::scheduling::client_notifies(
                 self,
                 account_id,
                 existing.calendar_id,
@@ -2384,7 +2398,10 @@ impl Core {
                 args.notify,
                 adding,
             )
-            .await?;
+            .await?
+        } else {
+            ClientNotices::None
+        };
         let staging = self.paths.draft_attachments_dir();
         let (saved, notice) = self
             .db
@@ -2412,12 +2429,8 @@ impl Core {
                 repo::calendar::update_local_fields_in(&tx, &args, &attendees)?;
                 let saved = repo::calendar::sync_row_for(&tx, event_id)?
                     .ok_or(CoreError::CalendarEventChanged)?;
-                let notices = if send_notice {
-                    calendar::scheduling::update_notices(&tx, &staging, current, &saved)?
-                } else {
-                    Vec::new()
-                };
-                calendar::scheduling::queue_put(&tx, event_id, account_id)?;
+                let notices =
+                    calendar::scheduling::update_notices(&tx, &staging, current, &saved, delivery)?;
                 let notice = calendar::scheduling::commit(tx, notices)?;
                 Ok((saved.event, notice))
             })
@@ -2447,7 +2460,8 @@ impl Core {
                 notify,
                 false,
             )
-            .await?;
+            .await?
+            .sends();
         let staging = self.paths.draft_attachments_dir();
         // A create in the default calendar can already be on its way to the
         // provider before it has a remote ID. Keep its tombstone so the
@@ -2458,6 +2472,7 @@ impl Core {
             .write(move |conn| {
                 let tx = conn.transaction()?;
                 let current = calendar::scheduling::check_snapshot(&tx, &stored)?;
+                repo::actions::discard_held_guest_notices(&tx, account_id, Some(event_id))?;
                 let notice = if send_notice {
                     Some(calendar::scheduling::queue_notice(
                         &tx,
@@ -2829,7 +2844,12 @@ impl Core {
     pub async fn disconnect_calendar(&self, account_id: i64) -> Result<()> {
         self.cal_handles.write().await.remove(&account_id);
         self.db
-            .write(move |conn| repo::caldav::delete_config(conn, account_id))
+            .write(move |conn| {
+                let tx = conn.transaction()?;
+                repo::caldav::delete_config(&tx, account_id)?;
+                tx.commit()?;
+                Ok(())
+            })
             .await?;
         let _ = tokio::task::spawn_blocking(move || {
             let _ = credentials::store(account_id, Slot::CaldavPassword, "");
