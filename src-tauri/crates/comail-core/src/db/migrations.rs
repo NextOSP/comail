@@ -64,7 +64,6 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/057_unversioned_move_recovery.sql"),
     include_str!("migrations/058_guard_unresolved_mail_mutations.sql"),
     include_str!("migrations/059_private_sent_snapshots.sql"),
-    include_str!("migrations/060_reconcile_legacy_dispatch.sql"),
 ];
 
 pub fn run(conn: &mut Connection) -> Result<()> {
@@ -86,11 +85,7 @@ fn apply(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
                     |args| Ok(crate::search::fold(&args.get::<String>(0)?)),
                 )?;
             }
-            if target == 60 {
-                tx.execute(sql, rusqlite::params![version, crate::now_ms()])?;
-            } else {
-                tx.execute_batch(sql)?;
-            }
+            tx.execute_batch(sql)?;
             if target == 33 {
                 crate::db::repo::folders::normalize_roles(&tx, None)?;
             }
@@ -471,7 +466,7 @@ mod tests {
         let scheduled = crate::now_ms() + 86_400_000;
         let first_oldest = seed(first, scheduled + 300);
         let first_duplicate = seed(first, scheduled + 100);
-        let second_oldest = seed(second, 100);
+        let second_oldest = seed(second, scheduled + 100);
         let second_inflight = seed(second, 200);
         conn.execute(
             "UPDATE pending_actions SET state = 'inflight' WHERE id = ?1",
@@ -556,14 +551,26 @@ mod tests {
     }
 
     #[test]
-    fn upgrade_holds_recovered_actions_without_a_dispatch_journal() {
+    fn interrupted_upgrade_holds_recovered_actions_without_a_dispatch_journal() {
         use crate::db::{repo::actions, testutil};
-        let mut conn = Connection::open_in_memory().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("legacy.sqlite");
+        let mut conn = Connection::open(&path).unwrap();
         run_through(&mut conn, 40);
         testutil::seed_account(&conn);
         let (_, draft) = testutil::seed_message(&conn, "sender@example.test", "draft", false);
         conn.execute("UPDATE messages SET is_draft = 1 WHERE id = ?1", [draft])
             .unwrap();
+        let future_duplicate = actions::enqueue(
+            &conn,
+            1,
+            "send",
+            Some(draft),
+            None,
+            &serde_json::json!({"draftId": draft}),
+            Some(crate::now_ms() + 86_400_000),
+        )
+        .unwrap();
         let send = actions::enqueue(
             &conn,
             1,
@@ -578,13 +585,22 @@ mod tests {
             &conn, 1, "move", None, None,
             &serde_json::json!({"srcFolderId": 1, "targetFolderId": 2, "srcUid": 5, "srcUidValidity": 7}), None,
         ).unwrap();
-        conn.execute("UPDATE pending_actions SET state = 'inflight'", [])
-            .unwrap();
+        conn.execute(
+            "UPDATE pending_actions SET state = 'inflight' WHERE id IN (?1, ?2)",
+            [send, moved],
+        )
+        .unwrap();
         conn.execute(
             "UPDATE pending_actions SET state = 'pending', not_before = ?1 WHERE state = 'inflight'",
             [crate::now_ms()],
         ).unwrap();
 
+        run_through(&mut conn, 41);
+        drop(conn);
+        let mut conn = Connection::open(&path).unwrap();
+        run_through(&mut conn, 52);
+        drop(conn);
+        let mut conn = Connection::open(&path).unwrap();
         run(&mut conn).unwrap();
 
         let send_state = conn
@@ -595,6 +611,13 @@ mod tests {
             )
             .unwrap();
         assert_eq!(send_state, ("failed".into(), Some("dispatching".into())));
+        assert_eq!(
+            actions::get(&conn, future_duplicate)
+                .unwrap()
+                .unwrap()
+                .state,
+            "cancelled"
+        );
         let moved = actions::get(&conn, moved).unwrap().unwrap();
         assert_eq!(moved.payload["movePhase"], "legacy");
     }
@@ -603,7 +626,7 @@ mod tests {
     fn dispatch_migration_leaves_current_queue_entries_eligible() {
         use crate::db::{repo::actions, testutil};
         let mut conn = Connection::open_in_memory().unwrap();
-        run_through(&mut conn, 59);
+        run_through(&mut conn, 52);
         testutil::seed_account(&conn);
         let (_, draft) = testutil::seed_message(&conn, "sender@example.test", "draft", false);
         conn.execute("UPDATE messages SET is_draft = 1 WHERE id = ?1", [draft])

@@ -16,7 +16,10 @@ UPDATE pending_actions
 SET payload=json_set(payload,'$.movePhase','legacy')
 WHERE kind IN ('move','trash','archive','unarchive','spam','not_spam')
   AND CASE WHEN json_valid(payload) THEN
-      state='inflight' OR (state='pending' AND (attempts>0 OR json_extract(payload,'$.deferrals')>0))
+      state='inflight' OR (state='pending' AND (attempts>0 OR json_extract(payload,'$.deferrals')>0
+          OR (json_type(payload,'$.srcFolderId')='integer'
+              AND json_type(payload,'$.targetFolderId')='integer'
+              AND json_type(payload,'$.srcUidValidity')='integer')))
   ELSE 0 END;
 
 -- A previous failure may have restored a source row after the destination

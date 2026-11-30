@@ -7,7 +7,8 @@ UPDATE pending_actions
 SET send_phase = 'dispatching', state = 'failed',
     last_error = 'Delivery could not be confirmed.'
 WHERE kind = 'send' AND (state IN ('inflight', 'failed')
-  OR (state = 'pending' AND attempts > 0));
+  OR (state = 'pending' AND (attempts > 0
+    OR COALESCE(not_before, 0) <= CAST(unixepoch('subsec') * 1000 AS INTEGER))));
 
 WITH ranked AS MATERIALIZED (
   SELECT id, ROW_NUMBER() OVER (
