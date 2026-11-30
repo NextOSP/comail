@@ -329,9 +329,8 @@ pub fn list(conn: &Connection, args: &ListArgs) -> Result<ThreadPage> {
             let c = role_exists(roles::SENT, &mut bind);
             where_clauses.push(format!(
                 "({c} OR t.id IN (SELECT m.thread_id FROM visible_messages m
-                JOIN pending_actions a ON a.message_id = m.id
-                WHERE m.is_outgoing = 1 AND m.is_draft = 0 AND m.folder_id IS NULL AND m.uid IS NULL
-                  AND a.kind = 'send' AND a.state = 'done'))"
+                JOIN private_sent_snapshots s ON s.message_id=m.id
+                WHERE m.folder_id IS NULL AND m.uid IS NULL))"
             ));
         }
         View::Drafts => {

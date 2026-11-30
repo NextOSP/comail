@@ -44,6 +44,7 @@ async fn fixture(overrides: Value) -> Fixture {
 struct FakeRemote {
     validity: Option<i64>,
     exists: bool,
+    target_selected: bool,
     matches: Vec<u32>,
     selected: Vec<String>,
     searched: Vec<String>,
@@ -65,6 +66,7 @@ impl FakeRemote {
         Self {
             validity: Some(9),
             exists: true,
+            target_selected: false,
             matches: vec![41],
             selected: vec![],
             searched: vec![],
@@ -86,10 +88,14 @@ impl FakeRemote {
 impl MoveRemote for FakeRemote {
     async fn select_source(&mut self, folder: &str) -> Result<Option<i64>> {
         self.selected.push(folder.to_string());
+        self.target_selected = folder == "Trash";
         Ok(self.validity)
     }
 
     async fn uid_exists(&mut self, uid: u32) -> Result<bool> {
+        if self.target_selected {
+            return Ok(self.verified && self.destination == Some(uid));
+        }
         self.checked.push(uid);
         Ok(self.exists)
     }
@@ -106,10 +112,6 @@ impl MoveRemote for FakeRemote {
         Ok(self.matches.clone())
     }
 
-    async fn verify_key(&mut self, _: u32, _: &crate::provider::RemoteKey) -> Result<bool> {
-        Ok(self.verified)
-    }
-
     async fn move_plan(&mut self) -> Result<imap::MovePlan> {
         Ok(if self.copy {
             imap::MovePlan::CopyDeleteExpunge
@@ -118,6 +120,7 @@ impl MoveRemote for FakeRemote {
         })
     }
     async fn target_status(&mut self, _: &str) -> Result<(Option<i64>, Option<i64>)> {
+        self.target_selected = true;
         Ok((self.validity, Some(self.target_next)))
     }
     async fn delete_copied_source(&mut self, uid: u32) -> Result<()> {
@@ -201,15 +204,58 @@ async fn captured_uid_requires_matching_epoch_and_remote_existence() {
 }
 
 #[tokio::test]
-async fn changed_epoch_never_uses_old_uid_and_requires_unique_exact_identity() {
+async fn queued_move_older_than_live_source_epoch_cannot_use_identical_headers() {
     let fixture = fixture(json!({"srcUid": 7, "srcUidValidity": 8})).await;
     let mut remote = FakeRemote::new(&fixture);
-    move_action(&fixture.ctx, &mut remote, &fixture.action)
+    let outcome = move_action(&fixture.ctx, &mut remote, &fixture.action).await;
+    assert_eq!(
+        outcome.unwrap_err().message_key(),
+        Some("move_location_unknown")
+    );
+    assert!(remote.checked.is_empty() && remote.searched.is_empty() && remote.moved.is_empty());
+}
+
+#[tokio::test]
+async fn pending_mutations_created_before_reset_cannot_reuse_a_live_impostor() {
+    let fixture = fixture(json!({"srcUid": 7, "srcUidValidity": 9})).await;
+    let mid = fixture.message_id;
+    let flag = fixture
+        .ctx
+        .db
+        .write(move |c| {
+            let id = repo::actions::enqueue(
+                c,
+                1,
+                "star",
+                Some(mid),
+                None,
+                &json!({"folderId":1,"uid":7,"uidValidity":9}),
+                None,
+            )?;
+            c.execute("UPDATE messages SET folder_id=1,uid=7 WHERE id=?1", [mid])?;
+            repo::folders::reset_uid_mappings(c, 1)?;
+            assert!(repo::messages::remote_mutation_blocked(c, mid)?);
+            Ok(repo::actions::get(c, id)?.unwrap())
+        })
         .await
         .unwrap();
-    assert!(remote.checked.is_empty());
-    assert_eq!(remote.searched, ["<source@test.dev>"]);
-    assert_eq!(remote.moved[0].0, 41);
+    let mut remote = FakeRemote::new(&fixture);
+    remote.matches = vec![7];
+    assert_eq!(
+        move_action(&fixture.ctx, &mut remote, &fixture.action)
+            .await
+            .unwrap_err()
+            .message_key(),
+        Some("move_location_unknown")
+    );
+    assert_eq!(
+        resolve_remote(&fixture.ctx, &mut remote, &flag)
+            .await
+            .unwrap_err()
+            .message_key(),
+        Some("move_location_unknown")
+    );
+    assert!(remote.selected.is_empty() && remote.moved.is_empty());
 }
 
 #[tokio::test]

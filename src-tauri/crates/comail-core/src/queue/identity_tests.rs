@@ -102,9 +102,7 @@ impl MoveRemote for FlagRemote {
     async fn search_key(&mut self, _: &crate::provider::RemoteKey) -> Result<Vec<u32>> {
         Ok(self.hits.clone())
     }
-    async fn verify_key(&mut self, _: u32, _: &crate::provider::RemoteKey) -> Result<bool> {
-        Ok(true)
-    }
+
     async fn move_plan(&mut self) -> Result<imap::MovePlan> {
         unreachable!()
     }

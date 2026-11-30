@@ -2,6 +2,26 @@
 //! that mailbox issued the UID. Even an existing UID can now be someone else's.
 use super::*;
 
+pub(super) async fn mark_for_recovery(ctx: &SyncCtx, action_id: i64) -> Result<()> {
+    ctx.db
+        .write(move |conn| {
+            let claimed = conn.execute(
+                "UPDATE pending_actions SET payload=json_set(payload,'$.movePhase','legacy')
+             WHERE id=?1 AND state='inflight'
+             AND CASE WHEN json_valid(payload) THEN json_type(payload,'$.srcUidValidity') IS NULL
+                AND json_type(payload,'$.movePhase') IS NULL ELSE 0 END",
+                [action_id],
+            )?;
+            if claimed == 0 {
+                return Err(CoreError::ActionDeferred(
+                    "Move is no longer claimed for legacy recovery".into(),
+                ));
+            }
+            Ok(())
+        })
+        .await
+}
+
 /// A matching Message-ID and envelope can describe two independent deliveries.
 /// Only a provider object identity can identify this cached row across epochs.
 pub(super) async fn reconcile(

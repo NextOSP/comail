@@ -471,12 +471,16 @@ async fn ambiguous_reset_rows_retire_only_after_every_remote_copy_is_stored() {
 
 #[test]
 fn upgraded_inbox_duplicate_retains_reply_source_and_uncertain_cached_bytes() {
-    for (size, internal_date) in [
+    let metadata = [
         (Some(100), Some(1000)),
         (None, Some(1000)),
         (Some(100), None),
         (None, None),
-    ] {
+    ];
+    for (old_metadata, live_metadata) in metadata
+        .iter()
+        .flat_map(|old| metadata.iter().map(move |live| (old, live)))
+    {
         let mut conn = rusqlite::Connection::open_in_memory().unwrap();
         conn.pragma_update(None, "foreign_keys", "ON").unwrap();
         crate::db::migrations::run_through(&mut conn, 52);
@@ -494,11 +498,13 @@ fn upgraded_inbox_duplicate_retains_reply_source_and_uncertain_cached_bytes() {
             ids.push(id);
         }
         let old = ids[0];
-        conn.execute(
-            "UPDATE messages SET size=?2,internal_date=?3 WHERE id=?1",
-            params![old, size, internal_date],
-        )
-        .unwrap();
+        for (id, (size, internal_date)) in [(old, old_metadata), (ids[1], live_metadata)] {
+            conn.execute(
+                "UPDATE messages SET size=?2,internal_date=?3 WHERE id=?1",
+                params![id, size, internal_date],
+            )
+            .unwrap();
+        }
         conn.execute(
             "INSERT INTO message_bodies(message_id,text_body) VALUES(?1,'old original bytes')",
             [old],
@@ -580,6 +586,209 @@ fn upgraded_inbox_duplicate_retains_reply_source_and_uncertain_cached_bytes() {
                 .all(|row| row.id != old)
         );
     }
+}
+
+#[tokio::test]
+async fn old_sent_snapshot_remains_private_when_an_indistinguishable_header_returns() {
+    for (provider, filed, keep_send_history, reset_while_old) in [
+        (Provider::Imap, true, true, true),
+        (Provider::Imap, true, false, false),
+        (Provider::Gmail, true, true, true),
+        (Provider::Gmail, false, true, true),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::for_tests(root.path());
+        let staged = root.path().join("original.bin");
+        std::fs::write(&staged, b"ALPHA").unwrap();
+        let field_block = "From: me@test.dev\r\nTo: reader@test.dev\r\nCc: copy@test.dev\r\nMessage-ID: <same@test.dev>\r\nSubject: Original\r\nDate: Mon, 1 Jan 2024 00:00:00 +0000\r\nContent-Type: multipart/mixed; boundary=m\r\n";
+        let bytes = |text: &str| {
+            format!("{field_block}\r\n--m\r\nContent-Type: text/plain\r\n\r\n{text}\r\n--m\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=part.bin\r\n\r\n{text}\r\n--m--\r\n").into_bytes()
+        };
+        let private_mime = bytes("ALPHA");
+        let other_mime = bytes("BRAVO");
+        assert_eq!(private_mime.len(), other_mime.len());
+        let len = private_mime.len() as u32;
+        let id = {
+            let mut c = rusqlite::Connection::open(paths.db_file()).unwrap();
+            crate::db::migrations::run_through(&mut c, 52);
+            testutil::seed_account(&c);
+            c.execute(
+                "UPDATE accounts SET provider=?1 WHERE id=1",
+                [provider.as_str()],
+            )
+            .unwrap();
+            let fid = repo::folders::upsert(&c, 1, "Sent", None, Some("sent")).unwrap();
+            let (thread, id) = testutil::seed_message(&c, "me@test.dev", "Original", false);
+            let local_reply =
+                serde_json::json!([{"email":"owner@test.dev","name":null}]).to_string();
+            c.execute(
+                "UPDATE messages SET folder_id=?2,uid=?3,message_id='same@test.dev',size=?4,
+                 internal_date=1000,body_state='cached',gm_msgid=?5,is_outgoing=1,
+                 to_json='[{\"name\":null,\"email\":\"reader@test.dev\"}]',
+                 cc_json='[{\"name\":null,\"email\":\"copy@test.dev\"}]',
+                 bcc_json='[{\"name\":null,\"email\":\"private@test.dev\"}]',reply_to_json=?6 WHERE id=?1",
+                params![id,filed.then_some(fid),filed.then_some(7),len,(provider==Provider::Gmail).then_some("12345"),local_reply],
+            ).unwrap();
+            c.execute(
+                "INSERT INTO message_bodies(message_id,text_body) VALUES(?1,'ALPHA')",
+                [id],
+            )
+            .unwrap();
+            if keep_send_history {
+                c.execute("INSERT INTO draft_attachments(draft_id,file_path,filename) VALUES(?1,?2,'part.bin')",
+                      params![id, staged.to_str().unwrap()]).unwrap();
+            }
+            repo::search::index_message(&c, id).unwrap();
+            if keep_send_history {
+                c.execute("INSERT INTO pending_actions(account_id,message_id,thread_id,kind,payload,state,created_at,finished_at)
+                     VALUES(1,?1,?2,'send','{}','done',1,2)", params![id,thread]).unwrap();
+            }
+            // Version 52 left no record of which UIDs a mailbox reset detached.
+            if reset_while_old {
+                c.execute("UPDATE messages SET uid=NULL WHERE folder_id=?1", [fid])
+                    .unwrap();
+            }
+            repo::folders::set_uid_state(&c, fid, Some(6), Some(8), None).unwrap();
+            id
+        };
+        let db = Db::open(&paths.db_file()).unwrap();
+        let ctx = SyncCtx {
+            db,
+            bus: EventBus::new(),
+            paths: Arc::new(paths),
+            tokens: TokenProvider::new(),
+        };
+        let (config, folder) = ctx
+            .db
+            .write(move |c| {
+                let folder = repo::folders::by_role(c, 1, roles::SENT)?.unwrap();
+                if !reset_while_old {
+                    assert!(!repo::messages::remote_mutation_blocked(c, id)?);
+                    let tx = c.transaction()?;
+                    repo::folders::reset_uid_mappings(&tx, folder.id)?;
+                    repo::folders::set_uid_state(&tx, folder.id, Some(9), Some(8), None)?;
+                    tx.commit()?;
+                }
+                Ok((
+                    repo::accounts::get_config(c, 1)?.unwrap(),
+                    repo::folders::get(c, folder.id)?.unwrap(),
+                ))
+            })
+            .await
+            .unwrap();
+        let mut header = header(7, "Original");
+        header.header_bytes = format!("{field_block}\r\n").into_bytes();
+        header.gm_msgid = (provider == Provider::Gmail).then(|| "12345".to_string());
+        header.size = Some(len);
+        header.has_attachments = true;
+        store_headers(&ctx, &config, &folder, vec![header], None)
+            .await
+            .unwrap();
+        let fid = folder.id;
+        let remote=ctx.db.write(move |c|{
+            let tx=c.transaction()?;
+            let remote=repo::messages::by_folder_uid(&tx,fid,7)?.unwrap();
+            assert_ne!(remote.id,id);
+            assert_eq!(repo::messages::get_row(&tx,id)?.unwrap().uid,None);
+            assert!(repo::messages::remote_mutation_blocked(&tx,id)?);
+            repo::folders::set_last_seen_uid(&tx,fid,7)?;
+            repo::folders::set_backfill(&tx,fid,Some(1),true)?;
+            let local=repo::messages::uids_in_folder(&tx,fid)?;
+            retire_reset_rows(&tx,fid,&[7],&local,provider==Provider::Gmail)?;
+            let old=repo::messages::detail(&tx,id)?;
+            let new=repo::messages::detail(&tx,remote.id)?;
+            assert_eq!(old.text_body.as_deref(),Some("ALPHA"));
+            assert_eq!(old.reply_to.unwrap()[0].email,"owner@test.dev");
+            assert_eq!(old.attachments.len(), usize::from(keep_send_history));
+            assert!(new.text_body.is_none() && new.reply_to.unwrap().is_empty() && new.attachments.is_empty());
+            let bcc:String=tx.query_row("SELECT bcc_json FROM messages WHERE id=?1",[remote.id],|r|r.get(0))?;
+            assert_eq!(bcc,"[]");
+            if keep_send_history {
+                let private_file: String = tx.query_row(
+                    "SELECT d.file_path FROM attachments a JOIN draft_attachments d ON a.staged_id=d.id WHERE a.message_id=?1",
+                    [id], |r| r.get(0),
+                )?;
+                assert_eq!(std::fs::read(private_file)?, b"ALPHA");
+            }
+            tx.commit()?;
+            Ok(remote.id)
+        }).await.unwrap();
+        persist_body(
+            &ctx,
+            &config,
+            remote,
+            7,
+            &other_mime,
+            SelectivePersistGuard::Background((&folder).into()),
+        )
+        .await
+        .unwrap();
+        ctx.db.read(move |c|{
+            for (word,expected) in [("alpha",id),("bravo",remote)] {
+                let query=crate::search::parse(&format!("in:sent {word}"));
+                assert_eq!(repo::search::message_hits(c,&query,&[],10)?,[expected]);
+            }
+            let (raw,part):(String,String)=c.query_row("SELECT m.raw_path,a.part_id FROM messages m JOIN attachments a ON a.message_id=m.id WHERE m.id=?1",[remote],|r|Ok((r.get(0)?,r.get(1)?)))?;
+            assert_eq!(crate::mime::extract_attachment(&std::fs::read(raw)?,&part)?.0,b"BRAVO");
+            Ok(())
+        }).await.unwrap();
+    }
+}
+#[tokio::test]
+async fn private_filing_can_defer_but_cannot_hide_an_unproven_sent_header() {
+    let (_dir, ctx, cfg, _) = fixture().await;
+    let sent = ctx
+        .db
+        .write(|c| {
+            let f = repo::folders::upsert(c, 1, "Sent", None, Some("sent"))?;
+            repo::folders::set_uid_state(c, f, Some(5), Some(8), None)?;
+            let (thread, id) = testutil::seed_message(c, "me@test.dev", "Sent", false);
+            c.execute(
+                "UPDATE messages SET folder_id=?2,uid=NULL,is_outgoing=1 WHERE id=?1",
+                params![id, f],
+            )?;
+            let _ = repo::actions::enqueue(
+                c,
+                1,
+                "file_sent",
+                Some(id),
+                Some(thread),
+                &serde_json::json!({"messageId":"<same@test.dev>"}),
+                None,
+            )?;
+            Ok(repo::folders::get(c, f)?.unwrap())
+        })
+        .await
+        .unwrap();
+    store_headers(&ctx, &cfg, &sent, vec![header(7, "Server copy")], None)
+        .await
+        .unwrap();
+    let fid = sent.id;
+    ctx.db
+        .read(move |c| {
+            assert!(repo::messages::by_folder_uid(c, fid, 7)?.is_none());
+            assert_eq!(
+                repo::sync_failures::due_headers(c, 1, i64::MAX, 10)?[0].uid,
+                Some(7)
+            );
+            Ok(())
+        })
+        .await
+        .unwrap();
+    store_headers(&ctx, &cfg, &sent, vec![header(7, "Server copy")], None)
+        .await
+        .unwrap();
+    ctx.db
+        .read(move |c| {
+            assert_eq!(
+                repo::messages::by_folder_uid(c, fid, 7)?.unwrap().subject,
+                "Server copy"
+            );
+            assert!(repo::sync_failures::due_headers(c, 1, i64::MAX, 10)?.is_empty());
+            Ok(())
+        })
+        .await
+        .unwrap();
 }
 
 #[test]
@@ -689,4 +898,86 @@ fn move_source_namespace_and_destination_floor_limit_header_deferral() {
                   WHERE message_id=?1", [id]).unwrap();
     assert!(header_during_move(&tx, None, 1, 2, Some(9), 12, false).unwrap());
     assert!(!header_during_move(&tx, None, 1, 2, Some(8), 12, false).unwrap());
+}
+
+#[tokio::test]
+async fn stable_provider_id_restores_archive_after_a_mailbox_reset() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = crate::Core::start(Paths::for_tests(dir.path()))
+        .await
+        .unwrap();
+    let ctx = core.sync_ctx();
+    let (config, old) = ctx
+        .db
+        .write(|conn| {
+            testutil::seed_account(conn);
+            repo::folders::set_uid_state(conn, 1, Some(5), Some(20), None)?;
+            repo::folders::upsert(conn, 1, "Archive", None, Some("archive"))?;
+            Ok((
+                repo::accounts::get_config(conn, 1)?.unwrap(),
+                repo::folders::get(conn, 1)?.unwrap(),
+            ))
+        })
+        .await
+        .unwrap();
+    let stable_header = |uid| {
+        let mut h = header(uid, "Same object");
+        h.gm_msgid = Some("1234567".into());
+        h
+    };
+    store_headers(&ctx, &config, &old, vec![stable_header(3)], None)
+        .await
+        .unwrap();
+    let (row, fresh) = ctx
+        .db
+        .write(|conn| {
+            let tx = conn.transaction()?;
+            let row = repo::messages::by_folder_uid(&tx, 1, 3)?.unwrap();
+            repo::folders::reset_uid_mappings(&tx, 1)?;
+            repo::folders::set_uid_state(&tx, 1, Some(6), Some(10), None)?;
+            let fresh = repo::folders::get(&tx, 1)?.unwrap();
+            tx.commit()?;
+            Ok((row, fresh))
+        })
+        .await
+        .unwrap();
+    let archive = || crate::models::PerformActionArgs {
+        kind: crate::models::ActionKind::Archive,
+        thread_ids: vec![row.thread_id.unwrap()],
+        params: None,
+    };
+    assert_eq!(
+        core.perform_action(archive())
+            .await
+            .unwrap_err()
+            .message_key(),
+        Some("move_location_unknown")
+    );
+    store_headers(&ctx, &config, &fresh, vec![stable_header(8)], None)
+        .await
+        .unwrap();
+    let original_id = row.id;
+    ctx.db
+        .read(move |conn| {
+            assert_eq!(
+                repo::messages::by_folder_uid(conn, 1, 8)?.unwrap().id,
+                original_id
+            );
+            assert!(!repo::messages::detached_by_uid_reset(conn, original_id)?);
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let queued = core.perform_action(archive()).await.unwrap().action_ids;
+    assert_eq!(queued.len(), 1);
+    ctx.db
+        .read(move |conn| {
+            let action = repo::actions::get(conn, queued[0])?.unwrap();
+            assert_eq!(action.message_id, Some(original_id));
+            assert_eq!(action.payload["srcUid"], 8);
+            assert_eq!(action.payload["srcUidValidity"], 6);
+            Ok(())
+        })
+        .await
+        .unwrap();
 }

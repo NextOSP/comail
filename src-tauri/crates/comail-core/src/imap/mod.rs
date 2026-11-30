@@ -45,6 +45,7 @@ impl Session {
 }
 
 mod identity;
+pub(crate) use identity::append_sent;
 pub mod utf7;
 pub use identity::{
     FetchedIdentity, fetch_identities, fetch_stable_identities, search_remote_identities,
@@ -790,7 +791,9 @@ async fn fetch_full_inner(session: &mut Session, uid: u32) -> Result<Option<Vec<
             .map_err(imap_error)?;
         while let Some(item) = stream.next().await {
             let fetch = item.map_err(imap_error)?;
-            if let Some(b) = fetch.body() {
+            if fetch.uid == Some(uid)
+                && let Some(b) = fetch.body()
+            {
                 body = Some(b.to_vec());
             }
         }
@@ -1190,51 +1193,82 @@ mod message_id_search_tests {
     }
 }
 
+/// The stream helpers in async-imap can end at EOF before receiving the
+/// command's tagged completion. A clean disconnect is never proof of deletion.
+async fn checked_uid_command<T>(
+    session: &mut async_imap::Session<T>,
+    command: String,
+    require_search: bool,
+) -> Result<Vec<u32>>
+where
+    T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
+{
+    use async_imap::imap_proto::{MailboxDatum, Response, Status};
+    let tag = session.run_command(command).await.map_err(imap_error)?;
+    let mut found = None;
+    while let Some(reply) = session.read_response().await? {
+        match reply.parsed() {
+            Response::MailboxData(MailboxDatum::Search(uids)) => {
+                found.get_or_insert_with(Vec::new).extend_from_slice(uids);
+            }
+            Response::Done {
+                tag: response_tag,
+                status,
+                information,
+                ..
+            } if *response_tag == tag => {
+                if *status != Status::Ok {
+                    return Err(CoreError::Imap(format!(
+                        "Server rejected UID command: {status:?} {information:?}"
+                    )));
+                }
+                if require_search && found.is_none() {
+                    return Err(CoreError::Imap(
+                        "UID SEARCH completed without its result".into(),
+                    ));
+                }
+                return Ok(found.unwrap_or_default());
+            }
+            Response::Data {
+                status: Status::Bye,
+                ..
+            } => break,
+            _ => {}
+        }
+    }
+    Err(CoreError::Imap(
+        "Connection lost before UID command confirmation".into(),
+    ))
+}
+
 pub async fn uid_search_set(session: &mut Session, uids: &[u32]) -> Result<Vec<u32>> {
     let uid_set = normalized_uid_set(uids)?;
     if uid_set.is_empty() {
         return Ok(Vec::new());
     }
-    with_deadline("UID SEARCH deletion targets", METADATA_TIMEOUT, async {
-        let found = session
-            .uid_search(format!("UID {uid_set}"))
-            .await
-            .map_err(imap_error)?;
-        Ok(found.into_iter().collect())
-    })
+    with_deadline(
+        "UID SEARCH deletion targets",
+        METADATA_TIMEOUT,
+        checked_uid_command(session, format!("UID SEARCH UID {uid_set}"), true),
+    )
     .await
 }
 
 impl PreparedUidDelete {
-    /// A timeout requires discarding this session; success includes verifying
-    /// that all selected UIDs are absent, not merely accepting a tagged OK.
+    /// Each stage needs a tagged acknowledgement and the final search must
+    /// explicitly confirm absence before the original is considered deleted.
     pub async fn execute(self, session: &mut Session) -> Result<()> {
         with_deadline("UID DELETE", METADATA_TIMEOUT, async {
-            {
-                let stream = session
-                    .uid_store(&self.uid_set, "+FLAGS.SILENT (\\Deleted)")
-                    .await
-                    .map_err(imap_error)?;
-                futures::pin_mut!(stream);
-                while let Some(item) = stream.next().await {
-                    item.map_err(imap_error)?;
-                }
-            }
-            {
-                let stream = session
-                    .inner
-                    .uid_expunge(&self.uid_set)
-                    .await
-                    .map_err(imap_error)?;
-                futures::pin_mut!(stream);
-                while let Some(item) = stream.next().await {
-                    item.map_err(imap_error)?;
-                }
-            }
-            let remaining = session
-                .uid_search(format!("UID {}", self.uid_set))
-                .await
-                .map_err(imap_error)?;
+            checked_uid_command(
+                session,
+                format!("UID STORE {} +FLAGS.SILENT (\\Deleted)", self.uid_set),
+                false,
+            )
+            .await?;
+            checked_uid_command(session, format!("UID EXPUNGE {}", self.uid_set), false).await?;
+            let remaining =
+                checked_uid_command(session, format!("UID SEARCH UID {}", self.uid_set), true)
+                    .await?;
             if !remaining.is_empty() {
                 return Err(CoreError::Imap(
                     "Deletion not confirmed: targeted UIDs still exist".into(),

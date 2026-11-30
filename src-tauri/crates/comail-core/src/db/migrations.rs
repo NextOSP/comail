@@ -61,6 +61,9 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/054_reset_message_identity.sql"),
     include_str!("migrations/055_recover_legacy_reset_rows.sql"),
     include_str!("migrations/056_unverified_move_messages.sql"),
+    include_str!("migrations/057_unversioned_move_recovery.sql"),
+    include_str!("migrations/058_guard_unresolved_mail_mutations.sql"),
+    include_str!("migrations/059_private_sent_snapshots.sql"),
 ];
 
 pub fn run(conn: &mut Connection) -> Result<()> {

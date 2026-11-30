@@ -134,10 +134,18 @@ fn append_operator_clauses(
     }
     if let Some(role) = &q.in_folder {
         bind.push(Box::new(role.clone()));
-        where_clauses.push(format!(
-            "EXISTS (SELECT 1 FROM folders f WHERE f.id = m.folder_id AND f.role = ?{})",
+        let folder = format!(
+            "EXISTS (SELECT 1 FROM folders f WHERE f.id=m.folder_id AND f.role=?{})",
             bind.len()
-        ));
+        );
+        if role == roles::SENT {
+            where_clauses.push(format!(
+                "({folder} OR (m.folder_id IS NULL AND EXISTS(
+                SELECT 1 FROM private_sent_snapshots s WHERE s.message_id=m.id)))"
+            ));
+        } else {
+            where_clauses.push(folder);
+        }
     } else if has_positive_selector(q) {
         // No explicit `in:` scope: keep Trash and Spam out of results, the same
         // way the inbox and folder views do. Without this, a `from:`/keyword

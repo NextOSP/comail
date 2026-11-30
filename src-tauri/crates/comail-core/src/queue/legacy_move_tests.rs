@@ -7,10 +7,14 @@ struct Mailboxes {
     folder: String,
     source: Vec<u32>,
     target: Vec<u32>,
+    disconnect_on_select: bool,
 }
 
 impl MoveRemote for Mailboxes {
     async fn select_source(&mut self, folder: &str) -> Result<Option<i64>> {
+        if self.disconnect_on_select {
+            return Err(CoreError::Imap("lookup interrupted".into()));
+        }
         self.folder = folder.to_owned();
         Ok(Some(if folder == "INBOX" { 12 } else { 25 }))
     }
@@ -25,10 +29,6 @@ impl MoveRemote for Mailboxes {
             "Archive" => self.target.clone(),
             other => panic!("unexpected folder {other}"),
         })
-    }
-
-    async fn verify_key(&mut self, uid: u32, key: &crate::provider::RemoteKey) -> Result<bool> {
-        Ok(self.search_key(key).await?.contains(&uid))
     }
 
     async fn uid_exists(&mut self, _: u32) -> Result<bool> {
@@ -58,6 +58,7 @@ fn upgraded_mailbox(
     message_id: Option<&str>,
     gmail_id: Option<&str>,
     move_state: &str,
+    checkpoint: usize,
 ) -> SyncCtx {
     use rusqlite::{Connection, params};
     {
@@ -106,6 +107,27 @@ fn upgraded_mailbox(
             [],
         )
         .unwrap();
+        if checkpoint > 27 {
+            // The already-shipped migration 052 did not tag an apparently untried move.
+            // Exercise each actual intermediate schema before the normal startup upgrade.
+            crate::db::migrations::run_through(&mut c, checkpoint);
+            assert_eq!(
+                c.query_row("PRAGMA user_version", [], |r| r.get::<_, usize>(0))
+                    .unwrap(),
+                checkpoint
+            );
+            let stored: (String, String, i64) = c
+                .query_row(
+                    "SELECT payload,state,attempts FROM pending_actions WHERE id=1",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                (stored.0.as_str(), stored.1.as_str(), stored.2),
+                (OLD_MOVE, "pending", 0)
+            );
+        }
     }
     let db = crate::db::Db::open(&paths.db_file()).unwrap();
     SyncCtx {
@@ -116,7 +138,12 @@ fn upgraded_mailbox(
     }
 }
 
-async fn recover(ctx: &SyncCtx, source: Vec<u32>, target: Vec<u32>) -> Result<()> {
+async fn recover(
+    ctx: &SyncCtx,
+    source: Vec<u32>,
+    target: Vec<u32>,
+    expected_phase: Option<&str>,
+) -> Result<()> {
     let action = ctx
         .db
         .write(|c| {
@@ -130,12 +157,13 @@ async fn recover(ctx: &SyncCtx, source: Vec<u32>, target: Vec<u32>) -> Result<()
             Ok(repo::actions::get(c, 1)?.unwrap())
         })
         .await?;
-    assert_eq!(action.payload["movePhase"], "legacy");
+    assert_eq!(action.payload["movePhase"].as_str(), expected_phase);
     assert!(action.payload["srcUidValidity"].is_null());
     let mut remote = Mailboxes {
         folder: String::new(),
         source,
         target,
+        disconnect_on_select: false,
     };
     let outcome = move_action(ctx, &mut remote, &action).await;
     record_outcomes(ctx, &[action], &outcome).await?;
@@ -161,8 +189,8 @@ async fn v27_unverified_move_preserves_the_reply_and_sync_recovers_the_real_fold
     ] {
         let root = tempfile::tempdir().unwrap();
         let paths = crate::config::Paths::for_tests(root.path());
-        let ctx = upgraded_mailbox(paths, message_id, None, old_state);
-        let result = recover(&ctx, vec![81], Vec::new()).await;
+        let ctx = upgraded_mailbox(paths, message_id, None, old_state, 27);
+        let result = recover(&ctx, vec![81], Vec::new(), Some("legacy")).await;
         assert!(matches!(
             result.unwrap_err().underlying(),
             CoreError::ActionRejected(_)
@@ -246,8 +274,9 @@ async fn v27_move_uses_a_unique_stable_identity_in_the_source_or_destination() {
             None,
             Some("7788"),
             "inflight",
+            27,
         );
-        let result = recover(&ctx, source, target).await;
+        let result = recover(&ctx, source, target, Some("legacy")).await;
         assert_eq!(result.is_ok(), state == "done");
         ctx.db
             .read(move |c| {
@@ -259,4 +288,114 @@ async fn v27_move_uses_a_unique_stable_identity_in_the_source_or_destination() {
             .await
             .unwrap();
     }
+}
+
+async fn assert_read_only_recovery(ctx: &SyncCtx, expected_phase: Option<&str>) {
+    let error = recover(ctx, vec![81], Vec::new(), expected_phase)
+        .await
+        .unwrap_err();
+    assert!(matches!(error.underlying(), CoreError::ActionRejected(_)));
+    ctx.db
+        .read(|c| {
+            let row = repo::messages::get_row(c, 1)?.unwrap();
+            assert_eq!((row.folder_id, row.uid), (None, None));
+            assert_eq!(repo::actions::get(c, 1)?.unwrap().state, "failed");
+            assert_eq!(repo::actions::get(c, 2)?.unwrap().state, "failed");
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn v27_moves_left_untagged_at_versions_52_54_and_56_are_repaired_on_upgrade() {
+    for checkpoint in [52, 54, 56] {
+        let root = tempfile::tempdir().unwrap();
+        let ctx = upgraded_mailbox(
+            crate::config::Paths::for_tests(root.path()),
+            Some("<original@example.test>"),
+            None,
+            "pending",
+            checkpoint,
+        );
+        assert_read_only_recovery(&ctx, Some("legacy")).await;
+    }
+}
+
+#[tokio::test]
+async fn v27_untagged_move_is_recognized_even_after_migrations_have_run() {
+    let root = tempfile::tempdir().unwrap();
+    let ctx = upgraded_mailbox(
+        crate::config::Paths::for_tests(root.path()),
+        Some("<original@example.test>"),
+        None,
+        "pending",
+        27,
+    );
+    // Simulate receiving an exact old action after the one-time repair has already run.
+    ctx.db
+        .write(|c| {
+            c.execute(
+                "UPDATE pending_actions SET payload=?1 WHERE id=1",
+                [OLD_MOVE],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    assert_read_only_recovery(&ctx, None).await;
+
+    // A stable-ID lookup can lose its connection before learning either location.
+    // Simulate a process exit before the executor records the error and retry at startup.
+    let stable = tempfile::tempdir().unwrap();
+    let ctx = upgraded_mailbox(
+        crate::config::Paths::for_tests(stable.path()),
+        None,
+        Some("7788"),
+        "pending",
+        27,
+    );
+    let action = ctx
+        .db
+        .write(|c| {
+            c.execute(
+                "UPDATE pending_actions SET payload=?1 WHERE id=1",
+                [OLD_MOVE],
+            )?;
+            assert!(repo::actions::try_claim(c, 1)?);
+            Ok(repo::actions::get(c, 1)?.unwrap())
+        })
+        .await
+        .unwrap();
+    let mut remote = Mailboxes {
+        folder: String::new(),
+        source: Vec::new(),
+        target: Vec::new(),
+        disconnect_on_select: true,
+    };
+    assert!(matches!(
+        move_action(&ctx, &mut remote, &action).await,
+        Err(CoreError::Imap(_))
+    ));
+    ctx.db
+        .read(|c| {
+            let persisted = repo::actions::get(c, 1)?.unwrap();
+            assert_eq!(persisted.state, "inflight");
+            assert_eq!(persisted.payload["movePhase"], "legacy");
+            Ok(())
+        })
+        .await
+        .unwrap();
+    recover(&ctx, Vec::new(), vec![90], Some("legacy"))
+        .await
+        .unwrap();
+    ctx.db
+        .read(|c| {
+            assert_eq!(repo::actions::get(c, 1)?.unwrap().state, "done");
+            let row = repo::messages::get_row(c, 1)?.unwrap();
+            assert_eq!((row.folder_id, row.uid), (Some(2), Some(90)));
+            Ok(())
+        })
+        .await
+        .unwrap();
 }

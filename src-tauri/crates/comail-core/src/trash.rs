@@ -112,7 +112,7 @@ pub(crate) fn repair_legacy_trash_intent(conn: &mut Connection) -> Result<usize>
                 continue;
             }
             let mut stmt = tx.prepare(
-                "SELECT m.id,m.thread_id,m.uid FROM messages m JOIN threads t ON t.id=m.thread_id
+                "SELECT m.id,m.thread_id,m.uid FROM visible_messages m JOIN threads t ON t.id=m.thread_id
                  WHERE m.account_id=?1 AND m.folder_id=?2 AND t.account_id=m.account_id
                  AND EXISTS (SELECT 1 FROM pending_actions p WHERE p.account_id=m.account_id
                    AND p.message_id=m.id AND p.kind='trash' AND p.state='done'
@@ -128,6 +128,9 @@ pub(crate) fn repair_legacy_trash_intent(conn: &mut Connection) -> Result<usize>
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             drop(stmt);
             for (message_id, thread_id, uid) in rows {
+                if repo::messages::remote_mutation_blocked(&tx, message_id)? {
+                    continue;
+                }
                 let action_id = crate::enqueue_move(
                     &tx,
                     source.account_id,
@@ -167,8 +170,9 @@ fn enqueue(conn: &mut Connection, thread_ids: &[i64]) -> Result<Vec<(i64, i64)>>
     let mut ids = BTreeSet::new();
     for thread_id in thread_ids.iter().copied().collect::<BTreeSet<_>>() {
         let mut stmt = tx.prepare(
-            "SELECT id, account_id FROM pending_actions
-            WHERE thread_id=?1 AND kind=?2 AND state IN ('pending','inflight')",
+            "SELECT p.id,p.account_id FROM pending_actions p
+            WHERE p.thread_id=?1 AND p.kind=?2 AND p.state IN ('pending','inflight')
+              AND NOT EXISTS(SELECT 1 FROM unverified_remote_mutations u WHERE u.message_id=p.message_id)",
         )?;
         ids.extend(
             stmt.query_map(params![thread_id, KIND], |r| {
@@ -178,7 +182,7 @@ fn enqueue(conn: &mut Connection, thread_ids: &[i64]) -> Result<Vec<(i64, i64)>>
         );
         drop(stmt);
         let mut stmt = tx.prepare(
-            "SELECT m.id FROM messages m JOIN folders f ON f.id=m.folder_id
+            "SELECT m.id FROM visible_messages m JOIN folders f ON f.id=m.folder_id
             JOIN threads t ON t.id=m.thread_id WHERE m.thread_id=?1 AND f.role=?2
             AND f.account_id=m.account_id AND t.account_id=m.account_id",
         )?;
@@ -187,6 +191,9 @@ fn enqueue(conn: &mut Connection, thread_ids: &[i64]) -> Result<Vec<(i64, i64)>>
             .collect::<rusqlite::Result<Vec<_>>>()?;
         drop(stmt);
         for message_id in rows {
+            if repo::messages::remote_mutation_blocked(&tx, message_id)? {
+                continue;
+            }
             let row = repo::messages::get_row(&tx, message_id)?.expect("selected message");
             let existing: Option<i64> = tx.query_row("SELECT max(id) FROM pending_actions
                 WHERE message_id=?1 AND account_id=?2 AND kind=?3 AND state IN ('pending','inflight')",
@@ -324,15 +331,28 @@ pub(crate) async fn execute_batch(
         }
         // A preceding move may have learned a new UID or stronger provider key.
         let id = target.message_id;
-        let (row, recent_move) = ctx
+        let snapshot = target.clone();
+        let queued = action.clone();
+        let epoch = selected.uid_validity;
+        let (row, recent_move, eligible) = ctx
             .db
             .read(move |conn| {
                 Ok((
                     repo::messages::get_row(conn, id)?,
                     reconcile::recent_completed_move(conn, id)?,
+                    delete_target_is_current(conn, &queued, &snapshot, epoch)?,
                 ))
             })
             .await?;
+        if !eligible {
+            fail_target(
+                ctx,
+                action,
+                "The original message no longer has a verified Trash location",
+            )
+            .await?;
+            continue;
+        }
         if row.as_ref().is_some_and(|row| {
             action.message_id == Some(row.id)
                 && row.account_id == account_id
@@ -393,7 +413,6 @@ pub(crate) async fn execute_batch(
         expected_exists: selected.exists,
     };
     let mut verified = Vec::new();
-    let mut uids = BTreeSet::new();
     let mut deferred = None;
     for (action, mut target, recent_move) in prepared {
         let resolution =
@@ -404,8 +423,7 @@ pub(crate) async fn execute_batch(
             }
             Ok(found) => {
                 learn_remote_identity(ctx, action.id, &mut target, &found).await?;
-                uids.extend(found.iter().map(|identity| identity.uid));
-                verified.push((action.id, target));
+                verified.push((action.clone(), target, found));
             }
             Err(CoreError::DeleteRejected(reason))
                 if action.payload["remoteAttempted"].as_bool() != Some(true) =>
@@ -426,25 +444,44 @@ pub(crate) async fn execute_batch(
     if !verified.is_empty() {
         // Persist uncertainty before STORE. Verification retries are bounded by
         // the queue, so a lost acknowledgement cannot lock a thread forever.
-        let ids = verified.iter().map(|(id, _)| *id).collect::<Vec<_>>();
-        ctx.db.write(move |conn| {
+        let epoch = selected.uid_validity;
+        let (accepted, uids, rejected) = ctx.db.write(move |conn| {
             let tx = conn.transaction()?;
-            for id in ids {
-                tx.execute("UPDATE pending_actions SET payload=json_set(payload,'$.remoteAttempted',json('true')) WHERE id=?1", [id])?;
+            let mut accepted = Vec::new();
+            let mut rejected = Vec::new();
+            let mut uids = BTreeSet::new();
+            for (action, target, found) in verified {
+                if !delete_target_is_current(&tx, &action, &target, epoch)? {
+                    rejected.push(action);
+                    continue;
+                }
+                tx.execute("UPDATE pending_actions SET payload=json_set(payload,'$.remoteAttempted',json('true')) WHERE id=?1", [action.id])?;
+                uids.extend(found.into_iter().map(|identity| identity.uid));
+                accepted.push((action.id, target));
             }
             tx.commit()?;
-            Ok(())
+            Ok((accepted,uids.into_iter().collect::<Vec<_>>(),rejected))
         }).await?;
-        behavior
-            .expunge_uids(session, &uids.into_iter().collect::<Vec<_>>())
-            .await
-            .map_err(|e| match e {
-                CoreError::DeleteRejected(reason) => {
-                    CoreError::Other(format!("Deletion outcome requires verification: {reason}"))
-                }
-                other => other,
-            })?;
-        finish_confirmed(ctx, verified).await?;
+        for action in rejected {
+            fail_target(
+                ctx,
+                &action,
+                "The original message no longer has a verified Trash location",
+            )
+            .await?;
+        }
+        if !uids.is_empty() {
+            behavior
+                .expunge_uids(session, &uids)
+                .await
+                .map_err(|e| match e {
+                    CoreError::DeleteRejected(reason) => CoreError::Other(format!(
+                        "Deletion outcome requires verification: {reason}"
+                    )),
+                    other => other,
+                })?;
+            finish_confirmed(ctx, accepted).await?;
+        }
     }
     // A missing Header identity must not hold verified siblings hostage. Their
     // done states survive the batch's retryable outcome in record_outcomes.
@@ -461,6 +498,46 @@ fn preflight_error(uncertain: bool, reason: &str) -> CoreError {
 
 fn key_matches_row(key: Option<&RemoteKey>, row: &repo::messages::MessageRow) -> bool {
     key.is_none_or(|key| key.matches_row(row))
+}
+
+fn delete_target_is_current(
+    conn: &Connection,
+    action: &repo::actions::PendingAction,
+    target: &Target,
+    selected: Option<i64>,
+) -> Result<bool> {
+    if selected.is_none()
+        || repo::messages::remote_mutation_blocked(conn, target.message_id)?
+        || repo::folders::get(conn, target.folder_id)?.is_none_or(|f| f.uidvalidity != selected)
+    {
+        return Ok(false);
+    }
+    if target.remote_key.as_ref().is_some_and(RemoteKey::is_stable) {
+        return Ok(true);
+    }
+    let Some(row) = repo::messages::get_row(conn, target.message_id)? else {
+        return Ok(false);
+    };
+    if action.message_id != Some(row.id)
+        || row.account_id != target.account_id
+        || row.folder_id != Some(target.folder_id)
+        || !key_matches_row(target.remote_key.as_ref(), &row)
+    {
+        return Ok(false);
+    }
+    if target.uid_validity == selected {
+        return Ok(target.uid.is_none_or(|uid| row.uid == Some(i64::from(uid))));
+    }
+    // An offline move can precede a delete before Trash has been selected.
+    // Its explicit COPYUID receipt can supply the missing destination epoch.
+    if target.uid_validity.is_some() || target.uid.is_some() || row.uid.is_none() {
+        return Ok(false);
+    }
+    Ok(conn.query_row("SELECT EXISTS(SELECT 1 FROM pending_actions WHERE id<?1 AND account_id=?2
+        AND message_id=?3 AND kind IN ('move','trash') AND state='done' AND CASE WHEN json_valid(payload)
+        THEN json_extract(payload,'$.targetFolderId')=?4 AND json_extract(payload,'$.moveCopiedUidValidity')=?5
+         AND json_extract(payload,'$.moveCopiedUid')=?6 ELSE 0 END)",
+        params![action.id,target.account_id,row.id,target.folder_id,selected,row.uid], |r|r.get(0))?)
 }
 
 async fn learn_remote_identity(
@@ -481,12 +558,17 @@ async fn learn_remote_identity(
                 .is_none_or(|old| !old.is_stable())
     });
     let durable_key = learned.clone();
-    ctx.db
+    let current = ctx
+        .db
         .write(move |conn| {
             let tx = conn.transaction()?;
-            let linked = repo::actions::get(&tx, action_id)?
-                .is_some_and(|action| action.message_id == Some(snapshot.message_id));
-            if linked
+            let Some(action) = repo::actions::get(&tx, action_id)? else {
+                return Ok(false);
+            };
+            if !delete_target_is_current(&tx, &action, &snapshot, snapshot.uid_validity)? {
+                return Ok(false);
+            }
+            if action.message_id == Some(snapshot.message_id)
                 && let Some(row) =
                     repo::messages::get_row(&tx, snapshot.message_id)?.filter(|row| {
                         row.account_id == snapshot.account_id
@@ -506,10 +588,10 @@ async fn learn_remote_identity(
                 )?;
             }
             tx.commit()?;
-            Ok(())
+            Ok(true)
         })
         .await?;
-    if let Some(key) = learned {
+    if current && let Some(key) = learned {
         target.remote_key = Some(key);
     }
     Ok(())
@@ -565,6 +647,11 @@ async fn resolve_target(
         .remote_key
         .as_ref()
         .ok_or_else(|| CoreError::DeleteRejected("Message has no safe remote identity".into()))?;
+    if key.is_header() && (validity.is_none() || target.uid_validity != validity) {
+        return Err(CoreError::DeleteRejected(
+            "Server UIDVALIDITY changed; deletion stopped".into(),
+        ));
+    }
     if let Some(uid) = target.uid {
         if target.uid_validity != validity || validity.is_none() {
             return Err(CoreError::DeleteRejected(
@@ -665,8 +752,12 @@ fn commit_confirmed(
     let mut paths = BTreeSet::new();
     let mut threads = BTreeSet::new();
     for (action_id, target) in completed {
-        let linked = repo::actions::get(&tx, *action_id)?
-            .is_some_and(|action| action.message_id == Some(target.message_id));
+        let linked = match repo::actions::get(&tx, *action_id)? {
+            Some(action) if action.message_id == Some(target.message_id) => {
+                delete_target_is_current(&tx, &action, target, target.uid_validity)?
+            }
+            _ => false,
+        };
         if let Some(row) = repo::messages::get_row(&tx, target.message_id)?.filter(|row| {
             linked
                 && row.account_id == target.account_id

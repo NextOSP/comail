@@ -9,7 +9,9 @@ use crate::events::CoreEvent;
 use crate::imap::{self, Session};
 use crate::models::*;
 use crate::smtp;
+mod sent;
 use crate::sync::engine::SyncCtx;
+use sent::file_sent;
 use tokio::time::{Duration, Instant};
 
 #[cfg(test)]
@@ -637,6 +639,13 @@ fn rollback_failed_move(conn: &rusqlite::Connection, action_id: i64) -> Result<(
     if !is_move_kind(&action.kind) {
         return Ok(());
     }
+    if let Some(mid) = action.message_id
+        && repo::messages::remote_mutation_blocked(conn, mid)?
+    {
+        // A prior mailbox generation may have had a different item at this
+        // UID. A failed queued command cannot put that mapping back.
+        return Ok(());
+    }
     if !action.payload["movePhase"].is_null() {
         // The earlier scan may have passed the destination while this move
         // owned the cached row. Revisit the folders without restoring a guess.
@@ -665,17 +674,12 @@ fn rollback_failed_move(conn: &rusqlite::Connection, action_id: i64) -> Result<(
     if row.uid.is_some() || row.folder_id != action.payload["targetFolderId"].as_i64() {
         return Ok(());
     }
-    conn.execute(
-        "UPDATE messages SET folder_id=?1, uid=?2 WHERE id=?3 AND account_id=?4",
-        rusqlite::params![
-            source_id,
-            action.payload["srcUid"]
-                .as_i64()
-                .filter(|_| source.uidvalidity.is_some()
-                    && source.uidvalidity == action.payload["srcUidValidity"].as_i64()),
-            message_id,
-            action.account_id
-        ],
+    repo::messages::restore_unapplied_move(
+        conn,
+        message_id,
+        &source,
+        action.payload["srcUid"].as_i64(),
+        action.payload["srcUidValidity"].as_i64(),
     )?;
     if let Some(thread_id) = row.thread_id {
         repo::threads::recompute(conn, thread_id)?;
@@ -853,7 +857,7 @@ async fn resolve_remote(
     let Some(row) = row else { return Ok(None) };
     if ctx
         .db
-        .read(move |conn| repo::messages::move_location_unverified(conn, message_id))
+        .read(move |conn| repo::messages::remote_mutation_blocked(conn, message_id))
         .await?
     {
         return Err(move_location_unknown_error());
@@ -863,10 +867,14 @@ async fn resolve_remote(
         .db
         .read(move |conn| remote_candidates(conn, &snapshot))
         .await?;
+    let mut encountered_reset = false;
     for (folder, uid, validity) in candidates {
         let selected_validity = remote.select_source(&folder.imap_name).await?;
         if validity.is_some() && validity == selected_validity {
             return Ok(Some((folder, uid)));
+        }
+        if validity.is_some() && selected_validity.is_some() {
+            encountered_reset = true;
         }
     }
     if let Some(folder_id) = row.folder_id {
@@ -875,8 +883,15 @@ async fn resolve_remote(
             .read(move |conn| repo::folders::get(conn, folder_id))
             .await?;
         if let Some(folder) = folder {
-            remote.select_source(&folder.imap_name).await?;
+            let epoch = remote.select_source(&folder.imap_name).await?;
             if let Some(key) = crate::provider::remote_key(&row) {
+                if !key.is_stable()
+                    && (epoch.is_none()
+                        || encountered_reset
+                        || folder.uidvalidity.is_some_and(|old| Some(old) != epoch))
+                {
+                    return Err(move_location_unknown_error());
+                }
                 let hits = remote.search_key(&key).await?;
                 if let [uid] = hits.as_slice() {
                     return Ok(Some((folder, *uid)));
@@ -899,11 +914,6 @@ trait MoveRemote {
         &mut self,
         key: &crate::provider::RemoteKey,
     ) -> impl std::future::Future<Output = Result<Vec<u32>>> + Send;
-    fn verify_key(
-        &mut self,
-        uid: u32,
-        key: &crate::provider::RemoteKey,
-    ) -> impl std::future::Future<Output = Result<bool>> + Send;
     fn move_plan(&mut self) -> impl std::future::Future<Output = Result<imap::MovePlan>> + Send;
     fn target_status(
         &mut self,
@@ -939,10 +949,6 @@ impl MoveRemote for SessionRemote<'_> {
 
     async fn search_key(&mut self, key: &crate::provider::RemoteKey) -> Result<Vec<u32>> {
         imap::uid_search_remote_key(self.session, key, self.behavior).await
-    }
-
-    async fn verify_key(&mut self, uid: u32, key: &crate::provider::RemoteKey) -> Result<bool> {
-        imap::verify_remote_key(self.session, uid, key, self.behavior).await
     }
 
     async fn move_plan(&mut self) -> Result<imap::MovePlan> {
@@ -997,7 +1003,7 @@ fn load_move_identity(
     action: &repo::actions::PendingAction,
 ) -> Result<MoveIdentity> {
     if let Some(mid) = action.message_id
-        && repo::messages::move_location_unverified(conn, mid)?
+        && repo::messages::remote_mutation_blocked(conn, mid)?
     {
         return Err(move_location_unknown_error());
     }
@@ -1098,8 +1104,12 @@ async fn persist_move_identity(
 ) -> Result<()> {
     let action_id = action.id;
     let account_id = action.account_id;
+    let local_id = action.message_id;
     let message_id = identity.message_id.clone();
     ctx.db.write(move |conn| {
+        if let Some(mid) = local_id && repo::messages::remote_mutation_blocked(conn, mid)? {
+            return Err(move_location_unknown_error());
+        }
         let changed = conn.execute(
             "UPDATE pending_actions
              SET payload = json_set(payload, '$.srcUid', ?3, '$.srcUidValidity', ?4, '$.srcMessageId', ?5)
@@ -1130,6 +1140,14 @@ async fn resolve_source(
         .ok_or_else(|| {
             CoreError::ActionDeferred("source SELECT did not provide valid UIDVALIDITY".into())
         })?;
+    if identity.uid_validity.is_some_and(|old| old != validity)
+        && !identity.key.as_ref().is_some_and(|key| key.is_stable())
+    {
+        // This move was queued before sync discovered that the source
+        // mailbox restarted its UID sequence. Its cached row may already
+        // point at the optimistic destination and lack a reset marker.
+        return Err(unverified_move_location(ctx, action).await?);
+    }
     let uid = if let Some(uid) = identity
         .uid
         .filter(|_| identity.uid_validity == Some(validity))
@@ -1211,15 +1229,12 @@ async fn move_destination_uid(
     next_uid: Option<i64>,
 ) -> Result<Option<u32>> {
     let fresh = |uid: &u32| next_uid.is_none_or(|floor| i64::from(*uid) >= floor);
-    if let Some(uid) = reported.filter(fresh) {
-        // The server supplied this exact UID in its tagged COPYUID epoch.
-        let present = match &identity.key {
-            Some(key) => remote.verify_key(uid, key).await?,
-            None => remote.uid_exists(uid).await?,
-        };
-        if present {
-            return Ok(Some(uid));
-        }
+    // COPYUID names the server-assigned copy in this exact mailbox epoch.
+    // A second header lookup cannot strengthen that mapping.
+    if let Some(uid) = reported
+        && remote.uid_exists(uid).await?
+    {
+        return Ok(Some(uid));
     }
     // Shared headers, sizes and dates do not distinguish independent copies.
     let Some(key) = identity.key.as_ref().filter(|key| key.is_stable()) else {
@@ -1307,6 +1322,9 @@ async fn recover_move(
         false
     } else {
         let selected = remote.select_source(&identity.source.imap_name).await?;
+        if selected.is_some() && source_epoch.is_some() && selected != source_epoch {
+            return legacy_move::reconcile(ctx, remote, action, identity).await;
+        }
         if selected.is_none() || selected != source_epoch {
             return Err(uncertain());
         }
@@ -1319,6 +1337,11 @@ async fn recover_move(
     }
 
     let (target_epoch, _) = remote.target_status(&identity.target.imap_name).await?;
+    if target_epoch.is_none() {
+        return Err(CoreError::Imap(
+            "Destination SELECT returned no mailbox generation".into(),
+        ));
+    }
     let recorded_epoch = action.payload["moveTargetUidValidity"].as_i64();
     let same_epoch = recorded_epoch.is_some() && recorded_epoch == target_epoch;
     let floor = same_epoch
@@ -1392,7 +1415,15 @@ async fn move_action(
         .db
         .read(move |conn| load_move_identity(conn, &snapshot))
         .await?;
-    let (destination, validity) = if let Some(phase) = action.payload["movePhase"].as_str() {
+    let mut phase = action.payload["movePhase"].as_str();
+    // Older queues omitted the epoch field entirely. Journal their recovery
+    // before checking either server mailbox so restart and failure handling
+    // cannot treat them as new moves. Current queues include even a null epoch.
+    if phase.is_none() && action.payload.get("srcUidValidity").is_none() {
+        legacy_move::mark_for_recovery(ctx, action.id).await?;
+        phase = Some("legacy");
+    }
+    let (destination, validity) = if let Some(phase) = phase {
         recover_move(ctx, remote, action, &identity, phase).await?
     } else {
         let plan = remote.move_plan().await?;
@@ -1458,7 +1489,11 @@ async fn move_action(
         (destination, validity)
     };
     let Some(validity) = validity.filter(|v| *v > 0 && u32::try_from(*v).is_ok()) else {
-        return Err(unverified_move_location(ctx, action).await?);
+        // An incomplete SELECT after dispatch cannot invalidate a COPYUID.
+        // A fresh session can still confirm the recorded target and source.
+        return Err(CoreError::Imap(
+            "Destination SELECT returned no mailbox generation".into(),
+        ));
     };
     let Some(destination) = destination else {
         return Err(unverified_move_location(ctx, action).await?);
@@ -1495,54 +1530,6 @@ async fn move_action(
             Ok(())
         })
         .await
-}
-
-/// IMAP filing is a separate action from SMTP delivery. Search before every
-/// APPEND so a lost APPEND acknowledgment can be reconciled after reconnect.
-async fn file_sent(
-    ctx: &SyncCtx,
-    session: &mut Session,
-    action: &repo::actions::PendingAction,
-) -> Result<()> {
-    let account_id = action.account_id;
-    let id = action.id;
-    let message = action.message_id;
-    let message_id = action.payload["messageId"]
-        .as_str()
-        .ok_or_else(|| CoreError::Other("Sent copy has no Message-ID".into()))?
-        .to_owned();
-    let sent = ctx
-        .db
-        .write(move |conn| {
-            let sent = repo::folders::by_role(conn, account_id, roles::SENT)?.ok_or_else(|| {
-                CoreError::Other("Waiting for discovery of the Sent mailbox".into())
-            })?;
-            conn.execute(
-                "UPDATE messages SET folder_id = ?1 WHERE id = ?2 AND account_id = ?3
-            AND uid IS NULL AND folder_id IS NULL AND is_outgoing = 1 AND is_draft = 0",
-                rusqlite::params![sent.id, message, account_id],
-            )?;
-            Ok(sent)
-        })
-        .await?;
-    imap::select(session, &sent.imap_name).await?;
-    if imap::uid_search_message_id(session, &message_id)
-        .await?
-        .is_empty()
-    {
-        let raw: Vec<u8> = ctx
-            .db
-            .read(move |conn| {
-                Ok(conn.query_row(
-                    "SELECT mime FROM pending_sent_copies WHERE action_id = ?1",
-                    [id],
-                    |r| r.get(0),
-                )?)
-            })
-            .await?;
-        imap::append(session, &sent.imap_name, &raw, true).await?;
-    }
-    Ok(())
 }
 
 async fn send_action(
@@ -1779,11 +1766,10 @@ async fn send_action(
         .read(move |conn| repo::folders::by_role(conn, account_id, roles::SENT))
         .await?;
     let sent_folder_id = sent.as_ref().map(|folder| folder.id);
-    // mail-parser strips angle brackets from Message-IDs; store the same form
-    // so the Sent-folder sync dedupes against this row instead of duplicating.
+    // Use the parser's normalized Message-ID. Saving a private Sent copy proves
+    // its server location independently of header sync.
     let msg_id_bare = msg_id.trim_matches(['<', '>']).to_string();
-    // The Sent-folder sync dedupes this row by Message-ID and never harvests
-    // it, so record the recipients here or frequent contacts never rank up.
+    // Record frequent contacts even when sending while IMAP is offline.
     let sent_to: Vec<Address> = detail
         .to
         .iter()

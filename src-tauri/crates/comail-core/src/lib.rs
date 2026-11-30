@@ -6781,6 +6781,12 @@ pub(crate) fn enqueue_move(
     target: i64,
     kind_str: &str,
 ) -> Result<i64> {
+    if repo::messages::remote_mutation_blocked(tx, msg_id)? {
+        return Err(CoreError::ActionRejected(
+            "This saved message has no verified server location".into(),
+        )
+        .localized("move_location_unknown"));
+    }
     let payload = move_identity_payload(tx, msg_id, src_folder, src_uid, target)?;
     repo::messages::set_uid_and_folder(tx, msg_id, target, None)?;
     repo::actions::enqueue(
@@ -6832,7 +6838,7 @@ fn apply_thread_action_tx(
         "SELECT m.id, m.folder_id, m.uid, m.is_read, m.is_starred, COALESCE(f.role,'')
          FROM visible_messages m LEFT JOIN folders f ON f.id = m.folder_id
          WHERE m.thread_id = ?1 AND (m.is_draft = 0 OR ?2 = 1)
-           AND NOT EXISTS(SELECT 1 FROM unverified_move_messages WHERE message_id=m.id)",
+           AND NOT EXISTS(SELECT 1 FROM unverified_remote_mutations WHERE message_id=m.id)",
     )?;
     #[allow(clippy::type_complexity)]
     let msgs: Vec<(i64, Option<i64>, Option<i64>, bool, bool, String)> = stmt
@@ -6849,7 +6855,7 @@ fn apply_thread_action_tx(
         .collect::<rusqlite::Result<Vec<_>>>()?;
     drop(stmt);
     if msgs.is_empty() && tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM unverified_move_messages u JOIN messages m ON m.id=u.message_id WHERE m.thread_id=?1)",
+        "SELECT EXISTS(SELECT 1 FROM unverified_remote_mutations u JOIN messages m ON m.id=u.message_id WHERE m.thread_id=?1)",
         [thread_id], |r| r.get::<_,bool>(0)
     )? {
         return Err(CoreError::ActionRejected("This saved message has no verified server location".into()).localized("move_location_unknown"));
@@ -7081,8 +7087,16 @@ fn revert_action(
     if let Some(tid) = action.thread_id {
         trash::ensure_not_deleting(conn, tid)?;
     }
-    let was_pending = repo::actions::try_cancel(conn, action.id)?;
     let tx = conn.transaction()?;
+    if let Some(mid) = action.message_id
+        && repo::messages::remote_mutation_blocked(&tx, mid)?
+    {
+        return Err(CoreError::ActionRejected(
+            "This saved message has no verified server location".into(),
+        )
+        .localized("move_location_unknown"));
+    }
+    let was_pending = repo::actions::try_cancel(&tx, action.id)?;
     let thread_id = action.thread_id;
 
     match action.kind.as_str() {
@@ -7136,7 +7150,15 @@ fn revert_action(
                 if let Some(src) = src_folder {
                     if was_pending {
                         // Remote never changed; restore the original mapping.
-                        repo::messages::set_uid_and_folder(&tx, mid, src, src_uid)?;
+                        let source = repo::folders::get(&tx, src)?
+                            .ok_or_else(|| CoreError::NotFound("source folder".into()))?;
+                        repo::messages::restore_unapplied_move(
+                            &tx,
+                            mid,
+                            &source,
+                            src_uid,
+                            action.payload["srcUidValidity"].as_i64(),
+                        )?;
                     } else {
                         // Remote moved; move it back.
                         repo::messages::set_uid_and_folder(&tx, mid, src, None)?;

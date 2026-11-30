@@ -3037,16 +3037,7 @@ fn relink_allowed(
     if repo::messages::move_location_unverified(conn, existing.id)? {
         return Ok(false);
     }
-    let sent_unfiled: bool = existing.folder_id.is_none()
-        && conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM folders f JOIN messages m ON m.account_id=f.account_id
-                        WHERE f.id=?1 AND f.role='sent' AND m.id=?2 AND m.is_outgoing=1
-                          AND m.is_draft=0 AND EXISTS (SELECT 1 FROM pending_actions
-                             WHERE kind='send' AND state='done' AND message_id=m.id))",
-            rusqlite::params![folder_id, existing.id],
-            |row| row.get(0),
-        )?;
-    if existing.uid.is_some() || (existing.folder_id != Some(folder_id) && !sent_unfiled) {
+    if existing.uid.is_some() || existing.folder_id != Some(folder_id) {
         return Ok(false);
     }
     if repo::folders::is_permanent_delete_trash(conn, folder_id)?
@@ -3057,10 +3048,8 @@ fn relink_allowed(
     let matches: i64 = conn.query_row(
         "SELECT COUNT(*) FROM messages m WHERE m.account_id=?1 AND m.message_id=?2
            AND NOT EXISTS(SELECT 1 FROM reset_message_rows r WHERE r.message_id=m.id AND r.retired=1)
-           AND (m.folder_id=?3 OR (m.folder_id IS NULL AND m.is_outgoing=1 AND m.is_draft=0
-                AND EXISTS (SELECT 1 FROM folders WHERE id=?3 AND role='sent')
-                AND EXISTS (SELECT 1 FROM pending_actions WHERE message_id=m.id
-                            AND kind='send' AND state='done')))
+           AND m.folder_id=?3
+           AND NOT EXISTS(SELECT 1 FROM private_sent_snapshots s WHERE s.message_id=m.id AND s.verified=0)
            AND (?4 IS NULL OR m.gm_msgid IS NULL OR m.gm_msgid=?4)
            AND (?4 IS NOT NULL OR ((?5 IS NULL OR m.size IS NULL OR m.size=?5)
                 AND (?6 IS NULL OR m.internal_date IS NULL OR m.internal_date/1000=?6)))",
@@ -3167,6 +3156,19 @@ fn reuse_header(
     fh: &FetchedHeader,
 ) -> Result<bool> {
     let (account_id, folder_id) = (folder.account_id, folder.id);
+    if folder.role.as_deref() == Some(roles::SENT) && tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pending_actions a WHERE a.account_id=?1
+            AND a.kind='file_sent' AND a.state IN ('pending','inflight')
+            AND trim(json_extract(a.payload,'$.messageId'),'<>')=?2)
+         AND NOT EXISTS(SELECT 1 FROM sync_failures WHERE stage='header' AND folder_id=?3 AND uid=?4)",
+        rusqlite::params![account_id, mid, folder_id, fh.uid], |r| r.get::<_,bool>(0),
+    )? {
+        // Let a concurrent APPEND bind its own immutable bytes first. A single
+        // short deferral leaves unrelated same-ID mail independently retryable.
+        repo::sync_failures::record_header(tx, folder_id, fh.uid.into(), Some(now_ms()+1_000),
+            "awaiting private Sent filing")?;
+        return Ok(true);
+    }
     let identity = imap::FetchedIdentity {
         uid: fh.uid,
         gm_msgid: fh.gm_msgid.clone(),
@@ -3189,20 +3191,19 @@ fn reuse_header(
         )? {
             return Ok(true);
         }
-        let local_sent: bool = folder.role.as_deref() == Some(roles::SENT)
-            && tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM pending_actions WHERE message_id=?1
-                              AND kind='send' AND state='done')",
-                [existing.id],
-                |r| r.get(0),
-            )?;
+        // Older releases could learn the wrong provider ID from a Message-ID
+        // match. Until filing establishes this private snapshot's own object,
+        // an inherited ID must not bind it to a new UID or another Gmail label.
+        if tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM private_sent_snapshots WHERE message_id=?1 AND verified=0)",
+            [existing.id], |r| r.get::<_,bool>(0),
+        )? {
+            continue;
+        }
         let stable = key.as_ref().is_some_and(|key| key.is_stable());
-        // A completed local send can acquire its first Sent UID. A row which
-        // lost a UID can carry its cached bytes only with a stable provider ID.
-        if matches
-            && (stable || (local_sent && !repo::messages::detached_by_uid_reset(tx, existing.id)?))
-            && relink_allowed(tx, account_id, mid, &existing, folder_id)?
-        {
+        // SMTP acceptance and Message-ID identify a local send, not a server
+        // message. Private copies are bound separately using filing evidence.
+        if matches && stable && relink_allowed(tx, account_id, mid, &existing, folder_id)? {
             repo::messages::set_uid_and_folder(tx, existing.id, folder_id, Some(fh.uid.into()))?;
             update_fetched_metadata(tx, existing.id, folder_id, fh)?;
             return Ok(true);
@@ -3603,6 +3604,7 @@ fn retire_reset_rows(
          WHERE r.folder_id=?1 AND r.retired=0 AND m.folder_id=?1 AND m.uid IS NULL
            AND NOT EXISTS(SELECT 1 FROM drafts_meta WHERE message_id=m.id)
            AND NOT EXISTS(SELECT 1 FROM draft_attachments WHERE draft_id=m.id)
+           AND NOT EXISTS(SELECT 1 FROM private_sent_snapshots WHERE message_id=m.id)
            AND NOT EXISTS(SELECT 1 FROM pending_actions WHERE message_id=m.id
                           AND state IN ('pending','inflight','failed'))",
     )?;
@@ -3644,9 +3646,10 @@ fn retire_reset_rows(
          WHERE m.id=?1 AND (
            (m.gm_msgid IS NOT NULL AND m.gm_msgid=copy.gm_msgid)
            OR (m.gm_msgid IS NULL AND m.message_id=copy.message_id
-               AND (m.size IS NULL OR m.size=copy.size)
-               AND (m.internal_date IS NULL OR m.internal_date=copy.internal_date)
-               AND ((m.size IS NOT NULL AND m.internal_date IS NOT NULL) OR m.date=copy.date)
+               AND (m.size IS NULL OR copy.size IS NULL OR m.size=copy.size)
+               AND (m.internal_date IS NULL OR copy.internal_date IS NULL OR m.internal_date=copy.internal_date)
+               AND ((m.size IS NOT NULL AND copy.size IS NOT NULL AND m.internal_date IS NOT NULL
+                     AND copy.internal_date IS NOT NULL) OR m.date=copy.date)
                AND m.subject=copy.subject AND m.from_addr IS copy.from_addr COLLATE NOCASE
                AND m.to_json=copy.to_json AND m.cc_json=copy.cc_json))",
     )?;

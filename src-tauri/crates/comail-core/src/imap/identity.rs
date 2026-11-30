@@ -116,6 +116,16 @@ fn quoted_mailbox(target: &str) -> Result<String> {
     ))
 }
 
+fn singleton(set: &[UidSetMember]) -> Option<u32> {
+    match set {
+        [UidSetMember::Uid(uid)] if *uid > 0 => Some(*uid),
+        [UidSetMember::UidRange(range)] if range.start() == range.end() && *range.start() > 0 => {
+            Some(*range.start())
+        }
+        _ => None,
+    }
+}
+
 /// A single-message move accepts only a singleton COPYUID mapping, not a guessed
 /// destination from a malformed or unrelated response.
 fn copyuid_destination(code: &ResponseCode<'_>, source: u32) -> Option<CopiedUid> {
@@ -125,17 +135,6 @@ fn copyuid_destination(code: &ResponseCode<'_>, source: u32) -> Option<CopiedUid
     if *validity == 0 {
         return None;
     }
-    fn singleton(set: &[UidSetMember]) -> Option<u32> {
-        match set {
-            [UidSetMember::Uid(uid)] if *uid > 0 => Some(*uid),
-            [UidSetMember::UidRange(range)]
-                if range.start() == range.end() && *range.start() > 0 =>
-            {
-                Some(*range.start())
-            }
-            _ => None,
-        }
-    }
     (singleton(src) == Some(source))
         .then(|| singleton(dst))
         .flatten()
@@ -143,6 +142,72 @@ fn copyuid_destination(code: &ResponseCode<'_>, source: u32) -> Option<CopiedUid
             validity: *validity,
             uid,
         })
+}
+
+/// Preserve a tagged APPENDUID receipt for the private copy. The ordinary
+/// async-imap append API consumes this response code.
+pub(crate) async fn append_sent<
+    T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
+>(
+    session: &mut async_imap::Session<T>,
+    mailbox: &str,
+    raw: &[u8],
+) -> Result<Option<CopiedUid>> {
+    use tokio::io::AsyncWriteExt;
+    let mailbox = quoted_mailbox(mailbox)?;
+    with_deadline("APPEND Sent", CONTENT_TIMEOUT, async {
+        let tag = session
+            .run_command(format!("APPEND {mailbox} (\\Seen) {{{}}}", raw.len()))
+            .await
+            .map_err(imap_error)?;
+        let mut wrote = false;
+        while let Some(response) = session.read_response().await? {
+            match response.parsed() {
+                Response::Continue { .. } if !wrote => {
+                    let socket = session.get_mut();
+                    socket.write_all(raw).await?;
+                    socket.write_all(b"\r\n").await?;
+                    socket.flush().await?;
+                    wrote = true;
+                }
+                Response::Done {
+                    tag: end,
+                    status,
+                    code,
+                    information,
+                } if *end == tag => {
+                    if *status != Status::Ok {
+                        return Err(CoreError::ActionRejected(format!(
+                            "Sent APPEND rejected: {status:?} {information:?}"
+                        )));
+                    }
+                    if !wrote {
+                        return Err(CoreError::Imap(
+                            "APPEND completed before its literal".into(),
+                        ));
+                    }
+                    return Ok(match code {
+                        Some(ResponseCode::AppendUid(validity, set)) if *validity > 0 => {
+                            singleton(set).map(|uid| CopiedUid {
+                                validity: *validity,
+                                uid,
+                            })
+                        }
+                        _ => None,
+                    });
+                }
+                Response::Data {
+                    status: Status::Bye,
+                    ..
+                } => break,
+                _ => {}
+            }
+        }
+        Err(CoreError::Imap(
+            "Connection lost before APPEND confirmation".into(),
+        ))
+    })
+    .await
 }
 
 pub(super) async fn copy_or_move<

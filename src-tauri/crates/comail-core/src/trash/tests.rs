@@ -668,3 +668,138 @@ async fn verified_known_and_unknown_uid_matches_backfill_and_persist_stronger_ke
         );
     }
 }
+
+fn cached_trash_fixture() -> (Connection, i64, i64) {
+    let (conn, thread, original) = fixture();
+    conn.execute(
+        "UPDATE messages SET raw_path='original.eml',size=123,internal_date=1000 WHERE id=?1",
+        [original],
+    )
+    .unwrap();
+    (conn, thread, original)
+}
+
+/// The new mailbox reuses both the UID and all ordinary IMAP header evidence.
+fn reset_trash_with_matching_copy(conn: &Connection, thread: i64) -> i64 {
+    repo::folders::reset_uid_mappings(conn, 2).unwrap();
+    conn.execute("UPDATE folders SET uidvalidity=43 WHERE id=2", [])
+        .unwrap();
+    conn.execute(
+        "INSERT INTO messages (thread_id,account_id,folder_id,uid,message_id,subject,date,size,internal_date)
+         VALUES (?1,1,2,7,'<delete@example.invalid>','Delete fixture',1000,123,1000)",
+        [thread],
+    ).unwrap();
+    conn.last_insert_rowid()
+}
+
+#[test]
+fn new_permanent_delete_after_reset_uses_only_the_current_copy() {
+    for retired in [false, true] {
+        let (mut conn, thread, original) = cached_trash_fixture();
+        let current = reset_trash_with_matching_copy(&conn, thread);
+        conn.execute(
+            "UPDATE reset_message_rows SET retired=?1 WHERE message_id=?2",
+            params![retired, original],
+        )
+        .unwrap();
+
+        let actions = enqueue(&mut conn, &[thread]).unwrap();
+        assert_eq!(actions.len(), 1);
+        let id = actions[0].0;
+        let action = repo::actions::get(&conn, id).unwrap().unwrap();
+        assert_eq!(action.message_id, Some(current));
+        let target: Target = serde_json::from_value(action.payload.clone()).unwrap();
+        assert_eq!((target.uid, target.uid_validity), (Some(7), Some(43)));
+        assert!(delete_target_is_current(&conn, &action, &target, Some(43)).unwrap());
+        let (paths, _) = commit_confirmed(&mut conn, &[(id, target)]).unwrap();
+        assert!(paths.is_empty());
+        assert!(repo::messages::get_row(&conn, current).unwrap().is_none());
+        assert_eq!(
+            repo::messages::get_row(&conn, original)
+                .unwrap()
+                .unwrap()
+                .raw_path
+                .as_deref(),
+            Some("original.eml")
+        );
+    }
+}
+
+#[test]
+fn queued_permanent_delete_cannot_transfer_to_a_matching_copy_after_reset() {
+    let (mut conn, thread, original) = cached_trash_fixture();
+    let id = enqueue(&mut conn, &[thread]).unwrap()[0].0;
+    let action = repo::actions::get(&conn, id).unwrap().unwrap();
+    let target: Target = serde_json::from_value(action.payload.clone()).unwrap();
+    assert!(target.remote_key.as_ref().unwrap().is_header());
+    assert!(delete_target_is_current(&conn, &action, &target, Some(42)).unwrap());
+
+    let current = reset_trash_with_matching_copy(&conn, thread);
+    assert!(!delete_target_is_current(&conn, &action, &target, Some(43)).unwrap());
+    let repeated = enqueue(&mut conn, &[thread]).unwrap();
+    assert_eq!(repeated.len(), 1);
+    assert_eq!(
+        repo::actions::get(&conn, repeated[0].0)
+            .unwrap()
+            .unwrap()
+            .message_id,
+        Some(current)
+    );
+
+    // Old action formats can lack either the UID or both namespace fields.
+    let mut legacy = target.clone();
+    legacy.uid = None;
+    for validity in [Some(42), None] {
+        legacy.uid_validity = validity;
+        assert!(!delete_target_is_current(&conn, &action, &legacy, Some(43)).unwrap());
+    }
+
+    // A late reply to an earlier deletion cannot authorize cache cleanup.
+    let (paths, _) = commit_confirmed(&mut conn, &[(id, target)]).unwrap();
+    assert!(paths.is_empty());
+    assert_eq!(
+        repo::messages::get_row(&conn, original)
+            .unwrap()
+            .unwrap()
+            .raw_path
+            .as_deref(),
+        Some("original.eml")
+    );
+    assert_eq!(
+        repo::messages::get_row(&conn, current)
+            .unwrap()
+            .unwrap()
+            .uid,
+        Some(7)
+    );
+}
+
+#[test]
+fn queued_permanent_delete_without_namespace_requires_a_matching_move_receipt() {
+    let (mut conn, thread, original) = cached_trash_fixture();
+    let receipt = repo::actions::enqueue(
+        &conn,
+        1,
+        "trash",
+        Some(original),
+        Some(thread),
+        &serde_json::json!({"targetFolderId":2, "moveCopiedUidValidity":42, "moveCopiedUid":7}),
+        None,
+    )
+    .unwrap();
+    let id = enqueue(&mut conn, &[thread]).unwrap()[0].0;
+    let action = repo::actions::get(&conn, id).unwrap().unwrap();
+    let mut legacy: Target = serde_json::from_value(action.payload.clone()).unwrap();
+    legacy.uid = None;
+    legacy.uid_validity = None;
+
+    assert!(!delete_target_is_current(&conn, &action, &legacy, Some(42)).unwrap());
+    repo::actions::set_state(&conn, receipt, "done", None).unwrap();
+    assert!(delete_target_is_current(&conn, &action, &legacy, Some(42)).unwrap());
+    conn.execute(
+        "UPDATE pending_actions SET payload=json_set(payload,'$.moveCopiedUid',8) WHERE id=?1",
+        [receipt],
+    )
+    .unwrap();
+    assert!(!delete_target_is_current(&conn, &action, &legacy, Some(42)).unwrap());
+}

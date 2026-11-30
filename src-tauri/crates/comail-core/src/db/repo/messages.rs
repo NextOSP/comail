@@ -87,6 +87,14 @@ pub fn move_location_unverified(conn: &Connection, message_id: i64) -> Result<bo
     )?)
 }
 
+pub(crate) fn remote_mutation_blocked(conn: &Connection, message_id: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM unverified_remote_mutations WHERE message_id=?1)",
+        [message_id],
+        |r| r.get(0),
+    )?)
+}
+
 pub fn detach_unverified_move(
     conn: &rusqlite::Transaction<'_>,
     action_id: i64,
@@ -134,6 +142,27 @@ pub fn detach_unverified_move(
     )?;
     if let Some(id) = row.thread_id {
         super::threads::recompute(conn, id)?;
+    }
+    Ok(())
+}
+
+/// Restore a local change that never reached IMAP. A stale UID cannot name a
+/// message in a rebuilt mailbox, even when the old and new numbers coincide.
+pub(crate) fn restore_unapplied_move(
+    conn: &Connection,
+    message_id: i64,
+    source: &super::folders::Folder,
+    captured_uid: Option<i64>,
+    captured_epoch: Option<i64>,
+) -> Result<()> {
+    let uid = captured_uid
+        .filter(|_| source.uidvalidity.is_some() && source.uidvalidity == captured_epoch);
+    set_uid_and_folder(conn, message_id, source.id, uid)?;
+    if captured_uid.is_some() && uid.is_none() {
+        conn.execute(
+            "INSERT OR IGNORE INTO reset_message_rows(message_id,folder_id) VALUES(?1,?2)",
+            (message_id, source.id),
+        )?;
     }
     Ok(())
 }
