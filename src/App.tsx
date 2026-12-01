@@ -55,7 +55,7 @@ import { inlineThreadOrder } from "./lib/listItems";
 import { useBundles } from "./lib/useBundles";
 import { useDockBadge } from "./queries/dockBadge";
 import { useBackendEvents } from "./queries/events";
-import { flattenThreads, useAccounts, useSearch, useSettings, useThreads } from "./queries/hooks";
+import { flattenThreads, useAccounts, useGmailLabelFolders, useLabels, useSearch, useSettings, useThreads } from "./queries/hooks";
 import { PREVIEW_ONBOARDING, useUi, workspaceScreen } from "./stores/ui";
 
 registerCommands(ALL_COMMANDS);
@@ -77,6 +77,15 @@ export default function App() {
   const composer = useUi((s) => s.composer);
   const screen = useUi(workspaceScreen);
   const inboxEmpty = useInboxEmpty();
+  const accountId = useUi((s) => s.accountFilter);
+  const labelId = useUi((s) => s.labelFilter);
+  const { data: labels } = useLabels();
+  const gmailFolders = useGmailLabelFolders(accountId);
+  useEffect(() => {
+    if (gmailFolders.length && labels?.some((label) => label.id === labelId && label.isAuto)) {
+      useUi.getState().selectInboxTab({});
+    }
+  }, [gmailFolders, labels, labelId]);
 
   // Stay in setup after connecting the first account, until the final step.
   useLayoutEffect(() => {

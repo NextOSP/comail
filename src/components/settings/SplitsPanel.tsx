@@ -200,6 +200,15 @@ export function SplitInboxSection() {
     : 0;
 
   // Rules routed into an existing tab add no tab of their own.
+  const setTabColor = async (splitId: number, color: string | null) => {
+    try {
+      await call("set_split_color", { splitId, color });
+      void queryClient.invalidateQueries({ queryKey: ["splits"] });
+    } catch (err) {
+      pushToast({ kind: "error", message: errorMessage(err) });
+    }
+  };
+
   const ownTabCount = items.filter(
     (it) => it.kind === "label" || it.rule.target == null,
   ).length;
@@ -521,6 +530,31 @@ export function SplitInboxSection() {
                   </>
                 ) : (
                   <>
+                    {it.rule.target == null && (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <input
+                          type="color"
+                          className="size-7 cursor-pointer rounded-control bg-bg2"
+                          aria-label={t("settings:splits.tabColor", { name: it.name })}
+                          title={t("settings:splits.tabColor", { name: it.name })}
+                          key={it.rule.color ?? ""}
+                          defaultValue={it.rule.color ?? "#7c5cff"}
+                          onBlur={(event) => {
+                            const color = event.currentTarget.value;
+                            if (color !== event.currentTarget.defaultValue) void setTabColor(it.id, color);
+                          }}
+                        />
+                        {it.rule.color && (
+                          <Button
+                            size="sm"
+                            aria-label={t("settings:splits.resetTabColor", { name: it.name })}
+                            onClick={() => void setTabColor(it.id, null)}
+                          >
+                            {t("common:reset", { defaultValue: "Reset" })}
+                          </Button>
+                        )}
+                      </div>
+                    )}
                     <Button
                       size="sm"
                       icon="edit"

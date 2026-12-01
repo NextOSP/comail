@@ -464,6 +464,7 @@ pub fn run() {
             commands::use_snippet,
             commands::list_splits,
             commands::save_split,
+            commands::set_split_color,
             commands::delete_split,
             commands::preview_rule_change,
             commands::find_matching_split,

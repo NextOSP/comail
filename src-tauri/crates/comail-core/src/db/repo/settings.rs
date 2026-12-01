@@ -41,6 +41,7 @@ mod tests {
         assert!(d.notifications_enabled);
         assert!(d.auto_advance);
         assert!(d.auto_labels_enabled);
+        assert!(!d.show_gmail_label_tabs);
         assert_eq!(d.calendar_week_start, "monday");
         assert_eq!(d.inbox_ui, "classic");
         assert!(d.show_sender_photos);
@@ -54,6 +55,7 @@ mod tests {
         s.theme = "carbon".into();
         s.zoom_percent = 125;
         s.higher_dark_contrast = true;
+        s.show_gmail_label_tabs = true;
         s.calendar_week_start = "sunday".into();
         s.inbox_ui = "avatar".into();
         s.show_sender_photos = false;
@@ -91,6 +93,7 @@ mod tests {
         assert_eq!(back.theme, "carbon");
         assert_eq!(back.zoom_percent, 125);
         assert!(back.higher_dark_contrast);
+        assert!(back.show_gmail_label_tabs);
         assert_eq!(back.calendar_week_start, "sunday");
         assert_eq!(back.inbox_ui, "avatar");
         assert!(!back.show_sender_photos);

@@ -675,6 +675,10 @@
     "defaultsTitle": "Predeterminadas",
     "listTitle": "Firmas · {{email}}"
   },
+  "gmailLabelTabs": {
+    "label": "Usar etiquetas de Gmail como pestañas",
+    "hint": "Sustituye las pestañas de categorías automáticas de Comail en Gmail. Solo se muestran las etiquetas visibles en IMAP. El correo y las reglas no cambian."
+  },
   "autoLabels": {
     "label": "Etiquetas automáticas",
     "hint": "Categoriza automáticamente el correo entrante como Marketing, Noticias, Social o Pitch."

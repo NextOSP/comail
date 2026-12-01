@@ -294,7 +294,7 @@ interface UiState {
   /** Show one IMAP user folder's contents (null clears back to the current view). */
   selectFolder: (folderId: number | null) => void;
   /** Switch the inbox tab: a split (Important/Other/custom) or an auto-label tab. */
-  selectInboxTab: (tab: { splitId?: number; labelId?: number }) => void;
+  selectInboxTab: (tab: { splitId?: number; labelId?: number; folderId?: number }) => void;
   /** Inline bundles: open or close one bundle in place. */
   toggleBundle: (key: string) => void;
   selectThread: (index: number, id: number | null) => void;
@@ -516,7 +516,8 @@ export const useUi = create<UiState>((set, get) => ({
     set({
       splitId: tab.splitId ?? null,
       labelFilter: tab.labelId ?? null,
-      folderFilter: null,
+      folderFilter: tab.folderId ?? null,
+      selectAnchorId: null,
       selectedIndex: 0,
       selectedThreadId: null,
       selection: [],

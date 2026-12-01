@@ -4530,6 +4530,19 @@ impl Core {
         Ok(saved)
     }
 
+    pub async fn set_split_color(&self, id: i64, color: Option<String>) -> Result<()> {
+        if color.as_ref().is_some_and(|color| {
+            color.len() != 7
+                || !color.starts_with('#')
+                || !color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+        }) {
+            return Err(CoreError::Other("invalid split color".into()));
+        }
+        self.db
+            .write(move |conn| repo::splits::set_color(conn, id, color.as_deref()))
+            .await
+    }
+
     /// Delete a split. Threads in its tab always fall back to the AI,
     /// heuristic or Important/Other (they'd be invisible otherwise); with
     /// `apply_existing`, other inbox threads it out-prioritized are re-sorted

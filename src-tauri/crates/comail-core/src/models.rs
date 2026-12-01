@@ -748,6 +748,9 @@ pub struct SplitRule {
     /// ones, so a split that is fully read still shows its size.
     #[serde(default)]
     pub count_all: bool,
+    /// Optional color marker in the inbox tab bar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 /// A yes/no question answered by the decision model (or chat fallback).
@@ -1157,6 +1160,9 @@ pub struct Settings {
     /// Automatic Marketing/News/Social/Pitch categorization at sync time.
     #[serde(default = "default_true")]
     pub auto_labels_enabled: bool,
+    /// Show synced Gmail labels instead of Comail category tabs in Gmail inboxes.
+    #[serde(default)]
+    pub show_gmail_label_tabs: bool,
     /// When true, mail that no routing rule catches is sorted into a category by
     /// the AI classifier (using `ai_category_prompt`) instead of the built-in
     /// heuristic. Off, or with no API key, falls back to the heuristic.
@@ -1501,6 +1507,7 @@ impl Default for Settings {
             select_advance: true,
             expand_all_messages: false,
             auto_labels_enabled: true,
+            show_gmail_label_tabs: false,
             ai_categorize: false,
             ai_category_prompt: String::new(),
             ai_automation_rules: Vec::new(),
@@ -1945,6 +1952,7 @@ mod tests {
         assert!(s.notifications_enabled);
         assert!(s.auto_advance);
         assert!(s.auto_labels_enabled);
+        assert!(!s.show_gmail_label_tabs);
         assert!(s.signatures.is_empty());
         assert_eq!(s.ai_base_url, crate::ai::DEFAULT_BASE_URL);
         assert!(s.ai_zero_retention);

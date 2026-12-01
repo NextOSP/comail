@@ -1914,6 +1914,7 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   selectAdvance: true,
   expandAllMessages: false,
   autoLabelsEnabled: true,
+  showGmailLabelTabs: false,
   aiCategorize: false,
   aiCategoryPrompt: "",
   aiAutomationRules: [],
@@ -3726,6 +3727,12 @@ export async function mockInvoke(
       const created: SplitRule = { ...s, id: id() };
       splits.push(created);
       return delay({ ...created });
+    }
+
+    case "set_split_color": {
+      const split = splits.find((item) => item.id === a.splitId);
+      if (split) split.color = a.color as string | null;
+      return delay(undefined);
     }
 
     case "delete_split": {

@@ -310,6 +310,7 @@ export interface SplitRule {
   /** Badge every conversation in the tab instead of only the unread ones, so a
    *  split that has been fully read still shows its size. Defaults to false. */
   countAll?: boolean;
+  color?: string | null;
 }
 
 /** A yes/no question answered by the decision model (or chat fallback). */
@@ -549,6 +550,7 @@ export interface Settings {
   expandAllMessages: boolean;
   /** Automatic Marketing/News/Social/Pitch categorization at sync time. */
   autoLabelsEnabled: boolean;
+  showGmailLabelTabs: boolean;
   /** Sort mail that no rule catches into a category with the AI classifier. */
   aiCategorize: boolean;
   /** Natural-language description of the categories for the AI classifier. */
@@ -1286,6 +1288,7 @@ export interface Commands {
   delete_snippet(args: { snippetId: number }): Promise<void>;
   use_snippet(args: { snippetId: number }): Promise<void>;
 
+  set_split_color(args: { splitId: number; color: string | null }): Promise<void>;
   list_splits(args: Record<string, never>): Promise<SplitRule[]>;
   save_split(args: {
     expected?: SplitRule;

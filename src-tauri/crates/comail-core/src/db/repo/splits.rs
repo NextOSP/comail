@@ -45,6 +45,7 @@ fn from_row(row: &Row) -> rusqlite::Result<SplitRule> {
         target,
         ai,
         count_all: row.get::<_, i64>("count_all").unwrap_or(0) != 0,
+        color: row.get("color")?,
     })
 }
 
@@ -117,6 +118,14 @@ pub fn save(
     };
     let mut stmt = conn.prepare("SELECT * FROM split_rules WHERE id = ?1")?;
     Ok(stmt.query_row(params![id], from_row)?)
+}
+
+pub fn set_color(conn: &Connection, id: i64, color: Option<&str>) -> Result<()> {
+    conn.execute(
+        "UPDATE split_rules SET color = ?2 WHERE id = ?1",
+        params![id, color],
+    )?;
+    Ok(())
 }
 
 pub fn delete(conn: &Connection, id: i64) -> Result<()> {
@@ -252,6 +261,8 @@ mod tests {
         assert_eq!(got.target, Some(RouteKey::Label(3)));
         assert!(got.condition.is_none());
         assert!(got.count_all);
+        assert_eq!(got.color, None);
+        set_color(&c, a.id, Some("#7c5cff")).unwrap();
 
         let updated = save(
             &c,
@@ -269,6 +280,9 @@ mod tests {
         assert!(updated.query.senders.is_none());
         assert_eq!(updated.target, None);
         assert!(!updated.count_all);
+        assert_eq!(updated.color.as_deref(), Some("#7c5cff"));
+        set_color(&c, a.id, None).unwrap();
+        assert_eq!(get(&c, a.id).unwrap().unwrap().color, None);
 
         delete(&c, a.id).unwrap();
         assert!(get(&c, a.id).unwrap().is_none());

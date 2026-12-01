@@ -7,6 +7,7 @@ import { inboxTabOrder } from "../../lib/splitOrder";
 import {
   splitCount,
   useFolders,
+  useGmailLabelFolders,
   useLabels,
   useSettings,
   useSplits,
@@ -38,6 +39,7 @@ export function Sidebar({ docked = false }: { docked?: boolean }) {
   const labelFilter = useUi((s) => s.labelFilter);
   const folderFilter = useUi((s) => s.folderFilter);
   const setView = useUi((s) => s.setView);
+  const selectInboxTab = useUi((s) => s.selectInboxTab);
   const selectLabel = useUi((s) => s.selectLabel);
   const selectFolder = useUi((s) => s.selectFolder);
   const openThread = useUi((s) => s.openThread);
@@ -49,7 +51,11 @@ export function Sidebar({ docked = false }: { docked?: boolean }) {
   const { data: folders } = useFolders(accountFilter);
   const { data: counts } = useUnreadCounts(accountFilter, open);
 
-  const folderTree = useMemo(() => buildFolderTree(folders ?? []), [folders]);
+  const gmailFolders = useGmailLabelFolders(accountFilter);
+  const folderTree = useMemo(
+    () => buildFolderTree((folders ?? []).filter((f) => !gmailFolders.some((g) => g.id === f.id))),
+    [folders, gmailFolders],
+  );
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const toggleCollapsed = (key: string) =>
     setCollapsed((cur) => {
@@ -184,14 +190,30 @@ export function Sidebar({ docked = false }: { docked?: boolean }) {
         {/* Inbox + splits */}
         <SideRow
           label={t("common:view.inbox")}
-          active={inboxActive && splitId == null && labelFilter == null}
+          active={inboxActive && splitId == null && labelFilter == null && folderFilter == null}
           badge={counts?.inbox || undefined}
           onClick={() => go("inbox", null)}
         />
         {/* Same order as the tab bar (lib/splitOrder). Rules routed into an
             existing tab own no tab, so they get no row either. */}
         <div className="mb-1">
-          {inboxTabOrder(splits, labels, autoLabelsEnabled).map((item) => {
+          {inboxTabOrder(splits, labels, autoLabelsEnabled, gmailFolders).map((item) => {
+            if (item.kind === "folder") {
+              return (
+                <SideRow
+                  key={`gmail-${item.id}`}
+                  label={item.name}
+                  active={inboxActive && folderFilter === item.id}
+                  indent
+                  onClick={() => {
+                    openThread(null);
+                    set({ view: "inbox", calendarScreen: false, searchOpen: false, searchQuery: "" });
+                    selectInboxTab({ folderId: item.id });
+                    close();
+                  }}
+                />
+              );
+            }
             if (item.kind === "important" || item.kind === "other") {
               const sid = item.kind === "important" ? SPLIT_IMPORTANT : SPLIT_OTHER;
               return (
