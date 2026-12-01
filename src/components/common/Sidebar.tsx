@@ -1,37 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { View } from "../../ipc/types";
-import { FOCUS_VIEW_MENU_EVENT, leaveFocusCompose, setFocusSidebarPinned } from "../../lib/betaUi";
 import { overlayExit } from "../../lib/exitAnimation";
 import { buildFolderTree, type FolderNode } from "../../lib/folders";
-import { activeInboxTabKey, inboxNavTab, inboxTabOrder } from "../../lib/splitOrder";
-import { useModHeld } from "../../lib/useModHeld";
-import { useTabNewMail } from "../../lib/useTabNewMail";
+import { inboxTabOrder } from "../../lib/splitOrder";
 import {
-  formatTabCount,
-  tabCount,
+  splitCount,
   useFolders,
   useGmailLabelFolders,
   useLabels,
   useSettings,
   useSplits,
-  useTabTotals,
   useUnreadCounts,
 } from "../../queries/hooks";
 import { SPLIT_IMPORTANT, SPLIT_OTHER, useUi, type PanelKind } from "../../stores/ui";
-import { displayShortcut, useShortcutHint } from "../../keyboard/registry";
+import { useShortcutHint } from "../../keyboard/registry";
 import { Icon } from "../ui/Icon";
 import { AccountSwitcher, ACCOUNT_MENU_ATTR } from "./AccountSwitcher";
 
 const VIEWS: View[] = ["starred", "snoozed", "drafts", "sent", "done", "spam", "trash", "all"];
 
 /** Left drawer: mailboxes, splits, and management panels. */
-export function Sidebar({ docked: classicDocked = false, focus = false }: { docked?: boolean; focus?: boolean }) {
+export function Sidebar({ docked = false }: { docked?: boolean }) {
   const { t } = useTranslation();
   const hint = useShortcutHint();
   const drawerOpen = useUi((s) => s.sidebarOpen);
   const pinned = useUi((s) => s.sidebarPinned);
-  const docked = focus || classicDocked;
   const open = docked || drawerOpen;
   // Undocking keeps the visible panel in place until the pointer leaves it.
   // This is distinct from opening a fresh drawer via the toolbar.
@@ -58,27 +52,6 @@ export function Sidebar({ docked: classicDocked = false, focus = false }: { dock
   const { data: counts } = useUnreadCounts(accountFilter, open);
 
   const gmailFolders = useGmailLabelFolders(accountFilter);
-  const inboxTabs = useMemo(
-    () => inboxTabOrder(splits, labels, autoLabelsEnabled, gmailFolders),
-    [splits, labels, autoLabelsEnabled, gmailFolders],
-  );
-  const navTabs = useMemo(
-    () => inboxTabs.map((item) => inboxNavTab(item, {
-      important: t("inbox:split.important"),
-      other: t("inbox:split.other"),
-    })),
-    [inboxTabs, t],
-  );
-  const inboxActive = view === "inbox";
-  const countMode = focus ? settings?.tabCounts ?? "unread" : "unread";
-  const { data: totals } = useTabTotals(accountFilter, countMode === "all");
-  const modHeld = useModHeld(focus);
-  const isNew = useTabNewMail(
-    navTabs,
-    focus ? counts : undefined,
-    accountFilter,
-    inboxActive ? activeInboxTabKey(splitId, labelFilter, folderFilter) : null,
-  );
   const folderTree = useMemo(
     () => buildFolderTree((folders ?? []).filter((f) => !gmailFolders.some((g) => g.id === f.id))),
     [folders, gmailFolders],
@@ -95,8 +68,8 @@ export function Sidebar({ docked: classicDocked = false, focus = false }: { dock
   // Docking consumes the temporary drawer state; shrinking must not unexpectedly
   // resurrect a modal overlay. Keep the persisted pin preference untouched.
   useEffect(() => {
-    if (classicDocked) set({ sidebarOpen: false });
-  }, [classicDocked, set]);
+    if (docked) set({ sidebarOpen: false });
+  }, [docked, set]);
   // Keyboard: the drawer takes focus on open (on the current view's row) and
   // owns the navigation keys while open, so ↑/↓ (or J/K) walk its rows
   // instead of the thread list behind it. Enter opens the row, →/← expand and
@@ -106,11 +79,10 @@ export function Sidebar({ docked: classicDocked = false, focus = false }: { dock
     if (!open) return;
     const rows = () =>
       Array.from(asideRef.current?.querySelectorAll<HTMLButtonElement>("button[data-nav]") ?? []);
-    const focusCurrentRow = () => {
+    const raf = docked || unpinPreview ? null : requestAnimationFrame(() => {
       const list = rows();
       (list.find((b) => b.dataset.active === "true") ?? list[1] ?? list[0])?.focus();
-    };
-    const raf = docked || unpinPreview ? null : requestAnimationFrame(focusCurrentRow);
+    });
     const onKey = (e: KeyboardEvent) => {
       // The account menu owns the keyboard (including Esc) until it closes.
       if (document.querySelector(`[${ACCOUNT_MENU_ATTR}]`)) return;
@@ -167,20 +139,16 @@ export function Sidebar({ docked: classicDocked = false, focus = false }: { dock
       list[next].scrollIntoView({ block: "nearest" });
     };
     window.addEventListener("keydown", onKey, true);
-    if (focus) window.addEventListener(FOCUS_VIEW_MENU_EVENT, focusCurrentRow);
     return () => {
       if (raf !== null) cancelAnimationFrame(raf);
       window.removeEventListener("keydown", onKey, true);
-      if (focus) window.removeEventListener(FOCUS_VIEW_MENU_EVENT, focusCurrentRow);
     };
-  }, [open, docked, unpinPreview, focus]);
+  }, [open, docked, unpinPreview]);
 
   if (!open) return null;
 
   const close = () => set({ sidebarOpen: false });
-  const canNavigate = () => !focus || leaveFocusCompose();
   const go = (v: View, sid?: number | null) => {
-    if (!canNavigate()) return;
     openThread(null);
     set({ searchOpen: false, searchQuery: "" });
     setView(v, sid);
@@ -190,30 +158,27 @@ export function Sidebar({ docked: classicDocked = false, focus = false }: { dock
     set({ panel, sidebarOpen: false });
   };
   const goLabel = (id: number) => {
-    if (!canNavigate()) return;
     openThread(null);
     set({ searchOpen: false, searchQuery: "" });
     selectLabel(id);
     close();
   };
   const goFolder = (id: number) => {
-    if (!canNavigate()) return;
     openThread(null);
     set({ searchOpen: false, searchQuery: "" });
     selectFolder(id);
     close();
   };
 
-  const Navigation = focus ? "nav" : "aside";
-  const isPinned = focus || pinned;
+  const inboxActive = view === "inbox";
 
   return (
-    <div ref={docked ? undefined : overlayExit} className={docked ? "relative z-20 h-full w-[var(--sidebar-width,272px)] shrink-0" : "absolute inset-0 z-40 overflow-hidden"} onMouseDown={docked ? undefined : close}>
+    <div ref={docked ? undefined : overlayExit} className={docked ? "relative z-20 h-full w-[272px] shrink-0" : "absolute inset-0 z-40 overflow-hidden"} onMouseDown={docked ? undefined : close}>
       {!docked && <div className="co-fade-in absolute inset-0 bg-bg0/40" />}
-      <Navigation
+      <aside
         ref={asideRef}
-        aria-label={t(focus ? "common:focus.navigation" : "common:topbar.menu")}
-        className={`co-sidebar relative flex h-full w-[var(--sidebar-width,272px)] max-w-full flex-col overflow-hidden border-r border-hairline bg-bg1 ${docked ? "" : unpinPreview ? "shadow-elev-2" : "co-sidebar-enter shadow-elev-2"}`}
+        aria-label={t("common:topbar.menu")}
+        className={`co-sidebar relative flex h-full w-[272px] max-w-full flex-col overflow-hidden border-r border-hairline bg-bg1 ${docked ? "" : unpinPreview ? "shadow-elev-2" : "co-sidebar-enter shadow-elev-2"}`}
         onMouseDown={(e) => e.stopPropagation()}
         onPointerLeave={(e) => {
           if (unpinPreview && !docked && e.pointerType !== "touch") close();
@@ -232,28 +197,15 @@ export function Sidebar({ docked: classicDocked = false, focus = false }: { dock
         {/* Same order as the tab bar (lib/splitOrder). Rules routed into an
             existing tab own no tab, so they get no row either. */}
         <div className="mb-1">
-          {inboxTabs.map((item, index) => {
-            const tab = navTabs[index];
-            const count = tabCount(countMode, tab, counts, totals);
-            const shortcut = `mod+${index + 1}`;
-            const keycap = displayShortcut(shortcut);
-            const kbd = modHeld && index < 9 && hint(`split-tab-${index + 1}`, shortcut) === keycap
-              ? keycap : undefined;
-            const tabDetails = {
-              badge: count && focus ? formatTabCount(count) : count,
-              kbd,
-              newMail: focus && isNew(tab.key) ? t("common:splitTabs.newMail") : undefined,
-            };
+          {inboxTabOrder(splits, labels, autoLabelsEnabled, gmailFolders).map((item) => {
             if (item.kind === "folder") {
               return (
                 <SideRow
                   key={`gmail-${item.id}`}
                   label={item.name}
                   active={inboxActive && folderFilter === item.id}
-                  {...tabDetails}
                   indent
                   onClick={() => {
-                    if (!canNavigate()) return;
                     openThread(null);
                     set({ view: "inbox", calendarScreen: false, searchOpen: false, searchQuery: "" });
                     selectInboxTab({ folderId: item.id });
@@ -269,7 +221,7 @@ export function Sidebar({ docked: classicDocked = false, focus = false }: { dock
                   key={item.kind}
                   label={t(`inbox:split.${item.kind}`)}
                   active={inboxActive && labelFilter == null && splitId === sid}
-                  {...tabDetails}
+                  badge={counts?.[item.kind] || undefined}
                   indent
                   onClick={() => go("inbox", sid)}
                 />
@@ -281,7 +233,7 @@ export function Sidebar({ docked: classicDocked = false, focus = false }: { dock
                   key={`split-${item.id}`}
                   label={item.name}
                   active={inboxActive && labelFilter == null && splitId === item.id}
-                  {...tabDetails}
+                  badge={splitCount(counts, item.id) || undefined}
                   indent
                   onClick={() => go("inbox", item.id)}
                 />
@@ -293,10 +245,9 @@ export function Sidebar({ docked: classicDocked = false, focus = false }: { dock
                 label={item.name}
                 active={inboxActive && labelFilter === item.id}
                 dotColor={item.label.color}
-                {...tabDetails}
+                badge={counts?.labels[String(item.id)] || undefined}
                 indent
                 onClick={() => {
-                  if (!canNavigate()) return;
                   openThread(null);
                   set({
                     calendarScreen: false,
@@ -356,15 +307,14 @@ export function Sidebar({ docked: classicDocked = false, focus = false }: { dock
         <SideRow
           label={t("calendar:thisWeek")}
           kbd={hint("calendar-week")}
-          onClick={() => {
-            if (!canNavigate()) return;
+          onClick={() =>
             set({
               calendarScreen: true,
               calendarDrawer: null,
               calendarFocusDay: null,
               sidebarOpen: false,
-            });
-          }}
+            })
+          }
         />
         <SideRow
           label={t("calendar:create.title")}
@@ -407,27 +357,23 @@ export function Sidebar({ docked: classicDocked = false, focus = false }: { dock
         />
         <SideRow label={t("common:sidebar.settings")} onClick={() => openPanel("settings")} />
         </div>
-        <div data-sidebar-footer className="shrink-0 border-t border-hairline bg-bg1 p-2">
+        <div className="shrink-0 border-t border-hairline bg-bg1 p-2">
           <button
             type="button"
             data-sidebar-control
-            aria-pressed={isPinned}
-            title={t(isPinned ? "common:sidebar.unpin" : "common:sidebar.pin")}
+            aria-pressed={pinned}
+            title={t(pinned ? "common:sidebar.unpin" : "common:sidebar.pin")}
             className={`flex w-full items-center gap-2 rounded-control px-2 py-2 text-sm text-ink-muted hover:bg-bg2 ${NAV_FOCUS}`}
             onClick={() => {
-              if (focus) {
-                setFocusSidebarPinned(false);
-                return;
-              }
               setUnpinPreview(docked && pinned);
               set({ sidebarPinned: !pinned, sidebarOpen: true });
             }}
           >
-            <Icon name={isPinned ? "pushpinOff" : "pushpin"} size={16} />
-            {t(isPinned ? "common:sidebar.unpin" : "common:sidebar.pin")}
+            <Icon name={pinned ? "pushpinOff" : "pushpin"} size={16} />
+            {t(pinned ? "common:sidebar.unpin" : "common:sidebar.pin")}
           </button>
         </div>
-      </Navigation>
+      </aside>
     </div>
   );
 }
@@ -440,7 +386,6 @@ function SideRow({
   active,
   indent,
   badge,
-  newMail,
   dotColor,
   kbd,
   onClick,
@@ -448,8 +393,7 @@ function SideRow({
   label: string;
   active?: boolean;
   indent?: boolean;
-  badge?: number | string;
-  newMail?: string;
+  badge?: number;
   dotColor?: string;
   /** keyboard hint shown on the right */
   kbd?: string;
@@ -472,15 +416,9 @@ function SideRow({
         <span className="size-2 shrink-0 rounded-full" style={{ background: dotColor }} />
       )}
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {newMail && (
-        <>
-          <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden />
-          <span className="sr-only">{newMail}</span>
-        </>
-      )}
-      {badge && !kbd ? (
+      {badge != null && badge > 0 && (
         <span className="shrink-0 text-xs text-ink-faint tabular-nums">{badge}</span>
-      ) : null}
+      )}
       {kbd && <span className="co-kbd shrink-0">{kbd}</span>}
     </button>
   );

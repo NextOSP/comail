@@ -4,10 +4,9 @@ import { IS_MAC } from "./format";
 /** True while the primary shortcut modifier is held down (⌘ on macOS, Ctrl
  *  elsewhere). Used to reveal keyboard-shortcut hints (e.g. tab numbers).
  *  Resets on key-up and on window blur so a Cmd+Tab away can't leave it stuck. */
-export function useModHeld(enabled = true): boolean {
+export function useModHeld(): boolean {
   const [held, setHeld] = useState(false);
   useEffect(() => {
-    if (!enabled) return;
     const isMod = (e: KeyboardEvent) => (IS_MAC ? e.key === "Meta" : e.key === "Control");
     const down = (e: KeyboardEvent) => {
       if (isMod(e)) setHeld(true);
@@ -24,6 +23,6 @@ export function useModHeld(enabled = true): boolean {
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", reset);
     };
-  }, [enabled]);
-  return enabled && held;
+  }, []);
+  return held;
 }

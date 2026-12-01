@@ -1,8 +1,17 @@
 /* Focus (BETA) shell. kit tokens only; see components/kit/foundation.css. */
 
+/* The sticky menu shares the temporary menu's body typography and sits
+   inside Focus's stacking context, below app-level dialogs. */
+.workspace {
+  --focus-edge: 16px;
+  /* Leave room for mail even when folder names are long. */
+  --persistent-menu-max-width: max(12rem, calc(100vw - 24rem));
+  isolation: isolate;
+  height: 100%;
+}
+
 .shell {
   position: relative;
-  isolation: isolate;
   display: flex;
   height: 100%;
   flex-direction: column;
@@ -35,7 +44,7 @@
   grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   align-items: center;
   gap: 16px;
-  padding: 0 16px;
+  padding: 0 var(--focus-edge);
 }
 .topLeft,
 .topRight {
@@ -190,23 +199,6 @@ button.sync:hover {
   padding-inline: 0;
 }
 
-.shell[data-sidebar-pinned] {
-  --sidebar-width: clamp(176px, 22vw, 272px);
-  display: grid;
-  grid-template: auto minmax(0, 1fr) / var(--sidebar-width) minmax(0, 1fr);
-}
-.shell[data-sidebar-pinned] .topbar {
-  grid-column: 1 / -1;
-}
-.shell[data-sidebar-pinned] .stage {
-  grid-column: 2;
-  grid-row: 2;
-  min-width: 0;
-}
-.shell[data-sidebar-pinned] .bar {
-  left: calc(50% + var(--sidebar-width) / 2);
-  max-width: calc(100% - var(--sidebar-width) - 24px);
-}
 /* Narrower still: Compose keeps its icon and C key, drops the word. */
 @media (max-width: 1360px) {
   .composeText {
@@ -225,6 +217,7 @@ button.sync:hover {
   min-height: 0;
   flex: 1;
   justify-content: center;
+  margin-inline-start: var(--mail-inset, 0px);
 }
 .column {
   position: relative;
@@ -636,10 +629,10 @@ button.sync:hover {
 .bar {
   position: absolute;
   bottom: 20px;
-  left: 50%;
+  left: calc(50% + var(--mail-inset, 0px) / 2);
   z-index: 40;
   display: flex;
-  width: min(720px, calc(100% - 32px));
+  width: min(720px, calc(100% - var(--mail-inset, 0px) - 32px));
   height: 48px;
   align-items: center;
   gap: 8px;

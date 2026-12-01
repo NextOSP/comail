@@ -66,21 +66,9 @@ export function setBetaUi(next: boolean) {
 
 export const toggleBetaUi = () => setBetaUi(!enabled);
 
-/** The menu shortcut opens the Focus view menu or focuses its pinned sidebar. */
+/** The menu shortcut toggles the Focus mailbox menu. */
 export const FOCUS_VIEW_MENU_EVENT = "comail:focus-view-menu";
 export const isBetaUi = () => enabled;
-
-/** Close a standalone composer before changing screens in Focus. */
-export function leaveFocusCompose(): boolean {
-  const ui = useUi.getState();
-  if (ui.composer == null || ui.composer.replyTo != null) return true;
-  if (ui.composerDirty) {
-    ui.set({ composerConfirmOpen: true });
-    return false;
-  }
-  ui.closeComposer();
-  return true;
-}
 
 const subscribe = (notify: () => void) => {
   listeners.add(notify);
@@ -198,6 +186,7 @@ function focusPreference(key: string) {
 const toolbarIcons = focusPreference("comail:focusToolbarIcons");
 export const useFocusToolbarIcons = toolbarIcons.useValue;
 export const setFocusToolbarIcons = toolbarIcons.setValue;
-const sidebarPinned = focusPreference("comail:focusSidebarPinned");
-export const useFocusSidebarPinned = sidebarPinned.useValue;
-export const setFocusSidebarPinned = sidebarPinned.setValue;
+// Keep the same per-device preference as the earlier pinned sidebar.
+const stickySidebar = focusPreference("comail:focusSidebarPinned");
+export const useFocusStickySidebar = stickySidebar.useValue;
+export const setFocusStickySidebar = stickySidebar.setValue;

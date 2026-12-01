@@ -10,7 +10,7 @@ import { buildCommandContext } from "../../keyboard/context";
 import { displayShortcut, getCommands, useShortcutHint } from "../../keyboard/registry";
 import { useModHeld } from "../../lib/useModHeld";
 import { useTabNewMail } from "../../lib/useTabNewMail";
-import { FOCUS_VIEW_MENU_EVENT, leaveFocusCompose, setBetaUi, useFocusToolbarIcons } from "../../lib/betaUi";
+import { FOCUS_VIEW_MENU_EVENT, setBetaUi, useFocusStickySidebar, useFocusToolbarIcons } from "../../lib/betaUi";
 import { folderLeafName, isUserFolder } from "../../lib/folders";
 import { accountColor, accountLabel, accountShortName } from "../../lib/format";
 import { activeInboxTabKey, inboxNavTab, inboxTabOrder } from "../../lib/splitOrder";
@@ -59,20 +59,31 @@ function menuIcon(Icon: typeof Inbox) {
  * looking at (inbox tabs as one segmented control), and who you are (sync
  * state, compose, account menu). Also the window's drag region.
  */
-export function FocusTopBar({ screen, sidebarPinned }: { screen: Screen; sidebarPinned: boolean }) {
+export function FocusTopBar({
+  screen,
+  menuContainer,
+  onStickyMenuWidthChange,
+}: {
+  screen: Screen;
+  menuContainer: HTMLDivElement | null;
+  onStickyMenuWidthChange: (width: number) => void;
+}) {
   const { t } = useTranslation();
   const hint = useShortcutHint();
-  const [viewMenuOpen, setViewMenuOpen] = useState(false);
+  const stickySidebar = useFocusStickySidebar();
+  const settingsOpen = useUi((st) => st.panel === "settings");
+  const [viewMenu, setViewMenu] = useState({ sticky: stickySidebar, open: false });
+  // Enable it after Settings closes so the menu gets focus after the dialog.
+  if (viewMenu.sticky !== stickySidebar && (!stickySidebar || !settingsOpen)) {
+    setViewMenu({ sticky: stickySidebar, open: stickySidebar });
+  }
+  const viewMenuOpen = viewMenu.sticky === stickySidebar && viewMenu.open && (!stickySidebar || menuContainer !== null);
   const iconOnly = useFocusToolbarIcons();
   useEffect(() => {
-    if (sidebarPinned) {
-      setViewMenuOpen(false);
-      return;
-    }
-    const toggle = () => setViewMenuOpen((open) => !open);
+    const toggle = () => setViewMenu((menu) => ({ ...menu, open: !menu.open }));
     window.addEventListener(FOCUS_VIEW_MENU_EVENT, toggle);
     return () => window.removeEventListener(FOCUS_VIEW_MENU_EVENT, toggle);
-  }, [sidebarPinned]);
+  }, []);
   const menuKey = hint("toggle-sidebar");
   const view = useUi((st) => st.view);
   const splitId = useUi((st) => st.splitId);
@@ -96,14 +107,27 @@ export function FocusTopBar({ screen, sidebarPinned }: { screen: Screen; sidebar
   const { data: labels } = useLabels();
   const { data: folders } = useFolders(accountFilter);
 
+  // A new message outranks every other screen (see App), so navigating from
+  // the top bar has to close it first - or the label changes while compose
+  // stays put. Unsaved edits get the same save/discard prompt as Esc.
+  const leaveCompose = () => {
+    const st = useUi.getState();
+    if (st.composer == null || st.composer.replyTo != null) return true;
+    if (st.composerDirty) {
+      st.set({ composerConfirmOpen: true });
+      return false;
+    }
+    st.closeComposer();
+    return true;
+  };
   const showCalendar = () => {
-    if (!leaveFocusCompose()) return;
+    if (!leaveCompose()) return;
     set({ calendarScreen: true, calendarDrawer: null, calendarFocusDay: null });
   };
   const onCalendar = screen === "calendar";
 
   const go = (v: View) => {
-    if (!leaveFocusCompose()) return;
+    if (!leaveCompose()) return;
     openThread(null);
     set({ searchOpen: false, searchQuery: "", calendarScreen: false });
     setView(v, v === "inbox" ? SPLIT_IMPORTANT : null);
@@ -114,12 +138,12 @@ export function FocusTopBar({ screen, sidebarPinned }: { screen: Screen; sidebar
   // A label picked from the menu (not an inbox tab, which keeps view "inbox").
   const activeLabel = view !== "inbox" && labelFilter != null ? labels?.find((l) => l.id === labelFilter) : undefined;
   const pickLabel = (id: number) => {
-    if (!leaveFocusCompose()) return;
+    if (!leaveCompose()) return;
     set({ searchOpen: false, searchQuery: "" });
     selectLabel(id);
   };
   const pickFolder = (id: number) => {
-    if (!leaveFocusCompose()) return;
+    if (!leaveCompose()) return;
     set({ searchOpen: false, searchQuery: "" });
     selectFolder(id);
   };
@@ -179,18 +203,18 @@ export function FocusTopBar({ screen, sidebarPinned }: { screen: Screen; sidebar
     })),
     [splits, labels, autoLabels, gmailFolders, t],
   );
-  const activeKey = activeInboxTabKey(splitId, labelFilter, folderFilter) ?? "";
+  const activeKey = activeInboxTabKey(splitId, labelFilter, folderFilter) ?? tabs[0]?.key ?? "";
 
   // Same counts as the classic tab bar (unread, or totals when set to "all"),
   // and holding ⌘/Ctrl swaps each count for its ⌘1–9 jump key.
-  const { data: counts } = useUnreadCounts(accountFilter, !sidebarPinned);
+  const { data: counts } = useUnreadCounts(accountFilter);
   const countMode = settings?.tabCounts ?? "unread";
-  const { data: totals } = useTabTotals(accountFilter, !sidebarPinned && countMode === "all");
+  const { data: totals } = useTabTotals(accountFilter, countMode === "all");
   const modHeld = useModHeld();
   const jumpsByNumber = (n: number) => hint(`split-tab-${n}`, `mod+${n}`) === displayShortcut(`mod+${n}`);
   // A dot on tabs that got mail since they were last opened, like the
   // classic tab bar; it stays put while ⌘ swaps the count for the jump key.
-  const isNew = useTabNewMail(tabs, sidebarPinned ? undefined : counts, accountFilter, activeKey);
+  const isNew = useTabNewMail(tabs, counts, accountFilter, activeKey);
   const tabAccessory = (tab: (typeof tabs)[number], index: number) => {
     if (modHeld && index < 9 && jumpsByNumber(index + 1)) {
       // Same pill as the count, so holding ⌘ never changes the tab widths.
@@ -199,7 +223,7 @@ export function FocusTopBar({ screen, sidebarPinned }: { screen: Screen; sidebar
     const n = tabCount(countMode, tab, counts, totals);
     return n ? <span className={s.tabCount}>{formatTabCount(n)}</span> : undefined;
   };
-  const showTabs = !sidebarPinned && view === "inbox" && screen === "inbox" && !searchOpen && tabs.length > 1;
+  const showTabs = view === "inbox" && screen === "inbox" && !searchOpen && tabs.length > 1;
 
   const sync = aggregateSyncStatuses(syncStatuses, accountFilter);
   const selectedStatuses = Object.values(syncStatuses).filter((status) => accountFilter == null || status.accountId === accountFilter);
@@ -270,17 +294,19 @@ export function FocusTopBar({ screen, sidebarPinned }: { screen: Screen; sidebar
   return (
     <header className={s.topbar} data-tauri-drag-region>
       <div className={s.topLeft} data-tauri-drag-region>
-        {!sidebarPinned && <DropdownMenu
+        <DropdownMenu
           label={where}
           items={viewItems}
           icon={menuIcon(viewIcon)}
           align="start"
           open={viewMenuOpen}
-          onOpenChange={setViewMenuOpen}
+          onOpenChange={(open) => setViewMenu({ sticky: stickySidebar, open })}
+          persistentContainer={stickySidebar ? menuContainer : null}
+          onPersistentWidthChange={onStickyMenuWidthChange}
           // Like the tab jump keys: the keycap shows while ⌘ is held (or the
           // menu is open), not all the time.
           accessory={menuKey && (modHeld || viewMenuOpen) ? <Kbd size="sm">{menuKey}</Kbd> : null}
-        />}
+        />
       </div>
 
       <div className={s.topCenter}>

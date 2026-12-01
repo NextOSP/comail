@@ -133,8 +133,8 @@ export default function App() {
       ) : screen === "onboarding" ? (
         <OnboardingFlow onDone={() => useUi.getState().set({ onboardingOpen: false })} />
       ) : beta ? (
-        // The Focus shell manages its chrome and screens. The overlays
-        // below are shared with Classic.
+        // BETA: the Focus shell (kit) replaces the top bar, sidebar, and
+        // screens; the shared overlays below still serve it.
         <FocusShell screen={screen} />
       ) : (
         <div className="relative flex min-h-0 flex-1 overflow-hidden">

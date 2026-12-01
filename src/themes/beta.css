@@ -65,30 +65,15 @@
   --fx-sheet-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 16px 40px -8px rgb(0 0 0 / 0.5);
 }
 
-/* The shared sidebar uses the Focus palette and type scale. */
-:root[data-ui="beta"] .co-sidebar {
-  --focus-outline-offset: -2px;
-  background: var(--background);
-}
-:root[data-ui="beta"] .co-sidebar [data-sidebar-footer] {
-  background: inherit;
-}
-:root[data-ui="beta"] :is(.co-sidebar, [data-account-menu]) :is([data-nav], [data-sidebar-control], .text-base) {
-  font-size: var(--text-sm);
-}
-:root[data-ui="beta"] :is(.co-sidebar, [data-account-menu]) .text-xs {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
+/* Sidebar sits on the canvas (no panel, no border) when pinned. */
+:root[data-ui="beta"] .co-sidebar:not(.shadow-elev-2) {
+  background: transparent;
+  border-right-color: transparent;
 }
 :root[data-ui="beta"] .co-sidebar [data-nav][data-active="true"] {
-  background: var(--accent-subtle);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgb(16 24 40 / 0.05);
   color: var(--foreground);
-}
-:root[data-ui="beta"] :is(.co-sidebar, [data-account-menu]) .co-kbd {
-  border: 1px solid var(--border);
-  background: var(--surface-muted);
-  font: inherit;
-  font-size: var(--text-xs);
 }
 
 :root[data-ui="beta"] body {

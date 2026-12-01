@@ -1287,7 +1287,7 @@ export const ALL_COMMANDS: Command[] = [
     keys: ["mod+\\"],
     section: "Meta",
     when: (ctx) => !ctx.composerOpen && !ctx.panelOpen,
-    // Focus routes the shortcut to whichever navigation is visible.
+    // In Focus, the shortcut toggles the floating mailbox menu.
     run: () => (isBetaUi() ? window.dispatchEvent(new Event(FOCUS_VIEW_MENU_EVENT)) : toggleSidebar()),
   },
   {

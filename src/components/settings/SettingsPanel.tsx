@@ -51,12 +51,12 @@ import {
   setBetaFullWidth,
   setBetaReaderFullWidth,
   setBetaUi,
-  setFocusSidebarPinned,
+  setFocusStickySidebar,
   setFocusToolbarIcons,
   useBetaFullWidth,
   useBetaReaderFullWidth,
   useBetaUi,
-  useFocusSidebarPinned,
+  useFocusStickySidebar,
   useFocusToolbarIcons,
 } from "../../lib/betaUi";
 import { BetaBadge } from "../ui/BetaBadge";
@@ -580,8 +580,8 @@ export function SettingsPanel() {
       },
       {
         tab: "appearance" as const,
-        label: t("settings:betaUi.sidebarPinnedLabel"),
-        keywords: "focus navigation sidebar pin folders labels",
+        label: t("settings:betaUi.stickySidebarLabel"),
+        keywords: "focus sticky navigation sidebar panel pin folders labels",
       },
     ] : []),
     ...(!beta ? [{
@@ -3389,7 +3389,7 @@ function BetaUiRow() {
   const beta = useBetaUi();
   const fullWidth = useBetaFullWidth();
   const readerFullWidth = useBetaReaderFullWidth();
-  const focusSidebarPinned = useFocusSidebarPinned();
+  const focusStickySidebar = useFocusStickySidebar();
   const toolbarIcons = useFocusToolbarIcons();
   const focusLabelId = useId();
   return (
@@ -3411,8 +3411,8 @@ function BetaUiRow() {
           <SettingRow label={t("settings:betaUi.toolbarIconsLabel")} hint={t("settings:betaUi.toolbarIconsHint")}>
             <Toggle label={t("settings:betaUi.toolbarIconsLabel")} checked={toolbarIcons} onChange={setFocusToolbarIcons} />
           </SettingRow>
-          <SettingRow label={t("settings:betaUi.sidebarPinnedLabel")} hint={t("settings:betaUi.sidebarPinnedHint")}>
-            <Toggle label={t("settings:betaUi.sidebarPinnedLabel")} checked={focusSidebarPinned} onChange={setFocusSidebarPinned} />
+          <SettingRow label={t("settings:betaUi.stickySidebarLabel")} hint={t("settings:betaUi.stickySidebarHint")}>
+            <Toggle label={t("settings:betaUi.stickySidebarLabel")} checked={focusStickySidebar} onChange={setFocusStickySidebar} />
           </SettingRow>
           <SettingRow label={t("settings:betaUi.fullWidthLabel")} hint={t("settings:betaUi.fullWidthHint")}>
             <Toggle label={t("settings:betaUi.fullWidthLabel")} checked={fullWidth} onChange={setBetaFullWidth} />
