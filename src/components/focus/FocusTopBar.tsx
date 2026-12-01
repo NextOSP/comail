@@ -314,6 +314,7 @@ export function FocusTopBar({
           <SegmentedControl
             className={s.tabs}
             label={t("common:splitTabs.label")}
+            scrollLabels={{ left: t("common:splitTabs.scrollLeft"), right: t("common:splitTabs.scrollRight") }}
             value={activeKey}
             options={tabs.map((tab, i) => ({
               value: tab.key,

@@ -106,7 +106,7 @@
 }
 /* 3px track padding + 1px border each side; tabs and their highlight are
    pills too (the highlight inherits the tab's radius). */
-.tabs button {
+.tabs button[data-value] {
   min-height: calc(var(--bar-control) - 8px);
   border-radius: var(--radius-pill);
   padding: 0 12px;

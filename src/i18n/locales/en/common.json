@@ -326,6 +326,8 @@
   "splitTabs": {
     "tabToSwitch": "Tab to switch",
     "label": "Inbox tabs",
+    "scrollLeft": "Scroll inbox tabs left",
+    "scrollRight": "Scroll inbox tabs right",
     "newMail": "new mail",
     "unread_one": "{{count}} unread",
     "unread_other": "{{count}} unread",
