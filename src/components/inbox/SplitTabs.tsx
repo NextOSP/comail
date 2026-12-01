@@ -3,9 +3,9 @@ import { useTranslation } from "react-i18next";
 import { displayShortcut, useShortcutHint } from "../../keyboard/registry";
 import { activeInboxTabKey, inboxNavTab, inboxTabOrder } from "../../lib/splitOrder";
 import { useModHeld } from "../../lib/useModHeld";
+import { useTabNewMail } from "../../lib/useTabNewMail";
 import {
   formatTabCount,
-  splitCount,
   tabCount,
   useGmailLabelFolders,
   useLabels,
@@ -14,7 +14,6 @@ import {
   useTabTotals,
   useUnreadCounts,
 } from "../../queries/hooks";
-import { hasNewMail, useTabSeen } from "../../stores/tabSeen";
 import { useUi } from "../../stores/ui";
 
 export function SplitTabs() {
@@ -51,29 +50,8 @@ export function SplitTabs() {
   // Roving tabindex: the active tab, or the first one while none is active.
   const focusKey = activeKey != null && tabs.some((tab) => tab.key === activeKey) ? activeKey : tabs[0]?.key;
 
-  // Current unread per tab; only tabs whose count is known take part. Drives
-  // the "new mail" dot whatever number the tab shows.
-  const tabCounts = useMemo(() => {
-    const out: Record<string, number> = {};
-    for (const tab of tabs) {
-      if (tab.folderId != null) continue;
-      const n =
-        tab.labelId != null
-          ? counts?.labels[String(tab.labelId)]
-          : splitCount(counts, tab.splitId ?? null);
-      if (n != null) out[tab.key] = n;
-    }
-    return out;
-  }, [tabs, counts]);
-
-  // Remember what each tab's count was when last viewed, so mail landing in a
-  // background tab (Other, Marketing, ...) gets a "new" dot until it's opened.
-  const seenScope = accountFilter == null ? "all" : String(accountFilter);
-  const seen = useTabSeen((s) => s.seen[seenScope]);
-  const reconcile = useTabSeen((s) => s.reconcile);
-  useEffect(() => {
-    if (counts) reconcile(seenScope, tabCounts, activeKey ?? "");
-  }, [counts, tabCounts, seenScope, activeKey, reconcile]);
+  // Mail that landed in a background tab since it was last viewed.
+  const isNew = useTabNewMail(tabs, counts, accountFilter, activeKey);
 
   // Keep the active tab visible when switching by keyboard with many tabs.
   useEffect(() => {
@@ -123,7 +101,7 @@ export function SplitTabs() {
             // The open tab's pile is in view, so "all" hides its number; the
             // slot keeps its width so switching tabs doesn't shift the bar.
             hideCount={countMode === "all" && activeKey === tab.key}
-            hasNew={activeKey !== tab.key && hasNewMail(seen, tab.key, tabCounts[tab.key] ?? 0)}
+            hasNew={isNew(tab.key)}
             keyHint={index < 9 && jumpsByNumber(index + 1) ? String(index + 1) : undefined}
             showKeyHint={modHeld}
             active={activeKey === tab.key}

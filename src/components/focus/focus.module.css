@@ -125,6 +125,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* New mail since the tab was last opened. */
+.tabNew {
+  display: inline-block;
+  vertical-align: middle;
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
 
 /* Sync and indexing share one small dot; the words live in its tooltip. */
 .sync {

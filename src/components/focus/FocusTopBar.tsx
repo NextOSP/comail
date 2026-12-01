@@ -9,6 +9,7 @@ import type { View } from "../../ipc/types";
 import { buildCommandContext } from "../../keyboard/context";
 import { displayShortcut, getCommands, useShortcutHint } from "../../keyboard/registry";
 import { useModHeld } from "../../lib/useModHeld";
+import { useTabNewMail } from "../../lib/useTabNewMail";
 import { FOCUS_VIEW_MENU_EVENT, setBetaUi } from "../../lib/betaUi";
 import { folderLeafName, isUserFolder } from "../../lib/folders";
 import { accountColor, accountLabel, accountShortName } from "../../lib/format";
@@ -196,6 +197,9 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
   const { data: totals } = useTabTotals(accountFilter, countMode === "all");
   const modHeld = useModHeld();
   const jumpsByNumber = (n: number) => hint(`split-tab-${n}`, `mod+${n}`) === displayShortcut(`mod+${n}`);
+  // A dot on tabs that got mail since they were last opened, like the
+  // classic tab bar; it stays put while ⌘ swaps the count for the jump key.
+  const isNew = useTabNewMail(tabs, counts, accountFilter, activeKey);
   const tabAccessory = (tab: (typeof tabs)[number], index: number) => {
     if (modHeld && index < 9 && jumpsByNumber(index + 1)) {
       // Same pill as the count, so holding ⌘ never changes the tab widths.
@@ -287,6 +291,12 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
               label: tab.name,
               accessory: <>
                 {tab.color && <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: tab.color }} aria-hidden />}
+                {isNew(tab.key) && (
+                  <>
+                    <span className={s.tabNew} aria-hidden />
+                    <span className="sr-only">{t("common:splitTabs.newMail")}</span>
+                  </>
+                )}
                 {tabAccessory(tab, i)}
               </>,
             }))}
