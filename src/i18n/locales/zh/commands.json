@@ -113,6 +113,7 @@
     "unsubscribeOpenedBrowser": "已在浏览器中打开退订页面",
     "unsubscribeFailed": "无法退订：{{detail}}",
     "couldNotOpenLink": "无法打开链接：{{detail}}",
+    "meetingLink": "会议链接：{{url}}",
     "noMeetingToJoin": "没有带会议链接的近期会议"
   },
   "actionLabel": {

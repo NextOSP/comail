@@ -140,7 +140,7 @@ function AccountContactsCard({
               onChange={setReuse}
               label={t("settings:contacts.reuseLogin", {
                 username: login.username,
-                host: login.hosts[0] ?? "",
+                host: login.origin,
               })}
             />
           )}

@@ -58,6 +58,14 @@ describe("startOfDayMs / startOfWeekMs / startOfMonth", () => {
     expect(startOfDayMs(at(2026, 6, 10, 14, 37))).toBe(FRI);
   });
 
+  it("returns the start of each date after a midnight clock change", () => {
+    const sunday = at(2026, 8, 6); // Santiago skips midnight.
+    expect(startOfDayMs(sunday, 1)).toBe(at(2026, 8, 7));
+    const days = monthGridDays(sunday);
+    expect(days[days.indexOf(sunday) + 1]).toBe(at(2026, 8, 7));
+    expect(msToY(at(2026, 8, 6, 9), sunday)).toBe(9 * HOUR_PX);
+  });
+
   it("finds the Monday of the week", () => {
     expect(startOfWeekMs(FRI)).toBe(at(2026, 6, 6)); // Mon Jul 6
     expect(startOfWeekMs(at(2026, 6, 6, 5))).toBe(at(2026, 6, 6)); // Monday stays
@@ -134,6 +142,14 @@ describe("monthGridDays", () => {
 });
 
 describe("shiftEvent", () => {
+  it("keeps an event's duration if a spring clock jump would collapse both ends", () => {
+    const start = at(2026, 2, 7, 2, 30);
+    const end = at(2026, 2, 7, 3, 30);
+    const shifted = shiftEvent(start, end, 1, 0);
+    expect(shifted.startsAt).toBe(at(2026, 2, 8, 2, 30));
+    expect(shifted.endsAt - shifted.startsAt).toBe(3_600_000);
+  });
+
   it("shifts by days preserving the wall-clock time", () => {
     const start = at(2026, 6, 10, 9, 0);
     const end = at(2026, 6, 10, 10, 30);
@@ -224,6 +240,18 @@ describe("layoutDay", () => {
     allDay,
     status: "CONFIRMED",
     method: "REQUEST",
+  });
+
+  it.each([[2, 8], [10, 1]])("keeps the hour rows on the local clock across a clock change", (month, day) => {
+    const midnight = at(2026, month, day);
+    const next = at(2026, month, day + 1);
+    const start = at(2026, month, day, 9, 30);
+    expect(yToMs(9.5 * HOUR_PX, midnight)).toBe(start);
+    expect(msToY(start, midnight)).toBe(9.5 * HOUR_PX);
+    expect(yToMs(24 * HOUR_PX, midnight)).toBe(next);
+    expect(msToY(next, midnight)).toBe(24 * HOUR_PX);
+    expect(layoutDay([mkEvent(start, at(2026, month, day, 10, 30))], midnight)[0])
+      .toMatchObject({ top: 9.5 * HOUR_PX, height: HOUR_PX });
   });
 
   it("positions a lone event by its times", () => {

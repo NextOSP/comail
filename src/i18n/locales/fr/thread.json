@@ -1,4 +1,5 @@
 {
+  "sentCopyPending": "Envoyé · copie en attente de synchronisation",
   "verificationCode": {
     "found": "Code de vérification",
     "copy": "Copier le code",
@@ -42,6 +43,12 @@
   },
   "draftBadge": "Brouillon",
   "editDraft": "Modifier le brouillon",
+  "editQueuedDraft": "Annuler l’envoi et modifier",
+  "copyDraft": "Copier dans un nouveau brouillon",
+  "sendUnconfirmedTitle": "Livraison non confirmée",
+  "sendUnconfirmedHint": "Vérifiez le dossier Envoyés ou demandez au destinataire. Si vous confirmez que le message n’a pas été livré, copiez le brouillon dans un nouveau message pour réessayer.",
+  "sendAcceptedTitle": "Accepté par le serveur de messagerie",
+  "sendAcceptedHint": "Comail n’a pas pu terminer l’enregistrement du message dans Envoyés. Vérifiez auprès de votre fournisseur de messagerie avant de supprimer ce brouillon.",
   "draftOpenFailed": "Impossible d’ouvrir le brouillon : {{detail}}",
   "sendingBadge": "Envoi…",
   "sendFailedBadge": "Échec de l'envoi",
@@ -72,6 +79,7 @@
   },
   "attachment": {
     "fallbackName": "pièce jointe",
+    "openMock": "{{name}} ouvert (simulation)",
     "savedMock": "{{name}} enregistré (simulation)",
     "view": "Voir le fichier",
     "openExternalHint": "Alt+clic pour ouvrir dans l’app par défaut",

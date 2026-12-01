@@ -394,7 +394,7 @@ pub(super) async fn call(core: &Core, name: &str, args: &Value) -> Option<ToolRe
                 .or(existing.as_ref().map(|s| s.position))
                 .unwrap_or_else(|| splits.iter().map(|s| s.position).max().unwrap_or(0) + 1);
             let saved = core
-                .save_split(
+                .save_split_if_current(
                     id,
                     name,
                     position,
@@ -407,6 +407,7 @@ pub(super) async fn call(core: &Core, name: &str, args: &Value) -> Option<ToolRe
                         .or(existing.as_ref().map(|s| s.count_all))
                         .unwrap_or(false),
                     args["apply_existing"].as_bool().unwrap_or(true),
+                    existing,
                 )
                 .await?;
             Ok(json!(saved))
@@ -536,6 +537,7 @@ pub(super) async fn call(core: &Core, name: &str, args: &Value) -> Option<ToolRe
             let s = |k: &str| cur_json[k].as_str().map(str::to_string);
             let ev = core
                 .update_event(UpdateEventArgs {
+                    expected: Some(crate::models::CalendarEditSnapshot::from(&cur)),
                     event_id,
                     summary: opt_str(args, "title").or_else(|| s("summary")).unwrap_or_default(),
                     description: opt_str(args, "description").or_else(|| s("description")),

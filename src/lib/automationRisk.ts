@@ -1,4 +1,4 @@
-import type { AiAutomationActionKind, AiAutomationRule } from "../ipc/types";
+import type { AiAutomationActionKind, AiAutomationRule, SplitRule } from "../ipc/types";
 
 /** Actions "Run automations" may apply across the inbox without asking: they
  *  only file and tag mail. Every other action changes the mail itself
@@ -10,21 +10,28 @@ const FILING_ACTIONS = new Set<AiAutomationActionKind>(["add_label", "remove_lab
 export interface AutomationRisk {
   /** Non-filing action kinds the enabled rules carry, in rule order. */
   actions: AiAutomationActionKind[];
-  /** Some enabled rule has an AI check: up to one model call per conversation. */
+  /** Rules, splits or category routing may send mail details to the model. */
   ai: boolean;
 }
 
 /** The risk of "Run automations" for these rules, or null when every rule
  *  only files and tags mail by condition. Counts the rules the core runs:
  *  enabled, with an action, and a condition or AI check. */
-export function automationRisk(rules: AiAutomationRule[]): AutomationRisk | null {
+export function automationRisk(
+  rules: AiAutomationRule[],
+  categorize: boolean,
+  splits: SplitRule[] | undefined,
+): AutomationRisk | null {
   const live = rules.filter(
     (r) => r.enabled && r.actions.length > 0 && (r.condition != null || r.instruction.trim() !== ""),
   );
   const actions = [
     ...new Set(live.flatMap((r) => r.actions.map((a) => a.kind)).filter((k) => !FILING_ACTIONS.has(k))),
   ];
-  const ai = live.some((r) => r.instruction.trim() !== "");
+  // Until split settings load, the inbox may contain AI checks.
+  const ai = categorize || splits == null ||
+    splits.some((s) => !!s.ai?.instruction.trim()) ||
+    live.some((r) => r.instruction.trim() !== "");
   return actions.length > 0 || ai ? { actions, ai } : null;
 }
 

@@ -11,7 +11,7 @@ import type {
   ThreadPage,
   ThreadSummary,
 } from "../ipc/types";
-import { useUi } from "../stores/ui";
+import { activeMailView, useUi } from "../stores/ui";
 import { queryClient } from "./client";
 import { notifyPermanentDeleteQueued, refreshPermanentDeleteQueries } from "./permanentDelete";
 
@@ -129,7 +129,7 @@ export function applyOptimistic(
     };
   });
 
-  for (const id of threadIds) {
+  for (const id of ids) {
     queryClient.setQueryData<ThreadDetail>(["thread", id], (d) => {
       if (!d) return d;
       const thread = patch(d.thread);
@@ -151,20 +151,27 @@ function refetchLists() {
 
 /**
  * Optimistic thread action: cache updates immediately, network follows.
- * Returns the fire-and-forget backend promise.
+ * Resolves true when the backend accepts the action.
  */
 export function performThreadAction(
   kind: ActionKind,
   threadIds: number[],
   params?: { wakeAt?: number; targetFolderId?: number; labelId?: number },
-): Promise<void> {
+): Promise<boolean> {
   if (kind === "delete_permanently") {
     useUi.getState().set({ permanentDeleteTarget: [...threadIds] });
-    return Promise.resolve();
+    return Promise.resolve(false);
   }
   // A category label moves threads between inbox tabs.
   const movesTab = labelTab(kind, params?.labelId) != null;
+  const ids = new Set(threadIds);
+  const cached = queryClient.getQueriesData({
+    predicate: ({ queryKey: [group, id] }) =>
+      group === "threads" || group === "search" ||
+      (group === "thread" && typeof id === "number" && ids.has(id)),
+  });
   applyOptimistic(kind, threadIds, params);
+  const patches = cached.map(([key, before]) => ({ key, before, optimistic: queryClient.getQueryData(key) }));
   return call("perform_action", { args: { kind, threadIds, params } })
     .then(() => {
       // reconcile in the background: labels/counts may have shifted, and
@@ -175,13 +182,23 @@ export function performThreadAction(
         void queryClient.invalidateQueries({ queryKey: ["unreadCounts"] });
         void queryClient.invalidateQueries({ queryKey: ["search"] });
       }
+      return true;
     })
     .catch((err: unknown) => {
       useUi.getState().pushToast({
         kind: "error",
         message: i18n.t("commands:actionFailed", { detail: errorMessage(err) }),
       });
+      for (const { key, before, optimistic } of patches) {
+        // Restore immediately when this is still our patch, even if the read
+        // also fails. A newer action or arriving mail keeps its cache entry.
+        if (before !== optimistic && queryClient.getQueryData(key) === optimistic) {
+          queryClient.setQueryData(key, before);
+        }
+      }
       refetchLists();
+      for (const id of ids) void queryClient.invalidateQueries({ queryKey: ["thread", id], exact: true });
+      return false;
     });
 }
 
@@ -203,7 +220,7 @@ export function performPermanentDelete(threadIds: number[]): Promise<boolean> {
       // Do not clear a new selection or close a different thread if navigation
       // changed while the local enqueue request was in flight.
       ui.set({ selection: ui.selection.filter((id) => !targets.includes(id)), selectAnchorId: null });
-      if (ui.view === "trash" && ui.openThreadId != null && targets.includes(ui.openThreadId)) {
+      if (activeMailView(ui) === "trash" && ui.openThreadId != null && targets.includes(ui.openThreadId)) {
         ui.openThread(null);
       }
       notifyPermanentDeleteQueued(actionIds);
@@ -239,9 +256,12 @@ export async function undoLastAction(): Promise<boolean> {
  */
 export async function deleteDrafts(draftIds: number[]): Promise<void> {
   if (draftIds.length === 0) return;
-  const gone = new Set(draftIds);
+  const gone = new Set<number>();
   try {
-    for (const draftId of draftIds) await call("delete_draft", { draftId });
+    for (const draftId of draftIds) {
+      await call("delete_draft", { draftId });
+      gone.add(draftId);
+    }
   } finally {
     queryClient.setQueriesData<ThreadDetail>({ queryKey: ["thread"] }, (detail) =>
       detail

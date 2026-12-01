@@ -2,6 +2,8 @@
 //! (COMAIL_TEST_IMAP=1). Uses its own IMAP user ("probeuser") so it can run
 //! concurrently with dovecot_e2e.rs, which owns "testuser".
 
+mod support;
+
 use comail_core::imap;
 use std::time::Duration;
 
@@ -24,8 +26,9 @@ async fn probe_imap_primitives() {
     if std::env::var("COMAIL_TEST_IMAP").as_deref() != Ok("1") {
         return;
     }
-    // SAFETY: single-threaded test setup, before any threads read the env.
-    unsafe { std::env::set_var("COMAIL_TLS_INSECURE", "1") };
+    if !support::in_test_process(probe_imap_primitives, true) {
+        return;
+    }
 
     let mut s = connect_probe().await;
 
@@ -94,8 +97,9 @@ async fn probe_smtp_starttls_auth() {
     if std::env::var("COMAIL_TEST_IMAP").as_deref() != Ok("1") {
         return;
     }
-    // SAFETY: single-threaded test setup, before any threads read the env.
-    unsafe { std::env::set_var("COMAIL_TLS_INSECURE", "1") };
+    if !support::in_test_process(probe_smtp_starttls_auth, true) {
+        return;
+    }
     let cfg = comail_core::models::AccountConfig {
         id: 1,
         email: "probeuser@example.com".into(),

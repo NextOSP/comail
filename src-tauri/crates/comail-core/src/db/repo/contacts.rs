@@ -37,13 +37,17 @@ pub fn harvest(
         params![email, name, folded, sent as i64, (!sent) as i64, when_ms],
     )?;
     conn.execute(
-        "INSERT INTO contact_accounts (contact_id, account_id, send_count, recv_count, last_interacted)
-         SELECT id, ?2, ?3, ?4, ?5 FROM contacts WHERE email = ?1
+        "INSERT INTO contact_accounts (contact_id, account_id, send_count, recv_count, last_interacted, name, folded)
+         SELECT id, ?2, ?3, ?4, ?5, NULLIF(?6, ''), ?7 FROM contacts WHERE email = ?1
          ON CONFLICT(contact_id, account_id) DO UPDATE SET
+            name = CASE WHEN excluded.name IS NOT NULL AND (contact_accounts.name IS NULL OR ?5 >= COALESCE(contact_accounts.last_interacted, 0))
+                        THEN excluded.name ELSE contact_accounts.name END,
+            folded = CASE WHEN excluded.name IS NOT NULL AND (contact_accounts.name IS NULL OR ?5 >= COALESCE(contact_accounts.last_interacted, 0))
+                          THEN excluded.folded ELSE contact_accounts.folded END,
             send_count = contact_accounts.send_count + ?3,
             recv_count = contact_accounts.recv_count + ?4,
             last_interacted = MAX(COALESCE(contact_accounts.last_interacted, 0), ?5)",
-        params![email, account_id, sent as i64, (!sent) as i64, when_ms],
+        params![email, account_id, sent as i64, (!sent) as i64, when_ms, name, folded],
     )?;
     Ok(())
 }
@@ -149,35 +153,41 @@ fn suggest_at(
     let word_ix = bind.len();
     bind.push(Box::new(now_ms));
     let now_ix = bind.len();
-    // Contact columns are qualified with `c`; only the affinity columns switch
-    // between the global row and the per-account `contact_accounts` row.
-    let (stats, from) = if let Some(aid) = account_id {
+    // Both the matching text and the displayed name must come from this mailbox.
+    // A shared email can have a different private nickname in another address book.
+    let from = if let Some(aid) = account_id {
         bind.push(Box::new(aid));
-        (
-            "ca",
-            format!(
-                "contacts c JOIN contact_accounts ca
-                   ON ca.contact_id = c.id AND ca.account_id = ?{}",
-                bind.len()
-            ),
+        format!(
+            "(SELECT g.email, ca.name, ca.folded, ca.send_count, ca.recv_count, ca.last_interacted,
+                     card.full_name AS book_name, card.folded AS book_folded
+              FROM contact_accounts ca JOIN contacts g ON g.id = ca.contact_id
+              LEFT JOIN contact_cards card ON card.id = (
+                  SELECT cc.id FROM contact_card_emails e
+                  JOIN contact_cards cc ON cc.id = e.card_id
+                  JOIN address_books b ON b.id = cc.address_book_id
+                  WHERE e.email = g.email AND b.enabled = 1 AND b.account_id = ca.account_id
+                  ORDER BY {} LIMIT 1)
+              WHERE ca.account_id = ?{}) c",
+            super::carddav::BEST_CARD_ORDER,
+            bind.len()
         )
     } else {
-        ("c", "contacts c".to_string())
+        "contacts c".to_string()
     };
     // Over-fetch so name grouping below still fills `limit`.
     bind.push(Box::new(limit.saturating_mul(3)));
     let sql = format!(
-        "SELECT {SHOWN_NAME}, c.email, {stats}.send_count * 3 + {stats}.recv_count,
-                COALESCE({stats}.last_interacted, 0)
+        "SELECT {SHOWN_NAME}, c.email, c.send_count * 3 + c.recv_count,
+                COALESCE(c.last_interacted, 0)
          FROM {from}
          WHERE {where_sql}
          ORDER BY ({MATCH_TEXT} LIKE ?{starts_ix} ESCAPE '\\'
                    OR {MATCH_TEXT} LIKE ?{word_ix} ESCAPE '\\'
                    OR c.email LIKE ?{starts_ix} ESCAPE '\\') DESC,
-                  ({stats}.send_count * 3 + {stats}.recv_count) * {RECENCY_HALF_LIFE_DAYS}
+                  (c.send_count * 3 + c.recv_count) * {RECENCY_HALF_LIFE_DAYS}
                     / ({RECENCY_HALF_LIFE_DAYS}
-                       + MAX(0, ?{now_ix} - COALESCE({stats}.last_interacted, 0)) / 86400000.0) DESC,
-                  {stats}.last_interacted DESC
+                       + MAX(0, ?{now_ix} - COALESCE(c.last_interacted, 0)) / 86400000.0) DESC,
+                  c.last_interacted DESC
          LIMIT ?{}",
         bind.len()
     );

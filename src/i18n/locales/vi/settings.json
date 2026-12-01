@@ -187,7 +187,7 @@
     "resortConfirm_other": "Thao tác này chạy quy tắc của bạn trên {{count}} cuộc hội thoại trong hộp thư đến.",
     "resortConfirmEvery": "Thao tác này chạy quy tắc của bạn trên mọi cuộc hội thoại trong hộp thư đến.",
     "resortConfirmActions": "Hành động với thư khớp: {{actions}}.",
-    "resortConfirmAi": "Tối đa một yêu cầu AI cho mỗi cuộc hội thoại.",
+    "resortConfirmAi": "Thông tin email có thể được gửi đến nhà cung cấp AI của bạn. Mỗi cuộc hội thoại có thể tạo nhiều yêu cầu và phát sinh phí.",
     "resortConfirmRun": "Chạy",
     "actions": {
       "route_to": "Chuyển đến tab",
@@ -500,7 +500,9 @@
     "editNamed": "Sửa {{name}}",
     "deleteNamed": "Xóa {{name}}",
     "reorderHandle": "Sắp xếp {{name}}, vị trí {{position}}/{{total}}. Kéo thả hoặc nhấn phím mũi tên lên/xuống.",
-    "routesTo": "→ {{target}}"
+    "routesTo": "→ {{target}}",
+    "countAllLabel": "Đếm cả những cuộc trò chuyện đã đọc",
+    "countAllHint": "Thông thường thẻ chỉ hiển thị số cuộc trò chuyện chưa đọc. Bật tùy chọn này để hiển thị tổng số cuộc trò chuyện trong mục."
   },
   "labels": {
     "title": "Nhãn",
@@ -699,7 +701,7 @@
     "hint": "Đồng bộ hai chiều: Google và Microsoft cần cấp quyền lại một lần; máy chủ CalDAV Fastmail/iCloud/tự vận hành dùng mật khẩu ứng dụng.",
     "connected": "Đã kết nối lịch - đang đồng bộ lần đầu",
     "disconnected": "Đã ngắt kết nối lịch - sự kiện vẫn ở trên thiết bị này",
-    "syncStarted": "Đã bắt đầu đồng bộ lịch",
+    "synced": "Đã đồng bộ lịch",
     "syncNow": "Đồng bộ ngay",
     "disconnect": "Ngắt kết nối",
     "connectGoogle": "Kết nối Google Calendar",
@@ -1082,6 +1084,8 @@
     "exportLabel": "Xuất",
     "exportHint": "Chọn nơi lưu tệp .json.",
     "export": "Xuất…",
+    "descriptionDemo": "Xuất một bản sao cho phiên dùng thử này. Chọn tệp sẽ mở bản sao vừa xuất.",
+    "exportedDemo": "Đã lưu cài đặt bản thử cho phiên này",
     "exported": "Đã xuất cài đặt",
     "importLabel": "Nhập",
     "importHint": "Mở một tệp cài đặt comail. Bạn sẽ thấy nội dung trước khi có gì thay đổi.",

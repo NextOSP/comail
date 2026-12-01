@@ -1,20 +1,19 @@
 #!/bin/sh
-# Auto-format staged Rust so CI's `cargo fmt --all --check` never fails after
-# the fact. No-op when no .rs files are staged, so non-Rust commits stay fast.
-set -e
+# Check exactly what this commit contains, including partially staged files.
+set -eu
 
-staged_rs=$(git diff --cached --name-only --diff-filter=ACM -- '*.rs')
-[ -z "$staged_rs" ] && exit 0
-
+if git diff --cached --quiet --diff-filter=ACMR -- '*.rs'; then
+  exit 0
+fi
 if ! command -v cargo >/dev/null 2>&1; then
-  echo "pre-commit: cargo not found, skipping rustfmt" >&2
+  echo 'pre-commit: cargo not found, skipping rustfmt' >&2
   exit 0
 fi
 
-echo "pre-commit: formatting staged Rust (cargo fmt --all)..."
-( cd src-tauri && cargo fmt --all )
-
-# Re-stage the Rust files in this commit so the formatted version is what lands.
-echo "$staged_rs" | while IFS= read -r f; do
-  [ -f "$f" ] && git add -- "$f"
-done
+snapshot=$(mktemp -d)
+trap 'rm -rf "$snapshot"' EXIT
+git checkout-index --all --ignore-skip-worktree-bits --prefix="$snapshot/"
+if ! (cd "$snapshot/src-tauri" && cargo fmt --all --check); then
+  echo 'pre-commit: format the Rust changes and stage the parts you want to commit.' >&2
+  exit 1
+fi

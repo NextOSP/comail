@@ -105,8 +105,9 @@ export function EventBlock({
       }}
       onClick={(e) => {
         e.stopPropagation();
-        // Draggable blocks open from the no-move mouseup path.
-        if (!draggable) onOpen(e.currentTarget);
+        // Pointer activation for a draggable block is handled on mouseup.
+        // Keyboard and assistive technology clicks have no click count.
+        if (!draggable || e.detail === 0) onOpen(e.currentTarget);
       }}
     >
       {compact ? (

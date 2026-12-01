@@ -1,4 +1,5 @@
 {
+  "sourceUnavailable": "Couldn't load the original message. Try again. {{detail}}",
   "draftLabel": "Draft",
   "draftTo": "to {{names}}",
   "modeTitles": {
@@ -68,7 +69,7 @@
   "bcc": "Bcc",
   "recipientPlaceholder": "name@example.com",
   "addRecipient": "Add at least one recipient",
-  "sent": "Sent",
+  "queued": "Queued to send",
   "scheduled": "Scheduled. Will send {{date}}",
   "sendingIn": "Sending in {s}s · {{key}} to undo",
   "sendingInNoKey": "Sending in {s}s",

@@ -79,6 +79,94 @@ pub fn get_row(conn: &Connection, id: i64) -> Result<Option<MessageRow>> {
     Ok(stmt.query_row(params![id], row_basic).optional()?)
 }
 
+pub fn move_location_unverified(conn: &Connection, message_id: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM unverified_move_messages WHERE message_id=?1)",
+        [message_id],
+        |r| r.get(0),
+    )?)
+}
+
+pub(crate) fn remote_mutation_blocked(conn: &Connection, message_id: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM unverified_remote_mutations WHERE message_id=?1)",
+        [message_id],
+        |r| r.get(0),
+    )?)
+}
+
+pub fn detach_unverified_move(
+    conn: &rusqlite::Transaction<'_>,
+    action_id: i64,
+    message_id: i64,
+) -> Result<()> {
+    let Some(action) = super::actions::get(conn, action_id)? else {
+        return Ok(());
+    };
+    let Some(row) = get_row(conn, message_id)? else {
+        return Ok(());
+    };
+    if action.message_id != Some(message_id)
+        || action.account_id != row.account_id
+        || action.state != "inflight"
+    {
+        return Err(crate::error::CoreError::ActionDeferred(
+            "Move is no longer claimed".into(),
+        ));
+    }
+    conn.execute(
+        "INSERT OR IGNORE INTO unverified_move_messages(message_id) VALUES(?1)",
+        [message_id],
+    )?;
+    conn.execute(
+        "DELETE FROM reset_message_rows WHERE message_id=?1",
+        [message_id],
+    )?;
+    conn.execute(
+        "UPDATE messages SET uid=NULL,folder_id=NULL WHERE id=?1",
+        [message_id],
+    )?;
+    conn.execute(
+        "UPDATE drafts_meta SET remote_uid=NULL WHERE message_id=?1",
+        [message_id],
+    )?;
+    conn.execute(
+        "UPDATE pending_actions SET state='failed',finished_at=?3,last_error='The saved message has no verified server location'
+         WHERE message_id=?1 AND id<>?2 AND state IN ('pending','inflight') AND kind NOT IN ('send','file_sent')",
+        rusqlite::params![message_id,action_id,crate::models::now_ms()],
+    )?;
+    conn.execute("UPDATE pending_actions SET payload=json_set(payload,'$.movePhase','location_unknown') WHERE id=?1", [action_id])?;
+    conn.execute(
+        "UPDATE folders SET backfill_cursor=NULL,backfill_done=0 WHERE account_id=?1 AND id IN (?2,?3)",
+        rusqlite::params![row.account_id,action.payload["srcFolderId"].as_i64(),action.payload["targetFolderId"].as_i64()],
+    )?;
+    if let Some(id) = row.thread_id {
+        super::threads::recompute(conn, id)?;
+    }
+    Ok(())
+}
+
+/// Restore a local change that never reached IMAP. A stale UID cannot name a
+/// message in a rebuilt mailbox, even when the old and new numbers coincide.
+pub(crate) fn restore_unapplied_move(
+    conn: &Connection,
+    message_id: i64,
+    source: &super::folders::Folder,
+    captured_uid: Option<i64>,
+    captured_epoch: Option<i64>,
+) -> Result<()> {
+    let uid = captured_uid
+        .filter(|_| source.uidvalidity.is_some() && source.uidvalidity == captured_epoch);
+    set_uid_and_folder(conn, message_id, source.id, uid)?;
+    if captured_uid.is_some() && uid.is_none() {
+        conn.execute(
+            "INSERT OR IGNORE INTO reset_message_rows(message_id,folder_id) VALUES(?1,?2)",
+            (message_id, source.id),
+        )?;
+    }
+    Ok(())
+}
+
 pub fn by_folder_uid(conn: &Connection, folder_id: i64, uid: i64) -> Result<Option<MessageRow>> {
     let mut stmt = conn.prepare("SELECT * FROM messages WHERE folder_id = ?1 AND uid = ?2")?;
     Ok(stmt
@@ -93,11 +181,40 @@ pub fn by_message_id(
     account_id: i64,
     message_id: &str,
 ) -> Result<Option<MessageRow>> {
-    let mut stmt =
-        conn.prepare("SELECT * FROM messages WHERE account_id = ?1 AND message_id = ?2 LIMIT 1")?;
+    let mut stmt = conn.prepare(
+        "SELECT m.* FROM messages m WHERE m.account_id = ?1 AND m.message_id = ?2
+             AND NOT EXISTS(SELECT 1 FROM unverified_move_messages WHERE message_id=m.id) LIMIT 1",
+    )?;
     Ok(stmt
         .query_row(params![account_id, message_id], row_basic)
         .optional()?)
+}
+
+/// The previous UID referred to an earlier namespace. Only a stable server
+/// identity can carry cached content from this row into the new mailbox.
+pub(crate) fn detached_by_uid_reset(conn: &Connection, id: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM reset_message_rows WHERE message_id=?1)",
+        [id],
+        |r| r.get(0),
+    )?)
+}
+
+/// Header sync must consider all candidates: Message-ID alone is not a
+/// mailbox identity and may be shared by independent messages or copies.
+pub(crate) fn message_id_candidates(
+    conn: &Connection,
+    account_id: i64,
+    message_id: &str,
+) -> Result<Vec<MessageRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT m.* FROM messages m WHERE m.account_id=?1 AND m.message_id=?2
+        AND NOT EXISTS(SELECT 1 FROM unverified_move_messages WHERE message_id=m.id)
+        AND NOT EXISTS(SELECT 1 FROM reset_message_rows r WHERE r.message_id=m.id AND r.retired=1)",
+    )?;
+    Ok(stmt
+        .query_map(params![account_id, message_id], row_basic)?
+        .collect::<rusqlite::Result<_>>()?)
 }
 
 pub fn insert(conn: &Connection, m: &NewMessage, thread_id: i64) -> Result<i64> {
@@ -110,7 +227,7 @@ pub fn insert(conn: &Connection, m: &NewMessage, thread_id: i64) -> Result<i64> 
         params![
             m.account_id,
             thread_id,
-            m.folder_id,
+            Some(m.folder_id).filter(|id| *id != 0),
             m.uid,
             m.message_id,
             m.gm_msgid,
@@ -144,6 +261,14 @@ pub fn insert(conn: &Connection, m: &NewMessage, thread_id: i64) -> Result<i64> 
         )?;
     }
     Ok(id)
+}
+
+pub fn set_reply_to(conn: &Connection, id: i64, addresses: &[Address]) -> Result<()> {
+    conn.execute(
+        "UPDATE messages SET reply_to_json = ?2 WHERE id = ?1",
+        params![id, serde_json::to_string(addresses)?],
+    )?;
+    Ok(())
 }
 
 pub fn set_uid_and_folder(
@@ -570,12 +695,13 @@ pub fn replace_attachments(
         content_id: Option<String>,
         has_file: bool,
         has_imap_section: bool,
+        staged: bool,
     }
 
     let existing = {
         let mut stmt = conn.prepare(
             "SELECT id, part_id, filename, mime_type, size, content_id,
-                    file_path IS NOT NULL, imap_section IS NOT NULL
+                    file_path IS NOT NULL, imap_section IS NOT NULL, staged_id IS NOT NULL
              FROM attachments WHERE message_id = ?1 ORDER BY id",
         )?;
         let rows = stmt.query_map(params![message_id], |row| {
@@ -588,6 +714,7 @@ pub fn replace_attachments(
                 content_id: row.get(5)?,
                 has_file: row.get::<_, i64>(6)? != 0,
                 has_imap_section: row.get::<_, i64>(7)? != 0,
+                staged: row.get(8)?,
             })
         })?;
         rows.collect::<rusqlite::Result<Vec<_>>>()?
@@ -609,7 +736,9 @@ pub fn replace_attachments(
                     Some(1)
                 } else if a.filename.is_some()
                     && item.filename.as_deref() == a.filename
-                    && (a.mime_type.is_none() || item.mime_type.as_deref() == a.mime_type)
+                    && ((item.staged && !a.is_inline)
+                        || (!item.staged
+                            && (a.mime_type.is_none() || item.mime_type.as_deref() == a.mime_type)))
                 {
                     Some(2)
                 } else if a.filename.is_none()
@@ -668,7 +797,7 @@ pub fn replace_attachments(
     // downloaded files are intentionally retained if a quirky full parser
     // cannot match them; losing either would break stable UI IDs/offline use.
     for item in existing {
-        if !used.contains(&item.id) && !item.has_file && !item.has_imap_section {
+        if !used.contains(&item.id) && !item.has_file && !item.has_imap_section && !item.staged {
             conn.execute("DELETE FROM attachments WHERE id = ?1", params![item.id])?;
         }
     }
@@ -748,10 +877,16 @@ pub fn upsert_planned_attachments(
                     "SELECT id FROM attachments
                      WHERE message_id = ?1 AND imap_section IS NULL
                        AND filename = ?2
-                       AND (mime_type = ?3 OR mime_type IS NULL)
+                       AND ((staged_id IS NOT NULL AND ?4 = 0)
+                         OR (staged_id IS NULL AND (mime_type = ?3 OR mime_type IS NULL)))
                      ORDER BY (file_path IS NOT NULL) DESC, id
                      LIMIT 1",
-                    params![message_id, attachment.filename, attachment.mime_type],
+                    params![
+                        message_id,
+                        attachment.filename,
+                        attachment.mime_type,
+                        attachment.is_inline
+                    ],
                     |row| row.get::<_, i64>(0),
                 )
                 .optional()?,
@@ -831,6 +966,9 @@ fn detail_from_row(row: &rusqlite::Row) -> rusqlite::Result<MessageDetail> {
                 .get::<_, Option<String>>("from_addr")?
                 .unwrap_or_default(),
         },
+        reply_to: row
+            .get::<_, Option<String>>("reply_to_json")?
+            .and_then(|json| serde_json::from_str(&json).ok()),
         to: parse_addrs(&row.get::<_, String>("to_json")?),
         cc: parse_addrs(&row.get::<_, String>("cc_json")?),
         subject: if prefix.is_empty() {
@@ -864,17 +1002,22 @@ fn detail_from_row(row: &rusqlite::Row) -> rusqlite::Result<MessageDetail> {
 /// active send action. Kept as a shared fragment so `detail` and
 /// `list_for_thread` expose the same columns `detail_from_row` reads.
 const SEND_STATE_COLS: &str = "
-    (SELECT CASE WHEN pa.state = 'failed' OR pa.last_error IS NOT NULL
+    (SELECT CASE WHEN pa.kind = 'file_sent' THEN 'filing'
+                 WHEN pa.state = 'inflight' AND pa.send_phase IS NOT NULL THEN 'sending'
+                 WHEN pa.state = 'failed' AND pa.send_phase = 'dispatching' THEN 'unconfirmed'
+                 WHEN pa.state = 'failed' AND pa.send_phase = 'accepted' THEN 'accepted'
+                 WHEN pa.state = 'failed' OR pa.last_error IS NOT NULL
                  THEN 'failed' ELSE 'queued' END
      FROM pending_actions pa
-     WHERE pa.message_id = m.id AND pa.kind = 'send'
-       AND pa.state IN ('pending', 'inflight', 'failed')
-     ORDER BY pa.id DESC LIMIT 1) AS send_state,
+     WHERE pa.message_id = m.id AND ((m.is_draft = 1 AND pa.kind = 'send'
+       AND pa.state IN ('pending', 'inflight', 'failed')) OR (m.is_draft = 0 AND pa.kind = 'file_sent'
+       AND pa.state IN ('pending', 'inflight')))
+     ORDER BY (pa.state IN ('pending', 'inflight') OR pa.send_phase IS NOT NULL) DESC, pa.id DESC LIMIT 1) AS send_state,
     (SELECT pa.last_error
      FROM pending_actions pa
      WHERE pa.message_id = m.id AND pa.kind = 'send'
        AND pa.state IN ('pending', 'inflight', 'failed')
-     ORDER BY pa.id DESC LIMIT 1) AS send_error";
+     ORDER BY (pa.state IN ('pending', 'inflight') OR pa.send_phase IS NOT NULL) DESC, pa.id DESC LIMIT 1) AS send_error";
 
 fn attachment_meta_from_row(
     row: &rusqlite::Row,
@@ -918,15 +1061,23 @@ pub fn detail(conn: &Connection, id: i64) -> Result<MessageDetail> {
 }
 
 pub fn list_for_thread(conn: &Connection, thread_id: i64) -> Result<Vec<MessageDetail>> {
+    list_for_thread_scoped(conn, thread_id, None)
+}
+
+pub(crate) fn list_for_thread_scoped(
+    conn: &Connection,
+    thread_id: i64,
+    account_id: Option<i64>,
+) -> Result<Vec<MessageDetail>> {
     let sql = format!(
         "SELECT m.*, b.text_body, b.html_body, {SEND_STATE_COLS}
          FROM visible_messages m LEFT JOIN message_bodies b ON b.message_id = m.id
-         WHERE m.thread_id = ?1
+         WHERE m.thread_id = ?1 AND (?2 IS NULL OR m.account_id = ?2)
          ORDER BY m.date ASC"
     );
     let mut stmt = conn.prepare(&sql)?;
     let mut out = stmt
-        .query_map(params![thread_id], detail_from_row)?
+        .query_map(params![thread_id, account_id], detail_from_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     if out.is_empty() {
         return Ok(out);
@@ -935,11 +1086,11 @@ pub fn list_for_thread(conn: &Connection, thread_id: i64) -> Result<Vec<MessageD
     let mut astmt = conn.prepare(
         "SELECT a.message_id, a.id, a.filename, a.mime_type, a.size, a.is_inline
          FROM attachments a JOIN visible_messages m ON m.id = a.message_id
-         WHERE m.thread_id = ?1",
+         WHERE m.thread_id = ?1 AND (?2 IS NULL OR m.account_id = ?2)",
     )?;
     let mut by_message: std::collections::HashMap<i64, Vec<AttachmentMeta>> =
         std::collections::HashMap::new();
-    let atts = astmt.query_map(params![thread_id], |row| {
+    let atts = astmt.query_map(params![thread_id, account_id], |row| {
         Ok((row.get::<_, i64>(0)?, attachment_meta_from_row(row, 1)?))
     })?;
     for a in atts {

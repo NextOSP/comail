@@ -1301,7 +1301,7 @@ export function SettingsPanel() {
           <LabelsSection
             settings={s}
             commitRules={(aiAutomationRules) =>
-              void updateSettings({ aiAutomationRules })
+              updateSettings({ aiAutomationRules })
             }
           />
         )}
@@ -2281,6 +2281,7 @@ function AiSection({
   };
 
   const saveKey = async () => {
+    if (savingKey) return;
     setSavingKey(true);
     try {
       await call("set_ai_key", { apiKey: apiKey.trim() });
@@ -2349,6 +2350,7 @@ function AiSection({
                   label={t("settings:ai.apiKeyLabel")}
                   type="password"
                   value={apiKey}
+                  disabled={savingKey}
                   onChange={(e) => setApiKey(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") void saveKey();
@@ -2602,6 +2604,7 @@ function AiSection({
           )}
           <RunAutomationsRow
             rules={settings.aiAutomationRules}
+            categorize={settings.autoLabelsEnabled && settings.aiCategorize}
             busy={resorting}
             onRun={() => void resort()}
           />
@@ -2613,7 +2616,7 @@ function AiSection({
             <RulesEditor
               settings={settings}
               commit={(aiAutomationRules) =>
-                void updateSettings({ aiAutomationRules })
+                updateSettings({ aiAutomationRules })
               }
             />
           </SettingsGroup>
@@ -2685,15 +2688,18 @@ const EMBEDDING_MODELS: { id: string; label: string }[] = [
  *  mail, or call the AI, saying how many inbox conversations it runs on. */
 function RunAutomationsRow({
   rules,
+  categorize,
   busy,
   onRun,
 }: {
   rules: AiAutomationRule[];
+  categorize: boolean;
   busy: boolean;
   onRun: () => void;
 }) {
   const { t } = useTranslation();
-  const risk = automationRisk(rules);
+  const { data: splits } = useSplits();
+  const risk = automationRisk(rules, categorize, splits);
   const { data: totals } = useTabTotals(null, risk != null);
   const [confirming, setConfirming] = useState(false);
   const asking = confirming && risk != null;

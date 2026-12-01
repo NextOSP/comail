@@ -56,19 +56,13 @@ async fn tick(
         for thread_id in woken {
             let res = db
                 .write(move |conn| {
-                    repo::snoozes::clear(conn, thread_id)?;
-                    // Mark latest message unread so the thread pops.
-                    conn.execute(
-                        "UPDATE messages SET is_read = 0 WHERE id =
-                           (SELECT id FROM messages WHERE thread_id = ?1
-                            ORDER BY date DESC LIMIT 1)",
-                        rusqlite::params![thread_id],
-                    )?;
-                    repo::threads::recompute(conn, thread_id)?;
-                    Ok(())
+                    let tx = conn.transaction()?;
+                    let woke = repo::snoozes::wake(&tx, thread_id, now)?;
+                    tx.commit()?;
+                    Ok(woke)
                 })
                 .await;
-            if res.is_ok() {
+            if matches!(res, Ok(true)) {
                 bus.emit(CoreEvent::ThreadWoke { thread_id });
             }
         }
@@ -118,42 +112,35 @@ async fn tick(
         }
         // Recurring masters: check the next occurrence explicitly.
         if let Ok(masters) = db
-            .read(move |conn| repo::calendar::recurring_masters(conn, now + lead_ms))
+            .read(move |conn| repo::calendar::recurring_masters(conn, now + lead_ms + 1))
             .await
         {
             for m in masters {
                 // Same gates as upcoming_for_notify: cancelled series
                 // (incl. CANCEL tombstones) and declined invites are
                 // silent.
-                if m.event.status.as_deref() == Some("CANCELLED")
+                if m.event.all_day
+                    || m.event.status.as_deref() == Some("CANCELLED")
                     || m.event.rsvp_status.as_deref() == Some("DECLINED")
                 {
                     continue;
                 }
-                let Some(rrule) = m.event.rrule.clone() else {
+                let next = match crate::caldav::rrule::expand(&m, now, now + lead_ms + 1) {
+                    Some(occs) => occs.into_iter().find(|occ| occ.start > now),
+                    None if m.event.starts_at > now && m.event.starts_at <= now + lead_ms => {
+                        Some(crate::caldav::rrule::Occurrence {
+                            start: m.event.starts_at,
+                            end: m
+                                .event
+                                .ends_at
+                                .unwrap_or(m.event.starts_at.saturating_add(1_800_000)),
+                        })
+                    }
+                    None => None,
+                };
+                let Some(next) = next else {
                     continue;
                 };
-                let duration = m
-                    .event
-                    .ends_at
-                    .map(|e| e - m.event.starts_at)
-                    .unwrap_or(1_800_000);
-                let Some(occs) = crate::caldav::rrule::expand(
-                    &rrule,
-                    m.event.starts_at,
-                    duration,
-                    m.ical_raw.as_deref(),
-                    now,
-                    now + lead_ms,
-                ) else {
-                    continue;
-                };
-                let Some(next) = occs.first().copied() else {
-                    continue;
-                };
-                // Gate: skip when this occurrence was already notified,
-                // and never re-notify the master's own start (handled
-                // by upcoming_for_notify above).
                 let already = db
                     .read({
                         let id = m.event.id;
@@ -167,7 +154,7 @@ async fn tick(
                     })
                     .await
                     .unwrap_or(i64::MAX);
-                if already >= next.start || next.start <= m.event.starts_at {
+                if already >= next.start {
                     continue;
                 }
                 let event_id = m.event.id;

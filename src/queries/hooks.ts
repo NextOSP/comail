@@ -4,10 +4,11 @@ import {
   useMutation,
   useQueries,
   useQuery,
+  type QueryFilters,
 } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { call } from "../ipc/commands";
-import { errorMessage } from "../ipc/errors";
+import { errorMessage, parseError } from "../ipc/errors";
 import { onEvent } from "../ipc/events";
 import type { AskCitation, AttachmentPreview, ThreadPage, ThreadSummary, View } from "../ipc/types";
 import type { BundleTab } from "../lib/listItems";
@@ -149,7 +150,8 @@ export function useSearch(query: string, accountId: number | null = null) {
     queryKey: ["search", query, accountId],
     queryFn: () => call("search", { args: { query, accountId, limit: 60 } }),
     enabled: query.trim().length > 0,
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === accountId ? previous : undefined,
     staleTime: 5_000,
   });
 }
@@ -167,12 +169,11 @@ export function useSearchExplain(query: string) {
 }
 
 /** Affinity-ranked contact suggestions shown above search results. */
-export function useContactSuggestions(query: string) {
+export function useContactSuggestions(query: string, accountId: number | null) {
   return useQuery({
-    queryKey: ["contact-suggestions", query],
-    queryFn: () => call("suggest_contacts", { query, limit: 4 }),
+    queryKey: ["contact-suggestions", accountId, query],
+    queryFn: () => call("suggest_contacts", { query, accountId, limit: 4 }),
     enabled: query.trim().length > 1,
-    placeholderData: keepPreviousData,
     staleTime: 30_000,
   });
 }
@@ -280,21 +281,22 @@ export function useCalendarEvents(startMs: number, endMs: number, enabled = true
     queryFn: () => call("list_events", { startMs, endMs }),
     enabled,
     staleTime: 30_000,
-    // Paging weeks/months keeps the old range on screen until the new one
-    // lands, instead of flashing an empty grid.
-    placeholderData: keepPreviousData,
+    // list_events reads the local database, including when offline.
+    networkMode: "always",
   });
 }
 
-/** Calendar-view events minus the calendars hidden in the sidebar. */
+/** Visible events. An event waiting for its undo window also stays off other
+ * calendar views, while availability queries still consider that time booked. */
 export function useVisibleCalendarEvents(startMs: number, endMs: number, enabled = true) {
   const query = useCalendarEvents(startMs, endMs, enabled);
   const hidden = useUi((s) => s.calendarHidden);
+  const pendingDeletes = useUi((s) => s.pendingCalendarDeletes);
   const data = useMemo(() => {
-    if (!query.data || hidden.length === 0) return query.data;
+    if (!query.data || (!hidden.length && !pendingDeletes.length)) return query.data;
     const set = new Set(hidden);
-    return query.data.filter((ev) => !set.has(ev.calendarId ?? HIDDEN_LOCAL_CALENDAR));
-  }, [query.data, hidden]);
+    return query.data.filter((ev) => !set.has(ev.calendarId ?? HIDDEN_LOCAL_CALENDAR) && !pendingDeletes.includes(ev.id));
+  }, [query.data, hidden, pendingDeletes]);
   return { ...query, data };
 }
 
@@ -320,6 +322,12 @@ export function useUpdateEvent() {
   return useMutation({
     mutationFn: (args: import("../ipc/types").UpdateEventArgs) =>
       call("update_event", { args }),
+    onError: (err) => {
+      if (parseError(err).code === "calendar_event_changed") {
+        void queryClient.invalidateQueries({ queryKey: ["events"] });
+        void queryClient.invalidateQueries({ queryKey: ["messageEvents"] });
+      }
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["events"] });
       void queryClient.invalidateQueries({ queryKey: ["messageEvents"] });
@@ -330,16 +338,16 @@ export function useUpdateEvent() {
 export function useDeleteEvent() {
   return useMutation({
     mutationFn: (vars: { eventId: number; notify?: boolean }) => call("delete_event", vars),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["events"] });
-      void queryClient.invalidateQueries({ queryKey: ["messageEvents"] });
-    },
+    onSuccess: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["events"] }),
+      queryClient.invalidateQueries({ queryKey: ["messageEvents"] }),
+    ]),
   });
 }
 
 /**
  * Drag move/resize: same backend call as useUpdateEvent, but with an
- * optimistic patch of every cached `["events", …]` range so the block lands
+ * optimistic patch of cached event ranges so the block lands
  * where it was dropped instead of snapping back until the refetch.
  */
 export function useMoveEvent() {
@@ -348,8 +356,12 @@ export function useMoveEvent() {
     mutationFn: (args: import("../ipc/types").UpdateEventArgs) =>
       call("update_event", { args }),
     onMutate: async (args) => {
-      await queryClient.cancelQueries({ queryKey: ["events"] });
-      const snapshot = queryClient.getQueriesData<EventList>({ queryKey: ["events"] });
+      const ranges: QueryFilters = {
+        queryKey: ["events"],
+        predicate: (query) => typeof query.queryKey[1] === "number",
+      };
+      await queryClient.cancelQueries(ranges);
+      const snapshot = queryClient.getQueriesData<EventList>(ranges);
       for (const [key, list] of snapshot) {
         if (!list) continue;
         queryClient.setQueryData<EventList>(
@@ -453,14 +465,9 @@ export function useAsk() {
   const [status, setStatus] = useState<AskStatus>("idle");
   const [error, setError] = useState("");
   const activeId = useRef<string>("");
-  // Tracks streamed answer text so a late failure (e.g. the endpoint dropping
-  // the connection after the answer completed) doesn't discard a good answer.
-  const streamed = useRef("");
-
   const run = useCallback((question: string, accountId: number | null = null) => {
     const requestId = crypto.randomUUID();
     activeId.current = requestId;
-    streamed.current = "";
     setAnswer("");
     setReasoning("");
     setCitations([]);
@@ -474,7 +481,6 @@ export function useAsk() {
     });
     const offToken = onEvent("ai:ask:token", (p) => {
       if (!isCurrent(p.requestId)) return;
-      streamed.current += p.delta;
       setStatus("streaming");
       setAnswer((prev) => prev + p.delta);
     });
@@ -484,7 +490,6 @@ export function useAsk() {
     // Text streamed as an answer was a preamble to a tool call: drop it.
     const offReset = onEvent("ai:ask:reset", (p) => {
       if (!isCurrent(p.requestId)) return;
-      streamed.current = "";
       setAnswer("");
       setStatus("pending");
     });
@@ -492,18 +497,14 @@ export function useAsk() {
     call("ai_ask", { question, requestId, accountId })
       .then((res) => {
         if (activeId.current !== requestId) return;
+        activeId.current = "";
         setAnswer(res.answer);
         setCitations(res.citations);
         setStatus("done");
       })
       .catch((e) => {
         if (activeId.current !== requestId) return;
-        // If the answer already streamed in, keep it - a failure on the final
-        // response shouldn't erase a complete, visible answer.
-        if (streamed.current.trim() !== "") {
-          setStatus("done");
-          return;
-        }
+        activeId.current = "";
         setError(errorMessage(e));
         setStatus("error");
       })

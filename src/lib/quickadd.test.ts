@@ -103,3 +103,15 @@ describe("parseQuickAdd", () => {
     expect(r.startsAt).toBe(Date.UTC(2026, 6, 11, 12, 0));
   });
 });
+
+it("uses local calendar days when a quick add crosses a clock change", () => {
+  for (const day of [new Date(2026, 2, 7, 14), new Date(2026, 9, 31, 14)]) {
+    const month = day.getMonth();
+    const next = day.getDate() + 1;
+    const timed = parseQuickAdd("meeting tomorrow 9am", day);
+    const allDay = parseQuickAdd("workshop tomorrow all day", day);
+    expect(timed?.startsAt).toBe(new Date(2026, month, next, 9).getTime());
+    expect(allDay?.startsAt).toBe(new Date(2026, month, next).getTime());
+    expect(allDay?.endsAt).toBe(new Date(2026, month, next + 1).getTime());
+  }
+});

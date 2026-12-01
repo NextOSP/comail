@@ -10,6 +10,8 @@ export interface BackendError {
   code: string;
   /** the original English detail message from the backend. */
   message: string;
+  /** Optional catalog key for an actionable cause within this category. */
+  messageKey?: string;
 }
 
 /** Extract a structured code + message from any thrown value. */
@@ -23,8 +25,12 @@ export function parseError(err: unknown): BackendError {
       typeof parsed === "object" &&
       typeof (parsed as { code?: unknown }).code === "string"
     ) {
-      const p = parsed as { code: string; message?: unknown };
-      return { code: p.code, message: typeof p.message === "string" ? p.message : raw };
+      const p = parsed as { code: string; message?: unknown; messageKey?: unknown };
+      return {
+        code: p.code,
+        message: typeof p.message === "string" ? p.message : raw,
+        ...(typeof p.messageKey === "string" && { messageKey: p.messageKey }),
+      };
     }
   } catch {
     // not a structured backend error - fall through
@@ -38,7 +44,8 @@ export function parseError(err: unknown): BackendError {
  * unmapped so nothing is lost.
  */
 export function errorMessage(err: unknown): string {
-  const { code, message } = parseError(err);
+  const { code, message, messageKey } = parseError(err);
+  if (messageKey && i18n.exists(`errors:${messageKey}`)) return i18n.t(`errors:${messageKey}`);
   if (isAiKeyRejected(err)) return i18n.t("errors:ai_key_rejected");
   const localized = i18n.t(`errors:${code}`, { defaultValue: message });
   // CalDAV/CardDAV failures are opaque without the server's own reason (an

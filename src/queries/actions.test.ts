@@ -222,3 +222,37 @@ describe("actions on search results", () => {
     }
   });
 });
+
+it("restores the open conversation when its read change is rejected", async () => {
+  const detail = { thread: thread(23, 1), messages: [{ isRead: false }] };
+  const key = ["thread", 23];
+  queryClient.setQueryData(key, detail);
+  const search = results([detail.thread]);
+  queryClient.setQueryData(searchKey, search);
+  const inbox = { pages: [{ threads: [detail.thread], nextCursor: null }], pageParams: [null] };
+  queryClient.setQueryData(["threads", "inbox"], inbox);
+  const observer = new QueryObserver(queryClient, {
+    queryKey: key, queryFn: async () => detail, staleTime: Infinity,
+  });
+  const unsubscribe = observer.subscribe(() => {});
+  try {
+    vi.mocked(call).mockRejectedValueOnce(new Error("write failed"));
+    const request = performThreadAction("mark_read", [23]);
+    expect(queryClient.getQueryData<typeof detail>(key)?.messages[0].isRead).toBe(true);
+    await expect(request).resolves.toBe(false);
+    await vi.waitFor(() => expect(queryClient.getQueryData(key)).toEqual(detail));
+    expect(queryClient.getQueryData(searchKey)).toEqual(search);
+    expect(queryClient.getQueryData(["threads", "inbox"])).toEqual(inbox);
+    expect(useUi.getState().toasts[0]?.kind).toBe("error");
+  } finally {
+    unsubscribe();
+  }
+});
+
+it("does not announce success or offer Undo after the action is rejected", async () => {
+  useUi.setState({ view: "inbox", visibleThreadIds: [23], selectedThreadId: 23 });
+  vi.mocked(call).mockRejectedValueOnce(new Error("write failed"));
+  buildCommandContext().act("star");
+  await vi.waitFor(() => expect(useUi.getState().toasts.map((toast) => toast.kind)).toEqual(["error"]));
+  expect(useUi.getState().lastUndo).toBeNull();
+});

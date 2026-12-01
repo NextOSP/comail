@@ -302,7 +302,7 @@ function SignatureDialog({
       list = settings.signatureList.map((s) => (s.id === sig.id ? { ...s, name: finalName, html: clean } : s));
     }
     try {
-      await writeSignatures(list, defaults);
+      if (!await writeSignatures(list, defaults)) return;
       pushToast({ kind: "info", message: t("settings:signature.saved") });
       onClose();
     } finally {
@@ -314,7 +314,7 @@ function SignatureDialog({
     if (!sig) return;
     const key = String(accountId);
     const cur = settings.signatureDefaults[key] ?? {};
-    await writeSignatures(
+    const removed = await writeSignatures(
       settings.signatureList.filter((s) => s.id !== sig.id),
       {
         ...settings.signatureDefaults,
@@ -324,7 +324,7 @@ function SignatureDialog({
         },
       },
     );
-    onClose();
+    if (removed) onClose();
   };
 
   return (

@@ -1,4 +1,5 @@
 {
+  "sentCopyPending": "Sent · waiting to sync copy",
   "verificationCode": {
     "found": "Verification code",
     "copy": "Copy code",
@@ -42,8 +43,14 @@
   },
   "draftBadge": "Draft",
   "editDraft": "Edit draft",
+  "editQueuedDraft": "Cancel send and edit",
   "draftOpenFailed": "Couldn’t open draft: {{detail}}",
   "sendingBadge": "Sending…",
+  "copyDraft": "Copy to new draft",
+  "sendUnconfirmedTitle": "Delivery unconfirmed",
+  "sendUnconfirmedHint": "Check Sent or confirm with the recipient. If you confirm it wasn’t delivered, copy this draft into a new message to try again.",
+  "sendAcceptedTitle": "Accepted by the mail server",
+  "sendAcceptedHint": "Comail couldn’t finish saving this message in Sent. Check your mail provider before discarding this draft.",
   "sendFailedBadge": "Couldn't send",
   "sendFailedTitle": "Message not sent",
   "sendFailedHint": "This message hasn't been sent yet and will keep retrying automatically. If it keeps failing, sign in to the account again.",
@@ -72,6 +79,7 @@
   },
   "attachment": {
     "fallbackName": "attachment",
+    "openMock": "Opened {{name}} (demo)",
     "savedMock": "Saved {{name}} (mock)",
     "view": "View file",
     "openExternalHint": "Alt-click to open in the default app",

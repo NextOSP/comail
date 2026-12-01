@@ -177,6 +177,7 @@ pub struct MessageDetail {
     pub thread_id: i64,
     pub account_id: i64,
     pub from: Address,
+    pub reply_to: Option<Vec<Address>>,
     pub to: Vec<Address>,
     pub cc: Vec<Address>,
     pub subject: String,
@@ -201,12 +202,8 @@ pub struct MessageDetail {
     /// doesn't align with `from` - mailing lists, ESPs, spoofed From:.
     /// Email address or bare domain; the UI shows it as "via <domain>".
     pub via: Option<String>,
-    /// Delivery state for a local draft that has been queued to send:
-    /// `"queued"` while its send is still in flight, `"failed"` once a dispatch
-    /// attempt errored (e.g. the account needs re-authentication, or SMTP
-    /// rejected it). `None` for received mail and for drafts never sent. Lets the
-    /// UI keep a failed send visible with an error instead of it silently
-    /// reverting to a plain draft.
+    /// A queued draft's delivery state, or "filing" while an accepted message
+    /// awaits its private Sent copy on the server.
     pub send_state: Option<String>,
     /// The last delivery error when `send_state` is `"failed"`.
     pub send_error: Option<String>,
@@ -406,9 +403,12 @@ pub struct Snippet {
     pub usage_count: i64,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SplitRuleQuery {
+    /// Ownership of a dedicated label tab. Ignored when matching mail.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_tab_id: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub senders: Option<Vec<String>>,
     /// Never match threads from these addresses/domains, even when every
@@ -722,7 +722,7 @@ impl<'de> Deserialize<'de> for RouteKey {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SplitRule {
     pub id: i64,
@@ -1625,7 +1625,7 @@ pub struct DecisionTestResult {
     pub error: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CalendarEvent {
     pub id: i64,
@@ -1645,6 +1645,11 @@ pub struct CalendarEvent {
     pub calendar_id: Option<i64>,
     /// Raw RRULE when the event repeats (UI badges "repeats").
     pub rrule: Option<String>,
+    /// Master dates for an expanded occurrence. Edits operate on the series.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub series_starts_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub series_ends_at: Option<i64>,
     pub starts_at: i64,
     pub ends_at: Option<i64>,
     pub all_day: bool,
@@ -1707,10 +1712,49 @@ pub struct RsvpEventArgs {
     pub response: String,
 }
 
+/// The values the user saw when opening an editor or starting a drag.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarEditSnapshot {
+    pub summary: Option<String>,
+    pub description: Option<String>,
+    pub location: Option<String>,
+    pub join_url: Option<String>,
+    pub starts_at: i64,
+    pub ends_at: Option<i64>,
+    pub all_day: bool,
+    /// Responses are owned by guests and merge independently from organizer edits.
+    pub attendees: Vec<Address>,
+}
+
+impl From<&CalendarEvent> for CalendarEditSnapshot {
+    fn from(event: &CalendarEvent) -> Self {
+        Self {
+            summary: event.summary.clone(),
+            description: event.description.clone(),
+            location: event.location.clone(),
+            join_url: event.join_url.clone(),
+            starts_at: event.starts_at,
+            ends_at: event.ends_at,
+            all_day: event.all_day,
+            attendees: event
+                .attendees
+                .iter()
+                .map(|guest| Address {
+                    email: guest.email.clone(),
+                    name: guest.name.clone(),
+                })
+                .collect(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateEventArgs {
     pub event_id: i64,
+    #[serde(default)]
+    pub expected: Option<CalendarEditSnapshot>,
     pub summary: String,
     #[serde(default)]
     pub description: Option<String>,
@@ -1796,9 +1840,8 @@ pub struct ContactServer {
 pub struct CalendarLogin {
     pub account_id: i64,
     pub username: String,
-    /// Hosts the login is known to work on: the configured server and the
-    /// hosts its calendars live on.
-    pub hosts: Vec<String>,
+    /// Origin of the configured calendar server.
+    pub origin: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

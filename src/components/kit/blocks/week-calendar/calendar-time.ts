@@ -4,6 +4,8 @@
  * server, the browser and every zone agree on which column an event sits in. Intl does the zone conversion.
  */
 
+import { calendarDurationFormatter } from "../../../../lib/calendarGrid";
+
 export const DAY = 1440;
 export type Wall = number;
 
@@ -71,6 +73,7 @@ export function createFormat(locale = "en-US") {
   const fullDate = make({ weekday: "long", month: "short", day: "numeric", year: "numeric" });
   const rangeDate = make({ month: "short", day: "numeric", year: "numeric" });
   const monthYear = make({ month: "long", year: "numeric" });
+  const length = calendarDurationFormatter(clock.resolvedOptions().locale);
   const english = locale.toLowerCase().startsWith("en");
   const at = (wall: Wall) => new Date(wall * 60000);
   const atDay = (day: number) => new Date(day * 86400000);
@@ -99,18 +102,16 @@ export function createFormat(locale = "en-US") {
     const shared = a.twelve && a.period === b.period && dayOf(start) === dayOf(end);
     return `${shared ? clockParts(start, false).text : a.text} – ${b.text}`;
   };
-  /** Screen reader wording: "10:00 AM to 11:30 AM". */
-  const spoken = (start: Wall, end: Wall) => `${clock.format(at(start))} to ${clock.format(at(end))}`.replace(/\u202f/g, " ");
+  /** Use the locale's time range pattern for screen readers. */
+  const clockRange = clock as Intl.DateTimeFormat & { formatRange?: (from: Date, to: Date) => string };
+  const spoken = (start: Wall, end: Wall) =>
+    (clockRange.formatRange?.(at(start), at(end)) ?? `${clock.format(at(start))} – ${clock.format(at(end))}`).replace(/\u202f/g, " ");
   const hour = (minutes: number) => hourOnly.format(at(minutes)).replace(/\u202f/g, " ");
-  const length = (minutes: number) => {
-    const h = Math.floor(minutes / 60), m = minutes % 60;
-    return h && m ? `${h} hr ${m} min` : h ? `${h} hr` : `${m} min`;
-  };
   /** "Sep 21 to 27, 2026" for a range of days. */
   const dayRange = (first: number, last: number) => {
     if (first === last) return fullDate.format(atDay(first));
     const formatter = rangeDate as Intl.DateTimeFormat & { formatRangeToParts?: (a: Date, b: Date) => { type: string; value: string; source: string }[] };
-    if (!formatter.formatRangeToParts) return `${rangeDate.format(atDay(first))} to ${rangeDate.format(atDay(last))}`;
+    if (!formatter.formatRangeToParts) return `${rangeDate.format(atDay(first))} – ${rangeDate.format(atDay(last))}`;
     return formatter.formatRangeToParts(atDay(first), atDay(last))
       .map(part => english && part.source === "shared" && part.type === "literal" && /[\u2013\u2014-]/.test(part.value) ? " to " : part.value)
       .join("").replace(/\s+/g, " ").trim();

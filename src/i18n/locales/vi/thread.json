@@ -1,4 +1,5 @@
 {
+  "sentCopyPending": "Đã gửi · đang chờ đồng bộ bản sao",
   "verificationCode": {
     "found": "Mã xác minh",
     "copy": "Sao chép mã",
@@ -42,6 +43,12 @@
   },
   "draftBadge": "Bản nháp",
   "editDraft": "Sửa bản nháp",
+  "editQueuedDraft": "Hủy gửi và chỉnh sửa",
+  "copyDraft": "Sao chép sang bản nháp mới",
+  "sendUnconfirmedTitle": "Chưa xác nhận đã gửi",
+  "sendUnconfirmedHint": "Hãy kiểm tra thư mục Đã gửi hoặc hỏi người nhận. Nếu xác nhận thư chưa được gửi, hãy sao chép bản nháp sang thư mới để thử lại.",
+  "sendAcceptedTitle": "Máy chủ thư đã chấp nhận",
+  "sendAcceptedHint": "Comail chưa lưu xong thư vào thư mục Đã gửi. Hãy kiểm tra dịch vụ email của bạn trước khi hủy bản nháp này.",
   "draftOpenFailed": "Không thể mở bản nháp: {{detail}}",
   "sendingBadge": "Đang gửi…",
   "sendFailedBadge": "Không gửi được",
@@ -72,6 +79,7 @@
   },
   "attachment": {
     "fallbackName": "tệp đính kèm",
+    "openMock": "Đã mở {{name}} (mô phỏng)",
     "savedMock": "Đã lưu {{name}} (mock)",
     "view": "Xem tệp",
     "openExternalHint": "Alt-click để mở bằng ứng dụng mặc định",

@@ -1,4 +1,5 @@
 {
+  "sourceUnavailable": "无法载入原始邮件。请重试。{{detail}}",
   "draftLabel": "草稿",
   "draftTo": "发给 {{names}}",
   "modeTitles": {
@@ -67,6 +68,7 @@
   "recipientPlaceholder": "name@example.com",
   "addRecipient": "请至少添加一个收件人",
   "sent": "已发送",
+  "queued": "已加入发送队列",
   "scheduled": "已计划。将于 {{date}} 发送",
   "sendingIn": "{s} 秒后发送 · 按 {{key}} 撤销",
   "sendingInNoKey": "{s} 秒后发送",

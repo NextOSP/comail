@@ -108,7 +108,7 @@ export function notifyPermanentDeleteQueued(actionIds: number[]): void {
 
 /** Shared by UI and MCP actions; retries are not terminal failures. */
 export function handlePermanentDeleteState(event: ActionStateEvent): void {
-  const { actionId, state, error } = event;
+  const { actionId, state, error, messageKey } = event;
   void refreshPermanentDeleteQueries();
   const previous = actionStates.get(actionId);
   const retryDetail = state === "pending" && error ? error : null;
@@ -136,7 +136,9 @@ export function handlePermanentDeleteState(event: ActionStateEvent): void {
   // The mail stays hidden while a retry is pending: the remote outcome is
   // unknown, so tell the user instead of silently looping.
   if (state === "failed") {
-    showActionToast(actionId, "error", i18n.t("common:permanentDelete.failed", { detail: error ?? state }));
+    const fallback = error ?? state;
+    const detail = messageKey ? i18n.t(`errors:${messageKey}`, { defaultValue: fallback }) : fallback;
+    showActionToast(actionId, "error", i18n.t("common:permanentDelete.failed", { detail }));
   } else if (state === "paused") {
     showActionToast(actionId, "info", i18n.t("common:permanentDelete.paused"));
   } else if (retryDetail != null) {

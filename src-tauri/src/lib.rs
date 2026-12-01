@@ -27,27 +27,73 @@ fn mailto_from_args<I: IntoIterator<Item = String>>(args: I) -> Option<String> {
     args.into_iter().find(|a| is_mailto(a))
 }
 
-/// Bring the window forward and hand a `mailto:` link to the frontend (which
-/// opens a prefilled composer). De-duplicated because the same link can arrive
-/// twice on a cold start (launch argv *and* the deep-link plugin's callback).
-pub(crate) fn forward_mailto(app: &tauri::AppHandle, url: &str) {
-    if !is_mailto(url) {
-        return;
-    }
-    static LAST: std::sync::LazyLock<std::sync::Mutex<Option<(String, std::time::Instant)>>> =
-        std::sync::LazyLock::new(|| std::sync::Mutex::new(None));
-    {
-        let mut last = LAST.lock().unwrap();
-        let now = std::time::Instant::now();
-        if let Some((u, t)) = last.as_ref() {
-            if u == url && now.duration_since(*t) < std::time::Duration::from_millis(1500) {
-                return;
-            }
+#[derive(Default)]
+struct MailtoQueue {
+    pending: Vec<String>,
+    last: Option<(String, std::time::Instant)>,
+}
+
+impl MailtoQueue {
+    fn push(&mut self, url: &str, now: std::time::Instant) -> bool {
+        let Ok(url) = tauri::Url::parse(url.trim()) else {
+            return false;
+        };
+        // On cold start, argv and the deep-link plugin can report different
+        // spellings of the same URL (for example an uppercase MAILTO scheme).
+        if url.scheme() != "mailto"
+            || self.last.as_ref().is_some_and(|(last, at)| {
+                last == url.as_str()
+                    && now.duration_since(*at) < std::time::Duration::from_millis(1500)
+            })
+        {
+            return false;
         }
-        *last = Some((url.to_string(), now));
+        self.pending.push(url.to_string());
+        self.last = Some((url.into(), now));
+        true
     }
-    show_main(app);
-    let _ = app.emit("deeplink:mailto", url);
+}
+
+type PendingMailtos = std::sync::Mutex<MailtoQueue>;
+
+#[tauri::command]
+fn take_pending_mailtos(state: tauri::State<'_, PendingMailtos>) -> Vec<String> {
+    std::mem::take(&mut state.lock().unwrap().pending)
+}
+
+pub(crate) fn forward_mailto(app: &tauri::AppHandle, url: &str) {
+    if app
+        .state::<PendingMailtos>()
+        .lock()
+        .unwrap()
+        .push(url, std::time::Instant::now())
+    {
+        show_main(app);
+        let _ = app.emit_to("main", "deeplink:mailto", ());
+    }
+}
+
+#[cfg(test)]
+mod mailto_tests {
+    use super::*;
+    #[test]
+    fn links_wait_for_the_composer_and_duplicate_launch_events_open_once() {
+        let mut links = MailtoQueue::default();
+        let now = std::time::Instant::now();
+        assert!(!links.push("https://example.org", now));
+        assert!(links.push("mailto:a@example.org", now));
+        assert!(!links.push(" MAILTO:a@example.org", now));
+        assert!(links.push("mailto:b@example.org", now));
+        assert_eq!(
+            std::mem::take(&mut links.pending),
+            ["mailto:a@example.org", "mailto:b@example.org"]
+        );
+        assert!(links.pending.is_empty());
+        assert!(links.push(
+            "mailto:b@example.org",
+            now + std::time::Duration::from_secs(2)
+        ));
+    }
 }
 
 /// Resolve a persisted language setting ("system" | a code) to a concrete code.
@@ -199,6 +245,7 @@ pub fn run() {
     configure_linux_renderer();
 
     tauri::Builder::default()
+        .manage(PendingMailtos::default())
         .plugin(tauri_plugin_opener::init())
         // Backstop for external links the in-webview JS interception didn't catch
         // (email-body links in the sandboxed iframe, AI-answer links): open
@@ -274,10 +321,15 @@ pub fn run() {
                         forward_mailto(&dl_handle, url.as_str());
                     }
                 });
+                if let Ok(Some(urls)) = app.deep_link().get_current() {
+                    for url in urls {
+                        forward_mailto(app.handle(), url.as_str());
+                    }
+                }
             }
             // Cold start: a mailto passed straight on the command line.
             if let Some(url) = mailto_from_args(std::env::args()) {
-                forward_mailto(&app.handle(), &url);
+                forward_mailto(app.handle(), &url);
             }
             let handle = app.handle().clone();
             // Expose the bundle resource dir to comail-core (which is Tauri-free)
@@ -379,6 +431,7 @@ pub fn run() {
             commands::list_threads,
             commands::get_thread,
             commands::get_body,
+            commands::prepare_compose_source,
             commands::thread_unsubscribe_message,
             commands::unsubscribe_message,
             commands::get_attachment,
@@ -386,6 +439,7 @@ pub fn run() {
             commands::save_attachment,
             commands::open_logs_dir,
             commands::focus_main_window,
+            take_pending_mailtos,
             commands::preview_attachment,
             commands::list_folders,
             commands::perform_action,
@@ -394,6 +448,7 @@ pub fn run() {
             commands::send_now,
             commands::save_draft,
             commands::get_draft,
+            commands::reopen_draft,
             commands::delete_draft,
             commands::queue_send,
             commands::list_contacts,

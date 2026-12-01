@@ -76,10 +76,11 @@ fn emit(app: &AppHandle, ev: CoreEvent) {
             kind,
             state,
             error,
+            message_key,
         } => {
             let _ = app.emit(
                 "action:state",
-                json!({ "actionId": action_id, "kind": kind, "state": state, "error": error }),
+                json!({ "actionId": action_id, "kind": kind, "state": state, "error": error, "messageKey": message_key }),
             );
         }
         CoreEvent::ThreadWoke { thread_id } => {

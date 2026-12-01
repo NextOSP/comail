@@ -1,5 +1,5 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { CalendarDrawer } from "./components/calendar/CalendarDrawer";
 import { CalendarScreen } from "./components/calendar/CalendarScreen";
@@ -56,21 +56,9 @@ import { useBundles } from "./lib/useBundles";
 import { useDockBadge } from "./queries/dockBadge";
 import { useBackendEvents } from "./queries/events";
 import { flattenThreads, useAccounts, useSearch, useSettings, useThreads } from "./queries/hooks";
-import { useUi, type Screen } from "./stores/ui";
+import { PREVIEW_ONBOARDING, useUi, workspaceScreen } from "./stores/ui";
 
 registerCommands(ALL_COMMANDS);
-
-/**
- * Preview flag: force the first-run guided setup regardless of saved accounts.
- * Bake `VITE_ONBOARDING=1` into a run or build (`VITE_ONBOARDING=1 pnpm tauri
- * build`) to show it in a packaged app; in dev, `?onboarding` on the URL also
- * works. A normal shipping build leaves this off.
- */
-const PREVIEW_ONBOARDING =
-  import.meta.env.VITE_ONBOARDING === "1" ||
-  (import.meta.env.DEV &&
-    typeof window !== "undefined" &&
-    new URLSearchParams(window.location.search).has("onboarding"));
 
 export default function App() {
   useBackendEvents();
@@ -86,18 +74,16 @@ export default function App() {
 
   const { data: accounts, isLoading: accountsLoading } = useAccounts();
   const openThreadId = useUi((s) => s.openThreadId);
-  const searchOpen = useUi((s) => s.searchOpen);
   const composer = useUi((s) => s.composer);
-  const calendarScreen = useUi((s) => s.calendarScreen);
+  const screen = useUi(workspaceScreen);
   const inboxEmpty = useInboxEmpty();
 
-  // The guided setup runs from first sight of an empty account list until
-  // its last step hands off, so it outlives the moment the first account is
-  // connected (personalize, shortcuts, and sync come after). Existing
-  // installs with accounts never enter it. Derived-state update during
-  // render: React re-renders immediately, without painting the inbox first.
-  const [inFlow, setInFlow] = useState(PREVIEW_ONBOARDING);
-  if (!inFlow && !accountsLoading && accounts?.length === 0) setInFlow(true);
+  // Stay in setup after connecting the first account, until the final step.
+  useLayoutEffect(() => {
+    if (screen !== "onboarding" && !accountsLoading && accounts?.length === 0) {
+      useUi.getState().set({ onboardingOpen: true });
+    }
+  }, [accountsLoading, accounts?.length, screen]);
 
   // Tell the backend the UI is up: it holds back the account sync - whose
   // OAuth token loads are the first OS keyring access - until the window has
@@ -124,17 +110,6 @@ export default function App() {
   // only a brand-new message takes over the screen as its own compose view.
   const sidebarDocked = useSidebarDocked();
   const beta = useBetaUi();
-  const screen: Screen = inFlow
-    ? "onboarding"
-    : composer != null && composer.replyTo == null
-      ? "compose"
-      : calendarScreen
-        ? "calendar"
-        : openThreadId != null
-          ? "conversation"
-          : searchOpen
-            ? "search"
-            : "inbox";
 
   return (
     <div className="relative isolate flex h-full flex-col bg-bg0 text-ink">
@@ -147,7 +122,7 @@ export default function App() {
           <span className="co-spinner size-5 rounded-full border-2 border-hairline-strong border-t-accent" />
         </div>
       ) : screen === "onboarding" ? (
-        <OnboardingFlow onDone={() => setInFlow(false)} />
+        <OnboardingFlow onDone={() => useUi.getState().set({ onboardingOpen: false })} />
       ) : beta ? (
         // BETA: the Focus shell (kit) replaces the top bar, sidebar, and
         // screens; the shared overlays below still serve it.
@@ -313,17 +288,26 @@ function ThreadOrderSync() {
   const expandedBundles = useUi((s) => s.expandedBundles);
 
   const ids = useMemo(() => {
-    if (searchOpen && searchQuery.trim()) {
-      return (searchResults.data?.threads ?? []).map((t) => t.id);
+    if (searchOpen) {
+      return searchQuery.trim() ? (searchResults.data?.threads ?? []).map((t) => t.id) : [];
     }
     const threads = flattenThreads(threadsQuery.data);
     return (inline ? inlineThreadOrder(threads, bundles, expandedBundles) : threads).map((t) => t.id);
   }, [searchOpen, searchQuery, searchResults.data, threadsQuery.data, inline, bundles, expandedBundles]);
 
   useEffect(() => {
-    const cur = useUi.getState().visibleThreadIds;
+    const { visibleThreadIds: cur, selection, selectAnchorId } = useUi.getState();
     if (cur.length === ids.length && cur.every((v, i) => v === ids[i])) return;
-    set({ visibleThreadIds: ids });
+    if (selection.length > 0 || selectAnchorId != null) {
+      const visible = new Set(ids);
+      set({
+        visibleThreadIds: ids,
+        selection: selection.filter((id) => visible.has(id)),
+        selectAnchorId: selectAnchorId != null && visible.has(selectAnchorId) ? selectAnchorId : null,
+      });
+    } else {
+      set({ visibleThreadIds: ids });
+    }
   }, [ids, set]);
 
   return null;

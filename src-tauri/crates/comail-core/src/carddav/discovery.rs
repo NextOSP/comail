@@ -5,6 +5,7 @@
 //! /.well-known/carddav (RFC 6764).
 
 use crate::caldav::discovery::{propfind, resolve};
+use crate::caldav::sync::href_path;
 use crate::caldav::{Transport, xml};
 use crate::error::{CoreError, Result};
 
@@ -32,14 +33,17 @@ pub async fn discover(t: &dyn Transport, base_url: &str) -> Result<Discovery> {
 
 async fn discover_inner(t: &dyn Transport, base_url: &str) -> Result<Discovery> {
     // Shortcut: the URL is itself an address book.
-    if let Ok(ms) = propfind(t, base_url, "0", xml::propfind_addressbooks()).await
-        && let Some(item) = ms.items.first().filter(|i| i.is_addressbook)
+    if let Ok((ms, effective)) = propfind(t, base_url, "0", xml::propfind_addressbooks()).await
+        && let Ok(items) = ms.requested_items(&[href_path(&effective)])
+        && let Some(item) = items
+            .first()
+            .filter(|i| i.is_addressbook && (200..300).contains(&i.status))
     {
         return Ok(Discovery {
             principal_url: None,
-            home_set_url: base_url.to_string(),
+            home_set_url: effective.clone(),
             books: vec![DiscoveredBook {
-                url: base_url.to_string(),
+                url: effective,
                 display_name: item.displayname.clone(),
             }],
         });
@@ -52,13 +56,13 @@ async fn discover_inner(t: &dyn Transport, base_url: &str) -> Result<Discovery> 
         resolve(base_url, "/.well-known/carddav")?,
     ] {
         match propfind(t, &candidate, "0", xml::propfind_principal()).await {
-            Ok(ms) => {
+            Ok((ms, effective)) => {
                 if let Some(p) = ms
                     .items
                     .iter()
                     .find_map(|i| i.current_user_principal.clone())
                 {
-                    principal = Some(resolve(&candidate, &p)?);
+                    principal = Some(resolve(&effective, &p)?);
                     break;
                 }
             }
@@ -69,16 +73,32 @@ async fn discover_inner(t: &dyn Transport, base_url: &str) -> Result<Discovery> 
     let principal = principal.ok_or_else(|| err("no current-user-principal found"))?;
 
     // Principal -> address book home set.
-    let ms = propfind(t, &principal, "0", xml::propfind_addressbook_home_set()).await?;
+    let (ms, effective) =
+        propfind(t, &principal, "0", xml::propfind_addressbook_home_set()).await?;
     let home = ms
         .items
         .iter()
         .find_map(|i| i.addressbook_home_set.clone())
         .ok_or_else(|| err("no addressbook-home-set on principal (is this a CardDAV server?)"))?;
-    let home = resolve(&principal, &home)?;
+    let home = resolve(&effective, &home)?;
 
     // Home set -> address books.
-    let ms = propfind(t, &home, "1", xml::propfind_addressbooks()).await?;
+    let (ms, home) = propfind(t, &home, "1", xml::propfind_addressbooks()).await?;
+    if !ms
+        .items
+        .iter()
+        .all(|i| (200..300).contains(&i.status) && i.saw_resourcetype)
+    {
+        return Err(err("server returned an incomplete address book listing"));
+    }
+    let home_path = href_path(&home);
+    if !ms
+        .items
+        .iter()
+        .any(|i| i.is_collection && href_path(&i.href) == home_path)
+    {
+        return Err(err("listing omitted the address book home"));
+    }
     let books: Vec<DiscoveredBook> = ms
         .items
         .iter()
@@ -101,6 +121,50 @@ async fn discover_inner(t: &dyn Transport, base_url: &str) -> Result<Discovery> 
     })
 }
 
+/// When reconnecting to the same address book home, absence from discovery
+/// alone cannot distinguish a deleted collection from an incomplete listing.
+pub(crate) async fn confirm_missing_books(
+    t: &dyn Transport,
+    discovery: &Discovery,
+    previous: &[String],
+) -> Result<()> {
+    for url in previous {
+        if discovery.books.iter().any(|book| book.url == *url) {
+            continue;
+        }
+        let resp = t
+            .request(
+                "PROPFIND",
+                url,
+                Some("0"),
+                &[],
+                Some(xml::propfind_addressbooks()),
+            )
+            .await
+            .map_err(as_carddav)?;
+        if matches!(resp.status, 404 | 410) {
+            continue;
+        }
+        if resp.status == 207 {
+            let path = href_path(
+                resp.effective_url
+                    .as_ref()
+                    .map_or(url.as_str(), |u| u.as_str()),
+            );
+            let items = xml::parse_multistatus(&resp.body)
+                .and_then(|ms| ms.requested_items(std::slice::from_ref(&path)))
+                .map_err(as_carddav)?;
+            if matches!(items[0].response_status, Some(404 | 410)) {
+                continue;
+            }
+        }
+        return Err(err(format!(
+            "address book {url} was omitted without a confirmed deletion"
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,6 +172,7 @@ mod tests {
 
     fn ms(body: &str) -> DavResponse {
         DavResponse {
+            effective_url: None,
             status: 207,
             etag: None,
             body: body.into(),
@@ -116,6 +181,7 @@ mod tests {
 
     fn status(code: u16) -> DavResponse {
         DavResponse {
+            effective_url: None,
             status: code,
             etag: None,
             body: String::new(),
@@ -175,6 +241,35 @@ mod tests {
             .unwrap();
         assert_eq!(d.books.len(), 1);
         assert_eq!(d.books[0].url, "https://dav.example.com/ab/me/default/");
+    }
+
+    #[tokio::test]
+    async fn partial_discovery_and_unconfirmed_missing_book_cannot_replace_the_saved_list() {
+        let partial = BOOKS.replace("<d:href>https://dav.example.com/addressbooks/users/me/shared/</d:href><d:propstat>", "<d:href>https://dav.example.com/addressbooks/users/me/shared/</d:href><d:status>HTTP/1.1 503 Unavailable</d:status><d:propstat>");
+        let t = MockTransport::new(vec![ms(NOT_A_BOOK), ms(PRINCIPAL), ms(HOME), ms(&partial)]);
+        assert!(discover(&t, "https://dav.example.com/").await.is_err());
+
+        let d = Discovery {
+            principal_url: None,
+            home_set_url: "https://dav.example.com/ab/".into(),
+            books: vec![],
+        };
+        let old = vec!["https://dav.example.com/ab/me/".to_string()];
+        assert!(
+            confirm_missing_books(&MockTransport::new(vec![ms(BOOKS)]), &d, &old)
+                .await
+                .is_err()
+        );
+        assert!(
+            confirm_missing_books(&MockTransport::new(vec![status(403)]), &d, &old)
+                .await
+                .is_err()
+        );
+        assert!(
+            confirm_missing_books(&MockTransport::new(vec![status(410)]), &d, &old)
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]

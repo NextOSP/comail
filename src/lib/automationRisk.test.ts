@@ -6,7 +6,9 @@ import fr from "../i18n/locales/fr/settings.json";
 import vi from "../i18n/locales/vi/settings.json";
 import zh from "../i18n/locales/zh/settings.json";
 import type { AiAutomationAction, AiAutomationRule } from "../ipc/types";
-import { automationRisk, automationRiskMessage } from "./automationRisk";
+import { automationRisk as assess, automationRiskMessage } from "./automationRisk";
+
+const automationRisk = (rules: AiAutomationRule[]) => assess(rules, false, []);
 
 const rule = (actions: AiAutomationAction["kind"][], extra: Partial<AiAutomationRule> = {}): AiAutomationRule => ({
   id: actions.join("-"),
@@ -35,6 +37,14 @@ describe("Run automations confirmation", () => {
       actions: [],
       ai: true,
     });
+  });
+
+  it("asks for AI categorization, AI split rules, and split settings still loading", () => {
+    const split = { id: 7, name: "Projects", query: {}, position: 0 };
+    expect(assess([], true, [])?.ai).toBe(true);
+    expect(assess([], false, [{ ...split, ai: { instruction: "Project update?" } }])?.ai).toBe(true);
+    expect(assess([], false, undefined)?.ai).toBe(true);
+    expect(assess([], false, [split])).toBeNull();
   });
 
   it("ignores rules the core would not run", () => {

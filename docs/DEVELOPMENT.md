@@ -12,7 +12,7 @@ sudo apt-get install -y build-essential pkg-config libssl-dev libgtk-3-dev \
   libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libdbus-1-dev
 ```
 
-Rust (via [rustup](https://rustup.rs)) and Node 20+ with pnpm.
+Rust (via [rustup](https://rustup.rs)) and Node 24 with pnpm.
 
 ```bash
 pnpm install
@@ -127,7 +127,7 @@ GitHub Actions (`.github/workflows/`):
   and the signed updater manifest attached.
   - Linux x64: `.deb`, `.AppImage`
   - macOS universal: `.dmg`
-  - Windows x64: `.msi`, NSIS setup `.exe`
+  - Windows x64: NSIS setup `.exe`
 - `check-signing.yml` is a manual ~30s sanity check for the macOS code-signing
   secrets; run it after touching the `APPLE_*` secrets, before cutting a tag.
   See [src-tauri/CODESIGNING.md](../src-tauri/CODESIGNING.md).

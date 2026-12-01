@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { call } from "../../ipc/commands";
 import { errorMessage } from "../../ipc/errors";
-import type { AiAutomationRule, Label, RuleCondition, Settings, SplitRule } from "../../ipc/types";
+import type { AiAutomationRule, Label, Settings, SplitRule } from "../../ipc/types";
 import { queryClient } from "../../queries/client";
 import { useLabels, useSplits } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
@@ -34,18 +34,10 @@ export function LabelsPanel() {
 
 /** The split that shows exactly this label as an inbox tab, if any. */
 function labelTabSplit(splits: SplitRule[], labelId: number): SplitRule | undefined {
-  const only = (c: RuleCondition | null | undefined): boolean =>
-    !!c &&
-    ((c.kind === "label" && c.id === labelId) ||
-      ((c.kind === "all" || c.kind === "any") && c.of.length === 1 && only(c.of[0])));
-  return splits.find(
-    (s) =>
-      s.target == null &&
-      (s.condition
-        ? only(s.condition)
-        : s.query.labels?.length === 1 &&
-          s.query.labels[0] === labelId &&
-          Object.keys(s.query).length === 1),
+  return splits.find((s) =>
+    s.query.labelTabId === labelId &&
+    s.ai == null && s.target == null &&
+    s.condition?.kind === "label" && s.condition.id === labelId,
   );
 }
 
@@ -64,7 +56,7 @@ export function LabelsSection({
   commitRules,
 }: {
   settings: Settings;
-  commitRules: (rules: AiAutomationRule[]) => void;
+  commitRules: (rules: AiAutomationRule[]) => Promise<boolean>;
 }) {
   const { t } = useTranslation();
   const pushToast = useUi((s) => s.pushToast);
@@ -84,6 +76,7 @@ export function LabelsSection({
       pushToast({ kind: "error", message: t("settings:labels.deleteFailed", { detail: errorMessage(err) }) });
     } finally {
       invalidateLabelViews();
+      invalidateSplitViews();
     }
   };
 
@@ -97,14 +90,14 @@ export function LabelsSection({
             id: null,
             name: label.name,
             position: splits?.length ?? 0,
-            query: {},
+            query: { labelTabId: label.id },
             condition: { kind: "label", id: label.id },
             target: null,
             countAll: false,
           },
         });
       } else if (!on && existing) {
-        await call("delete_split", { splitId: existing.id });
+        await call("delete_split", { splitId: existing.id, expected: existing });
       }
     } catch (err) {
       pushToast({ kind: "error", message: t("settings:labels.tabFailed", { detail: errorMessage(err) }) });

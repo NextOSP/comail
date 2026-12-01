@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
 import type { CalendarEvent } from "../../ipc/types";
 import {
-  DAY_MS,
   monthGridDays,
   packSpans,
   startOfDayMs,
@@ -14,6 +13,7 @@ import {
 import { useVisibleCalendarEvents } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
 import { tint, useEventHex } from "./calendarColor";
+import { CalendarEventsStatus } from "./CalendarEventsStatus";
 import { DayListPopover } from "./DayListPopover";
 import { eventEnd, groupByDay, isCancelled, rsvpKind, timeLabel, timeRange } from "./eventUtils";
 
@@ -112,8 +112,9 @@ export function MonthView({
     () => Array.from({ length: 6 }, (_, w) => cells.slice(w * 7, w * 7 + 7)),
     [cells],
   );
-  const rangeEnd = cells[cells.length - 1] + DAY_MS;
-  const { data: events } = useVisibleCalendarEvents(cells[0], rangeEnd);
+  const rangeEnd = startOfDayMs(cells[cells.length - 1], 1);
+  const query = useVisibleCalendarEvents(cells[0], rangeEnd);
+  const events = query.data;
 
   // Row height -> how many lines fit under the day number.
   const gridRef = useRef<HTMLDivElement>(null);
@@ -126,7 +127,7 @@ export function MonthView({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [query.isSuccess]);
   const cap = Math.max(1, Math.floor((rowPx - HEAD_PX - 2) / LINE_PX));
 
   const layouts = useMemo(() => {
@@ -154,6 +155,8 @@ export function MonthView({
 
   const stateClass = (ev: CalendarEvent) =>
     isCancelled(ev) ? "line-through opacity-60" : rsvpKind(ev) === "declined" ? "opacity-50" : "";
+
+  if (!query.isSuccess) return <CalendarEventsStatus query={query} />;
 
   return (
     <div className="co-fade-in flex min-h-0 flex-1 flex-col" data-testid="calendar-month">

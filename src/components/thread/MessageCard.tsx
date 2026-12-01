@@ -42,16 +42,16 @@ function DotsIcon() {
 async function openAttachment(a: AttachmentMeta) {
   const { pushToast } = useUi.getState();
   try {
+    await call("open_attachment", { attachmentId: a.id });
     if (MOCK_MODE) {
       pushToast({
         kind: "info",
-        message: i18n.t("thread:attachment.savedMock", {
+        message: i18n.t("thread:attachment.openMock", {
           name: a.filename ?? i18n.t("thread:attachment.fallbackName"),
         }),
       });
       return;
     }
-    await call("open_attachment", { attachmentId: a.id });
   } catch (e) {
     pushToast({ kind: "error", message: i18n.t("thread:attachment.openFailed", { detail: errorMessage(e) }) });
   }
@@ -76,20 +76,35 @@ export function MessageCard({
   const ref = useRef<HTMLDivElement>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const lastUndo = useUi((s) => s.lastUndo);
-  // A send that errored (e.g. the account needs re-auth) keeps the draft visible
-  // with a persistent "Couldn't send" state instead of reverting to a plain draft.
-  const sendFailed = message.isDraft && message.sendState === "failed";
+  const sendUnconfirmed = message.sendState === "unconfirmed";
+  const filing = message.sendState === "filing" ? t("thread:sentCopyPending") : null;
+  const sendAccepted = message.sendState === "accepted";
+  const showSendNotice =
+    message.isDraft && (message.sendState === "failed" || sendUnconfirmed || sendAccepted);
+  const sendError = sendUnconfirmed || sendAccepted ? undefined : message.sendError;
+  const sendTitle = sendUnconfirmed
+    ? t("thread:sendUnconfirmedTitle")
+    : sendAccepted
+      ? t("thread:sendAcceptedTitle")
+      : t("thread:sendFailedTitle");
+  const sendHint = sendUnconfirmed
+    ? t("thread:sendUnconfirmedHint")
+    : sendAccepted
+      ? t("thread:sendAcceptedHint")
+      : t("thread:sendFailedHint");
   // Draft queued in the undo-send window reads "Sending…", not "Draft".
   const isSendPending =
     message.isDraft &&
-    !sendFailed &&
-    lastUndo?.type === "send" &&
-    lastUndo.reopen.draftId === message.id;
-  const draftBadge = sendFailed
-    ? t("thread:sendFailedBadge")
-    : isSendPending
-      ? t("thread:sendingBadge")
-      : t("thread:draftBadge");
+    !showSendNotice &&
+    (message.sendState === "sending" ||
+      (lastUndo?.type === "send" && lastUndo.reopen.draftId === message.id));
+  const draftBadge = sendUnconfirmed || sendAccepted
+    ? sendTitle
+    : showSendNotice
+      ? t("thread:sendFailedBadge")
+      : isSendPending
+        ? t("thread:sendingBadge")
+        : t("thread:draftBadge");
 
   useEffect(() => {
     // Only follow the keyboard cursor into view; pointer selection (hover/click)
@@ -110,7 +125,12 @@ export function MessageCard({
   // collapsed/expanded early return).
   const beta = useBetaUi();
   const betaPhotos = useSettings().data?.showSenderPhotos ?? true;
-  const draftTone: BadgeTone = sendFailed ? "danger" : isSendPending ? "info" : "neutral";
+  const draftTone: BadgeTone = showSendNotice ? "danger" : isSendPending ? "info" : "neutral";
+  const editLabel = sendUnconfirmed
+    ? "thread:copyDraft"
+    : message.sendState === "queued" ? "thread:editQueuedDraft" : "thread:editDraft";
+  const onCollapsedClick =
+    message.isDraft && !isSendPending && !message.sendState ? onEditDraft ?? onToggle : onToggle;
   if (!expanded && beta) {
     // BETA: the collapsed message is its own kit card (thread.module.css).
     return (
@@ -119,11 +139,12 @@ export function MessageCard({
         data-msg-focused={focused || undefined}
         data-msg-collapsed
         className={s.row}
-        onClick={message.isDraft && !isSendPending ? onEditDraft ?? onToggle : onToggle}
+        onClick={onCollapsedClick}
       >
         <Avatar address={message.from} size={26} photo={betaPhotos} className="shrink-0" />
         <span className={s.rowName}>{addressName(message.from)}</span>
         <span className={s.rowSnippet}>
+          {filing && <Badge size="sm" tone="neutral">{filing}</Badge>}
           {message.isDraft && (
             <Badge size="sm" tone={draftTone}>
               {draftBadge}
@@ -145,13 +166,13 @@ export function MessageCard({
         className={`co-row flex cursor-pointer items-baseline gap-4 rounded-control px-3 py-2.5 transition-colors hover:bg-bg1 ${
           focused ? "bg-bg1 ring-1 ring-inset ring-accent/60" : ""
         }`}
-        onClick={message.isDraft && !isSendPending ? onEditDraft ?? onToggle : onToggle}
+        onClick={onCollapsedClick}
       >
         <span className="w-32 shrink-0 truncate text-base font-medium text-ink">
           {addressName(message.from)}
         </span>
         <span className="min-w-0 flex-1 truncate text-base text-ink-faint">
-          {message.isDraft ? `${draftBadge} · ` : ""}
+          {filing && `${filing} · `}{message.isDraft ? `${draftBadge} · ` : ""}
           {message.snippet}
         </span>
         {hasFile && <PaperclipIcon className="self-center" />}
@@ -199,11 +220,12 @@ export function MessageCard({
                   <Icon name="chevronDown" size={11} />
                 </span>
               </button>
+              {filing && <Badge size="sm" tone="neutral">{filing}</Badge>}
               {message.isDraft && (
                 <Badge
                   size="sm"
                   tone={draftTone}
-                  title={sendFailed ? (message.sendError ?? undefined) : undefined}
+                  title={sendError ?? undefined}
                 >
                   {draftBadge}
                 </Badge>
@@ -215,17 +237,17 @@ export function MessageCard({
             </div>
           </div>
           <div className={s.headSide}>
-            {message.isDraft && !isSendPending && (
+            {message.isDraft && !isSendPending && onEditDraft && (
               <Button
                 size="sm"
                 variant="secondary"
                 icon="edit"
                 onClick={(event) => {
                   event.stopPropagation();
-                  onEditDraft?.();
+                  onEditDraft();
                 }}
               >
-                {t("thread:editDraft")}
+                {t(editLabel)}
               </Button>
             )}
             {message.isDraft && !isSendPending && onDeleteDraft && (
@@ -246,11 +268,11 @@ export function MessageCard({
         {detailsOpen && <MessageDetails message={message} viaDomain={viaDomain} />}
 
         <div className={s.body}>
-          {sendFailed && (
+          {showSendNotice && (
             <aside className={`${s.notice} ${s.noticeDanger}`}>
-              <div className={s.noticeTitle}>{t("thread:sendFailedTitle")}</div>
-              <div>{t("thread:sendFailedHint")}</div>
-              {message.sendError && <div className={s.noticeHint}>{message.sendError}</div>}
+              <div className={s.noticeTitle}>{sendTitle}</div>
+              <div>{sendHint}</div>
+              {sendError && <div className={s.noticeHint}>{sendError}</div>}
             </aside>
           )}
           <InviteCard messageId={message.id} />
@@ -357,16 +379,17 @@ export function MessageCard({
                 className={`shrink-0 self-center transition-transform ${detailsOpen ? "rotate-180" : ""}`}
               />
             </button>
+            {filing && <Badge size="sm" tone="neutral">{filing}</Badge>}
             {message.isDraft && (
               <span
                 className={`rounded px-1.5 text-2xs font-semibold tracking-wide uppercase ${
-                  sendFailed
+                  showSendNotice
                     ? "bg-danger/15 text-danger"
                     : isSendPending
                       ? "bg-bg2 text-accent"
                       : "bg-bg2 text-ink-faint"
                 }`}
-                title={sendFailed ? (message.sendError ?? undefined) : undefined}
+                title={sendError ?? undefined}
               >
                 {draftBadge}
               </span>
@@ -378,16 +401,16 @@ export function MessageCard({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2 pt-0.5">
-          {message.isDraft && !isSendPending && (
+          {message.isDraft && !isSendPending && onEditDraft && (
             <button
               type="button"
               className="rounded-control border border-hairline px-2 py-1 text-xs font-medium text-accent hover:border-accent/50 hover:bg-bg2"
               onClick={(event) => {
                 event.stopPropagation();
-                onEditDraft?.();
+                onEditDraft();
               }}
             >
-              {t("thread:editDraft")}
+              {t(editLabel)}
             </button>
           )}
           {message.isDraft && !isSendPending && onDeleteDraft && (
@@ -408,14 +431,14 @@ export function MessageCard({
       {detailsOpen && <MessageDetails message={message} viaDomain={viaDomain} />}
 
       <div className="px-5 pb-4 select-text">
-        {sendFailed && (
+        {showSendNotice && (
           <aside className="mb-4 rounded-control border border-danger/30 bg-danger/5 px-3.5 py-3 text-base leading-relaxed text-ink">
             <div className="mb-1 text-2xs font-semibold tracking-[0.1em] text-danger uppercase">
-              {t("thread:sendFailedTitle")}
+              {sendTitle}
             </div>
-            <div>{t("thread:sendFailedHint")}</div>
-            {message.sendError && (
-              <div className="mt-1 text-sm text-ink-faint">{message.sendError}</div>
+            <div>{sendHint}</div>
+            {sendError && (
+              <div className="mt-1 text-sm text-ink-faint">{sendError}</div>
             )}
           </aside>
         )}

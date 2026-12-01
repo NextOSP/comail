@@ -1,9 +1,9 @@
 import { AnimatePresence, motion, useReducedMotion, type Transition } from "motion/react";
 import { Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { buildCommandContext } from "../../keyboard/context";
-import { getCommands, useShortcutHint } from "../../keyboard/registry";
-import { useUi, type Screen } from "../../stores/ui";
+import { mailboxAction } from "../../keyboard/context";
+import { getCommands, runAvailableCommand, useShortcutHint } from "../../keyboard/registry";
+import { activeMailView, useUi, type Screen } from "../../stores/ui";
 import { Kbd } from "../kit/kbd/kbd";
 import { motionTokens } from "../kit/motion-tokens";
 import s from "./focus.module.css";
@@ -35,12 +35,12 @@ const HINTS: Record<string, Hint[]> = {
     { id: "calendar-jump-today", labelKey: "common:focus.today" },
     { id: "calendar-back-inbox", labelKey: "common:focus.backToMail" },
   ],
-  compose: [],
+  searchEmpty: [{ id: "compose", labelKey: "common:focus.compose" }],
 };
 
 function runCommand(id: string) {
   const cmd = getCommands().find((c) => c.id === id);
-  if (cmd) cmd.run(buildCommandContext());
+  if (cmd) runAvailableCommand(cmd);
 }
 
 /**
@@ -53,21 +53,20 @@ export function CommandBar({ screen }: { screen: Screen }) {
   const { t } = useTranslation();
   const reduce = useReducedMotion();
   const hint = useShortcutHint();
-  const selection = useUi((st) => st.selection);
+  const view = useUi(activeMailView);
+  const selectedCount = useUi((st) => screen === "search"
+    ? st.selection.filter((id) => st.visibleThreadIds.includes(id)).length
+    : st.selection.length);
+  const hasSearchRows = useUi((st) => st.searchMode === "search" && st.searchQuery.trim() !== "" && st.visibleThreadIds.length > 0);
   const set = useUi((st) => st.set);
   const clearSelection = useUi((st) => st.clearSelection);
 
-  const context =
-    selection.length > 0 && (screen === "inbox" || screen === "search")
-      ? "selection"
-      : screen === "conversation"
-        ? "reader"
-        : screen === "calendar"
-          ? "calendar"
-          : screen === "compose"
-            ? "compose"
-            : "list";
-  if (context === "compose") return null;
+  if (screen === "compose") return null;
+  let context = "list";
+  if (screen === "calendar") context = "calendar";
+  else if (screen === "conversation") context = "reader";
+  else if (screen === "search" && !hasSearchRows) context = "searchEmpty";
+  else if (selectedCount > 0) context = "selection";
 
   const hints = HINTS[context].filter((h) => hint(h.id));
   const fade = reduce
@@ -89,11 +88,11 @@ export function CommandBar({ screen }: { screen: Screen }) {
       <AnimatePresence mode="popLayout" initial={false}>
         <motion.div key={context} className={s.barHints} {...fade}>
           {context === "selection" && (
-            <span className={s.selCount}>{t("common:selectedCount", { count: selection.length })}</span>
+            <span className={s.selCount}>{t("common:selectedCount", { count: selectedCount })}</span>
           )}
           {hints.map((h) => (
             <button key={h.id} type="button" className={s.hint} onClick={() => runCommand(h.id)}>
-              {t(h.labelKey)}
+              {t((h.id === "trash" && mailboxAction(view, "trash").labelKey) || h.labelKey)}
               <Kbd size="sm">{hint(h.id)}</Kbd>
             </button>
           ))}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslation } from "react-i18next";
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import { motion } from "motion/react";
@@ -43,7 +44,7 @@ export function ZoomMark({ size = 16 }: { size?: number }) {
 export function ConferenceMark({ conference, size = 16 }: { conference: CalendarConference; size?: number }) {
   return conference.provider === "zoom" ? <ZoomMark size={size} /> : conference.provider === "meet" ? <GoogleMark size={size} /> : <Phone size={size} strokeWidth={1.75} aria-hidden="true" />;
 }
-export const conferenceName = (conference: CalendarConference) => conference.provider === "zoom" ? "Zoom" : conference.provider === "meet" ? "Google Meet" : "Phone";
+const conferenceName = (conference: CalendarConference, phone: string) => conference.provider === "zoom" ? "Zoom" : conference.provider === "meet" ? "Google Meet" : phone;
 
 /** Copies text and reports how it went, for buttons that confirm in place. */
 export function useCopy() {
@@ -67,12 +68,13 @@ export function CalendarGlyph({ calendar, size = 16 }: { calendar: CalendarSourc
 }
 
 /** The copy button used across the calendar: a fixed width so the confirmation never moves its neighbours. */
-export function CopyButton({ text, label = "Copy link", ariaLabel }: { text: string; label?: string; ariaLabel?: string }) {
+export function CopyButton({ text, label, ariaLabel }: { text: string; label?: string; ariaLabel?: string }) {
+  const { t } = useTranslation("calendar");
   const { state, copy } = useCopy();
   return <Button type="button" variant="secondary" size="sm" className={styles.copyButton} data-copy={state} onClick={() => copy(text)}
-    aria-label={state === "copied" ? "Link copied" : state === "error" ? "Copy failed" : ariaLabel}>
+    aria-label={state === "copied" ? t("board.copied") : state === "error" ? t("board.copyFailed") : ariaLabel}>
     {state === "copied" ? <Check size={14} strokeWidth={2} aria-hidden="true" /> : state === "error" ? <X size={14} strokeWidth={2} aria-hidden="true" /> : <Copy size={14} strokeWidth={1.75} aria-hidden="true" />}
-    <span>{state === "copied" ? "Copied" : state === "error" ? "Failed" : label}</span>
+    <span>{state === "copied" ? t("board.copied") : state === "error" ? t("board.copyFailed") : label ?? t("board.copyLink")}</span>
   </Button>;
 }
 
@@ -173,7 +175,8 @@ export function CalendarPopover({ anchor, rootRef, scrollerRef, placement = "sid
 }
 
 export function CalendarPicker({ calendars, value, onChange }: { calendars: CalendarSource[]; value: string; onChange: (id: string) => void }) {
-  return <div className={styles.picker} role="radiogroup" aria-label="Calendar">
+  const { t } = useTranslation("calendar");
+  return <div className={styles.picker} role="radiogroup" aria-label={t("create.calendar")}>
     {calendars.map(calendar => <button key={calendar.id} type="button" role="radio" aria-checked={value === calendar.id} className={styles.chip} style={tint(colorOf(calendar))}
       onClick={() => onChange(calendar.id)}>
       <CalendarGlyph calendar={calendar} size={14} />{calendar.name}
@@ -188,21 +191,22 @@ type QuickCreateProps = {
 
 /** The small form that follows drawing a new event: name it, pick a calendar, press Enter. */
 export function QuickCreate({ fmt, start, end, calendars, calendarId, onCalendar, onSave, onCancel }: QuickCreateProps) {
+  const { t } = useTranslation("calendar");
   const [title, setTitle] = useState("");
   const titleId = useId();
   return <form className={styles.popBody} onSubmit={event => { event.preventDefault(); onSave(title); }}>
-    <label htmlFor={titleId} className={styles.srOnly}>Event title</label>
-    <input id={titleId} data-autofocus className={styles.titleInput} value={title} onChange={event => setTitle(event.target.value)} placeholder="Add title" autoComplete="off" enterKeyHint="done" />
+    <label htmlFor={titleId} className={styles.srOnly}>{t("create.summary")}</label>
+    <input id={titleId} data-autofocus className={styles.titleInput} value={title} onChange={event => setTitle(event.target.value)} placeholder={t("create.summaryPlaceholder")} autoComplete="off" enterKeyHint="done" />
     <p className={styles.row}>
       <Clock3 size={16} strokeWidth={1.75} aria-hidden="true" />
       <span><span>{fmt.shortDate(dayOf(start))}</span> <span className={styles.muted}>{fmt.range(start, end)}, {fmt.length(end - start)}</span></span>
     </p>
     <CalendarPicker calendars={calendars} value={calendarId} onChange={onCalendar} />
     <div className={styles.popFoot}>
-      <span className={styles.hint} aria-hidden="true">Press Enter to save</span>
+      <span className={styles.hint} aria-hidden="true">{t("board.enterToSave")}</span>
       <div className={styles.footActions}>
-        <Button type="button" variant="ghost" size="sm" className={styles.popButton} onClick={onCancel}>Cancel</Button>
-        <Button type="submit" variant="primary" size="sm" className={styles.popButton}>Save</Button>
+        <Button type="button" variant="ghost" size="sm" className={styles.popButton} onClick={onCancel}>{t("common:action.cancel")}</Button>
+        <Button type="submit" variant="primary" size="sm" className={styles.popButton}>{t("create.save")}</Button>
       </div>
     </div>
   </form>;
@@ -211,22 +215,26 @@ export function QuickCreate({ fmt, start, end, calendars, calendarId, onCalendar
 type DetailsProps = {
   fmt: CalendarFormat; event: CalendarEvent; start: Wall; end: Wall; calendars: CalendarSource[];
   onTitle: (title: string) => void; onTime: (start: Wall, end: Wall) => void; onCalendar: (id: string) => void;
-  onRsvp?: (rsvp: CalendarResponse) => void; onDelete: () => void; onClose: () => void;
+  onRsvp?: (rsvp: CalendarResponse) => void; onEditSeries: () => void; onDelete: () => void; onClose: () => void;
   /** Someone else's event: the calendar picker and delete are left out. */
   readOnly?: boolean; calendarName?: string;
 };
 
-const ANSWERS: { value: CalendarResponse; label: string }[] = [{ value: "yes", label: "Yes" }, { value: "maybe", label: "Maybe" }, { value: "no", label: "No" }];
-const STATUS_TEXT: Record<CalendarResponse, string> = { yes: "Going", maybe: "Maybe", no: "Declined", pending: "Awaiting" };
+const ANSWERS = ["yes", "maybe", "no"] as const;
 
 const STEPS = Array.from({ length: 96 }, (_, i) => i * 15);
 
 /** Event details, editable in place: title, day, start and end on 15 minute steps, and calendar. */
-export function EventDetails({ fmt, event, start, end, calendars, onTitle, onTime, onCalendar, onRsvp, onDelete, onClose, readOnly, calendarName }: DetailsProps) {
+export function EventDetails({ fmt, event, start, end, calendars, onTitle, onTime, onCalendar, onRsvp, onEditSeries, onDelete, onClose, readOnly, calendarName }: DetailsProps) {
+  const { t } = useTranslation("calendar");
   const [title, setTitle] = useState(event.title);
   const ids = useId();
   const day = dayOf(start), from = minuteOf(start), span = end - start;
-  const commitTitle = () => { const next = title.trim() || "Untitled event"; if (next !== event.title) onTitle(next); };
+  const commitTitle = () => {
+    if (readOnly || event.series) return;
+    const next = title.trim() || t("board.untitled");
+    if (next !== event.title) onTitle(next);
+  };
   const starts = STEPS.includes(from) ? STEPS : [...STEPS, from].sort((a, b) => a - b);
   const ends = Array.from({ length: Math.max(1, Math.floor((DAY - from) / 15)) }, (_, i) => start + (i + 1) * 15);
   if (!ends.includes(end)) { ends.push(end); ends.sort((a, b) => a - b); }
@@ -235,26 +243,26 @@ export function EventDetails({ fmt, event, start, end, calendars, onTitle, onTim
   return <div className={styles.popBody}>
     <div className={styles.popHead}>
       <span className={styles.bar}><CalendarGlyph calendar={readOnly ? undefined : calendars.find(c => c.id === event.calendarId)} /></span>
-      <label htmlFor={`${ids}-title`} className={styles.srOnly}>Event title</label>
-      <input id={`${ids}-title`} data-autofocus className={styles.titleInput} value={title} onChange={e => setTitle(e.target.value)} onBlur={commitTitle} readOnly={readOnly}
-        onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); commitTitle(); onClose(); } }} placeholder="Untitled event" autoComplete="off" />
-      <button type="button" className={styles.iconButton} onClick={() => { commitTitle(); onClose(); }} aria-label="Close details"><X size={18} strokeWidth={1.75} aria-hidden="true" /></button>
+      <label htmlFor={`${ids}-title`} className={styles.srOnly}>{t("create.summary")}</label>
+      <input id={`${ids}-title`} data-autofocus className={styles.titleInput} value={title} onChange={e => setTitle(e.target.value)} onBlur={commitTitle} readOnly={readOnly || event.series}
+        onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); commitTitle(); onClose(); } }} placeholder={t("board.untitled")} autoComplete="off" />
+      <button type="button" className={styles.iconButton} onClick={() => { commitTitle(); onClose(); }} aria-label={t("common:action.close")}><X size={18} strokeWidth={1.75} aria-hidden="true" /></button>
     </div>
 
-    {event.allDay || readOnly
-      ? event.allDay ? <p className={styles.row}><Clock3 size={16} strokeWidth={1.75} aria-hidden="true" /><span>{lastDay === day ? fmt.longDate(day) : `${fmt.shortDate(day)} to ${fmt.shortDate(lastDay)}`} <span className={styles.muted}>All day</span></span></p>
+    {event.allDay || readOnly || event.series
+      ? event.allDay ? <p className={styles.row}><Clock3 size={16} strokeWidth={1.75} aria-hidden="true" /><span>{lastDay === day ? fmt.longDate(day) : fmt.dayRange(day, lastDay)} <span className={styles.muted}>{t("allDay")}</span></span></p>
         : <p className={styles.row}><Clock3 size={16} strokeWidth={1.75} aria-hidden="true" /><span>{fmt.longDate(day)} <span className={styles.muted}>{fmt.range(start, end)}</span></span></p>
       : <div className={styles.row}>
         <Clock3 size={16} strokeWidth={1.75} aria-hidden="true" />
         <div className={styles.timeFields}>
-          <label className={styles.srOnly} htmlFor={`${ids}-day`}>Day</label>
+          <label className={styles.srOnly} htmlFor={`${ids}-day`}>{t("day")}</label>
           <input id={`${ids}-day`} type="date" className={styles.field} value={fmt.iso(day)} required
             onChange={e => { const next = fmt.fromIso(e.target.value); if (next !== null) onTime(next * DAY + from, next * DAY + from + span); }} />
           <div className={styles.timeRange}>
-            <Select id={`${ids}-start`} label="Starts" className={styles.timeSelect} value={String(from)} options={starts.map(m => ({ value: String(m), label: fmt.time(m) }))}
+            <Select id={`${ids}-start`} label={t("create.start")} className={styles.timeSelect} value={String(from)} options={starts.map(m => ({ value: String(m), label: fmt.time(m) }))}
               onValueChange={value => { const next = day * DAY + Number(value); onTime(next, next + span); }} />
-            <span className={styles.muted} aria-hidden="true">to</span>
-            <Select id={`${ids}-end`} label="Ends" className={styles.timeSelect} value={String(end)} options={ends.map(w => ({ value: String(w), label: fmt.time(w) }))}
+            <span className={styles.muted} aria-hidden="true">–</span>
+            <Select id={`${ids}-end`} label={t("create.end")} className={styles.timeSelect} value={String(end)} options={ends.map(w => ({ value: String(w), label: fmt.time(w) }))}
               onValueChange={value => onTime(start, Number(value))} />
           </div>
           <span className={styles.duration}>{fmt.length(span)}</span>
@@ -262,47 +270,49 @@ export function EventDetails({ fmt, event, start, end, calendars, onTitle, onTim
       </div>}
 
     {event.rsvp && onRsvp && <div className={styles.rsvp}>
-      <span className={styles.rsvpLabel}>{event.rsvp === "pending" ? "Going?" : "Your answer"}</span>
-      <SegmentedControl className={styles.rsvpChoices} label="Your answer" options={ANSWERS} value={event.rsvp === "pending" ? "" : event.rsvp} onValueChange={value => onRsvp(value as CalendarResponse)} />
+      <span className={styles.rsvpLabel}>{t(event.rsvp === "pending" ? "going" : "board.yourAnswer")}</span>
+      <SegmentedControl className={styles.rsvpChoices} label={t("board.yourAnswer")} options={ANSWERS.map(value => ({ value, label: t(`rsvp.${value}`) }))} value={event.rsvp === "pending" ? "" : event.rsvp} onValueChange={value => onRsvp(value as CalendarResponse)} />
     </div>}
 
     {event.conference && <div className={styles.row} data-center="">
       <span className={styles.rowMark}><ConferenceMark conference={event.conference} /></span>
       <span className={styles.conference}>
-        <span>{conferenceName(event.conference)}<span className={styles.conferenceUrl}>{event.conference.url}</span></span>
-        <CopyButton text={`https://${event.conference.url}`} ariaLabel="Copy meeting link" />
+        <span>{conferenceName(event.conference, t("board.phone"))}<span className={styles.conferenceUrl}>{event.conference.url}</span></span>
+        <CopyButton text={`https://${event.conference.url}`} ariaLabel={t("board.copyLink")} />
       </span>
     </div>}
     {event.location && !event.conference && <p className={styles.row}><MapPin size={16} strokeWidth={1.75} aria-hidden="true" /><span>{event.location}</span></p>}
     {event.attendees && event.attendees.length > 0 && <div className={styles.row}>
       <Users size={16} strokeWidth={1.75} aria-hidden="true" />
       <div className={styles.people}>
-        <span className={styles.peopleCount}>{event.attendees.length + 1} people<span className={styles.muted}>{event.attendees.filter(person => person.status === "yes").length + (event.rsvp === "yes" || !event.rsvp ? 1 : 0)} going</span></span>
+        <span className={styles.peopleCount}>{t("board.people", { count: event.attendees.length + 1 })}<span className={styles.muted}>{t("board.attending", { count: event.attendees.filter(person => person.status === "yes").length + (event.rsvp === "yes" || !event.rsvp ? 1 : 0) })}</span></span>
         <ul className={styles.attendees}>
           {event.attendees.slice(0, 4).map(person => <li key={person.name} className={styles.attendee}>
             <Faces people={[person]} size={22} max={1} />
             <span className={styles.attendeeName}>{person.name}</span>
-            <span className={styles.attendeeStatus} data-status={person === event.organizer ? "yes" : person.status}>{person === event.organizer ? "Organizer" : STATUS_TEXT[person.status ?? "pending"]}</span>
+            <span className={styles.attendeeStatus} data-status={person === event.organizer ? "yes" : person.status}>{person === event.organizer ? t("board.organizer") : t(`board.status_${person.status ?? "pending"}`)}</span>
           </li>)}
-          {event.attendees.length > 4 && <li className={styles.attendeeMore}>and {event.attendees.length - 4} more</li>}
+          {event.attendees.length > 4 && <li className={styles.attendeeMore}>{t("moreEvents", { count: event.attendees.length - 4 })}</li>}
         </ul>
       </div>
     </div>}
     {event.description && <p className={styles.row}><AlignLeft size={16} strokeWidth={1.75} aria-hidden="true" /><span className={styles.description}>{event.description}</span></p>}
 
     {readOnly
-      ? <p className={styles.row}><Users size={16} strokeWidth={1.75} aria-hidden="true" /><span className={styles.muted}>On {calendarName ?? "a shared"} calendar, view only</span></p>
+      ? <p className={styles.row}><Users size={16} strokeWidth={1.75} aria-hidden="true" /><span className={styles.muted}>{calendarName ? t("board.readOnly", { name: calendarName }) : t("board.sharedReadOnly")}</span></p>
+      : event.series ? <Button type="button" variant="secondary" size="sm" onClick={onEditSeries}>{t("detail.editSeries")}</Button>
       : <CalendarPicker calendars={calendars} value={event.calendarId} onChange={onCalendar} />}
 
     <div className={styles.popFoot}>
-      {readOnly ? <span /> : <Button type="button" variant="ghost" size="sm" className={styles.deleteButton} onClick={onDelete}><Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />Delete</Button>}
-      <Button type="button" variant="primary" size="sm" className={styles.popButton} onClick={() => { commitTitle(); onClose(); }}>Done</Button>
+      {readOnly ? <span /> : <Button type="button" variant="ghost" size="sm" className={styles.deleteButton} onClick={onDelete}><Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />{t(event.series ? "detail.deleteSeries" : "detail.delete")}</Button>}
+      <Button type="button" variant="primary" size="sm" className={styles.popButton} onClick={() => { commitTitle(); onClose(); }}>{t("common:action.done")}</Button>
     </div>
   </div>;
 }
 
 export const CalendarList = memo(function CalendarList({ calendars, hidden, onToggle }: { calendars: CalendarSource[]; hidden: ReadonlySet<string>; onToggle: (id: string) => void }) {
-  return <ul className={styles.calendarList} aria-label="Calendars">
+  const { t } = useTranslation("calendar");
+  return <ul className={styles.calendarList} aria-label={t("calendars")}>
     {calendars.map(calendar => {
       const on = !hidden.has(calendar.id);
       return <li key={calendar.id}>
@@ -326,6 +336,7 @@ type MiniMonthProps = {
 
 /** A small month for jumping to a date. The shown range is a quiet band; today is the accent. */
 export const MiniMonth = memo(function MiniMonth({ fmt, month, weekStartsOn, today, range, onMonth, onPick }: MiniMonthProps) {
+  const { t } = useTranslation("calendar");
   const first = startOfWeek(month, weekStartsOn);
   const next = addCalendarMonths(month, 1);
   const weeks = Math.ceil((next - first) / 7);
@@ -334,8 +345,8 @@ export const MiniMonth = memo(function MiniMonth({ fmt, month, weekStartsOn, tod
     <div className={styles.miniHead}>
       <span className={styles.miniTitle}>{fmt.monthYear(month)}</span>
       <span className={styles.miniNav}>
-        <Button type="button" variant="ghost" size="sm" className={styles.miniArrow} onClick={() => onMonth(addCalendarMonths(month, -1))} aria-label="Previous month"><ChevronLeft size={16} strokeWidth={1.75} aria-hidden="true" /></Button>
-        <Button type="button" variant="ghost" size="sm" className={styles.miniArrow} onClick={() => onMonth(next)} aria-label="Next month"><ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" /></Button>
+        <Button type="button" variant="ghost" size="sm" className={styles.miniArrow} onClick={() => onMonth(addCalendarMonths(month, -1))} aria-label={t("prevMonthAria")}><ChevronLeft size={16} strokeWidth={1.75} aria-hidden="true" /></Button>
+        <Button type="button" variant="ghost" size="sm" className={styles.miniArrow} onClick={() => onMonth(next)} aria-label={t("nextMonthAria")}><ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" /></Button>
       </span>
     </div>
     <div className={styles.miniGrid}>
@@ -355,13 +366,14 @@ export const MiniMonth = memo(function MiniMonth({ fmt, month, weekStartsOn, tod
 
 /** The undo toast: one line, one action, gone after a few seconds. */
 export function CalendarUndoToast({ message, onUndo, onDismiss, reduced }: { message: string; onUndo?: () => void; onDismiss: () => void; reduced: boolean }) {
+  const { t } = useTranslation("calendar");
   useEffect(() => { const id = setTimeout(onDismiss, 6000); return () => clearTimeout(id); }, [onDismiss]);
   return <motion.div className={styles.toast} role="status"
     initial={reduced ? { opacity: 0 } : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
     exit={reduced ? { opacity: 0 } : { opacity: 0, y: 8, transition: { duration: duration.fast, ease: standardEase } }}
     transition={reduced ? { duration: duration.fast } : motionTokens.spring.smooth}>
     <span className={styles.toastText}>{message}</span>
-    {onUndo && <button type="button" className={styles.toastAction} onClick={onUndo}>Undo</button>}
-    <button type="button" className={styles.iconButton} data-small="" onClick={onDismiss} aria-label="Dismiss"><X size={16} strokeWidth={1.75} aria-hidden="true" /></button>
+    {onUndo && <button type="button" className={styles.toastAction} onClick={onUndo}>{t("common:action.undo")}</button>}
+    <button type="button" className={styles.iconButton} data-small="" onClick={onDismiss} aria-label={t("common:action.dismiss")}><X size={16} strokeWidth={1.75} aria-hidden="true" /></button>
   </motion.div>;
 }

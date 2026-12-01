@@ -257,6 +257,36 @@ const AUTO_BUCKET: &str = "(SELECT m.is_automated FROM visible_messages m
         WHERE m.thread_id = t.id AND m.is_draft = 0 AND m.is_outgoing = 0
         ORDER BY m.date DESC, m.id DESC LIMIT 1) = 1";
 
+fn important_tab_predicate() -> String {
+    format!(
+        "(t.routed_tab = 'important'
+        OR ((t.routed_tab IS NULL OR t.routed_tab = 'pending') AND ({HUMAN_BUCKET})))"
+    )
+}
+
+/// Count every important conversation with an unread inbox message, then
+/// return only the newest examples for the spoken briefing.
+pub(crate) fn unread_important_sample(conn: &Connection) -> Result<(i64, Vec<ThreadSummary>)> {
+    let sql = format!(
+        "SELECT t.id, COUNT(*) OVER () FROM threads t
+         WHERE t.id IN (
+             SELECT m.thread_id FROM folders f JOIN visible_messages m ON m.folder_id = f.id
+             WHERE f.role = 'inbox' AND m.is_read = 0 AND m.is_draft = 0
+         ) AND NOT EXISTS (SELECT 1 FROM snoozes s WHERE s.thread_id = t.id)
+         AND {} ORDER BY t.last_message_at DESC, t.id DESC LIMIT 6",
+        important_tab_predicate()
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let mut rows = stmt.query([])?;
+    let mut ids = Vec::new();
+    let mut total = 0;
+    while let Some(row) = rows.next()? {
+        ids.push(row.get(0)?);
+        total = row.get(1)?;
+    }
+    Ok((total, get_summaries(conn, &ids)?))
+}
+
 /// A normal view needs at least one message outside Trash/Spam. Use EXISTS,
 /// not a thread-wide exclusion: mixed conversations can still contain live mail.
 /// LEFT JOIN preserves local-only drafts and user folders without special roles.
@@ -297,7 +327,11 @@ pub fn list(conn: &Connection, args: &ListArgs) -> Result<ThreadPage> {
         View::Snoozed => where_clauses.push("s.thread_id IS NOT NULL".into()),
         View::Sent => {
             let c = role_exists(roles::SENT, &mut bind);
-            where_clauses.push(c);
+            where_clauses.push(format!(
+                "({c} OR t.id IN (SELECT m.thread_id FROM visible_messages m
+                JOIN private_sent_snapshots s ON s.message_id=m.id
+                WHERE m.folder_id IS NULL AND m.uid IS NULL))"
+            ));
         }
         View::Drafts => {
             bind.push(Box::new(roles::DRAFTS.to_string()));
@@ -336,10 +370,7 @@ pub fn list(conn: &Connection, args: &ListArgs) -> Result<ThreadPage> {
         where_clauses.push(format!("t.account_id = ?{}", bind.len()));
     }
     match &args.tab {
-        Some(TabFilter::Important) => where_clauses.push(format!(
-            "(t.routed_tab = 'important'
-              OR ((t.routed_tab IS NULL OR t.routed_tab = 'pending') AND ({HUMAN_BUCKET})))"
-        )),
+        Some(TabFilter::Important) => where_clauses.push(important_tab_predicate()),
         Some(TabFilter::Other) => where_clauses.push(format!(
             "(t.routed_tab = 'other'
               OR ((t.routed_tab IS NULL OR t.routed_tab = 'pending') AND ({AUTO_BUCKET})))"
@@ -443,6 +474,27 @@ mod tests {
     use super::*;
     use crate::db::testutil;
     use crate::models::View;
+
+    #[test]
+    fn brief_counts_older_unread_inbox_threads_before_limiting_examples() {
+        let c = testutil::conn();
+        testutil::seed_account(&c);
+        for i in 0..9 {
+            testutil::seed_message(&c, "sender@test", &format!("Earlier {i}"), false);
+        }
+        for _ in 0..45 {
+            let (tid, mid) = testutil::seed_message(&c, "sender@test", "Recent read", false);
+            c.execute("UPDATE messages SET is_read=1 WHERE id=?1", [mid])
+                .unwrap();
+            recompute(&c, tid).unwrap();
+        }
+        testutil::seed_message(&c, "bot@test", "Other tab", true);
+        let (total, sample) = unread_important_sample(&c).unwrap();
+        assert_eq!(total, 9);
+        assert_eq!(sample.len(), 6);
+        assert_eq!(sample[0].subject, "Earlier 8");
+        assert!(sample.iter().all(|t| t.subject.starts_with("Earlier ")));
+    }
 
     #[test]
     fn normal_views_hide_discarded_threads_but_keep_mixed_and_explicit_folders() {

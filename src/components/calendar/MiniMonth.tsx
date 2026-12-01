@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
 import {
   addMonths,
-  DAY_MS,
   monthGridDays,
   startOfDayMs,
   startOfMonth,
@@ -11,6 +10,7 @@ import {
 } from "../../lib/calendarGrid";
 import { useSettings, useVisibleCalendarEvents } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
+import { CalendarEventsStatus } from "./CalendarEventsStatus";
 import { groupByDay } from "./eventUtils";
 import { CalIcon } from "./icons";
 
@@ -37,17 +37,16 @@ export function MiniMonth() {
 
   const days = useMemo(() => monthGridDays(month, weekStartsOn), [month, weekStartsOn]);
   const gridStart = days[0];
-  const gridEnd = days[days.length - 1] + DAY_MS;
-  const { data: events } = useVisibleCalendarEvents(gridStart, gridEnd);
+  const gridEnd = startOfDayMs(days[days.length - 1], 1);
+  const query = useVisibleCalendarEvents(gridStart, gridEnd);
+  const events = query.data;
   const byDay = useMemo(() => groupByDay(events ?? [], days), [events, days]);
 
   const [rangeStart, rangeEnd] = useMemo((): [number, number] => {
-    if (view === "day") return [anchor, anchor + DAY_MS];
+    if (view === "day") return [anchor, startOfDayMs(anchor, 1)];
     if (view === "week") {
       const start = startOfWeekMs(anchor, weekStartsOn);
-      const end = new Date(start);
-      end.setDate(end.getDate() + 7); // DST-safe
-      return [start, end.getTime()];
+      return [start, startOfDayMs(start, 7)];
     }
     return [0, 0]; // month view: the grid itself shows the range
   }, [view, anchor, weekStartsOn]);
@@ -129,6 +128,9 @@ export function MiniMonth() {
           );
         })}
       </div>
+      {query.isError && (view !== "month" || month !== anchorMonth) && (
+        <CalendarEventsStatus query={query} />
+      )}
     </div>
   );
 }

@@ -366,6 +366,7 @@ async fn smtp_server(certificate: CertificateKind) -> (u16, JoinHandle<bool>) {
         loop {
             let line = read_line(&mut encrypted).await;
             if line.is_empty() {
+                assert!(!authenticated, "an authenticated SMTP probe must send QUIT");
                 break;
             }
             if line.starts_with("EHLO ") {

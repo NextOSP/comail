@@ -39,30 +39,21 @@ pub fn normalize_url(url: &str) -> Option<String> {
     })
 }
 
-/// Lowercased host of a server URL (https:// assumed when missing).
-pub fn host_of(url: &str) -> Option<String> {
-    let url = url::Url::parse(&normalize_url(url)?).ok()?;
-    url.host_str().map(str::to_ascii_lowercase)
+/// Origin of a typed DAV server URL, including scheme and effective port.
+pub fn origin_of(url: &str) -> Option<String> {
+    let url = crate::caldav::http::parse_dav_url(&normalize_url(url)?)?;
+    Some(url.origin().ascii_serialization())
 }
 
-/// Whether a login that works on `known` may be offered for `host`: the same
-/// host, one inside the other (`dav.example.com` / `example.com`), or
-/// siblings under one parent domain (Fastmail's `caldav.` / `carddav.`,
-/// iCloud's `p42-caldav.` / `contacts.`).
-pub fn same_server(host: &str, known: &str) -> bool {
-    if host.eq_ignore_ascii_case(known) {
-        return true;
-    }
-    let (host, known) = (host.to_ascii_lowercase(), known.to_ascii_lowercase());
-    // A bare TLD or IP octets never make a meaningful parent.
-    let is_domain = |d: &str| d.contains('.') && !d.chars().all(|c| c.is_ascii_digit() || c == '.');
-    let inside =
-        |inner: &str, outer: &str| is_domain(outer) && inner.ends_with(&format!(".{outer}"));
-    if inside(&host, &known) || inside(&known, &host) {
-        return true;
-    }
-    let parent = |h: &str| h.split_once('.').map(|(_, rest)| rest.to_string());
-    matches!((parent(&host), parent(&known)), (Some(a), Some(b)) if a == b && is_domain(&a))
+pub fn same_server(target: &str, configured: &str) -> bool {
+    use crate::caldav::http::{parse_dav_url, trusted_destination};
+
+    let (Some(base), Some(target)) = (parse_dav_url(configured), parse_dav_url(target)) else {
+        return false;
+    };
+    base.scheme() == "https"
+        && target.scheme() == "https"
+        && trusted_destination(&base, &target, true)
 }
 
 #[cfg(test)]
@@ -77,21 +68,46 @@ mod tests {
             Some("https://dav.example.com/")
         );
         assert_eq!(
-            host_of("HTTP://Cloud.Example.org:8443/remote.php/dav").as_deref(),
-            Some("cloud.example.org")
+            origin_of("HTTP://Cloud.Example.org:8443/remote.php/dav").as_deref(),
+            Some("http://cloud.example.org:8443")
         );
-        assert_eq!(host_of("").as_deref(), None);
+        assert_eq!(origin_of(""), None);
     }
 
     #[test]
-    fn same_server_matches_hosts_of_one_provider() {
-        assert!(same_server("cloud.example.org", "cloud.example.org"));
-        assert!(same_server("carddav.fastmail.com", "caldav.fastmail.com"));
-        assert!(same_server("contacts.icloud.com", "p42-caldav.icloud.com"));
-        assert!(same_server("dav.example.com", "example.com"));
-        assert!(!same_server("dav.example.com", "dav.example.net"));
-        assert!(!same_server("a.com", "b.com"));
-        assert!(!same_server("192.168.1.10", "192.168.1.11"));
-        assert!(!same_server("example.com", "com"));
+    fn reuse_is_limited_to_configured_origin_and_known_providers() {
+        for (target, configured, allowed) in [
+            (
+                "https://dav.example.org:443/path",
+                "https://dav.example.org",
+                true,
+            ),
+            (
+                "https://dav.example.org:8443",
+                "https://dav.example.org",
+                false,
+            ),
+            ("http://dav.example.org", "https://dav.example.org", false),
+            ("http://dav.example.org", "http://dav.example.org", false),
+            ("https://dav.example.org", "https://example.org", false),
+            (
+                "https://contacts.example.org",
+                "https://calendar.example.org",
+                false,
+            ),
+            ("https://example2.co.uk", "https://example.co.uk", false),
+            (
+                "https://carddav.fastmail.com",
+                "https://caldav.fastmail.com",
+                true,
+            ),
+            (
+                "https://contacts.icloud.com",
+                "https://p42-caldav.icloud.com",
+                true,
+            ),
+        ] {
+            assert_eq!(same_server(target, configured), allowed, "{target}");
+        }
     }
 }

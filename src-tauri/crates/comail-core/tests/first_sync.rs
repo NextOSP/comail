@@ -4,6 +4,8 @@
 //! this fixture), and the backfill must emit MailUpdated so the UI fills in
 //! live. Gated: COMAIL_TEST_IMAP=1 (see dovecot_e2e.rs for the container).
 
+mod support;
+
 use comail_core::Core;
 use comail_core::config::Paths;
 use comail_core::db::Db;
@@ -57,13 +59,9 @@ async fn first_sync_drains_bodies_fast_and_updates_live() {
         eprintln!("skipping (set COMAIL_TEST_IMAP=1)");
         return;
     }
-    // SAFETY: single-threaded test setup, before any threads read the env.
-    unsafe { std::env::set_var("COMAIL_TLS_INSECURE", "1") };
-    let creds_file = std::env::temp_dir().join(format!(
-        "comail-firstsync-creds-{}.json",
-        std::process::id()
-    ));
-    unsafe { std::env::set_var("COMAIL_CREDENTIALS_INSECURE_FILE", &creds_file) };
+    if !support::in_test_process(first_sync_drains_bodies_fast_and_updates_live, true) {
+        return;
+    }
 
     seed().await;
 
@@ -138,6 +136,4 @@ async fn first_sync_drains_bodies_fast_and_updates_live() {
         );
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
-
-    let _ = std::fs::remove_file(&creds_file);
 }

@@ -113,6 +113,7 @@
     "unsubscribeOpenedBrowser": "Page de désabonnement ouverte dans le navigateur",
     "unsubscribeFailed": "Désabonnement impossible : {{detail}}",
     "couldNotOpenLink": "Impossible d’ouvrir le lien : {{detail}}",
+    "meetingLink": "Lien de la réunion : {{url}}",
     "noMeetingToJoin": "Aucune réunion à venir avec un lien de connexion"
   },
   "actionLabel": {

@@ -103,7 +103,10 @@ export function FocusList({ hidden }: { hidden: boolean }) {
 
   // Keep a valid cursor as the list changes.
   useEffect(() => {
-    if (threads.length === 0) return;
+    if (threads.length === 0) {
+      if (!hidden && !query.isLoading && selectedThreadId != null) selectThread(0, null);
+      return;
+    }
     if (selectedThreadId == null || !threads.some((th) => th.id === selectedThreadId)) {
       const idx = Math.min(selectedIndex, threads.length - 1);
       selectThread(idx, threads[idx]?.id ?? null);
@@ -111,7 +114,7 @@ export function FocusList({ hidden }: { hidden: boolean }) {
       const idx = threads.findIndex((th) => th.id === selectedThreadId);
       if (idx >= 0 && idx !== selectedIndex) selectThread(idx, selectedThreadId);
     }
-  }, [threads, selectedThreadId, selectedIndex, selectThread]);
+  }, [threads, selectedThreadId, selectedIndex, selectThread, hidden, query.isLoading]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({

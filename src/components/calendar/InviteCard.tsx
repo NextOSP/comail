@@ -7,18 +7,13 @@ import type { CalendarEvent, RsvpResponse } from "../../ipc/types";
 import { hasConflict } from "../../lib/availability";
 import { useBetaUi } from "../../lib/betaUi";
 import { useCalendarEvents, useMessageEvents, useRsvpEvent } from "../../queries/hooks";
-import { DAY_MS } from "../../lib/calendarGrid";
+import { startOfDayMs } from "../../lib/calendarGrid";
 import { useUi } from "../../stores/ui";
 import { Badge } from "../kit/badge/badge";
 import { Button } from "../ui/Button";
 import bs from "./calendar-beta.module.css";
-import { recurrenceKey } from "./eventUtils";
-
-function startOfDay(ms: number): number {
-  const d = new Date(ms);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
-}
+import { CalendarEventsStatus } from "./CalendarEventsStatus";
+import { eventEnd, recurrenceKey } from "./eventUtils";
 
 function whenLabel(ev: CalendarEvent): string {
   const day = new Date(ev.startsAt).toLocaleDateString(i18n.language, {
@@ -74,17 +69,17 @@ function InviteEvent({ event }: { event: CalendarEvent }) {
   // alongside, so conflicts are visible while deciding.
   useEffect(() => {
     if (cancelled || isReply) return;
-    useUi.getState().set({ calendarDrawer: "day", calendarFocusDay: startOfDay(event.startsAt) });
+    useUi.getState().set({ calendarDrawer: "day", calendarFocusDay: startOfDayMs(event.startsAt) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [event.id]);
 
-  // Conflict check against everything else on the calendar that day.
-  const dayStart = startOfDay(event.startsAt);
-  const { data: dayEvents } = useCalendarEvents(dayStart, dayStart + DAY_MS, !event.allDay);
-  const others = (dayEvents ?? []).filter((e) => e.id !== event.id);
-  const conflict =
-    !event.allDay &&
-    hasConflict(others, event.startsAt, event.endsAt ?? event.startsAt + 30 * 60_000);
+  const checkConflicts = !event.allDay && !cancelled && !isReply;
+  const end = eventEnd(event);
+  const schedule = useCalendarEvents(event.startsAt, end, checkConflicts);
+  const status = checkConflicts && (!schedule.isSuccess || schedule.isPlaceholderData) &&
+    <CalendarEventsStatus query={schedule} />;
+  const conflict = checkConflicts && schedule.isSuccess && !schedule.isPlaceholderData &&
+    hasConflict(schedule.data, event.startsAt, end, event.id);
 
   const answer = (response: RsvpResponse) => {
     rsvp.mutate(
@@ -168,7 +163,8 @@ function InviteEvent({ event }: { event: CalendarEvent }) {
                 {t(expanded ? "calendar:hideDetails" : "calendar:showDetails")}
               </button>
             )}
-            {conflict && !cancelled && <div className={bs.conflict}>{t("calendar:conflict")}</div>}
+            {status}
+            {conflict && <div className={bs.conflict}>{t("calendar:conflict")}</div>}
           </div>
           {event.joinUrl && !cancelled ? (
             <Button
@@ -210,7 +206,7 @@ function InviteEvent({ event }: { event: CalendarEvent }) {
               variant="ghost"
               onClick={(e) => {
                 e.stopPropagation();
-                set({ calendarDrawer: "day", calendarFocusDay: startOfDay(event.startsAt) });
+                set({ calendarDrawer: "day", calendarFocusDay: startOfDayMs(event.startsAt) });
               }}
             >
               {t("calendar:viewDay")}
@@ -293,7 +289,8 @@ function InviteEvent({ event }: { event: CalendarEvent }) {
               {t(expanded ? "calendar:hideDetails" : "calendar:showDetails")}
             </button>
           )}
-          {conflict && !cancelled && (
+          {status}
+          {conflict && (
             <div className="mt-1 text-[11.5px] font-medium text-danger">
               {t("calendar:conflict")}
             </div>
@@ -341,7 +338,7 @@ function InviteEvent({ event }: { event: CalendarEvent }) {
               e.stopPropagation();
               set({
                 calendarDrawer: "day",
-                calendarFocusDay: startOfDay(event.startsAt),
+                calendarFocusDay: startOfDayMs(event.startsAt),
               });
             }}
           >

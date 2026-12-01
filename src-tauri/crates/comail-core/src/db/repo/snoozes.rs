@@ -25,6 +25,39 @@ pub fn clear(conn: &Connection, thread_id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Remove only a still-due snooze and record its unread intent in the same transaction.
+pub fn wake(tx: &rusqlite::Transaction<'_>, thread_id: i64, now: i64) -> Result<bool> {
+    let account_id = tx
+        .query_row(
+            "DELETE FROM snoozes WHERE thread_id = ?1 AND wake_at <= ?2 RETURNING account_id",
+            params![thread_id, now],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?;
+    let Some(account_id) = account_id else {
+        return Ok(false);
+    };
+    let latest = tx.query_row(
+        "SELECT id FROM visible_messages WHERE thread_id = ?1 AND account_id = ?2 AND is_draft = 0
+          ORDER BY date DESC, id DESC LIMIT 1",
+        params![thread_id, account_id], |row| row.get::<_, i64>(0),
+    ).optional()?;
+    if let Some(id) = latest {
+        super::messages::set_read(tx, id, false)?;
+        super::actions::enqueue(
+            tx,
+            account_id,
+            "mark_unread",
+            Some(id),
+            Some(thread_id),
+            &crate::action_identity_payload(tx, id)?,
+            None,
+        )?;
+    }
+    super::threads::recompute(tx, thread_id)?;
+    Ok(true)
+}
+
 /// Threads whose wake time has passed.
 pub fn woken(conn: &Connection, now_ms: i64) -> Result<Vec<i64>> {
     let mut stmt = conn.prepare("SELECT thread_id FROM snoozes WHERE wake_at <= ?1")?;
@@ -47,6 +80,43 @@ pub fn next_wake_at(conn: &Connection) -> Result<Option<i64>> {
 mod tests {
     use super::*;
     use crate::db::testutil;
+
+    #[test]
+    fn wake_queues_one_remote_unread_and_honors_rescheduling() {
+        let mut c = testutil::conn();
+        testutil::seed_account(&c);
+        let (thread, message) = testutil::seed_message(&c, "a@b.c", "wake", false);
+        super::super::messages::set_read(&c, message, true).unwrap();
+        set(&c, thread, 1, 10, None).unwrap();
+        set(&c, thread, 1, 20, None).unwrap();
+        let tx = c.transaction().unwrap();
+        assert!(!wake(&tx, thread, 10).unwrap());
+        assert!(wake(&tx, thread, 20).unwrap());
+        // An interrupted commit must restore both the snooze and read state.
+        tx.rollback().unwrap();
+        assert_eq!(woken(&c, 20).unwrap(), vec![thread]);
+        assert!(
+            super::super::messages::get_row(&c, message)
+                .unwrap()
+                .unwrap()
+                .is_read
+        );
+        let tx = c.transaction().unwrap();
+        assert!(wake(&tx, thread, 20).unwrap());
+        assert!(!wake(&tx, thread, 20).unwrap());
+        tx.commit().unwrap();
+        let due = super::super::actions::due(&c, 1, i64::MAX, 5).unwrap();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].kind, "mark_unread");
+        assert_eq!(due[0].message_id, Some(message));
+        assert_eq!(due[0].payload["folderId"], 1);
+        assert!(
+            !super::super::messages::get_row(&c, message)
+                .unwrap()
+                .unwrap()
+                .is_read
+        );
+    }
 
     #[test]
     fn set_wake_clear_lifecycle() {

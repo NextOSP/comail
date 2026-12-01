@@ -5,6 +5,7 @@
 
 pub mod discovery;
 pub mod http;
+pub(crate) mod ical_edit;
 pub mod push;
 pub mod rrule;
 pub mod sync;

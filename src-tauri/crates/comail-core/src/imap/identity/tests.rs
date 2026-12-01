@@ -8,7 +8,7 @@ fn parse_copyuid(response: &[u8], source: u32) -> Option<u32> {
         }
         | Response::Data {
             code: Some(code), ..
-        } => copyuid_destination(&code, source),
+        } => copyuid_destination(&code, source).map(|copy| copy.uid),
         _ => None,
     }
 }
@@ -120,6 +120,74 @@ async fn scripted_session_mode(
 fn login() -> (&'static str, String) {
     ("LOGIN \"test\" \"test\"", "$TAG OK login\r\n".into())
 }
+
+#[tokio::test]
+async fn header_uid_search_requires_a_complete_reply() {
+    let command = "UID SEARCH UID 1:4";
+    for response in [
+        "* SEARCH 3\r\n",
+        "* SEARCH 3\r\n$TAG NO search failed\r\n",
+        "$TAG OK missing search data\r\n",
+    ] {
+        let (mut session, server) =
+            scripted_session(vec![login(), (command, response.into())]).await;
+        assert!(
+            super::super::uid_search_in(&mut session, "1:4")
+                .await
+                .is_err()
+        );
+        server.await.unwrap();
+    }
+
+    let (mut session, server) = scripted_session(vec![
+        login(),
+        (command, "* SEARCH 4 1 4\r\n$TAG OK done\r\n".into()),
+    ])
+    .await;
+    assert_eq!(
+        super::super::uid_search_in(&mut session, "1:4")
+            .await
+            .unwrap(),
+        [1, 4]
+    );
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn uid_cleanup_needs_an_explicit_server_reply_after_a_disconnect() {
+    let store = "UID STORE 1 +FLAGS.SILENT (\\Deleted)";
+    let expunge = "UID EXPUNGE 1";
+    let search = "UID SEARCH UID 1";
+    for (command, response) in [
+        (store, "* OK prior update\r\n"),
+        (expunge, "* 1 EXPUNGE\r\n"),
+        (search, "* SEARCH\r\n"),
+        (search, "$TAG OK missing search data\r\n"),
+        (search, "* SEARCH\r\n$TAG NO failed\r\n"),
+    ] {
+        let (mut session, server) =
+            scripted_session(vec![login(), (command, response.into())]).await;
+        assert!(
+            super::super::checked_uid_command(&mut session, command.into(), command == search)
+                .await
+                .is_err()
+        );
+        server.await.unwrap();
+    }
+    let (mut session, server) = scripted_session(vec![
+        login(),
+        (search, "* SEARCH\r\n$TAG OK done\r\n".into()),
+    ])
+    .await;
+    assert!(
+        super::super::checked_uid_command(&mut session, search.into(), true)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    server.await.unwrap();
+}
+
 fn capability(caps: &str) -> (&'static str, String) {
     (
         "CAPABILITY",
@@ -314,7 +382,10 @@ async fn fake_protocol_copyuid_survives_tagged_and_untagged_responses() {
                 copy_or_move(&mut session, operation, "5", "Trash")
                     .await
                     .unwrap(),
-                Some(42)
+                Some(CopiedUid {
+                    validity: 99,
+                    uid: 42
+                })
             );
             task.await.unwrap();
         }
@@ -383,4 +454,53 @@ fn test_behavior() -> Box<dyn crate::provider::MailboxBehavior> {
             ..Default::default()
         },
     )
+}
+
+#[tokio::test]
+async fn sent_append_uses_only_a_singleton_in_its_tagged_receipt() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    for (code, expected) in [
+        (
+            "[APPENDUID 55 9]",
+            Some(CopiedUid {
+                validity: 55,
+                uid: 9,
+            }),
+        ),
+        ("[APPENDUID 55 9:11]", None),
+        ("", None),
+    ] {
+        let (client, mut server) = tokio::io::duplex(65536);
+        let peer = tokio::spawn(async move {
+            let login = read_line(&mut server).await.unwrap();
+            let tag = login.split_whitespace().next().unwrap();
+            server
+                .write_all(format!("{tag} OK logged in\r\n").as_bytes())
+                .await
+                .unwrap();
+            let append = read_line(&mut server).await.unwrap();
+            let (tag, command) = append.trim().split_once(' ').unwrap();
+            assert_eq!(command, "APPEND \"Sent\" (\\Seen) {7}");
+            server.write_all(b"+ send literal\r\n").await.unwrap();
+            let mut bytes = [0; 9];
+            server.read_exact(&mut bytes).await.unwrap();
+            assert_eq!(&bytes, b"private\r\n");
+            server
+                .write_all(
+                    format!("* OK [APPENDUID 1 2] unrelated\r\n{tag} OK {code} stored\r\n")
+                        .as_bytes(),
+                )
+                .await
+                .unwrap();
+        });
+        let mut session = async_imap::Client::new(client)
+            .login("test", "test")
+            .await
+            .unwrap();
+        assert_eq!(
+            append_sent(&mut session, "Sent", b"private").await.unwrap(),
+            expected
+        );
+        peer.await.unwrap();
+    }
 }

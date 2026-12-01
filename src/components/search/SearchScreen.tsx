@@ -83,7 +83,7 @@ export function SearchScreen() {
   const selectThread = useUi((s) => s.selectThread);
 
   const [input, setInput] = useState(storedQuery);
-  const [mode, setMode] = useState<"search" | "ask">("search");
+  const mode = useUi((s) => s.searchMode);
   // The "?" cheat-sheet popover that introduces the search operators.
   const [showHelp, setShowHelp] = useState(false);
   // Enter guard: false while typing, so Enter never opens an email until you
@@ -94,9 +94,24 @@ export function SearchScreen() {
   const [previewThreadId, setPreviewThreadId] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const ask = useAsk();
+  const resetAsk = ask.reset;
   const [aiFilter, setAiFilter] = useState<AiFilterState | null>(null);
   // Bumped per request so a cancelled or superseded reply is ignored.
   const aiFilterSeq = useRef(0);
+  // Results and clarification options may name private contacts from the old mailbox.
+  useEffect(() => {
+    const unsubscribe = useUi.subscribe((state, previous) => {
+      if (state.accountFilter === previous.accountFilter) return;
+      aiFilterSeq.current++;
+      resetAsk();
+      setPreviewThreadId(null);
+      setAiFilter(null);
+    });
+    return () => {
+      aiFilterSeq.current++;
+      unsubscribe();
+    };
+  }, [resetAsk]);
   const aiAnswerRef = useRef<HTMLInputElement>(null);
   const aiOptionsRef = useRef<HTMLDivElement>(null);
   // ⌘/Ctrl held: reveal each result's jump-to number (⌘/Ctrl+1..9 opens it).
@@ -121,21 +136,17 @@ export function SearchScreen() {
     inputRef.current?.blur();
   }, [focusListReq]);
 
-  // Adopt a one-shot mode request (palette "Ask AI" opens straight into Ask).
-  const modeRequest = useUi((s) => s.searchModeRequest);
-  useEffect(() => {
-    if (modeRequest) {
-      setMode(modeRequest);
-      useUi.getState().set({ searchModeRequest: null });
-    }
-  }, [modeRequest]);
-
   // 50ms debounce into the store (which keys the query). keepPreviousData in
   // useSearch keeps the previous results on screen between keystrokes.
   useEffect(() => {
-    const t = setTimeout(() => set({ searchQuery: input }), 50);
+    const t = setTimeout(() => {
+      const ui = useUi.getState();
+      if (ui.accountFilter === accountFilter && input !== ui.searchQuery) {
+        set({ searchQuery: input, generatedSearchFilter: null });
+      }
+    }, 50);
     return () => clearTimeout(t);
-  }, [input, set]);
+  }, [input, accountFilter, set]);
 
   // Pre-warm the semantic query embedding while typing (trailing throttle) so
   // the search that fires when the user pauses hits the embedding cache
@@ -173,7 +184,7 @@ export function SearchScreen() {
     : mode === "search" && !input.includes(":")
       ? input.trim()
       : "";
-  const { data: contactHits } = useContactSuggestions(contactQuery);
+  const { data: contactHits } = useContactSuggestions(contactQuery, accountFilter);
   const { data: accounts } = useAccounts();
   const { data: labels } = useLabels();
   const selfEmails = useMemo(
@@ -182,6 +193,7 @@ export function SearchScreen() {
   );
   const labelMap = useMemo(() => new Map((labels ?? []).map((l) => [l.id, l])), [labels]);
   const { data: settings } = useSettings();
+  const showPreviews = settings?.showMessagePreviews === true;
   const avatarUi = settings?.inboxUi === "avatar";
 
   const rows = useMemo(() => results?.threads ?? [], [results]);
@@ -205,11 +217,11 @@ export function SearchScreen() {
   // first result once it loads so there's a visible highlight and single-row
   // keys (x, J/K, Enter) have a target. Waits for results, then clears itself.
   useEffect(() => {
-    if (!pendingListFocus || rows.length === 0) return;
+    if (mode !== "search" || !pendingListFocus || rows.length === 0) return;
     setPendingListFocus(false);
     setEnterArmed(true);
     selectThread(0, rows[0].id);
-  }, [rows, pendingListFocus, selectThread]);
+  }, [rows, pendingListFocus, selectThread, mode]);
 
   // A new query puts the cursor back on the first result (and scrolls it into
   // view) once that query's results land; otherwise the highlight stays on
@@ -217,12 +229,12 @@ export function SearchScreen() {
   const cursorResetFor = useRef<string | null>(null);
   useEffect(() => {
     cursorResetFor.current = storedQuery;
-  }, [storedQuery]);
+  }, [storedQuery, mode]);
   useEffect(() => {
-    if (cursorResetFor.current == null || isFetching) return;
+    if (mode !== "search" || cursorResetFor.current == null || isFetching) return;
     cursorResetFor.current = null;
     selectThread(0, rows[0]?.id ?? null);
-  }, [rows, isFetching, selectThread]);
+  }, [rows, isFetching, selectThread, mode]);
 
   // Arrow keys from the input move the shared cursor through the results.
   const moveCursor = (delta: 1 | -1) => {
@@ -251,14 +263,19 @@ export function SearchScreen() {
   const activeSuggestion: Suggestion | null =
     mode === "search" && !enterArmed ? (suggestions[0] ?? null) : null;
 
-  const runAiFilter = (request: string, history: AiFilterTurn[]) => {
+  const runAiFilter = (text: string, history: AiFilterTurn[]) => {
+    const ui = useUi.getState();
+    if (ui.accountFilter !== accountFilter) return;
+    const generated = ui.generatedSearchFilter;
+    const request = generated?.query === text ? generated.request : text;
     const seq = ++aiFilterSeq.current;
     setAiFilter({ request, history, pending: true, ask: null, error: null });
-    call("ai_search_filter", { request, history })
+    call("ai_search_filter", { request, history, accountId: accountFilter })
       .then((res) => {
         if (seq !== aiFilterSeq.current) return;
         if (res.kind === "query") {
           setAiFilter(null);
+          set({ searchQuery: res.query, generatedSearchFilter: { request, query: res.query } });
           setInput(res.query);
           inputRef.current?.focus();
         } else {
@@ -335,7 +352,7 @@ export function SearchScreen() {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
       e.preventDefault();
       e.stopPropagation();
-      setMode((m) => (m === "search" ? "ask" : "search"));
+      set({ searchMode: mode === "search" ? "ask" : "search" });
       return;
     }
     // Cmd/Ctrl+O: turn the plain-language text into a filter.
@@ -387,7 +404,7 @@ export function SearchScreen() {
         e.preventDefault();
         if (enterArmed) {
           const id = useUi.getState().selectedThreadId;
-          if (id != null) openThread(id);
+          if (rows.some((row) => row.id === id)) openThread(id);
         } else {
           // Highlight the first result (cursor was at -1).
           moveCursor(1);
@@ -551,7 +568,7 @@ export function SearchScreen() {
                   { value: "ask" as const, label: <AiBadge label={t("common:search.modeAsk")} /> },
                 ]}
                 onChange={(m) => {
-                  setMode(m);
+                  set({ searchMode: m });
                   focusInput();
                 }}
               />
@@ -749,9 +766,9 @@ export function SearchScreen() {
                       <span className={css.sourceFrom}>{c.from}</span>
                     </button>
                   ))
-                ) : (
+                ) : ask.status === "pending" ? (
                   <p className={css.sideNote}>{t("common:search.searchingMailbox")}</p>
-                )}
+                ) : null}
               </aside>
               <div className={css.answerPane}>
                 {ask.reasoning && (
@@ -760,9 +777,13 @@ export function SearchScreen() {
                     <span>{lastLine(ask.reasoning)}</span>
                   </p>
                 )}
-                {ask.status === "error" ? (
-                  <p className={css.error}>{ask.error || t("common:search.askFailed")}</p>
-                ) : (
+                {ask.status === "error" && (
+                  <p role="alert" className={css.error}>
+                    {ask.answer && t("common:search.askInterrupted") + " "}
+                    {ask.error || t("common:search.askFailed")}
+                  </p>
+                )}
+                {(ask.answer || ask.status !== "error") && (
                   <div className={css.answer}>
                     <AiBadge className={css.answerBadge} />
                     {ask.answer ? (
@@ -841,6 +862,7 @@ export function SearchScreen() {
                 selfEmails={selfEmails}
                 labelMap={labelMap}
                 jumpHints={modHeld}
+                showPreviews={showPreviews}
                 photos={settings?.showSenderPhotos ?? true}
               />
             )}
@@ -988,7 +1010,7 @@ export function SearchScreen() {
                   { value: "ask" as const, label: <AiBadge label={t("common:search.modeAsk")} className="text-sm" /> },
                 ]}
                 onChange={(m) => {
-                  setMode(m);
+                  set({ searchMode: m });
                   inputRef.current?.focus();
                 }}
               />
@@ -1236,9 +1258,9 @@ export function SearchScreen() {
                     <span className="shrink-0 text-xs text-ink-faint">{c.from}</span>
                   </button>
                 ))
-              ) : (
+              ) : ask.status === "pending" ? (
                 <p className="px-2 text-sm text-ink-faint">{t("common:search.searchingMailbox")}</p>
-              )}
+              ) : null}
             </aside>
 
             {/* Answer - main pane */}
@@ -1253,9 +1275,13 @@ export function SearchScreen() {
                     <span className="truncate">{lastLine(ask.reasoning)}</span>
                   </p>
                 )}
-                {ask.status === "error" ? (
-                  <p className="text-base text-danger">{ask.error || t("common:search.askFailed")}</p>
-                ) : (
+                {ask.status === "error" && (
+                  <p role="alert" className="text-base text-danger">
+                    {ask.answer && t("common:search.askInterrupted") + " "}
+                    {ask.error || t("common:search.askFailed")}
+                  </p>
+                )}
+                {(ask.answer || ask.status !== "error") && (
                   <AiSurface className="px-5 py-4">
                     <AiBadge className="mb-2" />
                     {ask.answer ? (
@@ -1344,6 +1370,7 @@ export function SearchScreen() {
               selfEmails={selfEmails}
               labelMap={labelMap}
               jumpHints={modHeld}
+              showPreviews={showPreviews}
               layout={settings?.inboxUi}
               photos={avatarUi && (settings?.showSenderPhotos ?? true)}
             />

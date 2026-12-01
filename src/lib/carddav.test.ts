@@ -16,7 +16,16 @@ describe("sameServer (mirrors carddav::same_server)", () => {
     expect(sameServer("cloud.example.org", "cloud.example.org")).toBe(true);
     expect(sameServer("carddav.fastmail.com", "caldav.fastmail.com")).toBe(true);
     expect(sameServer("contacts.icloud.com", "p42-caldav.icloud.com")).toBe(true);
-    expect(sameServer("dav.example.com", "example.com")).toBe(true);
+    expect(sameServer("dav.example.com", "example.com")).toBe(false);
+    expect(sameServer("example.co.uk", "example2.co.uk")).toBe(false);
+    expect(sameServer("a.example.org", "b.example.org")).toBe(false);
+    expect(sameServer("https://dav.example.com:443/path", "dav.example.com")).toBe(true);
+    expect(sameServer("https://dav.example.com:8443", "dav.example.com")).toBe(false);
+    expect(sameServer("http://dav.example.com", "dav.example.com")).toBe(false);
+    expect(sameServer("http://dav.example.com", "http://dav.example.com")).toBe(false);
+    expect(sameServer("https://contacts.icloud.com:8443", "p42-caldav.icloud.com")).toBe(false);
+    expect(sameServer("example.icloud.com", "p42-caldav.icloud.com")).toBe(false);
+    expect(sameServer("https://name@dav.example.com", "dav.example.com")).toBe(false);
     expect(sameServer("dav.example.com", "dav.example.net")).toBe(false);
     expect(sameServer("a.com", "b.com")).toBe(false);
     expect(sameServer("192.168.1.10", "192.168.1.11")).toBe(false);
@@ -26,8 +35,8 @@ describe("sameServer (mirrors carddav::same_server)", () => {
 
 describe("reusableLogin", () => {
   const logins: CalendarLogin[] = [
-    { accountId: 1, username: "one", hosts: ["caldav.fastmail.com"] },
-    { accountId: 2, username: "two", hosts: ["caldav.fastmail.com", "dav.other.net"] },
+    { accountId: 1, username: "one", origin: "https://caldav.fastmail.com" },
+    { accountId: 2, username: "two", origin: "https://caldav.fastmail.com" },
   ];
 
   it("prefers the login on the same mail account", () => {

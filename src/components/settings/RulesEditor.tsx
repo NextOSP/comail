@@ -31,7 +31,7 @@ import { asGroup, useConditionPreview } from "./SplitsPanel";
 import { FxFormField, FxInput, FxTextarea } from "./betaKit";
 
 /** Saves the rule list; SettingsPanel owns the settings mutation. */
-type Commit = (rules: AiAutomationRule[]) => void;
+type Commit = (rules: AiAutomationRule[]) => Promise<boolean>;
 
 const ACTION_KINDS: readonly AiAutomationActionKind[] = [
   "add_label",
@@ -236,6 +236,7 @@ export function RuleForm({
   const [useCondition, setUseCondition] = useState(initial.condition != null);
   const [tree, setTree] = useState(() => asGroup(initial.condition ?? null));
   const [plan, setPlan] = useState<AiAutomationPlan | null>(null);
+  const [saving, setSaving] = useState(false);
   const [trying, setTrying] = useState(false);
   const patch = (p: Partial<AiAutomationRule>) =>
     setRule((r) => ({ ...r, ...p }));
@@ -287,20 +288,23 @@ export function RuleForm({
     }
   };
 
-  const save = () => {
-    if (!valid) return;
+  const save = async () => {
+    if (!valid || saving) return;
+    setSaving(true);
     const saved: AiAutomationRule = {
       ...rule,
       name: rule.name.trim(),
       instruction: rule.instruction.trim(),
       condition,
     };
-    commit(
-      exists
-        ? rules.map((r) => (r.id === saved.id ? saved : r))
-        : [...rules, saved],
-    );
-    onDone();
+    try {
+      const ok = await commit(
+        exists ? rules.map((r) => (r.id === saved.id ? saved : r)) : [...rules, saved],
+      );
+      if (ok) onDone();
+    } finally {
+      setSaving(false);
+    }
   };
 
   const setAction = (i: number, a: AiAutomationAction) =>
@@ -558,7 +562,7 @@ export function RuleForm({
         </section>
 
         <div className="mt-1 flex items-center gap-2 border-t border-hairline pt-3">
-          <Button variant="primary" disabled={!valid} onClick={save}>
+          <Button variant="primary" disabled={!valid} busy={saving} onClick={() => void save()}>
             {t("settings:rules.save")}
           </Button>
           <Button variant="ghost" onClick={onDone}>

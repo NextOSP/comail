@@ -1,10 +1,11 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
-import { DAY_MS, placePopover } from "../../lib/calendarGrid";
+import { startOfDayMs, placePopover } from "../../lib/calendarGrid";
 import { useOverlayExit } from "../../lib/exitAnimation";
 import { useVisibleCalendarEvents } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
+import { CalendarEventsStatus } from "./CalendarEventsStatus";
 import { tint, useEventHex } from "./calendarColor";
 import { eventEnd, isCancelled, rsvpKind, timeRange } from "./eventUtils";
 import { CalIcon } from "./icons";
@@ -23,13 +24,15 @@ export function DayListPopover() {
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
   const day = state?.day ?? 0;
-  const { data: events } = useVisibleCalendarEvents(day, day + DAY_MS, state != null);
+  const dayEnd = startOfDayMs(day, 1);
+  const query = useVisibleCalendarEvents(day, dayEnd, state != null);
+  const events = query.data;
   const list = useMemo(
     () =>
       (events ?? [])
-        .filter((ev) => ev.startsAt < day + DAY_MS && eventEnd(ev) > day)
+        .filter((ev) => ev.startsAt < dayEnd && eventEnd(ev) > day)
         .sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.startsAt - b.startsAt),
-    [events, day],
+    [events, day, dayEnd],
   );
 
   useLayoutEffect(() => {
@@ -45,7 +48,7 @@ export function DayListPopover() {
         { w: window.innerWidth, h: window.innerHeight },
       ),
     );
-  }, [state, list.length]);
+  }, [state, list.length, query.status]);
 
   if (!state) return null;
   const close = () => set({ calendarDayList: null });
@@ -75,9 +78,11 @@ export function DayListPopover() {
             </div>
             <div className="text-[13px] font-semibold text-ink">
               {date.toLocaleDateString(i18n.language, { month: "long", day: "numeric" })}
-              <span className="ml-1.5 font-normal text-ink-faint">
-                {t("calendar:nEvents", { count: list.length })}
-              </span>
+              {query.isSuccess && (
+                <span className="ml-1.5 font-normal text-ink-faint">
+                  {t("calendar:nEvents", { count: list.length })}
+                </span>
+              )}
             </div>
           </div>
           <button
@@ -91,7 +96,7 @@ export function DayListPopover() {
           </button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
-          {list.map((ev) => {
+          {!query.isSuccess ? <CalendarEventsStatus query={query} /> : list.map((ev) => {
             const hex = hexFor(ev);
             const cancelled = isCancelled(ev);
             const declined = rsvpKind(ev) === "declined";

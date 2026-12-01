@@ -33,5 +33,6 @@ build/
 # Local per-developer macOS dev code-signing (see src-tauri/scripts/macos-dev-cert.sh)
 src-tauri/.cargo/config.toml
 
-# Embedding model weights (~130MB): downloaded on demand at runtime, never committed
+# Embedding model weights (~130MB): fetched before bundling, never committed
+src-tauri/resources/.model-download-*/
 src-tauri/resources/models/

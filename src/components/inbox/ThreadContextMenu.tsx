@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
-import { buildCommandContext, type CommandCtx } from "../../keyboard/context";
+import { buildCommandContext, mailboxAction, type CommandCtx } from "../../keyboard/context";
 import { useShortcutHint } from "../../keyboard/registry";
-import { useUi } from "../../stores/ui";
+import { activeMailView, useUi } from "../../stores/ui";
 import { MenuDivider as Divider, MenuItem as Item, Popover } from "../ui/Menu";
 
 /**
@@ -14,7 +14,7 @@ export function ThreadContextMenu() {
   const { t } = useTranslation();
   const hint = useShortcutHint();
   const menu = useUi((s) => s.contextMenu);
-  const inTrash = useUi((s) => s.view === "trash");
+  const view = useUi(activeMailView);
   const set = useUi((s) => s.set);
   const close = () => set({ contextMenu: null });
 
@@ -36,10 +36,9 @@ export function ThreadContextMenu() {
           <Item
             label={t("common:contextMenu.open")}
             kbd={hint("open-thread")}
-            onClick={() => {
-              close();
-              useUi.getState().openThread(targets[0]);
-            }}
+            onClick={run((c) => {
+              if (c.targets.length === 1) useUi.getState().openThread(c.targets[0]);
+            })}
           />
           <Divider />
         </>
@@ -60,8 +59,8 @@ export function ThreadContextMenu() {
       <Item label={t("common:contextMenu.move")} kbd={hint("move-to-folder")} onClick={run((c) => c.openMove())} />
       <Item label={t("common:contextMenu.label")} kbd={hint("label")} onClick={run((c) => c.openLabel())} />
       <Divider />
-      <Item danger label={t(inTrash ? "common:permanentDelete.title" : "common:contextMenu.trash")} kbd={hint("trash")} onClick={run((c) => c.act("trash"))} />
-      <Item label={t("common:contextMenu.spam")} kbd={hint("spam")} onClick={run((c) => c.act("spam"))} />
+      <Item danger label={t(mailboxAction(view, "trash").labelKey ?? "common:contextMenu.trash")} kbd={hint("trash")} onClick={run((c) => c.act("trash"))} />
+      <Item label={t(mailboxAction(view, "spam").labelKey ?? "common:contextMenu.spam")} kbd={hint("spam")} onClick={run((c) => c.act("spam"))} />
     </Popover>
   );
 }

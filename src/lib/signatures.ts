@@ -220,7 +220,7 @@ function splitDeclarations(css: string): string[] {
 }
 
 /** The style's declarations minus the unsafe ones (same text otherwise). */
-function cleanStyle(raw: string): string {
+function cleanStyle(raw: string, embeddedImagesOnly: boolean): string {
   return splitDeclarations(decodeCharRefs(raw))
     .filter((decl) => {
       if (!decl.trim()) return true;
@@ -228,6 +228,9 @@ function cleanStyle(raw: string): string {
       if (colon < 0) return false;
       const prop = decl.slice(0, colon).trim().toLowerCase();
       const value = decl.slice(colon + 1).toLowerCase();
+      // A forwarded message can be opened in the editable draft. Keep simple
+      // formatting without allowing CSS functions or escapes to load images.
+      if (embeddedImagesOnly && !/^[a-z0-9\s#.,%"'!\-]*$/.test(value)) return false;
       if (!/^-?[a-z][a-z0-9-]*$/.test(prop) || BLOCKED_CSS.has(prop)) return false;
       if (/expression\s*\(|(?:java|vb)script:/.test(value)) return false;
       // Every url() must parse and point at an image source we allow.
@@ -240,7 +243,7 @@ function cleanStyle(raw: string): string {
 
 /** Allowed attributes, re-quoted. Values keep their character references
  *  (only a quote or angle bracket is escaped), except style, rebuilt above. */
-function cleanAttrs(raw: string, extra: readonly string[]): { attrs: string; src: boolean } {
+function cleanAttrs(raw: string, extra: readonly string[], embeddedImagesOnly: boolean): { attrs: string; src: boolean } {
   const seen = new Set<string>();
   let attrs = "";
   let src = false;
@@ -252,10 +255,11 @@ function cleanAttrs(raw: string, extra: readonly string[]): { attrs: string; src
     if (!GLOBAL_ATTRS.has(name) && !extra.includes(name)) continue;
     const value = m[2] ?? m[3] ?? m[4] ?? "";
     if (name === "style") {
-      const css = cleanStyle(value);
+      const css = cleanStyle(value, embeddedImagesOnly);
       if (css.trim()) attrs += ` style="${escapeHtml(css)}"`;
       continue;
     }
+    if (embeddedImagesOnly && (name === "src" || name === "background") && !/^data:image\//i.test(value)) continue;
     if ((name === "href" || name === "src" || name === "background") && !isSafeUrl(name, value)) continue;
     if (name === "src") src = true;
     attrs += ` ${name}="${value.replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}"`;
@@ -271,7 +275,7 @@ function cleanAttrs(raw: string, extra: readonly string[]): { attrs: string; src
  * formatting (line breaks, indentation) is kept, so the HTML editor shows the
  * user's own markup back. Idempotent.
  */
-export function sanitizeSignatureHtml(html: string): string {
+export function sanitizeSignatureHtml(html: string, options: { embeddedImagesOnly?: boolean } = {}): string {
   const src = html.replace(/\0/g, "");
   const re = new RegExp(TOKEN_RE.source, "gi");
   const open: string[] = [];
@@ -334,7 +338,7 @@ export function sanitizeSignatureHtml(html: string): string {
     }
     const extra = ALLOWED.get(tag);
     if (!extra) continue;
-    const { attrs, src: hasSrc } = cleanAttrs(rawAttrs, extra);
+    const { attrs, src: hasSrc } = cleanAttrs(rawAttrs, extra, !!options.embeddedImagesOnly);
     // An image whose source didn't survive shows nothing.
     if (tag === "img" && !hasSrc) continue;
     if (CLOSES_P.has(tag)) closeNearest(["p"], ["table", "td", "th", "caption"]);

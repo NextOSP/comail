@@ -58,7 +58,8 @@
     "back": "Back",
     "cancel": "Cancel",
     "dismiss": "Dismiss",
-    "undo": "Undo"
+    "undo": "Undo",
+    "clearSearch": "Clear search"
   },
   "topbar": {
     "search": "Search",
@@ -118,6 +119,7 @@
     "searchingMailbox": "Searching your mailbox…",
     "readingSources_one": "Reading {{count}} source…",
     "readingSources_other": "Reading {{count}} sources…",
+    "askInterrupted": "This answer was interrupted.",
     "askFailed": "Ask failed. Make sure AI is configured in Settings.",
     "previewFallbackTitle": "Conversation",
     "openFull": "Open full",

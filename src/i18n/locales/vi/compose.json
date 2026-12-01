@@ -1,4 +1,5 @@
 {
+  "sourceUnavailable": "Không thể tải thư gốc. Hãy thử lại. {{detail}}",
   "draftLabel": "Bản nháp",
   "draftTo": "gửi {{names}}",
   "modeTitles": {
@@ -67,6 +68,7 @@
   "recipientPlaceholder": "name@example.com",
   "addRecipient": "Thêm ít nhất một người nhận",
   "sent": "Đã gửi",
+  "queued": "Đã xếp hàng gửi",
   "scheduled": "Đã lên lịch. Sẽ gửi {{date}}",
   "sendingIn": "Sẽ gửi sau {s}s · {{key}} để hoàn tác",
   "sendingInNoKey": "Sẽ gửi sau {s}s",

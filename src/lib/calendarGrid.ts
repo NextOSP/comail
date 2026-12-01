@@ -12,6 +12,17 @@ export const GUTTER_PX = 56;
 
 export type CalendarWeekStart = "sunday" | "monday";
 
+/** Formats a calendar duration in minutes using the user's language. */
+export function calendarDurationFormatter(locale: string) {
+  const hours = new Intl.NumberFormat(locale, { style: "unit", unit: "hour" });
+  const minutes = new Intl.NumberFormat(locale, { style: "unit", unit: "minute" });
+  return (total: number) => {
+    const h = Math.floor(total / 60), m = total % 60;
+    if (h === 0) return minutes.format(m);
+    return m ? `${hours.format(h)} ${minutes.format(m)}` : hours.format(h);
+  };
+}
+
 /** Round minutes to the nearest `step` (default 15-minute grid). */
 export function snapMinutes(minutes: number, step = 15): number {
   return Math.round(minutes / step) * step;
@@ -20,18 +31,26 @@ export function snapMinutes(minutes: number, step = 15): number {
 /** Grid-content y (px from 00:00) → ms epoch within `dayStart`'s day. */
 export function yToMs(y: number, dayStart: number, hourPx = HOUR_PX): number {
   const minutes = Math.max(0, Math.min((y / hourPx) * 60, 24 * 60));
-  return dayStart + minutes * 60_000;
+  return atLocalMinute(dayStart, minutes);
 }
 
 /** ms epoch → grid-content y (px from 00:00 of `dayStart`). */
 export function msToY(ms: number, dayStart: number, hourPx = HOUR_PX): number {
-  return ((ms - dayStart) / 3_600_000) * hourPx;
+  if (ms < dayStart) return 0;
+  if (ms >= startOfDayMs(dayStart, 1)) return 24 * hourPx;
+  const d = new Date(ms);
+  const minutes = d.getMinutes() + d.getSeconds() / 60 + d.getMilliseconds() / 60_000;
+  return (d.getHours() + minutes / 60) * hourPx;
 }
 
-export function startOfDayMs(ms: number): number {
-  const d = new Date(ms);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
+/** A minute on the local clock, including 1440 for the following midnight. */
+export function atLocalMinute(day: number, minutes: number): number {
+  const d = new Date(day);
+  return d.setHours(0, 0, 0, Math.round(minutes * 60_000));
+}
+
+export function startOfDayMs(ms: number, dayOffset = 0): number {
+  return atLocalMinute(ms, dayOffset * 1440);
 }
 
 /** Week start at local 00:00, defaulting to Monday for existing users. */
@@ -77,13 +96,7 @@ export function monthGridDays(
 ): number[] {
   const first = startOfMonth(ms);
   const gridStart = startOfWeekMs(first, weekStartsOn);
-  const days: number[] = [];
-  const d = new Date(gridStart);
-  for (let i = 0; i < 42; i++) {
-    days.push(d.getTime());
-    d.setDate(d.getDate() + 1); // Date-field steps survive DST transitions
-  }
-  return days;
+  return Array.from({ length: 42 }, (_, i) => startOfDayMs(gridStart, i));
 }
 
 /**
@@ -98,13 +111,16 @@ export function shiftEvent(
   dayDelta: number,
   minuteDelta: number,
 ): { startsAt: number; endsAt: number } {
+  if (dayDelta === 0 && minuteDelta === 0) return { startsAt, endsAt };
   const shift = (ms: number) => {
     const d = new Date(ms);
-    d.setDate(d.getDate() + dayDelta);
-    d.setMinutes(d.getMinutes() + minuteDelta);
-    return d.getTime();
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + dayDelta,
+      d.getHours(), d.getMinutes() + minuteDelta, d.getSeconds(), d.getMilliseconds()).getTime();
   };
-  return { startsAt: shift(startsAt), endsAt: shift(endsAt) };
+  const start = shift(startsAt);
+  const end = shift(endsAt);
+  // The spring clock jump can normalize both endpoints to the same time.
+  return { startsAt: start, endsAt: end > start ? end : start + (endsAt - startsAt) };
 }
 
 // ---------------------------------------------------------------- popover
@@ -150,11 +166,12 @@ export interface Positioned {
 
 /** Assign overlapping events to side-by-side lanes within one day column. */
 export function layoutDay(events: CalendarEvent[], dayStart: number): Positioned[] {
+  const dayEnd = startOfDayMs(dayStart, 1);
   const timed = events
     .filter((e) => !e.allDay)
     .map((e) => {
       const start = Math.max(e.startsAt, dayStart);
-      const end = Math.min(e.endsAt ?? e.startsAt + 30 * 60_000, dayStart + DAY_MS);
+      const end = Math.min(e.endsAt ?? e.startsAt + 30 * 60_000, dayEnd);
       return { e, start, end: Math.max(end, start + 15 * 60_000) };
     })
     .sort((a, b) => a.start - b.start || b.end - a.end);
@@ -175,11 +192,11 @@ export function layoutDay(events: CalendarEvent[], dayStart: number): Positioned
     const lanes = placed
       .filter((o) => o.start < end && o.end > start)
       .reduce((m, o) => Math.max(m, o.lane + 1), 1);
-    const minutes = (ms: number) => (ms - dayStart) / 60_000;
+    const top = msToY(start, dayStart);
     return {
       ev: e,
-      top: (minutes(start) / 60) * HOUR_PX,
-      height: Math.max(((end - start) / 3_600_000) * HOUR_PX, 18),
+      top,
+      height: Math.max(msToY(end, dayStart) - top, 18),
       lane,
       lanes,
     };
@@ -209,7 +226,7 @@ export interface Span {
 export function packSpans(events: readonly CalendarEvent[], days: readonly number[]): Span[] {
   if (days.length === 0) return [];
   const rangeStart = days[0];
-  const rangeEnd = days[days.length - 1] + DAY_MS;
+  const rangeEnd = startOfDayMs(days[days.length - 1], 1);
   const colOf = (ms: number) => {
     // Day boundaries can be 23/25h apart across DST, so search, don't divide.
     let col = 0;

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
 import {
-  addDays,
   addMonths,
   startOfDayMs,
   startOfMonth,
@@ -75,7 +74,7 @@ export function CalendarScreen() {
     () =>
       view === "day"
         ? [anchor]
-        : Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)),
+        : Array.from({ length: 7 }, (_, i) => startOfDayMs(weekStart, i)),
     [view, anchor, weekStart],
   );
 
@@ -86,7 +85,7 @@ export function CalendarScreen() {
       calendarFocusDay:
         view === "month"
           ? addMonths(startOfMonth(anchor), dir)
-          : addDays(view === "day" ? anchor : weekStart, dir * days.length),
+          : startOfDayMs(view === "day" ? anchor : weekStart, dir * days.length),
     });
   usePageWheel(rootRef, page);
 

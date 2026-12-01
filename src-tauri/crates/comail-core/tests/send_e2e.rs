@@ -3,6 +3,8 @@
 //! sink from scratchpad/smtp_sink.py on port 10588.
 //! Gated: COMAIL_TEST_IMAP=1 and COMAIL_TEST_SINK_DIR=<sink output dir>.
 
+mod support;
+
 use comail_core::Core;
 use comail_core::config::Paths;
 use comail_core::imap;
@@ -25,6 +27,48 @@ where
         );
         tokio::time::sleep(Duration::from_millis(400)).await;
     }
+}
+
+// Other sends can arrive while this test waits. Identify our own envelope
+// first, then read the message saved beside it by the SMTP sink.
+fn find_delivery(dir: &std::path::Path, recipient: &str) -> Option<(String, String)> {
+    let rcpt = format!("RCPT TO:<{recipient}>");
+    std::fs::read_dir(dir).ok()?.flatten().find_map(|entry| {
+        let path = entry.path();
+        if path.extension()?.to_str()? != "envelope" {
+            return None;
+        }
+        let envelope = std::fs::read_to_string(&path).ok()?;
+        if !envelope
+            .lines()
+            .any(|line| line.eq_ignore_ascii_case(&rcpt))
+        {
+            return None;
+        }
+        let eml = std::fs::read_to_string(path.with_extension("eml")).ok()?;
+        Some((eml, envelope))
+    })
+}
+
+#[test]
+fn sink_matches_only_this_runs_envelope() {
+    let dir = tempfile::tempdir().unwrap();
+    let save = |name: &str, to: &str| {
+        std::fs::write(dir.path().join(format!("{name}.eml")), name).unwrap();
+        std::fs::write(
+            dir.path().join(format!("{name}.envelope")),
+            format!("RCPT TO:<{to}>\n"),
+        )
+        .unwrap();
+    };
+    save("old", "old@example.test");
+    assert!(find_delivery(dir.path(), "current@example.test").is_none());
+    save("current", "current@example.test");
+    save("later", "other@example.test");
+    assert_eq!(
+        find_delivery(dir.path(), "current@example.test").unwrap().0,
+        "current"
+    );
 }
 
 async fn seed() {
@@ -70,11 +114,9 @@ async fn reply_send_reaches_smtp_and_sent_folder() {
         eprintln!("skipping (set COMAIL_TEST_SINK_DIR)");
         return;
     };
-    // SAFETY: single-threaded test setup, before any threads read the env.
-    unsafe { std::env::set_var("COMAIL_TLS_INSECURE", "1") };
-    let creds_file =
-        std::env::temp_dir().join(format!("comail-send-creds-{}.json", std::process::id()));
-    unsafe { std::env::set_var("COMAIL_CREDENTIALS_INSECURE_FILE", &creds_file) };
+    if !support::in_test_process(reply_send_reaches_smtp_and_sent_folder, true) {
+        return;
+    }
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -112,6 +154,7 @@ async fn reply_send_reaches_smtp_and_sent_folder() {
     .await;
     let detail = core.get_thread(thread.id).await.unwrap();
     let parent = &detail.messages[0];
+    let blind_recipient = format!("blind-{:032x}@example.test", rand::random::<u128>());
 
     // Compose a reply and send it "now" (bypass the undo window).
     let draft_id = core
@@ -123,7 +166,10 @@ async fn reply_send_reaches_smtp_and_sent_folder() {
                 email: "alice@example.com".into(),
             }],
             cc: vec![],
-            bcc: vec![],
+            bcc: vec![Address {
+                name: None,
+                email: blind_recipient.clone(),
+            }],
             subject: "Re: Quarterly report draft".into(),
             body_text: "Reviewed - the revenue section looks solid. Ship it.".into(),
             body_html: Some("Reviewed - the revenue section looks <b>solid</b>. Ship it.".into()),
@@ -146,26 +192,8 @@ async fn reply_send_reaches_smtp_and_sent_folder() {
     );
 
     // The sink receives the message (scheduler nudges the actor within ~5s).
-    // Scan for the newest .eml - the sink numbers files across its lifetime.
-    let find_delivery = |dir: String| async move {
-        let mut newest: Option<(std::time::SystemTime, std::path::PathBuf)> = None;
-        for entry in std::fs::read_dir(&dir).ok()?.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("eml") {
-                let mtime = entry.metadata().ok()?.modified().ok()?;
-                if newest.as_ref().is_none_or(|(t, _)| mtime > *t) {
-                    newest = Some((mtime, path));
-                }
-            }
-        }
-        let (_, path) = newest?;
-        let eml = std::fs::read_to_string(&path).ok()?;
-        let envelope = std::fs::read_to_string(path.with_extension("envelope")).ok()?;
-        eml.contains("revenue section looks solid")
-            .then_some((eml, envelope))
-    };
-    let (eml, envelope) = wait_for("sink delivery", Duration::from_secs(60), || {
-        find_delivery(sink_dir.clone())
+    let (eml, envelope) = wait_for("sink delivery", Duration::from_secs(60), || async {
+        find_delivery(std::path::Path::new(&sink_dir), &blind_recipient)
     })
     .await;
 
@@ -184,6 +212,8 @@ async fn reply_send_reaches_smtp_and_sent_folder() {
     assert!(eml.contains("References: <m1@example.com>"), "References");
     assert!(eml.contains("revenue section looks solid"), "body");
     assert!(envelope.contains("alice@example.com"), "envelope rcpt");
+    assert!(envelope.contains(&blind_recipient), "Bcc envelope rcpt");
+    assert!(!eml.contains(&blind_recipient), "private Bcc address");
 
     // Local state: the draft became a sent message in the same thread.
     let detail = wait_for("local sent state", Duration::from_secs(30), || async {
@@ -197,18 +227,32 @@ async fn reply_send_reaches_smtp_and_sent_folder() {
     assert_eq!(detail.messages.len(), 2, "reply joined the thread");
 
     // Server state: APPEND put a copy in the Sent folder.
-    wait_for("sent folder copy", Duration::from_secs(30), || async {
+    let sent = wait_for("sent folder copy", Duration::from_secs(30), || async {
         let creds = imap::ImapCredentials::Password {
             user: "senduser".into(),
             password: "pass".into(),
         };
         let mut s = imap::connect("127.0.0.1", 10993, creds).await.ok()?;
         let sel = imap::select(&mut s, "Sent").await.ok()?;
-        let n = sel.exists;
+        let raw = if sel.exists == 1 {
+            let uid = imap::uid_search_all(&mut s)
+                .await
+                .ok()?
+                .into_iter()
+                .next()?;
+            imap::fetch_full(&mut s, uid).await.ok()?
+        } else {
+            None
+        };
         imap::logout(s).await;
-        (n == 1).then_some(())
+        raw
     })
     .await;
+    let saved = comail_core::mime::parse_message(&sent).unwrap();
+    assert_eq!(saved.headers.bcc[0].email, blind_recipient);
+    let delivered = comail_core::mime::parse_message(eml.as_bytes()).unwrap();
+    assert!(delivered.headers.message_id.is_some());
+    assert_eq!(delivered.headers.message_id, saved.headers.message_id);
 
     eprintln!("send e2e OK: SMTP delivery, References headers, Sent APPEND, local thread state");
 }

@@ -133,6 +133,19 @@ pub async fn get_thread(state: State<'_, AppState>, thread_id: i64) -> CmdResult
 }
 
 #[tauri::command]
+pub async fn prepare_compose_source(
+    state: State<'_, AppState>,
+    message_id: i64,
+    forward: bool,
+) -> CmdResult<MessageDetail> {
+    state
+        .core
+        .prepare_compose_source(message_id, forward)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
 pub async fn get_body(state: State<'_, AppState>, message_id: i64) -> CmdResult<MessageDetail> {
     state.core.get_body(message_id).await.map_err(err)
 }
@@ -214,6 +227,11 @@ pub async fn save_draft(
 #[tauri::command]
 pub async fn get_draft(state: State<'_, AppState>, draft_id: i64) -> CmdResult<SaveDraftArgs> {
     state.core.get_draft(draft_id).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn reopen_draft(state: State<'_, AppState>, draft_id: i64) -> CmdResult<SaveDraftArgs> {
+    state.core.reopen_draft(draft_id).await.map_err(err)
 }
 
 #[tauri::command]
@@ -322,11 +340,12 @@ pub async fn list_contacts(
 pub async fn suggest_contacts(
     state: State<'_, AppState>,
     query: String,
+    account_id: Option<i64>,
     limit: Option<i64>,
 ) -> CmdResult<Vec<ContactSuggestion>> {
     state
         .core
-        .suggest_contacts(query, limit.unwrap_or(4))
+        .suggest_contacts(query, account_id, limit.unwrap_or(4))
         .await
         .map_err(err)
 }
@@ -503,8 +522,7 @@ pub async fn calendar_sync_now(
     state: State<'_, AppState>,
     account_id: Option<i64>,
 ) -> CmdResult<()> {
-    state.core.calendar_sync_now(account_id).await;
-    Ok(())
+    state.core.calendar_sync_now(account_id).await.map_err(err)
 }
 
 // ---------- carddav (read-only contacts) ----------
@@ -696,10 +714,11 @@ pub async fn ai_search_filter(
     state: State<'_, AppState>,
     request: String,
     history: Option<Vec<comail_core::ai::search_filter::FilterTurn>>,
+    account_id: Option<i64>,
 ) -> CmdResult<comail_core::ai::search_filter::SearchFilter> {
     state
         .core
-        .ai_search_filter(request, history.unwrap_or_default())
+        .ai_search_filter(request, history.unwrap_or_default(), account_id)
         .await
         .map_err(err)
 }
@@ -786,8 +805,13 @@ pub async fn ai_ask(
     state: State<'_, AppState>,
     question: String,
     request_id: String,
+    account_id: Option<i64>,
 ) -> CmdResult<AskResult> {
-    state.core.ai_ask(question, request_id).await.map_err(err)
+    state
+        .core
+        .ai_ask_scoped(question, request_id, account_id)
+        .await
+        .map_err(err)
 }
 
 // ---------- semantic search / RAG index ----------
@@ -936,10 +960,11 @@ pub async fn save_split(
     state: State<'_, AppState>,
     split: SplitInput,
     apply_existing: Option<bool>,
+    expected: Option<SplitRule>,
 ) -> CmdResult<SplitRule> {
     state
         .core
-        .save_split(
+        .save_split_if_current(
             split.id,
             split.name,
             split.position,
@@ -949,6 +974,7 @@ pub async fn save_split(
             split.ai,
             split.count_all,
             apply_existing.unwrap_or(true),
+            expected,
         )
         .await
         .map_err(err)
@@ -961,10 +987,11 @@ pub async fn delete_split(
     state: State<'_, AppState>,
     split_id: i64,
     apply_existing: Option<bool>,
+    expected: Option<SplitRule>,
 ) -> CmdResult<()> {
     state
         .core
-        .delete_split(split_id, apply_existing.unwrap_or(true))
+        .delete_split_if_current(split_id, apply_existing.unwrap_or(true), expected)
         .await
         .map_err(err)
 }

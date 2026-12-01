@@ -3,6 +3,7 @@ import { useUi, type Screen } from "../../stores/ui";
 import { useBetaFullWidth, useBetaReaderFullWidth } from "../../lib/betaUi";
 import { motionTokens } from "../kit/motion-tokens";
 import { CalendarDrawer } from "../calendar/CalendarDrawer";
+import { CalendarScreen } from "../calendar/CalendarScreen";
 import { ErrorBoundary } from "../common/ErrorBoundary";
 import { Composer } from "../compose/Composer";
 import { SearchScreen } from "../search/SearchScreen";
@@ -24,6 +25,7 @@ export function FocusShell({ screen }: { screen: Screen }) {
   const reduce = useReducedMotion();
   const openThreadId = useUi((st) => st.openThreadId);
   const composer = useUi((st) => st.composer);
+  const monthView = useUi((st) => st.calendarView === "month");
   const mail = screen === "inbox" || screen === "conversation";
   const fullWidth = useBetaFullWidth();
   const readerFullWidth = useBetaReaderFullWidth();
@@ -55,7 +57,7 @@ export function FocusShell({ screen }: { screen: Screen }) {
         ) : screen === "calendar" ? (
           <motion.div key="calendar" className={s.wide} {...enter}>
             <ErrorBoundary resetKey="calendar">
-              <FocusCalendar />
+              {monthView ? <CalendarScreen /> : <FocusCalendar />}
             </ErrorBoundary>
           </motion.div>
         ) : screen === "compose" && composer ? (

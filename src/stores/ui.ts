@@ -4,10 +4,12 @@ import type {
   AiThreadSummary,
   AttachmentMeta,
   CalendarEvent,
+  CalendarEditSnapshot,
   ComposeMode,
   DraftAttachment,
   MessageDetail,
   Settings,
+  SaveDraftArgs,
   SyncStatus,
   View,
 } from "../ipc/types";
@@ -97,6 +99,7 @@ export interface ComposerState {
   accountId?: number;
   /** message being replied to / forwarded */
   replyTo?: MessageDetail;
+  prefillBody?: string;
   /** Plain text (usually a passage selected from the thread) to seed the body
    *  as a leading blockquote. Ignored when `initial` is present (reopened draft). */
   prefillQuote?: string;
@@ -113,10 +116,31 @@ export interface ComposerState {
   };
 }
 
+/** Open the writer's saved body and durable attachment paths, including after Undo Send. */
+export function savedComposer(draft: SaveDraftArgs, replyTo?: MessageDetail, copy = false): ComposerState {
+  return {
+    mode: ["reply", "reply_all", "forward"].includes(draft.mode) ? draft.mode : "new",
+    draftId: copy ? undefined : draft.draftId ?? undefined,
+    accountId: draft.accountId,
+    replyTo,
+    initial: {
+      to: draft.to,
+      cc: draft.cc,
+      bcc: draft.bcc,
+      subject: draft.subject,
+      body: draft.bodyText,
+      bodyHtml: draft.bodyHtml ?? undefined,
+      attachments: draft.attachments,
+    },
+  };
+}
+
+
 /** What Z undoes next. */
 export type Undoable =
   | { type: "action"; label: string }
-  | { type: "send"; actionId: number; toastId: number; reopen: ComposerState };
+  | { type: "calendarDelete"; undo: () => void }
+  | { type: "send"; actionId: number; reopen: { draftId: number; replyTo?: MessageDetail }; undo: () => void };
 
 /**
  * splitId convention: -1 implicit "Important", -2 implicit "Other",
@@ -126,6 +150,7 @@ export const SPLIT_IMPORTANT = -1;
 export const SPLIT_OTHER = -2;
 
 interface UiState {
+  onboardingOpen: boolean;
   view: View;
   splitId: number | null;
   accountFilter: number | null;
@@ -168,6 +193,9 @@ interface UiState {
   addAccountOpen: boolean;
   composer: ComposerState | null;
   composerDirty: boolean;
+  composerSession: number;
+  composerRequest: number;
+  composerDestination: (() => void) | null;
   composerConfirmOpen: boolean;
   /** id of the draft the open composer is editing (set on first save; hides its card in the thread) */
   editingDraftId: number | null;
@@ -194,6 +222,8 @@ interface UiState {
   calendarScreen: boolean;
   /** layout of the full-screen calendar (`d` / `w` / `m`) */
   calendarView: CalendarView;
+  focusCalendarControls: { previous(): void; next(): void; today(): void; setView(view: "day" | "week"): void } | null;
+  pendingCalendarDeletes: number[];
   /** full-screen calendar's left sidebar (mini month + calendar list), `\` */
   calendarSidebar: boolean;
   /** calendar ids hidden from the calendar views (view-only, not sync);
@@ -207,6 +237,8 @@ interface UiState {
    *  `eventId` switches it into edit mode for that event */
   eventCreate: {
     eventId?: number;
+    editSeries?: boolean;
+    expected?: CalendarEditSnapshot;
     prefill?: {
       summary?: string;
       attendees?: Address[];
@@ -234,13 +266,14 @@ interface UiState {
   aiSummaries: Record<number, { pending: boolean; summary?: AiThreadSummary }>;
 
   searchOpen: boolean;
-  /** open the search screen in this mode once (consumed by SearchScreen) */
-  searchModeRequest: "search" | "ask" | null;
+  searchMode: "search" | "ask";
   /** one-shot: land on the results (not the query box) so triage keys work
    *  immediately. Set when a query is pushed in from elsewhere, e.g. the
    *  palette's "View all from this sender". Consumed by SearchScreen. */
   searchFocusList: boolean;
   searchQuery: string;
+  /** Restore the original request when leaving the mailbox that supplied the generated addresses. */
+  generatedSearchFilter: { request: string; query: string } | null;
 
   theme: Settings["theme"];
   keySequence: string;
@@ -255,6 +288,7 @@ interface UiState {
   replaceSyncStatuses: (statuses: SyncStatus[]) => void;
   upsertSyncStatus: (status: SyncStatus) => void;
   setView: (view: View, splitId?: number | null) => void;
+  openSearch: (options?: { mode?: "search" | "ask"; query?: string; focusList?: boolean }) => void;
   /** Filter the list by a label (null clears back to the current view). */
   selectLabel: (labelId: number | null) => void;
   /** Show one IMAP user folder's contents (null clears back to the current view). */
@@ -279,8 +313,8 @@ interface UiState {
    * a different list); re-picking the current scope is a no-op.
    */
   setAccountFilter: (accountId: number | null) => void;
-  openComposer: (c: ComposerState) => void;
-  closeComposer: () => void;
+  openComposer: (next: ComposerState | (() => Promise<ComposerState | undefined>)) => void;
+  closeComposer: (confirmedDestination?: (() => void) | null) => void;
   pushToast: (t: Omit<ToastItem, "id" | "expiresAt"> & { durationMs?: number }) => number;
   /** Mutate an existing toast in place (e.g. live download progress). No-op if gone. */
   updateToast: (id: number, partial: Partial<Omit<ToastItem, "id">>) => void;
@@ -290,7 +324,61 @@ interface UiState {
 let toastSeq = 1;
 const toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
+/**
+ * Preview flag: force the first-run guided setup regardless of saved accounts.
+ * Bake `VITE_ONBOARDING=1` into a run or build (`VITE_ONBOARDING=1 pnpm tauri
+ * build`) to show it in a packaged app; in dev, `?onboarding` on the URL also
+ * works. A normal shipping build leaves this off.
+ */
+export const PREVIEW_ONBOARDING =
+  import.meta.env.VITE_ONBOARDING === "1" ||
+  (import.meta.env.DEV &&
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location?.search).has("onboarding"));
+
+/** The main workspace beneath dialogs. An inline reply keeps its reader visible. */
+export function workspaceScreen(ui: UiState): Screen {
+  if (ui.onboardingOpen) return "onboarding";
+  if (ui.composer != null && ui.composer.replyTo == null) return "compose";
+  if (ui.calendarScreen) return "calendar";
+  if (ui.openThreadId != null) return "conversation";
+  return ui.searchOpen ? "search" : "inbox";
+}
+
+/** A reader opened from global search inherits search actions, regardless of
+ * the mailbox selected in the sidebar. */
+export function activeMailView(ui: UiState): View | null {
+  const screen = workspaceScreen(ui);
+  return !ui.searchOpen && (screen === "inbox" || screen === "conversation") ? ui.view : null;
+}
+
+/** Keep the editor mounted until the writer decides what to do with unsaved changes. */
+function preserveComposer(state: UiState, change: Partial<UiState>): Partial<UiState> {
+  if (!state.composer) return change;
+  const parent = state.composer.replyTo;
+  const replacing = change.composer !== undefined && change.composer !== state.composer;
+  const leavingReader = parent && (
+    (change.openThreadId !== undefined && change.openThreadId !== parent.threadId)
+    || change.calendarScreen === true || change.onboardingOpen === true
+  );
+  if (!replacing && !leavingReader) {
+    return change.composerConfirmOpen === false ? { ...change, composerDestination: null } : change;
+  }
+  const destination = {
+    composer: null,
+    composerDestination: null,
+    editingDraftId: null,
+    composerDirty: false,
+    composerConfirmOpen: false,
+    ...change,
+  };
+  return state.composerDirty
+    ? { composerConfirmOpen: true, composerDestination: () => useUi.getState().set(destination) }
+    : destination;
+}
+
 export const useUi = create<UiState>((set, get) => ({
+  onboardingOpen: PREVIEW_ONBOARDING,
   view: "inbox",
   splitId: SPLIT_IMPORTANT,
   accountFilter: null,
@@ -315,6 +403,9 @@ export const useUi = create<UiState>((set, get) => ({
   addAccountOpen: false,
   composer: null,
   composerDirty: false,
+  composerSession: 0,
+  composerRequest: 0,
+  composerDestination: null,
   composerConfirmOpen: false,
   editingDraftId: null,
   snoozeTarget: null,
@@ -325,6 +416,8 @@ export const useUi = create<UiState>((set, get) => ({
   calendarDrawer: null,
   calendarScreen: false,
   calendarView: "week",
+  focusCalendarControls: null,
+  pendingCalendarDeletes: [],
   calendarSidebar: loadCalendarPref("comail.calendarSidebar", true),
   calendarHidden: loadCalendarPref<number[]>("comail.calendarHidden", []),
   calendarDayList: null,
@@ -335,9 +428,10 @@ export const useUi = create<UiState>((set, get) => ({
   attachmentPreview: null,
   aiSummaries: {},
   searchOpen: false,
-  searchModeRequest: null,
+  searchMode: "search",
   searchFocusList: false,
   searchQuery: "",
+  generatedSearchFilter: null,
   theme: "system",
   keySequence: "",
   toasts: [],
@@ -345,13 +439,13 @@ export const useUi = create<UiState>((set, get) => ({
   syncStatuses: {},
   lastUndo: null,
 
-  set: (partial) => set(partial),
+  set: (partial) => set((state) => preserveComposer(state, partial)),
   replaceSyncStatuses: (statuses) => set({ syncStatuses: syncStatusMap(statuses) }),
   upsertSyncStatus: (status) =>
     set((state) => ({ syncStatuses: { ...state.syncStatuses, [status.accountId]: status } })),
 
   setView: (view, splitId) =>
-    set({
+    get().set({
       calendarScreen: false,
       view,
       splitId: splitId !== undefined ? splitId : view === "inbox" ? SPLIT_IMPORTANT : null,
@@ -366,8 +460,26 @@ export const useUi = create<UiState>((set, get) => ({
       selectedThreadId: null,
     }),
 
+  openSearch: ({ mode = "search", query, focusList = false } = {}) =>
+    set((state) => preserveComposer(state, {
+      calendarScreen: false,
+      calendarDrawer: null,
+      paletteOpen: false,
+      searchOpen: true,
+      searchMode: mode,
+      searchQuery: query ?? state.searchQuery,
+      generatedSearchFilter: query === undefined ? state.generatedSearchFilter : null,
+      searchFocusList: focusList,
+      openThreadId: null,
+      focusedMessageId: null,
+      selection: [],
+      selectAnchorId: null,
+      selectedThreadId: null,
+      selectedIndex: 0,
+    })),
+
   selectLabel: (labelId) =>
-    set({
+    get().set({
       calendarScreen: false,
       labelFilter: labelId,
       folderFilter: null,
@@ -384,7 +496,7 @@ export const useUi = create<UiState>((set, get) => ({
     }),
 
   selectFolder: (folderId) =>
-    set({
+    get().set({
       calendarScreen: false,
       folderFilter: folderId,
       labelFilter: null,
@@ -419,7 +531,7 @@ export const useUi = create<UiState>((set, get) => ({
   selectThread: (index, id) => set({ selectedIndex: index, selectedThreadId: id }),
 
   openThread: (id) =>
-    set({
+    get().set({
       openThreadId: id,
       focusedMessageId: null,
       ...(id != null ? { selectedThreadId: id } : {}),
@@ -485,6 +597,9 @@ export const useUi = create<UiState>((set, get) => ({
         ? state
         : {
             accountFilter: accountId,
+            searchQuery: state.generatedSearchFilter?.query === state.searchQuery
+              ? state.generatedSearchFilter.request : state.searchQuery,
+            generatedSearchFilter: null,
             folderFilter: null,
             selection: [],
             selectAnchorId: null,
@@ -493,15 +608,55 @@ export const useUi = create<UiState>((set, get) => ({
           },
     ),
 
-  openComposer: (c) =>
-    set({
-      composer: c,
+  openComposer: (next) => {
+    const request = get().composerRequest + 1;
+    set({ composerRequest: request });
+    const ui = get();
+    if (typeof next === "function") {
+      const open = () => {
+        const origin = get();
+        void next().then((composer) => {
+          const current = get();
+          if (
+            !composer ||
+            request !== current.composerRequest ||
+            current.composer !== origin.composer ||
+            current.composerConfirmOpen ||
+            current.openThreadId !== origin.openThreadId ||
+            workspaceScreen(current) !== workspaceScreen(origin)
+          ) return;
+          current.openComposer(composer);
+        });
+      };
+      if (ui.composer && (ui.composerDirty || ui.composerConfirmOpen)) {
+        ui.set({ composerConfirmOpen: true, composerDestination: open });
+      } else {
+        open();
+      }
+      return;
+    }
+    ui.set({
+      composer: next,
+      composerSession: ui.composerSession + 1,
+      ...(next.replyTo && {
+        calendarScreen: false,
+        openThreadId: next.replyTo.threadId,
+        selectedThreadId: next.replyTo.threadId,
+        ...(ui.openThreadId !== next.replyTo.threadId && { focusedMessageId: null }),
+      }),
       composerDirty: false,
       composerConfirmOpen: false,
-      editingDraftId: c.draftId ?? null,
-    }),
-  closeComposer: () =>
-    set({ composer: null, composerDirty: false, composerConfirmOpen: false, editingDraftId: null }),
+      editingDraftId: next.draftId ?? null,
+    });
+  },
+  closeComposer: (confirmedDestination) => {
+    const destination = get().composerDestination;
+    set({
+      composer: null, composerDirty: false, composerConfirmOpen: false, editingDraftId: null,
+      composerDestination: null,
+    });
+    if (destination === confirmedDestination) destination?.();
+  },
 
   pushToast: ({ durationMs, ...t }) => {
     // Errors linger longer than confirmations: they carry more to read and the

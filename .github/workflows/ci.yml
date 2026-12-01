@@ -91,6 +91,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+      - name: Test interrupted credential replacements
+        if: runner.os == 'Windows'
+        working-directory: src-tauri
+        run: cargo test -p comail-core --lib --locked accounts::credentials::chunks::tests
       - name: Test TLS upgrades and account certificate validation
         working-directory: src-tauri
         run: cargo test -p comail-core --test starttls --locked
@@ -137,3 +141,9 @@ jobs:
       # (and fork PRs) must not have — release.yml signs the real ones.
       - name: Build (deb)
         run: pnpm tauri build --bundles deb --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+      - name: Verify offline search from the Debian package
+        run: |
+          dpkg-deb --extract src-tauri/target/release/bundle/deb/*.deb "$RUNNER_TEMP/comail-package"
+          COMAIL_RESOURCE_DIR="$RUNNER_TEMP/comail-package/usr/lib/Comail" \
+            cargo test --release --locked --manifest-path src-tauri/Cargo.toml -p comail-core --lib packaged_model_works_offline -- --ignored

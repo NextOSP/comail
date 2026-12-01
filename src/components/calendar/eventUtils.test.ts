@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CalendarEvent } from "../../ipc/types";
 import { DAY_MS } from "../../lib/calendarGrid";
-import { groupByDay, isDraggable, rsvpKind, withoutShadowedCancels } from "./eventUtils";
+import { eventEditorState, groupByDay, isDraggable, rsvpKind, withoutShadowedCancels } from "./eventUtils";
 
 const DAY = new Date(2026, 6, 10).getTime();
 const ev = (over: Partial<CalendarEvent> = {}): CalendarEvent => ({
@@ -47,7 +47,34 @@ describe("isDraggable", () => {
   });
 });
 
+it("edits a repeating series using the original dates when a later occurrence is selected", () => {
+  const startsAt = DAY;
+  const endsAt = DAY + 3_600_000;
+  const occurrence = ev({
+    isLocal: true, rrule: "FREQ=WEEKLY", startsAt: DAY + 21 * DAY_MS, endsAt: DAY + 21 * DAY_MS + 3_600_000,
+    seriesStartsAt: startsAt, seriesEndsAt: endsAt,
+  });
+  expect(eventEditorState(occurrence)).toMatchObject({
+    eventId: occurrence.id, editSeries: true, prefill: { startsAt, endsAt }, expected: { startsAt, endsAt },
+  });
+  expect(isDraggable(occurrence)).toBe(false);
+
+  const single = ev({ isLocal: true, startsAt: DAY, endsAt });
+  expect(eventEditorState(single)).toMatchObject({ editSeries: false, prefill: { startsAt, endsAt } });
+  expect(isDraggable(single)).toBe(true);
+});
+
 describe("groupByDay", () => {
+  it.each([[2, 8], [10, 1]])("separates late-night events from the next day across clock changes", (month, date) => {
+    const day = new Date(2026, month, date).getTime();
+    const next = new Date(2026, month, date + 1).getTime();
+    const late = ev({ startsAt: next - 30 * 60_000, endsAt: next });
+    const early = ev({ startsAt: next, endsAt: next + 30 * 60_000 });
+    const byDay = groupByDay([late, early], [day, next]);
+    expect(byDay.get(day)).toEqual([late]);
+    expect(byDay.get(next)).toEqual([early]);
+  });
+
   it("puts a multi-day event in every day it touches", () => {
     const days = [DAY, DAY + DAY_MS, DAY + 2 * DAY_MS];
     const long = ev({ startsAt: DAY + 20 * 3_600_000, endsAt: DAY + DAY_MS + 3_600_000 });

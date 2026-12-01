@@ -1,4 +1,4 @@
-import type { RuleCondition, SplitRuleQuery, TextOp } from "../ipc/types";
+import type { RuleCondition, SplitRule, SplitRuleQuery, TextOp } from "../ipc/types";
 
 /** Mirrors Rust `RULE_MAX_DEPTH` / `RULE_MAX_NODES`. */
 export const RULE_MAX_DEPTH = 8;
@@ -63,6 +63,19 @@ export function queryToCondition(q: SplitRuleQuery): RuleCondition {
   if (q.hasAttachment != null)
     all.push({ kind: "hasAttachment", value: q.hasAttachment });
   return { kind: "all", of: all };
+}
+
+/** Preserve the rule's full predicate when excluding a sender or domain. */
+export function excludeSplitSender(rule: SplitRule, value: string): SplitRule {
+  const condition = rule.condition ?? queryToCondition(rule.query);
+  const original = condition.kind === "all" ? condition.of : [condition];
+  const op = value.startsWith("@") ? "endsWith" : "equals";
+  const excluded: RuleCondition = { kind: "not", cond: { kind: "sender", op, value } };
+  if (original.some((c) => c.kind === "not" && c.cond.kind === "sender" &&
+      c.cond.op === op && c.cond.value.toLowerCase() === value.toLowerCase())) return rule;
+  // A customized label tab becomes an independent split.
+  const { labelTabId: _owner, ...query } = rule.query;
+  return { ...rule, query, condition: { kind: "all", of: [...original, excluded] } };
 }
 
 /** True when some leaf sits under an even number of `not`s. */

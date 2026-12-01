@@ -113,6 +113,7 @@
     "unsubscribeOpenedBrowser": "Página de cancelación abierta en el navegador",
     "unsubscribeFailed": "No se pudo cancelar la suscripción: {{detail}}",
     "couldNotOpenLink": "No se pudo abrir el enlace: {{detail}}",
+    "meetingLink": "Enlace de la reunión: {{url}}",
     "noMeetingToJoin": "No hay reuniones próximas con enlace para unirse"
   },
   "actionLabel": {

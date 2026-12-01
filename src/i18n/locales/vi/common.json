@@ -58,7 +58,8 @@
     "back": "Quay lại",
     "cancel": "Hủy",
     "dismiss": "Bỏ qua",
-    "undo": "Hoàn tác"
+    "undo": "Hoàn tác",
+    "clearSearch": "Xóa nội dung tìm kiếm"
   },
   "topbar": {
     "search": "Tìm kiếm",
@@ -118,6 +119,7 @@
     "searchingMailbox": "Đang tìm trong hộp thư…",
     "readingSources_one": "Đang đọc {{count}} nguồn…",
     "readingSources_other": "Đang đọc {{count}} nguồn…",
+    "askInterrupted": "Câu trả lời đã bị gián đoạn.",
     "askFailed": "Hỏi thất bại. Hãy đảm bảo AI đã được cấu hình trong Cài đặt.",
     "previewFallbackTitle": "Cuộc hội thoại",
     "openFull": "Mở đầy đủ",

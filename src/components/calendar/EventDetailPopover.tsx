@@ -15,7 +15,7 @@ import SegmentedControl from "../kit/segmented-control/segmented-control";
 import { Button, IconButton as KitIconButton } from "../ui/Button";
 import bs from "./calendar-beta.module.css";
 import { tint, useEventHex } from "./calendarColor";
-import { eventEnd, isCancelled, recurrenceKey, rsvpKind, timeRange } from "./eventUtils";
+import { eventEditorState, eventEnd, isCancelled, recurrenceKey, rsvpKind, timeRange } from "./eventUtils";
 import { CalIcon, type CalIconName } from "./icons";
 
 const CARD_W = 360;
@@ -400,26 +400,10 @@ function DetailCard({ event, anchor }: { event: CalendarEvent; anchor?: Anchor }
     );
   };
 
-  const edit = () => {
-    set({
-      eventDetail: null,
-      eventCreate: {
-        eventId: event.id,
-        prefill: {
-          summary: event.summary ?? "",
-          attendees: event.attendees.map((a) => ({ name: a.name, email: a.email })),
-          startsAt: event.startsAt,
-          endsAt: eventEnd(event),
-          description: event.description ?? undefined,
-          location: event.location ?? undefined,
-          joinUrl: event.joinUrl ?? undefined,
-          allDay: event.allDay,
-          accountId: event.accountId,
-          calendarId: event.calendarId,
-        },
-      },
-    });
-  };
+  const series = !!event.rrule || event.seriesStartsAt != null;
+  const editLabel = t(series ? "calendar:detail.editSeries" : "calendar:detail.edit");
+  const deleteLabel = t(series ? "calendar:detail.deleteSeries" : "calendar:detail.delete");
+  const edit = () => set({ eventDetail: null, eventCreate: eventEditorState(event) });
 
   const confirmDelete = () => {
     if (del.isPending) return;
@@ -538,9 +522,9 @@ function DetailCard({ event, anchor }: { event: CalendarEvent; anchor?: Anchor }
 
   const confirmText = event.isLocal
     ? event.attendees.length > 0
-      ? t("calendar:detail.confirmCancel", { count: event.attendees.length })
-      : t("calendar:detail.confirmDelete")
-    : t("calendar:detail.confirmRemove");
+      ? t(series ? "calendar:detail.confirmSeriesCancel" : "calendar:detail.confirmCancel", { count: event.attendees.length })
+      : t(series ? "calendar:detail.confirmSeriesDelete" : "calendar:detail.confirmDelete")
+    : t(series ? "calendar:detail.confirmSeriesRemove" : "calendar:detail.confirmRemove");
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
@@ -583,11 +567,11 @@ function DetailCard({ event, anchor }: { event: CalendarEvent; anchor?: Anchor }
             </h2>
             <div className={bs.cardActions}>
               {event.isLocal && (
-                <KitIconButton icon="edit" label={t("calendar:detail.edit")} onClick={edit} />
+                <KitIconButton icon="edit" label={editLabel} onClick={edit} />
               )}
               <KitIconButton
                 icon="trash"
-                label={t("calendar:detail.delete")}
+                label={deleteLabel}
                 onClick={() => setConfirming(true)}
               />
               <KitIconButton icon="close" label={t("calendar:closeAria")} onClick={close} />
@@ -604,7 +588,7 @@ function DetailCard({ event, anchor }: { event: CalendarEvent; anchor?: Anchor }
                   {t("common:action.cancel")}
                 </Button>
                 <Button size="sm" variant="danger" busy={del.isPending} onClick={confirmDelete}>
-                  {t("calendar:detail.delete")}
+                  {deleteLabel}
                 </Button>
               </div>
             </div>
@@ -664,11 +648,11 @@ function DetailCard({ event, anchor }: { event: CalendarEvent; anchor?: Anchor }
           </h2>
           <div className="flex shrink-0 items-center">
             {event.isLocal && (
-              <IconButton icon="edit" label={t("calendar:detail.edit")} onClick={edit} />
+              <IconButton icon="edit" label={editLabel} onClick={edit} />
             )}
             <IconButton
               icon="trash"
-              label={t("calendar:detail.delete")}
+              label={deleteLabel}
               danger
               onClick={() => setConfirming(true)}
             />
@@ -697,7 +681,7 @@ function DetailCard({ event, anchor }: { event: CalendarEvent; anchor?: Anchor }
                 className="rounded-md bg-danger px-3 py-1 text-[12.5px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
                 onClick={confirmDelete}
               >
-                {t("calendar:detail.delete")}
+                {deleteLabel}
               </button>
             </div>
           </div>

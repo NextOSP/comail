@@ -48,6 +48,14 @@ export function getCommands(): Command[] {
   return commands;
 }
 
+/** Recheck a menu or toolbar action at click time; its targets may have changed. */
+export function runAvailableCommand(command: Command) {
+  const ctx = buildCommandContext();
+  if (command.when && !command.when(ctx)) return false;
+  command.run(ctx);
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // User rebindings (Settings > Shortcuts)
 // ---------------------------------------------------------------------------
@@ -225,7 +233,8 @@ export function dispatchKeyboardEvent(e: KeyboardEvent) {
     return;
   }
 
-  // Enter must not hijack real buttons/links.
+  // Let the browser activate focused controls, even with rebound mail shortcuts.
+  if (token === "space" && e.target instanceof HTMLElement && e.target.closest("button")) return;
   if (token === "enter" && e.target instanceof HTMLElement && e.target.closest("a, button, [role='button'], summary")) {
     return;
   }

@@ -4,7 +4,11 @@ import i18n from "../../i18n";
 import { errorMessage } from "../../ipc/errors";
 import type { Address } from "../../ipc/types";
 import { call } from "../../ipc/commands";
+import {
+  changeAllDay, changeEventEndTime, dateInput, eventTimeFields, eventTimeRange, moveEventDate, moveEventStartTime,
+} from "../../lib/eventFormTime";
 import { useBetaUi } from "../../lib/betaUi";
+import { calendarDurationFormatter } from "../../lib/calendarGrid";
 import { overlayExit } from "../../lib/exitAnimation";
 import { parseQuickAdd } from "../../lib/quickadd";
 import { useAccounts, useCalendars, useCreateEvent, useUpdateEvent } from "../../queries/hooks";
@@ -38,28 +42,6 @@ function Row({ icon, label, children }: { icon: IconName; label: string; childre
       <div className="min-w-0 flex-1">{children}</div>
     </div>
   );
-}
-
-function toDateInput(ms: number): string {
-  const d = new Date(ms);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-function toTimeInput(ms: number): string {
-  const d = new Date(ms);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function fromInputs(date: string, time: string): number {
-  return new Date(`${date}T${time || "09:00"}`).getTime();
-}
-
-function formatDuration(ms: number): string {
-  const m = Math.round(ms / 60_000);
-  if (m < 60) return `${m}m`;
-  return m % 60 === 0 ? `${m / 60}h` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
 /** Does this natural-language text ask for an online / Teams meeting? */
@@ -110,6 +92,7 @@ export function EventCreate() {
   const quickRef = useRef<HTMLInputElement>(null);
   const beta = useBetaUi();
   const attendeesId = useId();
+  const formatDuration = useMemo(() => calendarDurationFormatter(i18n.language), [i18n.language]);
 
   const defaultStart = useMemo(() => {
     const d = new Date();
@@ -118,10 +101,8 @@ export function EventCreate() {
   }, []);
 
   const [summary, setSummary] = useState("");
-  const [date, setDate] = useState(toDateInput(defaultStart));
-  const [time, setTime] = useState(toTimeInput(defaultStart));
-  const [endTime, setEndTime] = useState(toTimeInput(defaultStart + 30 * 60_000));
-  const [allDay, setAllDay] = useState(false);
+  const [when, setWhen] = useState(() => eventTimeFields(defaultStart));
+  const { date, time, endDate, endTime, allDay } = when;
   const [attendeesRaw, setAttendeesRaw] = useState("");
   const [location, setLocation] = useState("");
   const [joinUrl, setJoinUrl] = useState("");
@@ -138,17 +119,7 @@ export function EventCreate() {
     if (!open) return;
     const p = open.prefill;
     setSummary(p?.summary ?? "");
-    const start = p?.startsAt ?? defaultStart;
-    setDate(toDateInput(start));
-    setTime(toTimeInput(start));
-    setEndTime(
-      toTimeInput(
-        p?.startsAt != null && p?.endsAt != null && p.endsAt > p.startsAt
-          ? p.endsAt
-          : start + 30 * 60_000,
-      ),
-    );
-    setAllDay(p?.allDay ?? false);
+    setWhen(eventTimeFields(p?.startsAt ?? defaultStart, p?.endsAt, p?.allDay));
     setAttendeesRaw((p?.attendees ?? []).map((a) => a.email).join(", "));
     setLocation(p?.location ?? "");
     setJoinUrl(p?.joinUrl ?? "");
@@ -200,20 +171,8 @@ export function EventCreate() {
       ? (calendars ?? []).find((c) => c.id === open.prefill!.calendarId)
       : undefined;
 
-  // An end time at or before the start rolls over to the next day.
-  const endsFromInputs = (startsAt: number) => {
-    const e = fromInputs(date, endTime);
-    return e <= startsAt ? e + 24 * H_MS : e;
-  };
-
-  // Moving the start keeps the event length; the end field follows.
-  const changeStart = (next: string) => {
-    const oldStart = fromInputs(date, time);
-    const span = endsFromInputs(oldStart) - oldStart;
-    setTime(next);
-    setEndTime(toTimeInput(fromInputs(date, next) + span));
-  };
-
+  const original = editingId != null ? open.prefill : undefined;
+  const range = eventTimeRange(when, original);
   // Mint a real Teams meeting via Graph and drop its join URL into the field.
   // Microsoft accounts only; first use may open the browser once for consent.
   const fillTeamsMeeting = async (startMs: number, endMs: number, subject: string) => {
@@ -240,9 +199,7 @@ export function EventCreate() {
 
   // Button in the WHERE section: build a meeting from the current form values.
   const createTeamsMeeting = () => {
-    const startsAt = allDay ? fromInputs(date, "00:00") : fromInputs(date, time);
-    const endsAt = allDay ? startsAt + 24 * H_MS : endsFromInputs(startsAt);
-    return fillTeamsMeeting(startsAt, endsAt, summary);
+    if (range) return fillTeamsMeeting(range.startsAt, range.endsAt, summary);
   };
 
   // Quick-add asked for an online meeting ("create team meeting 2pm tmr"):
@@ -265,18 +222,13 @@ export function EventCreate() {
     try {
       const intent = await call("ai_command", { query: q });
       if (intent.kind === "create_event" && intent.startsAt != null) {
-        const endsAt =
-          intent.allDay !== true && intent.endsAt != null
-            ? intent.endsAt
-            : intent.startsAt + 30 * 60_000;
+        const fields = eventTimeFields(intent.startsAt, intent.endsAt ?? undefined, intent.allDay === true);
         setSummary(intent.summary ?? q);
-        setDate(toDateInput(intent.startsAt));
-        setTime(toTimeInput(intent.startsAt));
-        setAllDay(intent.allDay === true);
-        if (intent.allDay !== true) setEndTime(toTimeInput(endsAt));
+        setWhen(fields);
         if (intent.location) setLocation(intent.location);
         setQuick("");
-        maybeAddMeeting(q, intent.summary ?? q, intent.startsAt, endsAt);
+        const times = eventTimeRange(fields);
+        if (times) maybeAddMeeting(q, intent.summary ?? q, times.startsAt, times.endsAt);
       } else {
         pushToast({ kind: "info", message: t("calendar:create.quickAiMiss"), durationMs: 3500 });
       }
@@ -292,10 +244,7 @@ export function EventCreate() {
     const text = quick;
     const { summary: s, startsAt, endsAt, allDay: ad } = quickPreview;
     setSummary(s);
-    setDate(toDateInput(startsAt));
-    setTime(toTimeInput(startsAt));
-    setAllDay(ad);
-    if (!ad) setEndTime(toTimeInput(endsAt));
+    setWhen(eventTimeFields(startsAt, endsAt, ad));
     setQuick("");
     maybeAddMeeting(text, s, startsAt, endsAt);
   };
@@ -307,21 +256,23 @@ export function EventCreate() {
   // `pendingAttendee`: BETA attendee text typed but not yet a tag when
   // ⌘/Ctrl+Enter fires (the tag lands in state only after this render).
   const save = (pendingAttendee = "") => {
-    if (accountId == null || !summary.trim() || saving) return;
-    const startsAt = allDay ? fromInputs(date, "00:00") : fromInputs(date, time);
-    const endsAt = allDay ? startsAt + 24 * H_MS : endsFromInputs(startsAt);
-    const attendees = pendingAttendee.trim()
-      ? parseAttendees(`${attendeesRaw}, ${pendingAttendee}`).filter(
-          (a, i, all) => all.findIndex((b) => b.email.toLowerCase() === a.email.toLowerCase()) === i,
-        )
-      : parseAttendees(attendeesRaw);
+    if (accountId == null || !summary.trim() || saving || !range) return;
+    const { startsAt, endsAt } = range;
+    const raw = pendingAttendee.trim() ? `${attendeesRaw}, ${pendingAttendee}` : attendeesRaw;
+    const unchangedGuests = original?.attendees?.map((a) => a.email).join(", ") === raw;
+    const addresses = parseAttendees(raw);
+    const attendees = unchangedGuests && original?.attendees
+      ? original.attendees
+      : addresses
+          .filter((a, i) => addresses.findIndex((b) => b.email.toLowerCase() === a.email.toLowerCase()) === i)
+          .map((a) => original?.attendees?.find((b) => b.email.toLowerCase() === a.email.toLowerCase()) ?? a);
     const args = {
       accountId,
       calendarId,
-      summary: summary.trim(),
-      description: description.trim() || null,
-      location: location.trim() || null,
-      joinUrl: joinUrl.trim() || null,
+      summary: summary === original?.summary ? summary : summary.trim(),
+      description: description === original?.description ? description : description.trim() || null,
+      location: location === original?.location ? location : location.trim() || null,
+      joinUrl: joinUrl === original?.joinUrl ? joinUrl : joinUrl.trim() || null,
       startsAt,
       endsAt,
       allDay,
@@ -340,7 +291,7 @@ export function EventCreate() {
     const onError = (e: unknown) => pushToast({ message: errorMessage(e), kind: "error" });
     if (editingId != null) {
       update.mutate(
-        { ...args, eventId: editingId, notify: true },
+        { ...args, eventId: editingId, expected: open.expected, notify: true },
         { onSuccess: () => done("updated"), onError },
       );
     } else {
@@ -351,7 +302,7 @@ export function EventCreate() {
   const inputCls =
     "h-8 rounded-control border border-hairline bg-bg0 px-2.5 text-[13px] text-ink outline-none transition placeholder:text-ink-faint focus:border-accent/60";
   const invites = parseAttendees(attendeesRaw).length > 0;
-  const startMs = fromInputs(date, time);
+  const title = t(open.editSeries ? "calendar:edit.seriesTitle" : editingId != null ? "calendar:edit.title" : "calendar:create.title");
   const saveLabel =
     editingId != null
       ? invites
@@ -385,7 +336,6 @@ export function EventCreate() {
         ? [{ value: `acct:${a.id}`, label: `${t("calendar:create.localOnly")}${suffix}` }]
         : cals.map((c) => ({ value: `cal:${c.id}`, label: `${c.displayName ?? c.url}${suffix}` }));
     });
-    const title = t(editingId != null ? "calendar:edit.title" : "calendar:create.title");
     return (
       <Dialog open onOpenChange={(o) => !o && close()}>
         <DialogContent
@@ -476,38 +426,34 @@ export function EventCreate() {
               onChange={(e) => setSummary(e.target.value)}
             />
 
-            <div className={bs.when} data-all-day={allDay ? "" : undefined}>
+            <div className={bs.when}>
               <DatePicker
-                label={t("calendar:create.date")}
+                label={t("calendar:create.startDate")}
                 locale={locale}
-                format={{ weekday: "short", month: "short", day: "numeric", year: "numeric" }}
                 showToday
-                value={new Date(`${date}T00:00`)}
-                onChange={(d) => {
-                  if (d) setDate(toDateInput(d.getTime()));
-                }}
+                value={date ? new Date(`${date}T00:00`) : undefined}
+                onChange={(d) => setWhen(moveEventDate(when, d ? dateInput(d.getTime()) : ""))}
               />
               {!allDay && (
-                <>
-                  <TimePicker
-                    label={t("calendar:create.start")}
-                    format="24h"
-                    value={time}
-                    onChange={changeStart}
-                  />
-                  <TimePicker
-                    label={t("calendar:create.end")}
-                    format="24h"
-                    value={endTime}
-                    onChange={setEndTime}
-                  />
-                </>
+                <TimePicker label={t("calendar:create.start")} format="24h" value={time}
+                  onChange={(next) => setWhen(moveEventStartTime(when, next, original))} />
+              )}
+              <DatePicker
+                label={t("calendar:create.endDate")}
+                locale={locale}
+                showToday
+                value={endDate ? new Date(`${endDate}T00:00`) : undefined}
+                minDate={date ? new Date(`${date}T00:00`) : undefined}
+                onChange={(d) => setWhen({ ...when, endDate: d ? dateInput(d.getTime()) : "" })}
+              />
+              {!allDay && (
+                <TimePicker label={t("calendar:create.end")} format="24h" value={endTime} onChange={(next) => setWhen(changeEventEndTime(when, next))} />
               )}
             </div>
             <div className={bs.whenMeta}>
-              <Switch label={t("calendar:allDay")} checked={allDay} onCheckedChange={setAllDay} />
-              {!allDay && (
-                <span className={bs.duration}>{formatDuration(endsFromInputs(startMs) - startMs)}</span>
+              <Switch label={t("calendar:allDay")} checked={allDay} onCheckedChange={(checked) => setWhen(changeAllDay(when, checked))} />
+              {!allDay && range && (
+                <span className={bs.duration}>{formatDuration(Math.round((range.endsAt - range.startsAt) / 60_000))}</span>
               )}
             </div>
 
@@ -602,7 +548,7 @@ export function EventCreate() {
               </Button>
               <Button
                 variant="primary"
-                disabled={!summary.trim() || accountId == null}
+                disabled={!summary.trim() || accountId == null || !range}
                 busy={saving}
                 onClick={() => save()}
               >
@@ -638,7 +584,7 @@ export function EventCreate() {
       >
         <header className="flex items-center justify-between px-5 pt-4">
           <h2 className="text-[13px] font-semibold text-ink-muted">
-            {t(editingId != null ? "calendar:edit.title" : "calendar:create.title")}
+            {title}
           </h2>
           <IconButton icon="close" label={t("common:action.cancel")} onClick={close} />
         </header>
@@ -715,42 +661,40 @@ export function EventCreate() {
         <div className="flex flex-col gap-3">
           {/* When: date, start → end, duration; all-day switch below */}
           <Row icon="clock" label={t("calendar:create.section.when")}>
-            <div className="flex items-center gap-2">
-              <input
-                type="date"
-                aria-label={t("calendar:create.date")}
-                className={`${inputCls} w-[9.25rem] shrink-0`}
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-              />
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-end gap-2">
+              <label className="flex min-w-0 flex-col gap-1 text-xs text-ink-muted">
+                {t("calendar:create.startDate")}
+                <input type="date" className={inputCls} value={date}
+                  onChange={(e) => setWhen(moveEventDate(when, e.target.value))} />
+              </label>
               {!allDay && (
-                <>
-                  <input
-                    type="time"
-                    aria-label={t("calendar:create.start")}
-                    className={`${inputCls} w-[7.5rem] shrink-0`}
-                    value={time}
-                    onChange={(e) => changeStart(e.target.value)}
-                  />
-                  <span className="text-ink-faint">→</span>
-                  <input
-                    type="time"
-                    aria-label={t("calendar:create.end")}
-                    className={`${inputCls} w-[7.5rem] shrink-0`}
-                    value={endTime}
-                    onChange={(e) => setEndTime(e.target.value)}
-                  />
-                </>
+                <label className="flex min-w-0 flex-col gap-1 text-xs text-ink-muted">
+                  {t("calendar:create.start")}
+                  <input type="time" className={inputCls} value={time}
+                    onChange={(e) => setWhen(moveEventStartTime(when, e.target.value, original))} />
+                </label>
+              )}
+              <label className="flex min-w-0 flex-col gap-1 text-xs text-ink-muted">
+                {t("calendar:create.endDate")}
+                <input type="date" className={inputCls} value={endDate} min={date}
+                  onChange={(e) => setWhen({ ...when, endDate: e.target.value })} />
+              </label>
+              {!allDay && (
+                <label className="flex min-w-0 flex-col gap-1 text-xs text-ink-muted">
+                  {t("calendar:create.end")}
+                  <input type="time" className={inputCls} value={endTime}
+                    onChange={(e) => setWhen(changeEventEndTime(when, e.target.value))} />
+                </label>
               )}
             </div>
             <div className="mt-2 flex items-center gap-3 text-[12.5px] text-ink-muted">
               <label className="inline-flex cursor-pointer items-center gap-2 select-none">
-                <Toggle checked={allDay} onChange={setAllDay} label={t("calendar:allDay")} />
+                <Toggle checked={allDay} onChange={(checked) => setWhen(changeAllDay(when, checked))} label={t("calendar:allDay")} />
                 {t("calendar:allDay")}
               </label>
-              {!allDay && (
+              {!allDay && range && (
                 <span className="text-ink-faint tabular-nums">
-                  {formatDuration(endsFromInputs(startMs) - startMs)}
+                  {formatDuration(Math.round((range.endsAt - range.startsAt) / 60_000))}
                 </span>
               )}
             </div>
@@ -874,7 +818,7 @@ export function EventCreate() {
           </Button>
           <Button
             variant="primary"
-            disabled={!summary.trim() || accountId == null}
+            disabled={!summary.trim() || accountId == null || !range}
             busy={saving}
             onClick={() => save()}
           >

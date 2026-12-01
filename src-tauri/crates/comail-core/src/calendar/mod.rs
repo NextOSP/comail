@@ -4,8 +4,10 @@
 //! calendar-level METHOD, and building REQUEST (new invite) / REPLY (RSVP)
 //! calendars for outbound mail.
 
+pub(crate) mod scheduling;
+
 use crate::models::Address;
-use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc, Weekday};
+use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, Offset, TimeZone, Utc, Weekday};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -31,8 +33,11 @@ pub struct IcsEvent {
     pub sequence: i64,
     /// Raw RRULE value (e.g. "FREQ=WEEKLY;BYDAY=MO"); None = one-off event.
     pub rrule: Option<String>,
-    /// TZID parameter of DTSTART, informational.
+    /// Zone in which the series repeats. UTC starts use "UTC"; floating dates have no zone.
     pub tzid: Option<String>,
+    pub exdates: Vec<i64>,
+    /// Original recurring mail invitation, including its exceptions and custom zone.
+    pub ical_raw: Option<std::sync::Arc<str>>,
     /// For recurrence overrides: the original occurrence start this VEVENT
     /// replaces (RECURRENCE-ID).
     pub recurrence_id_ms: Option<i64>,
@@ -43,7 +48,7 @@ pub struct IcsEvent {
 }
 
 /// Unfold RFC 5545 folded lines (continuations start with space or tab).
-fn unfold(text: &str) -> Vec<String> {
+pub(crate) fn unfold(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for raw in text.lines() {
         let line = raw.strip_suffix('\r').unwrap_or(raw);
@@ -57,23 +62,21 @@ fn unfold(text: &str) -> Vec<String> {
     out
 }
 
-/// "KEY;PARAM=X;PARAM="Y":VALUE" -> (KEY, [(PARAM, X)…], VALUE). The name/
-/// param section ends at the first ':' outside double quotes.
-fn split_prop(line: &str) -> Option<(String, Vec<(String, String)>, String)> {
-    let mut in_quotes = false;
-    let mut colon = None;
+/// Split a content line without treating a colon inside a quoted parameter as its delimiter.
+pub(crate) fn property_parts(line: &str) -> Option<(&str, &str)> {
+    let mut quoted = false;
     for (i, ch) in line.char_indices() {
         match ch {
-            '"' => in_quotes = !in_quotes,
-            ':' if !in_quotes => {
-                colon = Some(i);
-                break;
-            }
+            '"' => quoted = !quoted,
+            ':' if !quoted => return Some((&line[..i], &line[i + 1..])),
             _ => {}
         }
     }
-    let colon = colon?;
-    let (lhs, value) = (&line[..colon], &line[colon + 1..]);
+    None
+}
+
+pub(crate) fn split_prop(line: &str) -> Option<(String, Vec<(String, String)>, String)> {
+    let (lhs, value) = property_parts(line)?;
     // Split the name/param section on ';' outside double quotes.
     let mut parts: Vec<String> = vec![String::new()];
     let mut quoted = false;
@@ -152,7 +155,7 @@ pub(crate) fn parse_dt(value: &str) -> Option<(i64, bool)> {
 /// One STANDARD/DAYLIGHT observance from a VTIMEZONE: the UTC offset it applies
 /// and, for zones with DST, the yearly rule for when it takes effect.
 #[derive(Debug, Clone)]
-struct TzObservance {
+pub(crate) struct TzObservance {
     /// Offset from UTC in seconds (TZOFFSETTO). Wall clock = UTC + this.
     offset_to: i32,
     /// Transition month (BYMONTH), 1-12. None for a fixed, ruleless observance.
@@ -231,8 +234,17 @@ fn nth_weekday(year: i32, month: u32, weekday: Weekday, nth: i32) -> Option<Naiv
 
 /// Collect VTIMEZONE definitions into TZID -> observances. Uses the offsets the
 /// invite carries in-band, so we never need a Windows/IANA zone-name table.
-fn parse_vtimezones(lines: &[String]) -> HashMap<String, Vec<TzObservance>> {
+pub(crate) fn parse_vtimezones(lines: &[String]) -> HashMap<String, Vec<TzObservance>> {
     let mut map: HashMap<String, Vec<TzObservance>> = HashMap::new();
+    // Most calendar files use UTC or IANA names without embedded zone
+    // definitions. Avoid parsing every property twice when none is present.
+    if !lines.iter().any(|line| {
+        line.rsplit(':')
+            .next()
+            .is_some_and(|v| v.eq_ignore_ascii_case("VTIMEZONE"))
+    }) {
+        return map;
+    }
     let mut tzid: Option<String> = None;
     let mut in_sub = false;
     let mut cur: Option<TzObservance> = None;
@@ -346,32 +358,89 @@ fn offset_for(obs: &[TzObservance], local: NaiveDateTime) -> Option<i32> {
     }
 }
 
-/// Resolve a DTSTART/DTEND value honoring its TZID against the invite's
-/// VTIMEZONE table. UTC (`…Z`) and date-only values ignore the TZID; a floating
-/// value with a known TZID is converted from that zone's offset; anything else
-/// falls back to [`parse_dt`]'s machine-local interpretation.
+/// One wall clock throughout a recurrence, including dates when daylight saving changes.
+pub(crate) enum EventZone<'a> {
+    Named(chrono_tz::Tz),
+    Embedded(&'a [TzObservance]),
+    Floating,
+}
+
+impl<'a> EventZone<'a> {
+    pub(crate) fn find(
+        id: Option<&str>,
+        zones: &'a HashMap<String, Vec<TzObservance>>,
+    ) -> Option<Self> {
+        let Some(id) = id else {
+            return Some(Self::Floating);
+        };
+        // Named zones include their historical transition dates. A provider's
+        // custom identifier instead uses the observances carried by the event.
+        if let Ok(tz) = id.trim_start_matches('/').parse() {
+            return Some(Self::Named(tz));
+        }
+        zones.get(id).map(|obs| Self::Embedded(obs))
+    }
+
+    pub(crate) fn to_ms(&self, wall: NaiveDateTime) -> Option<i64> {
+        match self {
+            Self::Named(tz) => Some(tz.from_local_datetime(&wall).earliest()?.timestamp_millis()),
+            Self::Floating => Some(
+                chrono::Local
+                    .from_local_datetime(&wall)
+                    .earliest()?
+                    .timestamp_millis(),
+            ),
+            Self::Embedded(obs) => {
+                Some(wall.and_utc().timestamp_millis() - i64::from(offset_for(obs, wall)?) * 1000)
+            }
+        }
+    }
+
+    pub(crate) fn wall(&self, ms: i64) -> Option<NaiveDateTime> {
+        let utc = chrono::DateTime::from_timestamp_millis(ms)?.naive_utc();
+        match self {
+            Self::Named(tz) => utc.checked_add_offset(tz.offset_from_utc_datetime(&utc).fix()),
+            Self::Floating => utc.checked_add_offset(chrono::Local.offset_from_utc_datetime(&utc)),
+            Self::Embedded(obs) => obs.iter().find_map(|o| {
+                let wall = utc.checked_add_signed(Duration::seconds(i64::from(o.offset_to)))?;
+                (offset_for(obs, wall)? == o.offset_to).then_some(wall)
+            }),
+        }
+    }
+}
+
+/// Preserve the server's TZID syntax when updating an existing timed event.
+pub(crate) fn wall_time_in_zone(ms: i64, tzid: &str, raw: &str) -> Option<NaiveDateTime> {
+    EventZone::find(Some(tzid), &parse_vtimezones(&unfold(raw)))?.wall(ms)
+}
+
 fn resolve_dt(
     value: &str,
     tzid: Option<&str>,
     tztable: &HashMap<String, Vec<TzObservance>>,
 ) -> Option<(i64, bool)> {
     let v = value.trim();
-    // UTC and date-only forms are unambiguous; TZID does not apply.
-    if v.ends_with('Z') || !v.contains('T') {
+    if v.ends_with('Z') || !v.contains('T') || tzid.is_none() {
         return parse_dt(v);
     }
     if !is_ical_date_or_datetime(v) {
         return None;
     }
-    if let Some(obs) = tzid.and_then(|id| tztable.get(id)) {
-        if let Ok(naive) = NaiveDateTime::parse_from_str(v, "%Y%m%dT%H%M%S") {
-            if let Some(off) = offset_for(obs, naive) {
-                let as_utc = Utc.from_utc_datetime(&naive).timestamp_millis();
-                return Some((as_utc - off as i64 * 1000, false));
-            }
-        }
+    let wall = NaiveDateTime::parse_from_str(v, "%Y%m%dT%H%M%S").ok()?;
+    let zone = EventZone::find(tzid, tztable).unwrap_or(EventZone::Floating);
+    Some((zone.to_ms(wall)?, false))
+}
+
+pub(crate) fn calendar_address(value: &str) -> &str {
+    let uri = value.trim();
+    if uri
+        .get(..7)
+        .is_some_and(|s| s.eq_ignore_ascii_case("mailto:"))
+    {
+        &uri[7..]
+    } else {
+        uri
     }
-    parse_dt(v)
 }
 
 fn unescape(v: &str) -> String {
@@ -426,30 +495,219 @@ pub fn find_join_url(text: &str) -> Option<String> {
 /// instead of killing the body worker that called it. The panic payload may
 /// quote the invite, so only a fixed message is logged.
 pub fn parse_ics_guarded(text: &str) -> Vec<IcsEvent> {
-    std::panic::catch_unwind(|| parse_ics(text)).unwrap_or_else(|_| {
+    std::panic::catch_unwind(|| {
+        let mut events = parse_ics(text);
+        let masters: std::collections::HashSet<_> = events
+            .iter()
+            .filter(|e| e.rrule.is_some() && e.recurrence_id_ms.is_none())
+            .map(|e| e.uid.clone())
+            .collect();
+        // A scheduling message normally carries one series. Mixed calendar
+        // exports must not store every other appointment with each master.
+        let mixed = masters
+            .iter()
+            .next()
+            .is_some_and(|uid| events.iter().any(|e| e.uid != *uid));
+        let mut parts = if mixed {
+            split_mail_series(text, &masters)
+        } else {
+            HashMap::new()
+        };
+        events.retain(|e| e.recurrence_id_ms.is_none() || !masters.contains(&e.uid));
+        for ev in &mut events {
+            if ev.rrule.is_some() {
+                ev.ical_raw = if mixed {
+                    parts.remove(&ev.uid).map(Into::into)
+                } else {
+                    Some(std::sync::Arc::from(text))
+                };
+            }
+        }
+        events
+    })
+    .unwrap_or_else(|_| {
         tracing::warn!("calendar part skipped: invite parser panicked");
         Vec::new()
     })
 }
 
-pub fn parse_ics(text: &str) -> Vec<IcsEvent> {
+/// Keep complete VEVENTs by UID. Only custom time zones referenced by that
+/// series need to travel with it; standard names resolve from the IANA table.
+fn split_mail_series(
+    text: &str,
+    masters: &std::collections::HashSet<String>,
+) -> HashMap<String, String> {
     let lines = unfold(text);
-    let tztable = parse_vtimezones(&lines);
-    let mut method: Option<String> = None;
-    let mut events = Vec::new();
-    let mut current: Option<IcsEvent> = None;
-
-    for line in &lines {
+    let mut bodies = HashMap::<String, String>::new();
+    let mut zones = HashMap::new();
+    let mut references = HashMap::<String, std::collections::HashSet<String>>::new();
+    let mut referenced = std::collections::HashSet::new();
+    let mut depth = 0usize;
+    let mut start = 0;
+    let mut name: Option<String> = None;
+    let mut method = String::new();
+    for (index, line) in lines.iter().enumerate() {
         let Some((key, params, value)) = split_prop(line) else {
             continue;
         };
+        if key == "BEGIN" {
+            if depth == 1 {
+                start = index;
+                name = None;
+                referenced.clear();
+            }
+            depth += 1;
+        } else if key == "END" {
+            depth = depth.saturating_sub(1);
+            if depth == 1
+                && let Some(id) = name.take()
+            {
+                if value.eq_ignore_ascii_case("VEVENT") && masters.contains(&id) {
+                    let body = bodies.entry(id.clone()).or_default();
+                    for part in &lines[start..=index] {
+                        body.push_str(part);
+                        body.push_str("\r\n");
+                    }
+                    references.entry(id).or_default().extend(referenced.drain());
+                } else if value.eq_ignore_ascii_case("VTIMEZONE") {
+                    zones.insert(id, start..=index);
+                }
+            }
+        } else if depth == 1 && key == "METHOD" {
+            method = format!("METHOD:{value}\r\n");
+        } else if depth == 2 {
+            if key == "UID" || key == "TZID" {
+                name = Some(value.trim().to_owned());
+            }
+            if let Some(tz) = param(&params, "TZID")
+                && tz.parse::<chrono_tz::Tz>().is_err()
+            {
+                referenced.insert(tz.to_owned());
+            }
+        }
+    }
+    for (uid, body) in &mut bodies {
+        let mut calendar = format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n{method}");
+        for tz in references.remove(uid).unwrap_or_default() {
+            if let Some(range) = zones.get(&tz) {
+                for line in &lines[range.clone()] {
+                    calendar.push_str(line);
+                    calendar.push_str("\r\n");
+                }
+            }
+        }
+        calendar.push_str(body);
+        calendar.push_str("END:VCALENDAR\r\n");
+        *body = calendar;
+    }
+    bodies
+}
+
+/// Return nominal calendar days and exact milliseconds (RFC 5545 §3.3.6).
+fn event_duration(value: &str) -> Option<(u64, i64)> {
+    let value = value.strip_prefix('+').unwrap_or(value).strip_prefix('P')?;
+    if let Some(weeks) = value.strip_suffix('W') {
+        return Some((weeks.parse::<u64>().ok()?.checked_mul(7)?, 0));
+    }
+    let (date, time) = value
+        .split_once('T')
+        .map_or((value, None), |(d, t)| (d, Some(t)));
+    let days = if date.is_empty() {
+        0
+    } else {
+        date.strip_suffix('D')?.parse().ok()?
+    };
+    let mut millis: i64 = 0;
+    if let Some(mut time) = time {
+        if time.is_empty() {
+            return None;
+        }
+        for (unit, factor) in [('H', 3_600_000), ('M', 60_000), ('S', 1_000)] {
+            if let Some((n, rest)) = time.split_once(unit) {
+                let n = n.parse::<u64>().ok()?;
+                millis = millis.checked_add(i64::try_from(n).ok()?.checked_mul(factor)?)?;
+                time = rest;
+            }
+        }
+        if !time.is_empty() {
+            return None;
+        }
+    }
+    (days > 0 || millis > 0).then_some((days, millis))
+}
+
+pub fn parse_ics(text: &str) -> Vec<IcsEvent> {
+    let lines = unfold(text);
+    parse_events(&lines, &parse_vtimezones(&lines))
+}
+
+pub(crate) fn parse_events(
+    lines: &[String],
+    tztable: &HashMap<String, Vec<TzObservance>>,
+) -> Vec<IcsEvent> {
+    let mut method: Option<String> = None;
+    let mut events = Vec::new();
+    let mut current: Option<IcsEvent> = None;
+    let mut nested = 0usize;
+    let mut has_start = false;
+    let mut invalid_recurrence_id = false;
+    let mut duration = None;
+
+    for line in lines {
+        let Some((key, params, value)) = split_prop(line) else {
+            continue;
+        };
+        // An alarm can have its own SUMMARY, DESCRIPTION and ATTENDEE.
+        // Only direct properties of the VEVENT describe the meeting.
+        if current.is_some() {
+            if key == "BEGIN" {
+                nested += 1;
+                continue;
+            }
+            if nested > 0 {
+                if key == "END" {
+                    nested -= 1;
+                }
+                continue;
+            }
+        }
         match key.as_str() {
             "BEGIN" if value.eq_ignore_ascii_case("VEVENT") => {
                 current = Some(IcsEvent::default());
+                has_start = false;
+                invalid_recurrence_id = false;
+                duration = None;
             }
             "END" if value.eq_ignore_ascii_case("VEVENT") => {
                 if let Some(mut ev) = current.take() {
+                    if invalid_recurrence_id {
+                        continue;
+                    }
                     ev.method = method.clone();
+                    if !has_start
+                        && (ev.method.as_deref() == Some("CANCEL")
+                            || ev.status.as_deref() == Some("CANCELLED"))
+                        && let Some(original) = ev.recurrence_id_ms
+                    {
+                        ev.starts_at_ms = original;
+                        has_start = true;
+                    }
+                    if ev.ends_at_ms.is_none()
+                        && let Some((days, millis)) = duration
+                    {
+                        let end_of_days = if days == 0 {
+                            Some(ev.starts_at_ms)
+                        } else {
+                            EventZone::find(ev.tzid.as_deref(), tztable).and_then(|zone| {
+                                zone.wall(ev.starts_at_ms)
+                                    .and_then(|start| {
+                                        start.checked_add_days(chrono::Days::new(days))
+                                    })
+                                    .and_then(|wall| zone.to_ms(wall))
+                            })
+                        };
+                        ev.ends_at_ms = end_of_days.and_then(|ms| ms.checked_add(millis));
+                    }
                     if ev.join_url.is_none() {
                         ev.join_url = ev
                             .location
@@ -457,7 +715,7 @@ pub fn parse_ics(text: &str) -> Vec<IcsEvent> {
                             .and_then(find_join_url)
                             .or_else(|| ev.description.as_deref().and_then(find_join_url));
                     }
-                    if !ev.uid.is_empty() && ev.starts_at_ms != 0 {
+                    if !ev.uid.is_empty() && has_start {
                         events.push(ev);
                     }
                 }
@@ -471,14 +729,18 @@ pub fn parse_ics(text: &str) -> Vec<IcsEvent> {
                     "LOCATION" => ev.location = Some(unescape(value.trim())),
                     "DESCRIPTION" => ev.description = Some(unescape(value.trim())),
                     "STATUS" => ev.status = Some(value.trim().to_ascii_uppercase()),
+                    "DURATION" => duration = event_duration(&value),
                     "SEQUENCE" => ev.sequence = value.trim().parse().unwrap_or(0),
                     "RRULE" => ev.rrule = Some(value.trim().to_string()),
                     "RECURRENCE-ID" => {
-                        ev.recurrence_id_ms = parse_dt(&value).map(|(ms, _)| ms);
+                        ev.recurrence_id_ms =
+                            resolve_dt(&value, param(&params, "TZID"), tztable).map(|(ms, _)| ms);
+                        invalid_recurrence_id |= ev.recurrence_id_ms.is_none();
                     }
                     "EXDATE" => {
-                        // Collected by the recurrence expander from the raw
-                        // VCALENDAR; nothing to store on the master here.
+                        ev.exdates.extend(value.split(',').filter_map(|v| {
+                            resolve_dt(v, param(&params, "TZID"), tztable).map(|dt| dt.0)
+                        }));
                     }
                     "URL" | "X-GOOGLE-CONFERENCE" => {
                         if ev.join_url.is_none() {
@@ -489,10 +751,10 @@ pub fn parse_ics(text: &str) -> Vec<IcsEvent> {
                         }
                     }
                     "ORGANIZER" => {
-                        ev.organizer = Some(value.trim().trim_start_matches("mailto:").to_string());
+                        ev.organizer = Some(calendar_address(&value).to_string());
                     }
                     "ATTENDEE" => {
-                        let email = value.trim().trim_start_matches("mailto:").to_string();
+                        let email = calendar_address(&value).to_string();
                         if !email.is_empty() {
                             ev.attendees.push(IcsAttendee {
                                 email,
@@ -504,17 +766,20 @@ pub fn parse_ics(text: &str) -> Vec<IcsEvent> {
                     }
                     "DTSTART" => {
                         let tzid = param(&params, "TZID");
-                        if let Some((ms, all_day)) = resolve_dt(&value, tzid, &tztable) {
+                        if let Some((ms, all_day)) = resolve_dt(&value, tzid, tztable) {
+                            has_start = true;
                             ev.starts_at_ms = ms;
                             ev.all_day = all_day;
                         }
-                        if let Some(tz) = tzid {
-                            ev.tzid = Some(tz.to_string());
-                        }
+                        ev.tzid = if value.trim().ends_with('Z') {
+                            Some("UTC".to_string())
+                        } else {
+                            tzid.map(str::to_owned)
+                        };
                     }
                     "DTEND" => {
                         let tzid = param(&params, "TZID");
-                        if let Some((ms, _)) = resolve_dt(&value, tzid, &tztable) {
+                        if let Some((ms, _)) = resolve_dt(&value, tzid, tztable) {
                             ev.ends_at_ms = Some(ms);
                         }
                     }
@@ -541,6 +806,29 @@ pub(crate) fn escape(v: &str) -> String {
         }
     }
     out
+}
+
+pub(crate) fn fmt_local_date(ms: i64) -> String {
+    chrono::Local
+        .timestamp_millis_opt(ms)
+        .earliest()
+        .map(|dt| dt.format("%Y%m%d").to_string())
+        .unwrap_or_default()
+}
+
+/// DATE values use an exclusive local end date. With no DTEND, an all-day event lasts one day.
+pub(crate) fn push_event_dates(out: &mut String, start: i64, end: Option<i64>, all_day: bool) {
+    if all_day {
+        push_prop(out, "DTSTART;VALUE=DATE", &fmt_local_date(start));
+        if let Some(end) = end {
+            push_prop(out, "DTEND;VALUE=DATE", &fmt_local_date(end));
+        }
+    } else {
+        push_prop(out, "DTSTART", &fmt_utc(start));
+        if let Some(end) = end {
+            push_prop(out, "DTEND", &fmt_utc(end));
+        }
+    }
 }
 
 pub(crate) fn fmt_utc(ms: i64) -> String {
@@ -585,7 +873,8 @@ pub struct InviteSpec<'a> {
     pub organizer: &'a Address,
     pub attendees: &'a [Address],
     pub starts_at_ms: i64,
-    pub ends_at_ms: i64,
+    pub ends_at_ms: Option<i64>,
+    pub all_day: bool,
     pub dtstamp_ms: i64,
 }
 
@@ -626,12 +915,15 @@ fn organizer_prop(out: &mut String, addr: &Address) {
 
 /// Build a METHOD:REQUEST calendar for a new meeting invite.
 pub fn build_request_ics(spec: &InviteSpec) -> String {
+    request_ics(spec, &[])
+}
+
+fn request_ics(spec: &InviteSpec, attendees: &[crate::models::EventAttendee]) -> String {
     calendar_shell("REQUEST", |out| {
         push_prop(out, "UID", spec.uid);
         push_prop(out, "DTSTAMP", &fmt_utc(spec.dtstamp_ms));
         push_prop(out, "SEQUENCE", &spec.sequence.to_string());
-        push_prop(out, "DTSTART", &fmt_utc(spec.starts_at_ms));
-        push_prop(out, "DTEND", &fmt_utc(spec.ends_at_ms));
+        push_event_dates(out, spec.starts_at_ms, spec.ends_at_ms, spec.all_day);
         push_prop(out, "SUMMARY", &escape(spec.summary));
         if let Some(loc) = spec.location {
             push_prop(out, "LOCATION", &escape(loc));
@@ -651,6 +943,19 @@ pub fn build_request_ics(spec: &InviteSpec) -> String {
         push_prop(out, "STATUS", "CONFIRMED");
         organizer_prop(out, spec.organizer);
         for a in spec.attendees {
+            let partstat = attendees
+                .iter()
+                .find(|guest| guest.email.eq_ignore_ascii_case(&a.email))
+                .and_then(|guest| guest.partstat.as_deref())
+                .filter(|value| {
+                    matches!(*value, "ACCEPTED" | "TENTATIVE" | "DECLINED" | "DELEGATED")
+                })
+                .unwrap_or("NEEDS-ACTION");
+            let rsvp = if partstat == "NEEDS-ACTION" {
+                "TRUE"
+            } else {
+                "FALSE"
+            };
             let cn = a
                 .name
                 .as_deref()
@@ -659,7 +964,7 @@ pub fn build_request_ics(spec: &InviteSpec) -> String {
                 .unwrap_or_default();
             fold(
                 &format!(
-                    "ATTENDEE;{cn}ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{}",
+                    "ATTENDEE;{cn}ROLE=REQ-PARTICIPANT;PARTSTAT={partstat};RSVP={rsvp}:mailto:{}",
                     a.email
                 ),
                 out,
@@ -671,14 +976,19 @@ pub fn build_request_ics(spec: &InviteSpec) -> String {
 /// Build a METHOD:CANCEL calendar revoking a meeting we organize. SEQUENCE
 /// must be higher than the last one sent so clients accept the cancellation.
 pub fn build_cancel_ics(spec: &InviteSpec) -> String {
+    cancellation_ics(spec, true)
+}
+
+pub(crate) fn cancellation_ics(spec: &InviteSpec, entire_meeting: bool) -> String {
     calendar_shell("CANCEL", |out| {
         push_prop(out, "UID", spec.uid);
         push_prop(out, "DTSTAMP", &fmt_utc(spec.dtstamp_ms));
         push_prop(out, "SEQUENCE", &spec.sequence.to_string());
-        push_prop(out, "DTSTART", &fmt_utc(spec.starts_at_ms));
-        push_prop(out, "DTEND", &fmt_utc(spec.ends_at_ms));
+        push_event_dates(out, spec.starts_at_ms, spec.ends_at_ms, spec.all_day);
         push_prop(out, "SUMMARY", &escape(spec.summary));
-        push_prop(out, "STATUS", "CANCELLED");
+        if entire_meeting {
+            push_prop(out, "STATUS", "CANCELLED");
+        }
         organizer_prop(out, spec.organizer);
         for a in spec.attendees {
             fold(&format!("ATTENDEE:mailto:{}", a.email), out);
@@ -697,6 +1007,7 @@ pub struct ReplySpec<'a> {
     pub attendee: &'a Address,
     pub starts_at_ms: i64,
     pub ends_at_ms: Option<i64>,
+    pub all_day: bool,
     pub dtstamp_ms: i64,
 }
 
@@ -706,10 +1017,7 @@ pub fn build_reply_ics(spec: &ReplySpec) -> String {
         push_prop(out, "UID", spec.uid);
         push_prop(out, "DTSTAMP", &fmt_utc(spec.dtstamp_ms));
         push_prop(out, "SEQUENCE", &spec.sequence.to_string());
-        push_prop(out, "DTSTART", &fmt_utc(spec.starts_at_ms));
-        if let Some(end) = spec.ends_at_ms {
-            push_prop(out, "DTEND", &fmt_utc(end));
-        }
+        push_event_dates(out, spec.starts_at_ms, spec.ends_at_ms, spec.all_day);
         if let Some(s) = spec.summary {
             push_prop(out, "SUMMARY", &escape(s));
         }
@@ -779,6 +1087,71 @@ mod tests {
         assert_eq!(ev.organizer.as_deref(), Some("alice@example.com"));
         assert!(!ev.all_day);
         assert_eq!(ev.ends_at_ms.unwrap() - ev.starts_at_ms, 3_600_000);
+    }
+
+    #[test]
+    fn mixed_mail_calendar_keeps_only_each_series_and_its_custom_zone() {
+        let raw = "BEGIN:VCALENDAR
+METHOD:REQUEST
+BEGIN:VTIMEZONE
+TZID:Test/Plus07
+BEGIN:STANDARD
+TZOFFSETTO:+0700
+END:STANDARD
+END:VTIMEZONE
+BEGIN:VEVENT
+UID:first
+DTSTART;TZID=Test/Plus07:20260401T090000
+RRULE:FREQ=DAILY
+END:VEVENT
+BEGIN:VEVENT
+UID:first
+RECURRENCE-ID;TZID=Test/Plus07:20260402T090000
+DTSTART;TZID=Test/Plus07:20260402T100000
+END:VEVENT
+BEGIN:VEVENT
+UID:second
+DTSTART:20260401T090000Z
+RRULE:FREQ=WEEKLY
+END:VEVENT
+END:VCALENDAR";
+        let events = parse_ics_guarded(raw);
+        assert_eq!(events.len(), 2);
+        let first = events[0].ical_raw.as_deref().unwrap();
+        assert!(first.contains("BEGIN:VTIMEZONE"));
+        assert!(!first.contains("UID:second"));
+        let parts = parse_ics(first);
+        assert_eq!(parts.len(), 2);
+        assert_eq!(
+            parts[1].starts_at_ms,
+            parse_dt("20260402T030000Z").unwrap().0
+        );
+        let second = events[1].ical_raw.as_deref().unwrap();
+        assert!(!second.contains("UID:first"));
+        assert!(!second.contains("BEGIN:VTIMEZONE"));
+        assert_eq!(parse_ics(second).len(), 1);
+    }
+
+    #[test]
+    fn detached_cancellation_can_omit_start_but_must_have_a_valid_original_time() {
+        let calendar = "BEGIN:VCALENDAR
+METHOD:CANCEL
+BEGIN:VEVENT
+UID:team
+RECURRENCE-ID;TZID=Europe/Berlin:20260323T090000
+END:VEVENT
+END:VCALENDAR";
+        let parsed = parse_ics_guarded(calendar);
+        assert_eq!(parsed.len(), 1);
+        let original = parse_dt("20260323T080000Z").unwrap().0;
+        assert_eq!(parsed[0].recurrence_id_ms, Some(original));
+        assert_eq!(parsed[0].starts_at_ms, original);
+        let invalid = calendar.replace(
+            "20260323T090000",
+            "bad-date
+DTSTART:20260323T080000Z",
+        );
+        assert!(parse_ics_guarded(&invalid).is_empty());
     }
 
     #[test]
@@ -952,7 +1325,8 @@ mod tests {
             organizer: &organizer,
             attendees: &attendees,
             starts_at_ms: 1_784_124_000_000,
-            ends_at_ms: 1_784_127_600_000,
+            ends_at_ms: Some(1_784_127_600_000),
+            all_day: false,
             dtstamp_ms: 1_784_000_000_000,
         });
         let evs = parse_ics(&ics);
@@ -976,6 +1350,53 @@ mod tests {
     }
 
     #[test]
+    fn all_day_invitations_keep_their_exclusive_end_across_a_clock_change() {
+        let start = parse_dt("20260307").unwrap().0;
+        let end = parse_dt("20260310").unwrap().0;
+        let organizer = Address {
+            name: None,
+            email: "calendar@example.test".into(),
+        };
+        let invite = InviteSpec {
+            uid: "three-days",
+            sequence: 2,
+            summary: "Conference",
+            description: None,
+            location: None,
+            join_url: None,
+            organizer: &organizer,
+            attendees: &[],
+            starts_at_ms: start,
+            ends_at_ms: Some(end),
+            all_day: true,
+            dtstamp_ms: start,
+        };
+        let reply = ReplySpec {
+            uid: invite.uid,
+            sequence: invite.sequence,
+            summary: None,
+            partstat: "ACCEPTED",
+            organizer_email: &organizer.email,
+            attendee: &organizer,
+            starts_at_ms: start,
+            ends_at_ms: Some(end),
+            all_day: true,
+            dtstamp_ms: start,
+        };
+        for document in [
+            build_request_ics(&invite),
+            build_cancel_ics(&invite),
+            build_reply_ics(&reply),
+        ] {
+            assert!(document.contains("DTSTART;VALUE=DATE:20260307\r\n"));
+            assert!(document.contains("DTEND;VALUE=DATE:20260310\r\n"));
+            let event = &parse_ics(&document)[0];
+            assert!(event.all_day);
+            assert_eq!((event.starts_at_ms, event.ends_at_ms), (start, Some(end)));
+        }
+    }
+
+    #[test]
     fn reply_roundtrips_through_parser() {
         let me = Address {
             name: None,
@@ -990,6 +1411,7 @@ mod tests {
             attendee: &me,
             starts_at_ms: 1_784_124_000_000,
             ends_at_ms: None,
+            all_day: false,
             dtstamp_ms: 1_784_000_000_000,
         });
         let ev = &parse_ics(&ics)[0];

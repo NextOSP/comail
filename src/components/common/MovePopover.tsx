@@ -7,7 +7,8 @@ import { withUndoHint } from "../../keyboard/registry";
 import { findCachedSummary, performThreadAction } from "../../queries/actions";
 import { useFolders } from "../../queries/hooks";
 import { useBetaUi } from "../../lib/betaUi";
-import { useUi } from "../../stores/ui";
+import { sharedMoveFolders } from "../../lib/moveFolders";
+import { activeMailView, useUi } from "../../stores/ui";
 import { Input as KitInput } from "../kit/input/input";
 import { Modal } from "../ui/Modal";
 import s from "./overlays.module.css";
@@ -30,22 +31,21 @@ function folderLabel(f: FolderInfo): string {
 export function MovePopover() {
   const { t } = useTranslation();
   const target = useUi((s) => s.moveTarget);
-  const view = useUi((s) => s.view);
+  const view = useUi(activeMailView);
   const set = useUi((s) => s.set);
   const beta = useBetaUi();
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
 
-  const accountId = target?.length ? (findCachedSummary(target[0])?.accountId ?? null) : null;
-  const { data: folders } = useFolders(target ? accountId : null);
+  const { data: folders } = useFolders(null);
 
   const candidates = useMemo(() => {
-    if (!folders) return [];
-    const currentRole = VIEW_ROLE[view];
-    return folders.filter(
+    if (!folders || !target?.length) return [];
+    const currentRole = view == null ? undefined : VIEW_ROLE[view];
+    return sharedMoveFolders(folders, target.map((id) => findCachedSummary(id)?.accountId)).filter(
       (f) => f.role !== "drafts" && (currentRole == null || f.role !== currentRole),
     );
-  }, [folders, view]);
+  }, [folders, view, target]);
 
   const filtered = useMemo(() => {
     const q = query.trim();
@@ -71,12 +71,14 @@ export function MovePopover() {
     close();
     // Route through the shared context so auto-advance + undo toast apply.
     const ctx = buildCommandContext();
-    if (ctx.targets.length > 0 && ids.every((id) => ctx.targets.includes(id))) {
+    if (ctx.targets.length === ids.length && ids.every((id) => ctx.targets.includes(id))) {
       ctx.act("move", { targetFolderId: f.id }, label);
     } else {
-      void performThreadAction("move", ids, { targetFolderId: f.id });
-      useUi.getState().set({ lastUndo: { type: "action", label } });
-      useUi.getState().pushToast({ kind: "info", message: withUndoHint(label) });
+      void performThreadAction("move", ids, { targetFolderId: f.id }).then((accepted) => {
+        if (!accepted) return;
+        useUi.getState().set({ lastUndo: { type: "action", label } });
+        useUi.getState().pushToast({ kind: "info", message: withUndoHint(label) });
+      });
     }
   };
 

@@ -1,4 +1,6 @@
 //! Disposable loopback Dovecot only; never uses a user's database or credentials.
+mod support;
+
 use comail_core::{
     Core, config::Paths, db::repo, imap, models::*, oauth::tokens::TokenProvider, queue,
     sync::engine::SyncCtx,
@@ -28,15 +30,14 @@ fn action(kind: ActionKind, thread_id: i64) -> PerformActionArgs {
 #[tokio::test]
 #[ignore = "requires disposable Dovecot at ports 11993 and 12993, COMAIL_TLS_INSECURE=1"]
 async fn shared_action_and_mcp_delete_with_remote_confirmation_and_safety_guards() {
+    if !support::in_test_process(
+        shared_action_and_mcp_delete_with_remote_confirmation_and_safety_guards,
+        false,
+    ) {
+        return;
+    }
     assert!(imap::tls_insecure());
     let root = tempfile::tempdir().unwrap();
-    // Set before Core starts, and only within this standalone test executable.
-    unsafe {
-        std::env::set_var(
-            "COMAIL_CREDENTIALS_INSECURE_FILE",
-            root.path().join("creds.json"),
-        );
-    }
     for (port, supported) in [(11993, true), (12993, false)] {
         let paths = Paths::for_tests(&root.path().join(port.to_string()));
         let core = Core::start(paths.clone()).await.unwrap();
@@ -232,7 +233,6 @@ async fn shared_action_and_mcp_delete_with_remote_confirmation_and_safety_guards
         core.db
             .write(move |c| {
                 c.execute("UPDATE folders SET uidvalidity=?1 WHERE id=2", [validity])?;
-                c.execute("UPDATE messages SET uid=NULL WHERE id=2", [])?;
                 c.execute("INSERT INTO threads(id,account_id,subject_norm,last_message_at) VALUES(5,1,'purged ghost',1000)", [])?;
                 c.execute("INSERT INTO messages(id,thread_id,account_id,folder_id,uid,message_id,subject,date) VALUES(5,5,1,2,NULL,?1,'purged ghost',1000)", [purged_message_id])?;
                 repo::threads::recompute(c, 5)?;
@@ -241,7 +241,6 @@ async fn shared_action_and_mcp_delete_with_remote_confirmation_and_safety_guards
             .await
             .unwrap();
 
-        // UID-less deletion uses the same ordered path over authenticated MCP.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let mcp_port = listener.local_addr().unwrap().port();
         drop(listener);
@@ -588,4 +587,115 @@ async fn shared_action_and_mcp_delete_with_remote_confirmation_and_safety_guards
         core.set_settings(settings).await.unwrap();
         imap::logout(session).await;
     }
+}
+
+#[tokio::test]
+#[ignore = "requires disposable loopback Dovecot (COMAIL_TEST_DELETE_RESET_PORT, default 11993)"]
+async fn reset_delete_preserves_the_replacement_on_the_server() {
+    if !support::in_test_process(reset_delete_preserves_the_replacement_on_the_server, true) {
+        return;
+    }
+    let port = std::env::var("COMAIL_TEST_DELETE_RESET_PORT")
+        .ok()
+        .map(|port| port.parse::<u16>().unwrap())
+        .unwrap_or(11993);
+    let root = tempfile::tempdir().unwrap();
+    let paths = Paths::for_tests(root.path());
+    let core = Core::start(paths.clone()).await.unwrap();
+    let user = format!("delete-reset-{}", rand::random::<u128>());
+    let mut session = imap::connect(
+        "127.0.0.1",
+        port,
+        imap::ImapCredentials::Password {
+            user: user.clone(),
+            password: "pass".into(),
+        },
+    )
+    .await
+    .unwrap();
+    imap::create_folder(&mut session, "Trash").await.unwrap();
+    for id in ["same", "sibling"] {
+        let mail = format!(
+            "From: a@example.invalid\r\nTo: b@example.invalid\r\nMessage-ID: <{id}@example.invalid>\r\nSubject: {id}\r\n\r\nCurrent {id} in Trash\r\n"
+        );
+        imap::append(&mut session, "Trash", mail.as_bytes(), false)
+            .await
+            .unwrap();
+    }
+    let epoch = imap::select(&mut session, "Trash")
+        .await
+        .unwrap()
+        .uid_validity
+        .unwrap();
+    let uids = imap::uid_search_all(&mut session).await.unwrap();
+    assert_eq!(uids.len(), 2);
+    let (replacement, sibling) = (uids[0], uids[1]);
+    let config = core.db.write(move |c| {
+        c.execute("INSERT INTO accounts (id,email,provider,auth_kind,username,imap_host,imap_port,smtp_host,smtp_port,created_at)
+                   VALUES(1,'b@example.invalid','imap','password',?1,'127.0.0.1',?2,'127.0.0.1',10587,0)", rusqlite::params![user,port])?;
+        c.execute("INSERT INTO folders(id,account_id,imap_name,role,role_source,uidvalidity)
+                   VALUES(1,1,'Trash','trash','special_use',?1)", [epoch+1])?;
+        c.execute("INSERT INTO threads(id,account_id,subject_norm) VALUES(1,1,'old'),(2,1,'current'),(3,1,'sibling')",[])?;
+        c.execute("INSERT INTO messages(id,account_id,folder_id,thread_id,uid,message_id,subject,date) VALUES
+                   (1,1,1,1,?1,'same@example.invalid','same',1000)",[replacement])?;
+        c.execute("INSERT INTO message_bodies(message_id,text_body) VALUES(1,'saved original')",[])?;
+        Ok(repo::accounts::get_config(c,1)?.unwrap())
+    }).await.unwrap();
+    let stale = core
+        .perform_action(action(ActionKind::DeletePermanently, 1))
+        .await
+        .unwrap();
+    core.db.write(move |c| {
+        let tx=c.transaction()?;
+        repo::folders::reset_uid_mappings(&tx,1)?;
+        repo::folders::set_uid_state(&tx,1,Some(epoch),None,None)?;
+        tx.execute("INSERT INTO messages(id,account_id,folder_id,thread_id,uid,message_id,subject,date) VALUES
+                     (2,1,1,2,?1,'same@example.invalid','same',1000),(3,1,1,3,?2,'sibling@example.invalid','sibling',1000)",
+                    rusqlite::params![replacement,sibling])?;
+        tx.commit()?;
+        Ok(())
+    }).await.unwrap();
+    let fresh = core
+        .perform_action(action(ActionKind::DeletePermanently, 3))
+        .await
+        .unwrap();
+    let ctx = SyncCtx {
+        db: core.db.clone(),
+        bus: core.bus.clone(),
+        paths: Arc::new(paths),
+        tokens: TokenProvider::new(),
+    };
+    queue::execute_due(&ctx, &config, &mut session)
+        .await
+        .unwrap();
+    assert_eq!(
+        core.deletion_status(stale.action_ids).await.unwrap()[0].state,
+        "failed"
+    );
+    assert_eq!(
+        core.deletion_status(fresh.action_ids).await.unwrap()[0].state,
+        "done"
+    );
+    imap::select(&mut session, "Trash").await.unwrap();
+    assert_eq!(
+        imap::uid_search_all(&mut session).await.unwrap(),
+        [replacement]
+    );
+    core.db
+        .read(|c| {
+            assert_eq!(
+                c.query_row(
+                    "SELECT text_body FROM message_bodies WHERE message_id=1",
+                    [],
+                    |r| r.get::<_, String>(0)
+                )?,
+                "saved original"
+            );
+            assert!(repo::messages::get_row(c, 2)?.is_some());
+            assert!(repo::messages::get_row(c, 3)?.is_none());
+            Ok(())
+        })
+        .await
+        .unwrap();
+    imap::logout(session).await;
 }

@@ -447,7 +447,7 @@ pub(super) async fn call(core: &Core, name: &str, args: Value) -> ToolResult {
         "search_contacts" => {
             let query = str_arg(&args, "query")?;
             let limit = args["limit"].as_i64().unwrap_or(10);
-            json!(core.suggest_contacts(query, limit).await?)
+            json!(core.suggest_contacts(query, None, limit).await?)
         }
         "unread_counts" => json!(core.unread_counts(opt_i64(&args, "account_id")).await?),
         "inbox_brief" => json!(core.inbox_brief().await?),
@@ -501,10 +501,7 @@ pub(super) async fn call(core: &Core, name: &str, args: Value) -> ToolResult {
             let message_id = i64_arg(&args, "message_id")?;
             let reply_all = args["reply_all"].as_bool().unwrap_or(false);
             let body = str_arg(&args, "body")?;
-            let original = core
-                .db
-                .read(move |conn| repo::messages::detail(conn, message_id))
-                .await?;
+            let original = core.prepare_compose_source(message_id, false).await?;
             let own: Vec<String> = core
                 .list_accounts()
                 .await?
@@ -790,11 +787,19 @@ fn reply_draft(
 ) -> SaveDraftArgs {
     let is_own = |a: &Address| own.contains(&a.email.to_lowercase());
     // Replying to something the user sent goes back to its recipients.
-    let to: Vec<Address> = if original.is_outgoing || is_own(&original.from) {
-        original.to.clone()
+    let explicit = original.reply_to.as_deref().filter(|a| !a.is_empty());
+    let primary = if original.is_outgoing {
+        original.to.as_slice()
     } else {
-        vec![original.from.clone()]
+        explicit.unwrap_or_else(|| std::slice::from_ref(&original.from))
     };
+    let mut to: Vec<Address> = Vec::new();
+    let honor_explicit = !original.is_outgoing && explicit.is_some();
+    for a in primary.iter().filter(|a| honor_explicit || !is_own(a)) {
+        if !to.iter().any(|b| b.email.eq_ignore_ascii_case(&a.email)) {
+            to.push(a.clone());
+        }
+    }
     let mut cc: Vec<Address> = Vec::new();
     if reply_all {
         for a in original.to.iter().chain(&original.cc) {
@@ -916,10 +921,11 @@ mod tests {
             name: None,
             email: e.into(),
         };
-        let original = MessageDetail {
+        let mut original = MessageDetail {
             id: 7,
             thread_id: 3,
             account_id: 1,
+            reply_to: Some(vec![]),
             from: addr("alice@example.com"),
             to: vec![addr("me@example.com"), addr("bob@example.com")],
             cc: vec![addr("Alice@example.com"), addr("carol@example.com")],
@@ -951,5 +957,12 @@ mod tests {
         );
         assert_eq!(d.mode, "reply_all");
         assert!(d.body_text.contains("> See you\n> then"));
+        original.reply_to = Some(vec![addr("help@example.com"), addr("lead@example.com")]);
+        let reply = reply_draft(&original, "Thanks", false, &["me@example.com".into()]);
+        assert_eq!(
+            reply.to,
+            vec![addr("help@example.com"), addr("lead@example.com")]
+        );
+        assert!(reply.cc.is_empty());
     }
 }

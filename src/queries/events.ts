@@ -11,7 +11,8 @@ import type {
   SyncProgressEvent,
   SyncStatus,
 } from "../ipc/types";
-import { parseMailto } from "../lib/mailto";
+import { openWaitingMailto, receiveMailtos } from "../lib/mailtoQueue";
+import { handleNotificationAction, meetingReminderOptions } from "../lib/meetingReminder";
 import { extendStartupQuiet, markSoundsReady, playSound } from "../lib/sound";
 import { normalizeSyncStatus } from "../lib/syncStatus";
 import { useUi } from "../stores/ui";
@@ -77,23 +78,10 @@ async function notifyMeetingReminder(event: CalendarEvent, occurrenceStart: numb
     });
     const where = event.location && !event.location.startsWith("http") ? ` · ${event.location}` : "";
     plugin.sendNotification({
+      ...meetingReminderOptions(event.joinUrl),
       title: event.summary ?? i18n.t("calendar:noTitle"),
       body: i18n.t("calendar:reminderBody", { time }) + where,
     });
-
-    // Click-to-join (best effort: notification actions aren't supported on
-    // every platform; the meeting still shows in the calendar either way).
-    if (event.joinUrl && typeof plugin.onAction === "function") {
-      try {
-        const listener = await plugin.onAction(() => {
-          void import("@tauri-apps/plugin-opener").then(({ openUrl }) => openUrl(event.joinUrl!));
-        });
-        // The reminder is only actionable around its start; drop the listener after.
-        setTimeout(() => void listener.unregister(), 15 * 60_000);
-      } catch {
-        /* platform without notification actions */
-      }
-    }
   } catch {
     // notifications are best-effort
   }
@@ -137,6 +125,35 @@ async function notifyNewEvents(events: NewEventInfo[]) {
 
 /** Wire backend push events into targeted query invalidations. Mount once. */
 export function useBackendEvents() {
+  useEffect(() => {
+    let disposed = false;
+    let off: (() => void) | undefined;
+    let reads = Promise.resolve();
+    const receive = () => {
+      reads = reads.then(async () => {
+        const urls = await call("take_pending_mailtos", {});
+        receiveMailtos(urls);
+      }).catch(() => {
+        // A later notification or window activation can retrieve queued links.
+      });
+    };
+    // Listen first, then read links delivered while the webview was starting.
+    void subscribeEvent("deeplink:mailto", receive).then((unsubscribe) => {
+      if (disposed) return unsubscribe();
+      off = unsubscribe;
+      receive();
+    }).catch(() => { if (!disposed) receive(); });
+    const stopObserving = useUi.subscribe((next, prev) => {
+      if (!next.composer && prev.composer) queueMicrotask(openWaitingMailto);
+    });
+    window.addEventListener("focus", receive);
+    return () => {
+      disposed = true;
+      off?.();
+      stopObserving();
+      window.removeEventListener("focus", receive);
+    };
+  }, []);
   // Clicking any desktop notification should bring the app forward - the window
   // is hidden to the tray on close, so macOS activating the process alone shows
   // nothing. Registered once, independent of the backend-event listeners below.
@@ -148,7 +165,12 @@ export function useBackendEvents() {
       try {
         const { onAction } = await import("@tauri-apps/plugin-notification");
         if (typeof onAction !== "function") return;
-        const listener = await onAction(() => void focusMainWindow());
+        const listener = await onAction((action) => {
+          if (cancelled) return;
+          handleNotificationAction(action, focusMainWindow, (url) => {
+            void import("@tauri-apps/plugin-opener").then(({ openUrl }) => openUrl(url)).catch(() => {});
+          });
+        });
         if (cancelled) void listener.unregister();
         else unlisten = () => void listener.unregister();
       } catch {
@@ -185,17 +207,18 @@ export function useBackendEvents() {
         void queryClient.invalidateQueries({ queryKey: ["bundles"] });
         void queryClient.invalidateQueries({ queryKey: ["thread", threadId] });
       }),
-      onEvent("action:state", ({ actionId, kind, state, error }) => {
+      onEvent("action:state", ({ actionId, kind, state, error, messageKey }) => {
         const ui = useUi.getState();
         if (kind === "delete_permanently") {
-          handlePermanentDeleteState({ actionId, kind, state, error });
+          handlePermanentDeleteState({ actionId, kind, state, error, messageKey });
           return;
         }
+        const needsDeliveryReview = state === "unconfirmed" || state === "accepted";
         // Clear the send's undo state once it reaches a terminal (or paused)
         // state, so the "Sending…" badge doesn't linger after the send finished,
         // failed, or stalled waiting on re-authentication.
         if (
-          (state === "done" || state === "failed" || state === "paused") &&
+          (state === "done" || state === "failed" || state === "paused" || needsDeliveryReview) &&
           ui.lastUndo?.type === "send" &&
           ui.lastUndo.actionId === actionId
         ) {
@@ -203,19 +226,26 @@ export function useBackendEvents() {
         }
         // Once a paused send resolves (sent, gave up, or was cancelled), drop its
         // lingering "sign in again" toast.
-        if (state === "done" || state === "failed" || state === "cancelled") {
+        if (state === "done" || state === "failed" || state === "cancelled" || needsDeliveryReview) {
           const toastId = pausedSendToasts.get(actionId);
           if (toastId != null) {
             ui.dismissToast(toastId);
             pausedSendToasts.delete(actionId);
           }
         }
-        if (state === "failed") {
+        if (state === "failed" || needsDeliveryReview) {
+          const detail = messageKey
+            ? i18n.t(`errors:${messageKey}`, { defaultValue: error ?? i18n.t("errors:unknown") })
+            : error ?? i18n.t("errors:unknown");
           ui.pushToast({
             kind: "error",
-            message: kind === "send"
-              ? (error ? `Couldn't send: ${error}` : "Sending failed")
-              : i18n.t("commands:actionFailed", { detail: error ?? i18n.t("errors:unknown") }),
+            message: state === "unconfirmed"
+              ? i18n.t("thread:sendUnconfirmedTitle")
+              : state === "accepted"
+                ? i18n.t("thread:sendAcceptedTitle")
+                : kind === "send" && !messageKey
+                  ? (error ? `Couldn't send: ${error}` : "Sending failed")
+                  : i18n.t("commands:actionFailed", { detail }),
           });
           void queryClient.invalidateQueries({ queryKey: ["threads"] });
           void queryClient.invalidateQueries({ queryKey: ["bundles"] });
@@ -282,35 +312,9 @@ export function useBackendEvents() {
       }),
       onEvent("intent:search", (query) => {
         // Siri / Shortcuts "Search Mail": land on search results for the query.
-        useUi.getState().set({
-          panel: null,
-          paletteOpen: false,
-          calendarScreen: false,
-          searchOpen: true,
-          searchQuery: query,
-          searchFocusList: query.trim() !== "",
-          openThreadId: null,
-          focusedMessageId: null,
-          selection: [],
-        });
-      }),
-      onEvent("deeplink:mailto", (url) => {
-        const fields = parseMailto(url);
-        if (!fields) return;
-        // A mailto click should land the user on a fresh, prefilled compose
-        // window: clear any overlay/panel first, then open the composer.
         const ui = useUi.getState();
-        ui.set({ panel: null, paletteOpen: false, addAccountOpen: false });
-        ui.openComposer({
-          mode: "new",
-          initial: {
-            to: fields.to,
-            cc: fields.cc.length ? fields.cc : undefined,
-            bcc: fields.bcc.length ? fields.bcc : undefined,
-            subject: fields.subject,
-            body: fields.body,
-          },
-        });
+        ui.set({ panel: null });
+        ui.openSearch({ query, focusList: query.trim() !== "" });
       }),
     ];
     return () => offs.forEach((off) => off());

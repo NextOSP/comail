@@ -13,6 +13,7 @@ pub struct ParsedHeaders {
     pub message_id: Option<String>,
     pub subject: String,
     pub from: Option<Address>,
+    pub reply_to: Vec<Address>,
     pub to: Vec<Address>,
     pub cc: Vec<Address>,
     pub bcc: Vec<Address>,
@@ -75,6 +76,26 @@ impl MimePlan {
             .iter()
             .map(|part| part.section.clone())
             .collect()
+    }
+
+    pub(crate) fn cached_attachment(
+        json: Option<&str>,
+        section: Option<&str>,
+    ) -> Option<PlannedAttachment> {
+        serde_json::from_str::<Self>(json?)
+            .ok()?
+            .into_attachment(section?)
+    }
+
+    pub(crate) fn into_attachment(self, section: &str) -> Option<PlannedAttachment> {
+        // Versions 1–3 share attachment section, size and encoding. Their
+        // changes affected displayed body text and inline classification.
+        if !(1..=MIME_PLAN_VERSION).contains(&self.version) {
+            return None;
+        }
+        self.attachments
+            .into_iter()
+            .find(|part| part.section == section)
     }
 
     /// The paperclip signal deliberately excludes embedded CID images.
@@ -370,12 +391,10 @@ pub fn looks_like_undecoded_quoted_printable(content: &str) -> bool {
     qp_artifact_count(content) >= 8
 }
 
-/// Quoted-printable decoding that never fails: valid `=XX` escapes decode,
-/// soft line breaks (`=` + optional transport padding + line end) vanish,
-/// and anything malformed passes through literally. Mail gateways that
-/// splice disclaimers into bodies (Exchange transport rules) routinely
-/// produce QP that strict decoders refuse.
-fn lenient_qp_decode(input: &[u8]) -> Vec<u8> {
+/// Decode escapes and soft line breaks. In displayed message text, preserve
+/// malformed escapes that gateways sometimes insert. File downloads require
+/// a complete escape so a truncated transfer can be retried.
+fn decode_qp(input: &[u8], strict: bool) -> Option<Vec<u8>> {
     let hex = |b: u8| -> Option<u8> {
         match b {
             b'0'..=b'9' => Some(b - b'0'),
@@ -413,10 +432,13 @@ fn lenient_qp_decode(input: &[u8]) -> Vec<u8> {
             i += 3;
             continue;
         }
+        if strict {
+            return None;
+        }
         out.push(b'=');
         i += 1;
     }
-    out
+    Some(out)
 }
 
 /// The fetched header block with any Content-Transfer-Encoding lines (and
@@ -683,7 +705,7 @@ fn decode_text_section_inner(
     let qp_declared = header_declares_qp(mime_header)
         || declared_encoding.is_some_and(|value| value.eq_ignore_ascii_case("quoted-printable"));
     if decoded_base64.is_none() && qp_declared && looks_like_undecoded_quoted_printable(&content) {
-        let decoded = lenient_qp_decode(encoded_body);
+        let decoded = decode_qp(encoded_body, false).expect("lenient QP accepts invalid escapes");
         let fixed_header =
             header_with_8bit_cte(mime_header, kind, declared_mime_type, declared_charset);
         if let Ok(reparsed) = parse_text_entity(&fixed_header, &decoded) {
@@ -701,14 +723,76 @@ fn decode_text_section_inner(
     })
 }
 
-/// Decode one on-demand attachment MIME entity without parsing or retaining a
-/// complete RFC 5322 message.
+/// Preserve the original file octets. Text attachments can carry a charset,
+/// but saving a file must not transcode it as if it were a displayed body.
+fn decode_attachment_bytes(encoding: &str, body: &[u8]) -> Result<Vec<u8>> {
+    match encoding.trim().to_ascii_lowercase().as_str() {
+        "base64" => decode_base64_transfer(body)
+            .ok_or_else(|| CoreError::Mime("invalid Base64 attachment".into())),
+        "quoted-printable" => decode_qp(body, true)
+            .ok_or_else(|| CoreError::Mime("invalid quoted-printable attachment".into())),
+        "7bit" | "8bit" | "binary" => Ok(body.to_vec()),
+        _ => Err(CoreError::Mime(
+            "unsupported attachment transfer encoding".into(),
+        )),
+    }
+}
+
+pub(crate) fn attachment_transfer_encoding(header: &[u8]) -> Option<String> {
+    let message = mail_parser::MessageParser::default().parse_headers(header)?;
+    message.content_transfer_encoding().map(str::to_owned)
+}
+
+pub(crate) fn decode_fetched_attachment(
+    mime_header: &[u8],
+    encoded_body: &[u8],
+    planned: Option<&PlannedAttachment>,
+) -> Result<Vec<u8>> {
+    let header_encoding = attachment_transfer_encoding(mime_header);
+    let encoding = header_encoding
+        .as_deref()
+        .or_else(|| planned.map(|part| part.transfer_encoding.as_str()))
+        .ok_or_else(|| CoreError::Mime("missing attachment transfer encoding".into()))?;
+    decode_attachment_bytes(encoding, encoded_body)
+}
+
+/// Decode a complete attachment section, for callers without an IMAP plan.
+/// MIME entities with no transfer-encoding header default to 7bit.
 pub fn decode_attachment_section(mime_header: &[u8], encoded_body: &[u8]) -> Result<Vec<u8>> {
-    let raw = section_entity(mime_header, encoded_body);
-    let msg = mail_parser::MessageParser::default()
-        .parse(&raw)
-        .ok_or_else(|| CoreError::Mime("unparseable attachment MIME section".into()))?;
-    Ok(msg.root_part().contents().to_vec())
+    let encoding = attachment_transfer_encoding(mime_header);
+    decode_attachment_bytes(encoding.as_deref().unwrap_or("7bit"), encoded_body)
+}
+
+impl PlannedAttachment {
+    /// Old downloads could keep the encoded part verbatim. When the MIME
+    /// header was completely empty, the old parser also kept a leading CRLF
+    /// from the synthetic header/body separator.
+    pub(crate) fn may_have_wire_bytes(&self, size: u64) -> bool {
+        let encoded_size = u64::from(self.size);
+        size == encoded_size + 2
+            || (size == encoded_size
+                && size > 0
+                && (self.transfer_encoding.eq_ignore_ascii_case("base64")
+                    || self
+                        .transfer_encoding
+                        .eq_ignore_ascii_case("quoted-printable")))
+    }
+
+    pub(crate) fn recover_cached_bytes(&self, bytes: &[u8]) -> Result<Option<Vec<u8>>> {
+        if !self.may_have_wire_bytes(bytes.len() as u64) {
+            return Ok(None);
+        }
+        let wire = if bytes.len() as u64 == u64::from(self.size) + 2 {
+            let Some(wire) = bytes.strip_prefix(b"\r\n") else {
+                return Ok(None);
+            };
+            wire
+        } else {
+            bytes
+        };
+        let decoded = decode_attachment_bytes(&self.transfer_encoding, wire)?;
+        Ok((decoded.len() < bytes.len()).then_some(decoded))
+    }
 }
 
 #[cfg(test)]
@@ -1101,6 +1185,60 @@ mod selective_section_tests {
     }
 
     #[test]
+    fn fetched_attachment_uses_the_exact_parts_encoding_and_preserves_octets() {
+        let mut part = PlannedAttachment {
+            section: "3.2".into(),
+            filename: None,
+            mime_type: "application/octet-stream".into(),
+            size: 8,
+            content_id: None,
+            is_inline: false,
+            transfer_encoding: "base64".into(),
+        };
+        let incomplete_header = b"Content-Type: text/plain; charset=iso-8859-1\r\n\r\n";
+        for header in [incomplete_header.as_slice(), b"".as_slice()] {
+            assert_eq!(
+                decode_fetched_attachment(header, b"AAEC/w==", Some(&part)).unwrap(),
+                [0, 1, 2, 255],
+            );
+        }
+        assert!(decode_fetched_attachment(b"", b"$%^^", Some(&part)).is_err());
+        assert!(decode_fetched_attachment(b"", b"opaque", None).is_err());
+        part.transfer_encoding = "quoted-printable".into();
+        assert_eq!(
+            decode_fetched_attachment(b"", b"=00=E9=\r\n=FF", Some(&part)).unwrap(),
+            [0, 233, 255]
+        );
+        assert!(decode_fetched_attachment(b"", b"truncated=A", Some(&part)).is_err());
+        part.transfer_encoding = "x-unsupported".into();
+        assert!(decode_fetched_attachment(b"", b"opaque", Some(&part)).is_err());
+        for encoding in ["7bit", "8bit", "binary"] {
+            part.transfer_encoding = encoding.into();
+            assert_eq!(
+                decode_fetched_attachment(b"", b"AAEC/w==", Some(&part)).unwrap(),
+                b"AAEC/w=="
+            );
+        }
+        assert_eq!(
+            decode_fetched_attachment(
+                b"Content-Transfer-Encoding:\r\n base64\r\n\r\n",
+                b"AAEC/w==",
+                Some(&part)
+            )
+            .unwrap(),
+            [0, 1, 2, 255]
+        );
+    }
+
+    #[test]
+    fn raw_text_attachment_preserves_its_declared_file_charset() {
+        let raw = b"Content-Type: multipart/mixed; boundary=m\r\n\r\n--m\r\nContent-Type: text/plain\r\n\r\nbody\r\n--m\r\nContent-Type: text/plain; charset=iso-8859-1\r\nContent-Disposition: attachment; filename=notes.txt\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\ncaf=E9\r\n--m--\r\n";
+        let (bytes, filename) = extract_attachment(raw, "0").unwrap();
+        assert_eq!(bytes, b"caf\xe9");
+        assert_eq!(filename.as_deref(), Some("notes.txt"));
+    }
+
+    #[test]
     fn decodes_one_attachment_entity() {
         let bytes = decode_attachment_section(
             b"Content-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\n\r\n",
@@ -1205,6 +1343,10 @@ pub fn make_body_snippet(text: Option<&str>, html: Option<&str>) -> String {
 /// `src="cid:<id>"` / `src='cid:<id>'` in a body (id in group 2 or 3).
 static CID_SRC: Lazy<regex::Regex> =
     Lazy::new(|| regex::Regex::new(r#"(?i)src\s*=\s*(?:"cid:([^"]+)"|'cid:([^']+)')"#).unwrap());
+
+pub fn has_cid_src(html: &str) -> bool {
+    CID_SRC.is_match(html)
+}
 
 /// Normalize a Content-ID / `cid:` reference for matching (drop `<>` + spaces).
 pub fn normalize_cid(id: &str) -> String {
@@ -1533,6 +1675,7 @@ fn parse_headers(msg: &mail_parser::Message) -> ParsedHeaders {
         message_id: msg.message_id().map(|s| s.to_string()),
         subject: msg.subject().unwrap_or_default().to_string(),
         from,
+        reply_to: collect_addrs(msg.reply_to()),
         to: collect_addrs(msg.to()),
         cc: collect_addrs(msg.cc()),
         bcc: collect_addrs(msg.bcc()),
@@ -1632,10 +1775,12 @@ pub fn extract_attachment(raw: &[u8], part_id: &str) -> Result<(Vec<u8>, Option<
         .attachments()
         .nth(idx)
         .ok_or_else(|| CoreError::NotFound("attachment".into()))?;
-    Ok((
-        part.contents().to_vec(),
-        part.attachment_name().map(|s| s.to_string()),
-    ))
+    let encoded = raw
+        .get(part.raw_body_offset() as usize..part.raw_end_offset() as usize)
+        .ok_or_else(|| CoreError::Mime("invalid attachment offsets".into()))?;
+    let bytes =
+        decode_attachment_bytes(part.content_transfer_encoding().unwrap_or("7bit"), encoded)?;
+    Ok((bytes, part.attachment_name().map(str::to_owned)))
 }
 
 pub struct OutgoingAttachment {
@@ -1715,7 +1860,7 @@ fn extract_data_uri_images(html: &str) -> (String, Vec<InlineImage>) {
     (out, images)
 }
 
-/// Build a raw RFC 5322 message. Returns (message_id, raw_bytes).
+/// Build the recipient-visible RFC 5322 message. Bcc belongs to the SMTP envelope.
 pub fn build_message(out: &OutgoingMessage) -> Result<(String, Vec<u8>)> {
     let msg_id = format!(
         "<{}.{}@{}>",
@@ -1734,12 +1879,6 @@ pub fn build_message(out: &OutgoingMessage) -> Result<(String, Vec<u8>)> {
         .iter()
         .map(|a| (a.name.clone().unwrap_or_default(), a.email.clone()))
         .collect();
-    let bcc_mb: Vec<(String, String)> = out
-        .bcc
-        .iter()
-        .map(|a| (a.name.clone().unwrap_or_default(), a.email.clone()))
-        .collect();
-
     let mut builder = mail_builder::MessageBuilder::new()
         .message_id(msg_id.trim_matches(['<', '>']).to_string())
         .from((
@@ -1793,9 +1932,6 @@ pub fn build_message(out: &OutgoingMessage) -> Result<(String, Vec<u8>)> {
     if !cc_mb.is_empty() {
         builder = builder.cc(cc_mb);
     }
-    if !bcc_mb.is_empty() {
-        builder = builder.bcc(bcc_mb);
-    }
     if let Some(irt) = out.in_reply_to {
         builder = builder.in_reply_to(irt.trim_matches(['<', '>']).to_string());
     }
@@ -1812,6 +1948,28 @@ pub fn build_message(out: &OutgoingMessage) -> Result<(String, Vec<u8>)> {
         .write_to_vec()
         .map_err(|e| CoreError::Mime(e.to_string()))?;
     Ok((msg_id, raw))
+}
+
+/// The sender's private IMAP copy retains the blind recipients and the original Message-ID.
+pub(crate) fn sent_copy<'a>(
+    delivery: &'a [u8],
+    bcc: &[Address],
+) -> Result<std::borrow::Cow<'a, [u8]>> {
+    use mail_builder::headers::{Header, address::Address as Mailbox};
+
+    if bcc.is_empty() {
+        return Ok(delivery.into());
+    }
+    let recipients = Mailbox::new_list(
+        bcc.iter()
+            .map(|a| Mailbox::new_address(a.name.as_deref(), a.email.as_str()))
+            .collect(),
+    );
+    let mut copy = b"Bcc: ".to_vec();
+    recipients.write_header(&mut copy, 5)?;
+    copy.reserve_exact(delivery.len());
+    copy.extend_from_slice(delivery);
+    Ok(copy.into())
 }
 
 pub(crate) fn rand_token() -> String {
@@ -1951,6 +2109,28 @@ mod tests {
             message_id_domain: "example.com",
             attachments: Vec::new(),
         }
+    }
+
+    #[test]
+    fn blind_recipients_are_private_to_the_sent_copy() {
+        let bcc = [Address {
+            name: Some("Renée".into()),
+            email: "blind@example.test".into(),
+        }];
+        let mut out = outgoing("hello", None);
+        out.bcc = &bcc;
+        let (_, delivery) = build_message(&out).unwrap();
+        let visible = parse_message(&delivery).unwrap();
+        assert!(visible.headers.bcc.is_empty());
+        assert!(!String::from_utf8_lossy(&delivery).contains("blind@example.test"));
+
+        let copy = sent_copy(&delivery, out.bcc).unwrap();
+        let saved = parse_message(&copy).unwrap();
+        assert_eq!(saved.headers.bcc[0].email, bcc[0].email);
+        assert_eq!(saved.headers.bcc[0].name, bcc[0].name);
+        assert_eq!(saved.headers.message_id, visible.headers.message_id);
+        assert!(copy.ends_with(&delivery));
+        assert_eq!(sent_copy(&delivery, &[]).unwrap().as_ref(), delivery);
     }
 
     #[test]

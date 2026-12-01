@@ -1,4 +1,5 @@
 {
+  "sentCopyPending": "已发送 · 副本等待同步",
   "verificationCode": {
     "found": "验证码",
     "copy": "复制验证码",
@@ -42,6 +43,12 @@
   },
   "draftBadge": "草稿",
   "editDraft": "编辑草稿",
+  "editQueuedDraft": "取消发送并编辑",
+  "copyDraft": "复制到新草稿",
+  "sendUnconfirmedTitle": "投递未确认",
+  "sendUnconfirmedHint": "请检查“已发送”文件夹或向收件人确认。如果确认邮件未送达，请将草稿复制到新邮件后重试。",
+  "sendAcceptedTitle": "邮件服务器已接受",
+  "sendAcceptedHint": "Comail 未能将此邮件完整保存到“已发送”文件夹。舍弃此草稿前，请先检查你的邮件服务。",
   "draftOpenFailed": "无法打开草稿：{{detail}}",
   "sendingBadge": "发送中…",
   "sendFailedBadge": "发送失败",
@@ -72,6 +79,7 @@
   },
   "attachment": {
     "fallbackName": "附件",
+    "openMock": "已打开 {{name}}（模拟）",
     "savedMock": "已保存 {{name}}（模拟）",
     "view": "查看文件",
     "openExternalHint": "按住 Alt 点击可用默认应用打开",

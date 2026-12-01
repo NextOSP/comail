@@ -7,6 +7,7 @@ import { queryClient } from "../../queries/client";
 import { findCachedSummary } from "../../queries/actions";
 import { useAccounts, useLabels, useSplits } from "../../queries/hooks";
 import { domainSplitPrefill } from "../../lib/splitPrefill";
+import { excludeSplitSender } from "../../lib/ruleCondition";
 import { nextTabPosition } from "../../lib/splitOrder";
 import { useBetaUi } from "../../lib/betaUi";
 import { useUi } from "../../stores/ui";
@@ -122,21 +123,15 @@ export function SplitPopover() {
     });
   };
 
-  // Add the needle to the matched rule's excludeSenders; the save reroutes the
+  // Add the exclusion to the matched rule; saving it reroutes the
   // thread out of the rule's tab automatically.
   const exclude = async (needle: string) => {
     if (!matchedRule) return;
-    const existing = matchedRule.query.excludeSenders ?? [];
-    if (!existing.includes(needle)) {
+    const revised = excludeSplitSender(matchedRule, needle);
+    if (revised !== matchedRule) {
       await call("save_split", {
-        split: {
-          id: matchedRule.id,
-          name: matchedRule.name,
-          position: matchedRule.position,
-          query: { ...matchedRule.query, excludeSenders: [...existing, needle] },
-          target: matchedRule.target ?? null,
-          countAll: matchedRule.countAll ?? false,
-        },
+        split: { ...revised, countAll: revised.countAll ?? false },
+        expected: matchedRule,
       });
     }
     invalidate();
@@ -197,6 +192,7 @@ export function SplitPopover() {
     try {
       await opt.run();
     } catch (err) {
+      invalidate();
       pushToast({ kind: "error", message: errorMessage(err) });
     } finally {
       setBusy(false);

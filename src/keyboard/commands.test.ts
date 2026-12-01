@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { queryClient } from "../queries/client";
 import { SPLIT_IMPORTANT, useUi } from "../stores/ui";
 import { ALL_COMMANDS } from "./commands";
 import { buildCommandContext } from "./context";
+import { runAvailableCommand } from "./registry";
 
 const preserved = {
   calendarDrawer: "week" as const,
@@ -83,6 +84,25 @@ describe("account switch commands", () => {
 });
 
 describe("calendar to mail command navigation", () => {
+  it("closes the full calendar and its drawer when Search opens", async () => {
+    await runCommand("search");
+    expect(useUi.getState()).toMatchObject({ searchOpen: true, calendarScreen: false, calendarDrawer: null });
+  });
+
+  it("uses the visible Focus board's own page length, date and view controls", async () => {
+    const board = { previous: vi.fn(), next: vi.fn(), today: vi.fn(), setView: vi.fn() };
+    useUi.setState({ calendarDrawer: null, focusCalendarControls: board });
+    await runCommand("calendar-prev");
+    await runCommand("calendar-next");
+    await runCommand("calendar-jump-today");
+    await runCommand("calendar-day-view");
+    expect(board.previous).toHaveBeenCalledTimes(1);
+    expect(board.next).toHaveBeenCalledTimes(1);
+    expect(board.today).toHaveBeenCalledTimes(1);
+    expect(board.setView).toHaveBeenCalledWith("day");
+    expect(useUi.getState()).toMatchObject({ calendarFocusDay: null, calendarView: "day" });
+  });
+
   it.each([false, true])("cached label command (isAuto=%s) returns to mail", async (isAuto) => {
     // Slot zero must follow label position, not query-cache insertion order.
     queryClient.setQueryData(["labels"], [
@@ -111,5 +131,98 @@ describe("calendar to mail command navigation", () => {
       labelFilter: null,
       searchQuery: "old query",
     });
+  });
+});
+
+describe("mail commands use only the workspace on screen", () => {
+  const mailCommands = [
+    "mark-done", "trash", "star", "read", "snooze", "move-to-folder", "label",
+    "unsubscribe", "reply", "reply-all", "forward", "ai-summarize", "split-by-sender",
+    "select", "select-all", "extend-selection-down", "next-thread", "open-thread", "next-message",
+  ];
+
+  it.each([
+    ["onboarding over a synced mailbox", { onboardingOpen: true, openThreadId: null }],
+    ["calendar over a reader", { calendarScreen: true, openThreadId: 101 }],
+    ["calendar over a selection", { calendarScreen: true, openThreadId: null }],
+    ["Ask with cached search results", { calendarScreen: false, openThreadId: null, searchMode: "ask" as const }],
+    ["empty search with an old selection", { calendarScreen: false, openThreadId: null, searchQuery: "" }],
+    ["an event dialog over the inbox", { calendarScreen: false, searchOpen: false, openThreadId: null, eventCreate: {} }],
+  ])("cannot act on mail in %s", (_label, surface) => {
+    useUi.setState({ visibleThreadIds: [101, 103, 104], ...surface });
+    const ctx = buildCommandContext();
+    expect(ctx.targets).toEqual([]);
+    expect(buildCommandContext([103]).targets).toEqual([]);
+    expect(ctx.inConversation).toBe(false);
+    expect(ctx.inMailList).toBe(false);
+    for (const id of mailCommands) {
+      const command = ALL_COMMANDS.find((c) => c.id === id)!;
+      expect(command.when?.(ctx), id).toBe(false);
+      expect(runAvailableCommand(command), id).toBe(false);
+    }
+    ctx.openSelected();
+    expect(useUi.getState().selection).toEqual([103, 104]);
+    expect(useUi.getState().openThreadId).toBe(surface.openThreadId);
+    expect(useUi.getState().snoozeTarget).toBeNull();
+  });
+
+  it("creates a blank calendar event while a reader with attendees is hidden", async () => {
+    queryClient.setQueryData(["thread", 101], { messages: [{ subject: "Private", from: { email: "private@example.test" }, to: [], cc: [] }] });
+    await runCommand("create-event");
+    expect(useUi.getState().eventCreate?.prefill).toBeUndefined();
+  });
+
+  it("restores actions on the same thread after closing the calendar", async () => {
+    await runCommand("calendar-back-inbox");
+    const ctx = buildCommandContext();
+    expect(ctx.inConversation).toBe(true);
+    expect(ctx.targets).toEqual([101]);
+    await runCommand("snooze");
+    expect(useUi.getState().snoozeTarget).toEqual([101]);
+  });
+
+  it("allows search result actions only for results present in the list", async () => {
+    useUi.getState().openSearch({ query: "test" });
+    useUi.setState({ visibleThreadIds: [101, 102], selection: [101, 104], selectedThreadId: 104 });
+    expect(buildCommandContext().targets).toEqual([101]);
+    await runCommand("snooze");
+    expect(useUi.getState().snoozeTarget).toEqual([101]);
+  });
+
+  it("drops a search selection when returning to its underlying mailbox", () => {
+    useUi.getState().openSearch({ query: "test" });
+    useUi.setState({ calendarDrawer: null, visibleThreadIds: [101, 102], selection: [101, 102], selectedThreadId: 102 });
+    buildCommandContext().escape();
+    expect(useUi.getState().searchOpen).toBe(false);
+    expect(buildCommandContext().targets).toEqual([]);
+  });
+
+  it("uses the right-clicked mail row without running shortcuts behind its menu", () => {
+    useUi.setState({
+      calendarScreen: false, searchOpen: false, openThreadId: null, selectedThreadId: 101,
+      visibleThreadIds: [101, 103], selection: [],
+      contextMenu: { x: 0, y: 0, targets: [103], unread: true, starred: false },
+    });
+    expect(buildCommandContext().targets).toEqual([]);
+    expect(buildCommandContext([404]).targets).toEqual([]);
+    buildCommandContext([103]).openSnooze();
+    expect(useUi.getState().snoozeTarget).toEqual([103]);
+    useUi.setState({ calendarScreen: true, snoozeTarget: null });
+    expect(buildCommandContext([103]).targets).toEqual([]);
+  });
+
+  it("opens Ask from calendar and switches back to ordinary search", async () => {
+    await runCommand("ask-ai");
+    expect(useUi.getState()).toMatchObject({ calendarScreen: false, searchOpen: true, searchMode: "ask" });
+    expect(buildCommandContext().targets).toEqual([]);
+    await runCommand("search");
+    expect(useUi.getState().searchMode).toBe("search");
+  });
+
+  it("keeps the mailbox actionable beside a calendar peek", async () => {
+    useUi.setState({ calendarScreen: false, searchOpen: false, openThreadId: null });
+    expect(buildCommandContext().inMailList).toBe(true);
+    await runCommand("snooze");
+    expect(useUi.getState().snoozeTarget).toEqual([103, 104]);
   });
 });

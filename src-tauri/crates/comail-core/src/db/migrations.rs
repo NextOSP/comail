@@ -1,3 +1,6 @@
+#[path = "migrations/legacy_calendar_edits.rs"]
+mod legacy_calendar_edits;
+
 use crate::error::Result;
 use rusqlite::Connection;
 
@@ -42,17 +45,52 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/038_carddav.sql"),
     include_str!("migrations/039_account_tls.sql"),
     include_str!("migrations/040_unread_messages_index.sql"),
+    include_str!("migrations/041_send_dispatch.sql"),
+    include_str!("migrations/042_account_contact_names.sql"),
+    include_str!("migrations/043_retry_incomplete_dav_pulls.sql"),
+    include_str!("migrations/044_microsoft_calendar_config.sql"),
+    include_str!("migrations/045_calendar_invite_exceptions.sql"),
+    include_str!("migrations/046_calendar_scheduling.sql"),
+    include_str!("migrations/047_message_reply_to.sql"),
+    include_str!("migrations/048_flag_sweep.sql"),
+    include_str!("migrations/049_dedicated_label_tabs.sql"),
+    include_str!("migrations/050_pending_sent_copies.sql"),
+    include_str!("migrations/051_unique_label_keywords.sql"),
+    include_str!("migrations/052_legacy_move_recovery.sql"),
+    include_str!("migrations/053_sent_attachments.sql"),
+    include_str!("migrations/054_reset_message_identity.sql"),
+    include_str!("migrations/055_recover_legacy_reset_rows.sql"),
+    include_str!("migrations/056_unverified_move_messages.sql"),
+    include_str!("migrations/057_unversioned_move_recovery.sql"),
+    include_str!("migrations/058_guard_unresolved_mail_mutations.sql"),
+    include_str!("migrations/059_private_sent_snapshots.sql"),
 ];
 
 pub fn run(conn: &mut Connection) -> Result<()> {
+    apply(conn, MIGRATIONS)
+}
+
+fn apply(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    for (i, sql) in MIGRATIONS.iter().enumerate() {
+    for (i, sql) in migrations.iter().enumerate() {
         let target = (i + 1) as i64;
         if version < target {
             let tx = conn.transaction()?;
+            if target == 42 {
+                tx.create_scalar_function(
+                    "comail_fold",
+                    1,
+                    rusqlite::functions::FunctionFlags::SQLITE_UTF8
+                        | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+                    |args| Ok(crate::search::fold(&args.get::<String>(0)?)),
+                )?;
+            }
             tx.execute_batch(sql)?;
             if target == 33 {
                 crate::db::repo::folders::normalize_roles(&tx, None)?;
+            }
+            if target == 43 {
+                legacy_calendar_edits::recover(&tx)?;
             }
             tx.pragma_update(None, "user_version", target)?;
             tx.commit()?;
@@ -63,9 +101,122 @@ pub fn run(conn: &mut Connection) -> Result<()> {
 }
 
 #[cfg(test)]
+pub(crate) fn run_through(conn: &mut Connection, version: usize) {
+    apply(conn, &MIGRATIONS[..version]).unwrap();
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use rusqlite::params;
+
+    #[test]
+    fn migration_053_restores_legacy_sent_files_without_duplicating_filed_parts() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_through(&mut conn, 52);
+        crate::db::testutil::seed_account(&conn);
+        let (_, sent) = crate::db::testutil::seed_message(&conn, "me@test", "Sent", false);
+        let (_, draft) = crate::db::testutil::seed_message(&conn, "me@test", "Draft", false);
+        conn.execute(
+            "UPDATE messages SET is_outgoing=1, is_draft=(id=?1)",
+            [draft],
+        )
+        .unwrap();
+        for (id, message, path) in [
+            (100, sent, "first"),
+            (101, sent, "second"),
+            (102, draft, "draft"),
+        ] {
+            conn.execute(
+                "INSERT INTO draft_attachments(id,draft_id,file_path,filename) VALUES(?1,?2,?3,'report.txt')",
+                params![id, message, path],
+            ).unwrap();
+        }
+        conn.execute("INSERT INTO attachments(id,message_id,filename,imap_section) VALUES(30,?1,'report.txt','2')", [sent]).unwrap();
+        run(&mut conn).unwrap();
+        let rows: Vec<(i64, i64)> = conn
+            .prepare("SELECT id, staged_id FROM attachments ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(rows, [(30, 100), (31, 101)]);
+    }
+
+    #[test]
+    fn colliding_labels_keep_local_memberships_and_queue_distinct_server_keywords() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_through(&mut conn, 46);
+        crate::db::testutil::seed_account(&conn);
+        let (tid, mid) = crate::db::testutil::seed_message(&conn, "s@test", "legacy", false);
+        conn.execute_batch("INSERT INTO labels(id,name,keyword) VALUES
+            (20,'Follow up','Follow_up'),(21,'follow_up','follow_up'),(22,'Reserved','ComailLabel21');").unwrap();
+        for id in [20, 21] {
+            crate::db::repo::labels::add_to_message(&conn, mid, id).unwrap();
+        }
+        let (other_thread, other_msg) =
+            crate::db::testutil::seed_message(&conn, "oth@test", "alias only", false);
+        crate::db::repo::labels::add_to_message(&conn, other_msg, 21).unwrap();
+        for (id, state) in [(100, "done"), (101, "inflight"), (102, "pending")] {
+            conn.execute("INSERT INTO pending_actions(id,account_id,message_id,kind,state,payload,created_at)
+                VALUES(?1,1,?2,'add_label',?3,'malformed legacy payload',1000)",
+                (id, mid, state)).unwrap();
+        }
+        run(&mut conn).unwrap();
+        run(&mut conn).unwrap();
+        for (id, expected_state) in [(100, "done"), (101, "failed"), (102, "failed")] {
+            let row: (String, String) = conn
+                .query_row(
+                    "SELECT state,payload FROM pending_actions WHERE id=?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                row,
+                (expected_state.into(), "malformed legacy payload".into())
+            );
+        }
+        let keyword = |id| {
+            crate::db::repo::labels::get(&conn, id)
+                .unwrap()
+                .unwrap()
+                .keyword
+        };
+        assert_eq!(keyword(20), "Follow_up");
+        assert_eq!(keyword(21), "ComailLabel21_");
+        assert_eq!(keyword(22), "ComailLabel21");
+        assert_eq!(
+            crate::db::repo::labels::for_thread(&conn, tid).unwrap(),
+            vec![20, 21]
+        );
+        for (test_tid, test_mid, mut server) in [
+            (tid, mid, vec![keyword(20)]),
+            (other_thread, other_msg, vec![keyword(20)]),
+        ] {
+            let expected = crate::db::repo::labels::for_thread(&conn, test_tid).unwrap();
+            let mut q = conn.prepare("SELECT kind, json_extract(payload,'$.keyword') FROM pending_actions WHERE message_id=?1 AND state='pending' ORDER BY id").unwrap();
+            for (kind, flag) in q
+                .query_map([test_mid], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap()
+            {
+                server.retain(|f| f != &flag);
+                if kind == "add_label" {
+                    server.push(flag);
+                }
+            }
+            crate::db::repo::labels::reconcile_keywords(&conn, test_mid, &server).unwrap();
+            assert_eq!(
+                crate::db::repo::labels::for_thread(&conn, test_tid).unwrap(),
+                expected
+            );
+        }
+    }
 
     #[test]
     fn migration_039_preserves_existing_account_security() {
@@ -81,14 +232,422 @@ mod tests {
         assert!(existing.trusted_certificate.is_none());
     }
 
-    fn run_through(conn: &mut Connection, version: usize) {
-        for (i, sql) in MIGRATIONS.iter().take(version).enumerate() {
-            let target = (i + 1) as i64;
-            let tx = conn.transaction().unwrap();
-            tx.execute_batch(sql).unwrap();
-            tx.pragma_update(None, "user_version", target).unwrap();
-            tx.commit().unwrap();
+    #[test]
+    fn migration_045_remembers_the_stored_order_of_existing_invitations() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_through(&mut conn, 44);
+        crate::db::testutil::seed_account(&conn);
+        let (_, msg) = crate::db::testutil::seed_message(&conn, "a@test", "Meeting", false);
+        conn.execute(
+            "INSERT INTO calendar_events (account_id,message_id,ical_uid,starts_at,method,status,sequence)
+             VALUES (1,?1,'accepted',1,'REQUEST','CONFIRMED',4),
+                    (1,?1,'cancelled',2,'CANCEL','CANCELLED',6),
+                    (1,NULL,'local',3,'REQUEST','CONFIRMED',1)",
+            [msg],
+        ).unwrap();
+        run(&mut conn).unwrap();
+        let saved: Vec<(String, Option<i64>, bool)> = conn
+            .prepare("SELECT ical_uid,last_invite_sequence,last_invite_cancelled FROM calendar_events ORDER BY starts_at")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap()
+            .collect::<rusqlite::Result<_>>().unwrap();
+        assert_eq!(
+            saved,
+            [
+                ("accepted".into(), Some(4), false),
+                ("cancelled".into(), Some(6), true),
+                ("local".into(), None, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn migration_044_preserves_calendar_connections_and_accepts_microsoft() {
+        use crate::db::repo::caldav;
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        run_through(&mut conn, 43);
+        crate::db::testutil::seed_account(&conn);
+        conn.execute_batch("
+            INSERT INTO accounts (id,email,provider,auth_kind,username,imap_host,imap_port,smtp_host,smtp_port,created_at) VALUES
+                (2,'dav@example.test','imap','password','two','h',993,'h',587,0),
+                (3,'ms@example.test','imap','password','three','h',993,'h',587,0);
+            INSERT INTO caldav_config (account_id,kind,base_url,username,principal_url,home_set_url,enabled,last_error) VALUES
+                (1,'google','first',NULL,NULL,NULL,1,NULL),
+                (2,'generic','second','dav user','principal','home',0,'offline');
+            CREATE TEMP TABLE old_configs AS SELECT * FROM caldav_config;
+        ").unwrap();
+        run(&mut conn).unwrap();
+        let missing: u64 = conn.query_row("SELECT count(*) FROM (SELECT * FROM old_configs EXCEPT SELECT * FROM caldav_config)", [], |r| r.get(0)).unwrap();
+        assert_eq!(missing, 0);
+        let microsoft = caldav::CaldavConfig {
+            account_id: 3,
+            kind: "microsoft".into(),
+            base_url: "https://graph.microsoft.com/v1.0".into(),
+            username: None,
+            principal_url: None,
+            home_set_url: None,
+            enabled: true,
+            last_error: None,
+        };
+        caldav::upsert_config(&conn, &microsoft).unwrap();
+        assert_eq!(
+            caldav::get_config(&conn, 3).unwrap().unwrap().kind,
+            "microsoft"
+        );
+        conn.execute("DELETE FROM accounts WHERE id = 3", [])
+            .unwrap();
+        assert!(caldav::get_config(&conn, 3).unwrap().is_none());
+    }
+
+    #[test]
+    fn migration_043_retries_dav_pulls_without_losing_cached_content_or_pending_writes() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_through(&mut conn, 42);
+        crate::db::testutil::seed_account(&conn);
+        conn.execute_batch("
+            INSERT INTO calendars (id,account_id,url,ctag,sync_token,last_synced_at)
+                VALUES (1,1,'https://example.test/cal/','old','token',99);
+            INSERT INTO calendar_events (calendar_id,account_id,ical_uid,starts_at,summary,etag,dirty,deleted) VALUES
+                (1,1,'synced',1,'Cached event','e1',0,0),
+                (1,1,'edited',2,'Offline edit','e2',1,0),
+                (1,1,'removed',3,'Pending deletion','e3',1,1);
+            INSERT INTO address_books (id,account_id,url,ctag,sync_token,last_synced_at,enabled)
+                VALUES (1,1,'https://example.test/book/','old','token',99,0);
+            INSERT INTO contact_cards (id,address_book_id,href,etag,full_name,phones_json)
+                VALUES (1,1,'/old.vcf','bad-tag','Old name','[]');
+            INSERT INTO contact_card_emails (card_id,email,position) VALUES (1,'old@example.test',0);
+        ").unwrap();
+        run(&mut conn).unwrap();
+        let count = |sql| conn.query_row(sql, [], |r| r.get::<_, u64>(0)).unwrap();
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM calendars WHERE ctag IS NULL AND sync_token IS NULL AND last_synced_at IS NULL"
+            ),
+            1
+        );
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM address_books WHERE ctag IS NULL AND sync_token IS NULL AND last_synced_at = 99 AND enabled = 0"
+            ),
+            1
+        );
+        assert_eq!(
+            count(
+                "SELECT count(*) FROM contact_cards c JOIN contact_card_emails e ON e.card_id = c.id WHERE c.etag IS NULL AND c.full_name = 'Old name' AND e.email = 'old@example.test'"
+            ),
+            1
+        );
+        assert_eq!(count("SELECT count(*) FROM calendar_events WHERE
+            (summary,etag,dirty,deleted) IN (('Cached event','e1',0,0),('Offline edit','e2',1,0),('Pending deletion','e3',1,1))"), 3);
+        conn.execute("UPDATE calendars SET sync_token = 'new'", [])
+            .unwrap();
+        run(&mut conn).unwrap();
+        let resumed: String = conn
+            .query_row("SELECT sync_token FROM calendars", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(resumed, "new");
+    }
+
+    #[test]
+    fn migration_043_detaches_only_previously_queued_ambiguous_calendar_edits() {
+        use crate::db::repo;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("legacy.db");
+        let mut conn = Connection::open(&path).unwrap();
+        run_through(&mut conn, 42);
+        crate::db::testutil::seed_account(&conn);
+        let calendar =
+            repo::caldav::upsert_calendar(&conn, 1, "/work/", None, None, false).unwrap();
+        for (uid, description) in [
+            ("unclear", "Alarm"),
+            ("ordinary", "Meeting"),
+            ("damaged", "Alarm"),
+        ] {
+            let data = format!(
+                "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nDTSTART:20261130T090000Z\r\nDTEND:20261130T100000Z\r\nSUMMARY:Original\r\nDESCRIPTION:Meeting\r\nATTACH:https://example.test/agenda\r\nBEGIN:VALARM\r\nDESCRIPTION:Alarm\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+            );
+            let raw = if uid == "damaged" {
+                data.trim_end_matches("END:VCALENDAR\r\n")
+            } else {
+                &data
+            };
+            conn.execute("INSERT INTO calendar_events (account_id,calendar_id,ical_uid,caldav_href,etag,ical_raw,is_local,dirty,sequence,summary,description,starts_at,ends_at)
+                VALUES (1,?1,?2,?3,'etag',?4,1,1,1,'My offline title',?5,1796029200000,1796032800000)",
+                params![calendar,uid,format!("/work/{uid}.ics"),raw,description]).unwrap();
         }
+        run(&mut conn).unwrap();
+        let value = |sql| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(
+            value(
+                "SELECT COUNT(*) FROM calendar_events WHERE ical_uid='unclear' AND summary='Original' AND description='Meeting' AND dirty=0 AND etag='etag'"
+            ),
+            1
+        );
+        assert_eq!(
+            value(
+                "SELECT COUNT(*) FROM calendar_events WHERE calendar_id IS NULL AND caldav_href IS NULL AND summary='My offline title (conflict copy)' AND description='Alarm' AND dirty=0 AND is_local=1 AND ical_raw LIKE '%ATTACH:https://example.test/agenda%'"
+            ),
+            1
+        );
+        assert_eq!(
+            value(
+                "SELECT COUNT(*) FROM calendar_events WHERE ical_uid IN ('ordinary','damaged') AND dirty=1 AND summary='My offline title'"
+            ),
+            2
+        );
+        assert_eq!(value("SELECT COUNT(*) FROM pending_actions"), 0);
+        assert_eq!(value("SELECT COUNT(*) FROM messages"), 0);
+        drop(conn);
+        for _ in 0..2 {
+            let mut reopened = Connection::open(&path).unwrap();
+            run(&mut reopened).unwrap();
+            let counts = reopened.query_row(
+                "SELECT (SELECT COUNT(*) FROM calendar_events),(SELECT COUNT(*) FROM pending_actions)",
+                [], |r| Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?)),
+            ).unwrap();
+            assert_eq!(counts, (4, 0));
+        }
+    }
+
+    #[test]
+    fn migration_042_recovers_only_names_seen_in_each_mailbox() {
+        use crate::db::{repo::contacts, testutil};
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_through(&mut conn, 41);
+        testutil::seed_account(&conn);
+        conn.execute_batch(r#"
+            INSERT INTO accounts (id,email,provider,auth_kind,username,imap_host,imap_port,smtp_host,smtp_port,created_at)
+            VALUES (2,'second@example.test','imap','password','two','h',993,'h',587,0);
+            INSERT INTO contacts (id,email,name,folded) VALUES (1,'shared@example.test','Private','private shared@example.test');
+            INSERT INTO contact_accounts (contact_id,account_id) VALUES (1,1),(1,2);
+            INSERT INTO messages (account_id,date,from_name,from_addr) VALUES
+                (1,1,'Old name','shared@example.test'), (1,2,'Wórk name','shared@example.test');
+            INSERT INTO messages (account_id,date,is_outgoing,bcc_json) VALUES
+                (2,3,1,'[{"name":"Personal name","email":"shared@example.test"}]'),
+                (2,4,1,'malformed');
+            INSERT INTO address_books (id,account_id,url) VALUES (1,2,'https://contacts.example.test');
+            INSERT INTO contact_cards (id,address_book_id,href,full_name,nickname)
+                VALUES (1,1,'/s','Private','Mamá');
+            INSERT INTO contact_card_emails (card_id,email,position) VALUES (1,'shared@example.test',0);
+        "#).unwrap();
+        run(&mut conn).unwrap();
+        let suggest = |name, id| contacts::suggest(&conn, name, Some(id), 5).unwrap();
+        assert_eq!(suggest("work", 1)[0].name.as_deref(), Some("Wórk name"));
+        assert!(suggest("old", 1).is_empty());
+        assert!(suggest("mama", 1).is_empty());
+        assert!(suggest("work", 2).is_empty());
+        assert_eq!(suggest("mama", 2)[0].name.as_deref(), Some("Private"));
+        assert_eq!(suggest("personal", 2)[0].email, "shared@example.test");
+    }
+
+    #[test]
+    fn migration_041_keeps_one_legacy_send_and_parks_possible_delivery() {
+        use crate::db::{repo::actions, testutil};
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_through(&mut conn, 40);
+        testutil::seed_account(&conn);
+        let (_, first) = testutil::seed_message(&conn, "sender@example.test", "first", false);
+        let (_, second) = testutil::seed_message(&conn, "sender@example.test", "second", false);
+        conn.execute("UPDATE messages SET is_draft = 1", [])
+            .unwrap();
+        let seed = |draft, at| {
+            actions::enqueue(
+                &conn,
+                1,
+                "send",
+                Some(draft),
+                None,
+                &serde_json::json!({"draftId": draft}),
+                Some(at),
+            )
+            .unwrap()
+        };
+        let scheduled = crate::now_ms() + 86_400_000;
+        let first_oldest = seed(first, scheduled + 300);
+        let first_duplicate = seed(first, scheduled + 100);
+        let second_oldest = seed(second, scheduled + 100);
+        let second_inflight = seed(second, 200);
+        conn.execute(
+            "UPDATE pending_actions SET state = 'inflight' WHERE id = ?1",
+            [second_inflight],
+        )
+        .unwrap();
+
+        run(&mut conn).unwrap();
+        assert_eq!(
+            actions::queue_send(&conn, first, 999).unwrap(),
+            (first_oldest, 1, scheduled + 300)
+        );
+        assert!(actions::queue_send(&conn, second, 999).is_err());
+        assert!(actions::try_cancel(&conn, first_oldest).unwrap());
+        assert!(actions::due(&conn, 1, 999, 10).unwrap().is_empty());
+        for id in [first_duplicate, second_oldest] {
+            assert_eq!(actions::get(&conn, id).unwrap().unwrap().state, "cancelled");
+        }
+        assert_eq!(
+            actions::get(&conn, second_inflight).unwrap().unwrap().state,
+            "failed"
+        );
+        assert_eq!(
+            crate::db::repo::messages::detail(&conn, second)
+                .unwrap()
+                .send_state
+                .as_deref(),
+            Some("unconfirmed")
+        );
+    }
+
+    #[test]
+    fn migration_052_skips_damaged_move_payloads_and_marks_interrupted_moves() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_through(&mut conn, 51);
+        crate::db::testutil::seed_account(&conn);
+        for (id, state, payload) in [
+            (1, "pending", "damaged"),
+            (2, "inflight", "damaged"),
+            (3, "failed", "damaged"),
+            (4, "done", "damaged"),
+            (5, "pending", r#"{"deferrals":1}"#),
+            (6, "inflight", "{}"),
+            (7, "pending", "{}"),
+        ] {
+            conn.execute(
+                "INSERT INTO pending_actions(id,account_id,kind,state,payload,created_at)
+                 VALUES(?1,1,'move',?2,?3,0)",
+                rusqlite::params![id, state, payload],
+            )
+            .unwrap();
+        }
+        run(&mut conn).unwrap();
+        for id in [1, 2] {
+            let state: String = conn
+                .query_row("SELECT state FROM pending_actions WHERE id=?1", [id], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert_eq!(state, "failed");
+        }
+        assert!(!crate::db::repo::actions::try_cancel(&conn, 1).unwrap());
+        let payloads = conn
+            .prepare("SELECT payload FROM pending_actions ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get::<_, String>(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(
+            payloads,
+            [
+                "damaged",
+                "damaged",
+                "damaged",
+                "damaged",
+                r#"{"deferrals":1,"movePhase":"legacy"}"#,
+                r#"{"movePhase":"legacy"}"#,
+                "{}"
+            ]
+        );
+    }
+
+    #[test]
+    fn interrupted_upgrade_holds_recovered_actions_without_a_dispatch_journal() {
+        use crate::db::{repo::actions, testutil};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("legacy.sqlite");
+        let mut conn = Connection::open(&path).unwrap();
+        run_through(&mut conn, 40);
+        testutil::seed_account(&conn);
+        let (_, draft) = testutil::seed_message(&conn, "sender@example.test", "draft", false);
+        conn.execute("UPDATE messages SET is_draft = 1 WHERE id = ?1", [draft])
+            .unwrap();
+        let future_duplicate = actions::enqueue(
+            &conn,
+            1,
+            "send",
+            Some(draft),
+            None,
+            &serde_json::json!({"draftId": draft}),
+            Some(crate::now_ms() + 86_400_000),
+        )
+        .unwrap();
+        let send = actions::enqueue(
+            &conn,
+            1,
+            "send",
+            Some(draft),
+            None,
+            &serde_json::json!({"draftId": draft}),
+            Some(100),
+        )
+        .unwrap();
+        let moved = actions::enqueue(
+            &conn, 1, "move", None, None,
+            &serde_json::json!({"srcFolderId": 1, "targetFolderId": 2, "srcUid": 5, "srcUidValidity": 7}), None,
+        ).unwrap();
+        conn.execute(
+            "UPDATE pending_actions SET state = 'inflight' WHERE id IN (?1, ?2)",
+            [send, moved],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE pending_actions SET state = 'pending', not_before = ?1 WHERE state = 'inflight'",
+            [crate::now_ms()],
+        ).unwrap();
+
+        run_through(&mut conn, 41);
+        drop(conn);
+        let mut conn = Connection::open(&path).unwrap();
+        run_through(&mut conn, 52);
+        drop(conn);
+        let mut conn = Connection::open(&path).unwrap();
+        run(&mut conn).unwrap();
+
+        let send_state = conn
+            .query_row(
+                "SELECT state, send_phase FROM pending_actions WHERE id = ?1",
+                [send],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)),
+            )
+            .unwrap();
+        assert_eq!(send_state, ("failed".into(), Some("dispatching".into())));
+        assert_eq!(
+            actions::get(&conn, future_duplicate)
+                .unwrap()
+                .unwrap()
+                .state,
+            "cancelled"
+        );
+        let moved = actions::get(&conn, moved).unwrap().unwrap();
+        assert_eq!(moved.payload["movePhase"], "legacy");
+    }
+
+    #[test]
+    fn dispatch_migration_leaves_current_queue_entries_eligible() {
+        use crate::db::{repo::actions, testutil};
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_through(&mut conn, 52);
+        testutil::seed_account(&conn);
+        let (_, draft) = testutil::seed_message(&conn, "sender@example.test", "draft", false);
+        conn.execute("UPDATE messages SET is_draft = 1 WHERE id = ?1", [draft])
+            .unwrap();
+        let (send, _, _) = actions::queue_send(&conn, draft, 100).unwrap();
+        let moved = actions::enqueue(
+            &conn, 1, "move", None, None,
+            &serde_json::json!({"srcFolderId": 1, "targetFolderId": 2, "srcUid": 5, "srcUidValidity": 7}), None,
+        ).unwrap();
+
+        run(&mut conn).unwrap();
+
+        assert_eq!(actions::get(&conn, send).unwrap().unwrap().state, "pending");
+        assert!(
+            actions::get(&conn, moved)
+                .unwrap()
+                .unwrap()
+                .payload
+                .get("movePhase")
+                .is_none()
+        );
     }
 
     #[test]

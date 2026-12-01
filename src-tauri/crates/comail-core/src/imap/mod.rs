@@ -45,6 +45,7 @@ impl Session {
 }
 
 mod identity;
+pub(crate) use identity::append_sent;
 pub mod utf7;
 pub use identity::{
     FetchedIdentity, fetch_identities, fetch_stable_identities, search_remote_identities,
@@ -436,7 +437,7 @@ fn flags_of(fetch: &async_imap::types::Fetch) -> FetchedFlags {
     f
 }
 
-const HEADER_FIELDS: &str = "BODY.PEEK[HEADER.FIELDS (MESSAGE-ID IN-REPLY-TO REFERENCES SUBJECT FROM TO CC BCC DATE LIST-ID LIST-UNSUBSCRIBE LIST-UNSUBSCRIBE-POST PRECEDENCE AUTO-SUBMITTED)]";
+const HEADER_FIELDS: &str = "BODY.PEEK[HEADER.FIELDS (MESSAGE-ID IN-REPLY-TO REFERENCES SUBJECT FROM REPLY-TO TO CC BCC DATE LIST-ID LIST-UNSUBSCRIBE LIST-UNSUBSCRIBE-POST PRECEDENCE AUTO-SUBMITTED)]";
 
 /// Fetch envelope headers + flags for a UID set (e.g. "100:200" or "5,7,9").
 pub async fn fetch_headers(
@@ -790,7 +791,9 @@ async fn fetch_full_inner(session: &mut Session, uid: u32) -> Result<Option<Vec<
             .map_err(imap_error)?;
         while let Some(item) = stream.next().await {
             let fetch = item.map_err(imap_error)?;
-            if let Some(b) = fetch.body() {
+            if fetch.uid == Some(uid)
+                && let Some(b) = fetch.body()
+            {
                 body = Some(b.to_vec());
             }
         }
@@ -849,7 +852,13 @@ async fn uid_search_all_inner(session: &mut Session) -> Result<Vec<u32>> {
 
 /// The UIDs in `uid_set` (e.g. "100:599") that exist in the selected folder,
 /// sorted.
-pub async fn uid_search_in(session: &mut Session, uid_set: &str) -> Result<Vec<u32>> {
+pub async fn uid_search_in<T>(
+    session: &mut async_imap::Session<T>,
+    uid_set: &str,
+) -> Result<Vec<u32>>
+where
+    T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
+{
     if uid_set.is_empty()
         || !uid_set
             .bytes()
@@ -857,16 +866,15 @@ pub async fn uid_search_in(session: &mut Session, uid_set: &str) -> Result<Vec<u
     {
         return Err(CoreError::Imap(format!("invalid UID set: {uid_set}")));
     }
-    with_deadline("UID SEARCH UID", METADATA_TIMEOUT, async {
-        let set = session
-            .uid_search(format!("UID {uid_set}"))
-            .await
-            .map_err(imap_error)?;
-        let mut v: Vec<u32> = set.into_iter().collect();
-        v.sort_unstable();
-        Ok(v)
-    })
-    .await
+    let mut found = with_deadline(
+        "UID SEARCH UID",
+        METADATA_TIMEOUT,
+        checked_uid_command(session, format!("UID SEARCH UID {uid_set}"), true),
+    )
+    .await?;
+    found.sort_unstable();
+    found.dedup();
+    Ok(found)
 }
 
 pub async fn uid_search_since(session: &mut Session, date: chrono::NaiveDate) -> Result<Vec<u32>> {
@@ -911,30 +919,57 @@ async fn store_flag_inner(session: &mut Session, uid: u32, flag: &str, add: bool
     Ok(())
 }
 
-/// Move one message. Uses atomic UID MOVE (RFC 6851) when advertised. Only if
-/// MOVE is *not* advertised, falls back to UID COPY + UID STORE \Deleted +
-/// UID EXPUNGE (requires UIDPLUS; a plain EXPUNGE is never issued because it
-/// would purge unrelated \Deleted messages). Capabilities are checked before
-/// any mutation, and a MOVE failure is propagated, never retried as COPY.
-///
-/// The fallback is not crash-atomic: if it fails after COPY, the message may
-/// exist in both folders, and a retry can create a duplicate in the target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CopiedUid {
+    pub validity: u32,
+    pub uid: u32,
+}
+
+/// A single transfer for callers managing their own retry policy. The durable
+/// queue uses transfer_uid directly to record a successful COPY before cleanup.
 pub async fn uid_move(session: &mut Session, uid: u32, target: &str) -> Result<Option<u32>> {
+    let caps = session.server_caps().await?;
+    let plan = plan_move(caps.move_, caps.uidplus)?;
+    let copied = transfer_uid(session, plan, uid, target).await?;
+    if plan == MovePlan::CopyDeleteExpunge {
+        prepare_uid_delete(session, &[uid])
+            .await?
+            .execute(session)
+            .await?;
+    }
+    Ok(copied.map(|copy| copy.uid))
+}
+
+/// Transfer one UID. The queue journals the transfer before dispatch and, on
+/// UIDPLUS-only servers, checkpoints the completed COPY before deleting the source.
+pub(crate) async fn transfer_uid(
+    session: &mut Session,
+    plan: MovePlan,
+    uid: u32,
+    target: &str,
+) -> Result<Option<CopiedUid>> {
+    if uid == 0 {
+        return Err(CoreError::ActionRejected("UID must be nonzero".into()));
+    }
+    let command = match plan {
+        MovePlan::Move => "MOVE",
+        MovePlan::CopyDeleteExpunge => "COPY",
+    };
     with_deadline(
-        "UID MOVE",
+        "UID transfer",
         METADATA_TIMEOUT,
-        uid_move_inner(session, uid, target),
+        identity::copy_or_move(session, command, &uid.to_string(), target),
     )
     .await
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MovePlan {
+pub(crate) enum MovePlan {
     Move,
     CopyDeleteExpunge,
 }
 
-fn plan_move(has_move: bool, has_uidplus: bool) -> Result<MovePlan> {
+pub(crate) fn plan_move(has_move: bool, has_uidplus: bool) -> Result<MovePlan> {
     if has_move {
         Ok(MovePlan::Move)
     } else if has_uidplus {
@@ -943,71 +978,6 @@ fn plan_move(has_move: bool, has_uidplus: bool) -> Result<MovePlan> {
         Err(CoreError::ActionRejected(
             "server supports neither MOVE nor UIDPLUS; refusing unsafe move fallback".into(),
         ))
-    }
-}
-
-trait MoveOps {
-    async fn capabilities(&mut self) -> Result<(bool, bool)>;
-    async fn mv(&mut self, uid_set: &str, target: &str) -> Result<Option<u32>>;
-    async fn copy(&mut self, uid_set: &str, target: &str) -> Result<Option<u32>>;
-    async fn mark_deleted(&mut self, uid_set: &str) -> Result<()>;
-    async fn uid_expunge(&mut self, uid_set: &str) -> Result<()>;
-}
-
-impl MoveOps for Session {
-    async fn capabilities(&mut self) -> Result<(bool, bool)> {
-        let caps = self.server_caps().await?;
-        Ok((caps.move_, caps.uidplus))
-    }
-
-    async fn mv(&mut self, uid_set: &str, target: &str) -> Result<Option<u32>> {
-        identity::copy_or_move(self, "MOVE", uid_set, target).await
-    }
-
-    async fn copy(&mut self, uid_set: &str, target: &str) -> Result<Option<u32>> {
-        identity::copy_or_move(self, "COPY", uid_set, target).await
-    }
-
-    async fn mark_deleted(&mut self, uid_set: &str) -> Result<()> {
-        let stream = self
-            .uid_store(uid_set, "+FLAGS.SILENT (\\Deleted)")
-            .await
-            .map_err(imap_error)?;
-        futures::pin_mut!(stream);
-        while let Some(item) = stream.next().await {
-            item.map_err(imap_error)?;
-        }
-        Ok(())
-    }
-
-    async fn uid_expunge(&mut self, uid_set: &str) -> Result<()> {
-        let stream = self.inner.uid_expunge(uid_set).await.map_err(imap_error)?;
-        futures::pin_mut!(stream);
-        while let Some(item) = stream.next().await {
-            item.map_err(imap_error)?;
-        }
-        Ok(())
-    }
-}
-
-async fn uid_move_inner(session: &mut Session, uid: u32, target: &str) -> Result<Option<u32>> {
-    uid_move_with(session, uid, target).await
-}
-
-async fn uid_move_with<O: MoveOps>(ops: &mut O, uid: u32, target: &str) -> Result<Option<u32>> {
-    if uid == 0 {
-        return Err(CoreError::ActionRejected("UID must be nonzero".into()));
-    }
-    let uid_set = uid.to_string();
-    let (has_move, has_uidplus) = ops.capabilities().await?;
-    match plan_move(has_move, has_uidplus)? {
-        MovePlan::Move => ops.mv(&uid_set, target).await,
-        MovePlan::CopyDeleteExpunge => {
-            let destination = ops.copy(&uid_set, target).await?;
-            ops.mark_deleted(&uid_set).await?;
-            ops.uid_expunge(&uid_set).await?;
-            Ok(destination)
-        }
     }
 }
 
@@ -1140,11 +1110,16 @@ pub async fn uid_search_message_identity(
             .await
             .map_err(map_search_error)?;
         let mut matched = Vec::new();
+        let mut inspected = std::collections::HashSet::new();
         while let Some(item) = stream.next().await {
             let fetched = item.map_err(map_search_error)?;
             let Some(uid) = fetched.uid.filter(|uid| candidates.contains(uid)) else {
                 continue;
             };
+            let Some(header) = fetched.header() else {
+                continue;
+            };
+            inspected.insert(uid);
             if expected_size.is_some_and(|size| fetched.size.map(i64::from) != Some(size)) {
                 continue;
             }
@@ -1153,11 +1128,14 @@ pub async fn uid_search_message_identity(
             {
                 continue;
             }
-            let parsed = fetched.header().map(mime::parse_header_block).transpose()?;
-            if parsed.is_some_and(|header| header.message_id.as_deref() == Some(expected.as_str()))
-            {
+            if mime::parse_header_block(header)?.message_id.as_deref() == Some(expected.as_str()) {
                 matched.push(uid);
             }
+        }
+        if inspected.len() != candidates.len() {
+            return Err(CoreError::ActionDeferred(
+                "IMAP returned only part of the Message-ID search results".into(),
+            ));
         }
         matched.sort_unstable();
         matched.dedup();
@@ -1220,51 +1198,77 @@ mod message_id_search_tests {
     }
 }
 
+/// The stream helpers in async-imap can end at EOF before receiving the
+/// command's tagged completion. A clean disconnect is never proof of deletion.
+async fn checked_uid_command<T>(
+    session: &mut async_imap::Session<T>,
+    command: String,
+    require_search: bool,
+) -> Result<Vec<u32>>
+where
+    T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
+{
+    use async_imap::imap_proto::{MailboxDatum, Response, Status};
+    let tag = session.run_command(command).await.map_err(imap_error)?;
+    let mut found = None;
+    while let Some(reply) = session.read_response().await? {
+        match reply.parsed() {
+            Response::MailboxData(MailboxDatum::Search(uids)) => {
+                found.get_or_insert_with(Vec::new).extend_from_slice(uids);
+            }
+            Response::Done {
+                tag: response_tag,
+                status,
+                information,
+                ..
+            } if *response_tag == tag => {
+                if *status != Status::Ok {
+                    return Err(CoreError::Imap(format!(
+                        "Server rejected UID command: {status:?} {information:?}"
+                    )));
+                }
+                if require_search && found.is_none() {
+                    return Err(CoreError::Imap(
+                        "UID SEARCH completed without its result".into(),
+                    ));
+                }
+                return Ok(found.unwrap_or_default());
+            }
+            Response::Data {
+                status: Status::Bye,
+                ..
+            } => break,
+            _ => {}
+        }
+    }
+    Err(CoreError::Imap(
+        "Connection lost before UID command confirmation".into(),
+    ))
+}
+
 pub async fn uid_search_set(session: &mut Session, uids: &[u32]) -> Result<Vec<u32>> {
     let uid_set = normalized_uid_set(uids)?;
     if uid_set.is_empty() {
         return Ok(Vec::new());
     }
-    with_deadline("UID SEARCH deletion targets", METADATA_TIMEOUT, async {
-        let found = session
-            .uid_search(format!("UID {uid_set}"))
-            .await
-            .map_err(imap_error)?;
-        Ok(found.into_iter().collect())
-    })
-    .await
+    uid_search_in(session, &uid_set).await
 }
 
 impl PreparedUidDelete {
-    /// A timeout requires discarding this session; success includes verifying
-    /// that all selected UIDs are absent, not merely accepting a tagged OK.
+    /// Each stage needs a tagged acknowledgement and the final search must
+    /// explicitly confirm absence before the original is considered deleted.
     pub async fn execute(self, session: &mut Session) -> Result<()> {
         with_deadline("UID DELETE", METADATA_TIMEOUT, async {
-            {
-                let stream = session
-                    .uid_store(&self.uid_set, "+FLAGS.SILENT (\\Deleted)")
-                    .await
-                    .map_err(imap_error)?;
-                futures::pin_mut!(stream);
-                while let Some(item) = stream.next().await {
-                    item.map_err(imap_error)?;
-                }
-            }
-            {
-                let stream = session
-                    .inner
-                    .uid_expunge(&self.uid_set)
-                    .await
-                    .map_err(imap_error)?;
-                futures::pin_mut!(stream);
-                while let Some(item) = stream.next().await {
-                    item.map_err(imap_error)?;
-                }
-            }
-            let remaining = session
-                .uid_search(format!("UID {}", self.uid_set))
-                .await
-                .map_err(imap_error)?;
+            checked_uid_command(
+                session,
+                format!("UID STORE {} +FLAGS.SILENT (\\Deleted)", self.uid_set),
+                false,
+            )
+            .await?;
+            checked_uid_command(session, format!("UID EXPUNGE {}", self.uid_set), false).await?;
+            let remaining =
+                checked_uid_command(session, format!("UID SEARCH UID {}", self.uid_set), true)
+                    .await?;
             if !remaining.is_empty() {
                 return Err(CoreError::Imap(
                     "Deletion not confirmed: targeted UIDs still exist".into(),
@@ -1537,6 +1541,7 @@ mod tests {
             header_fetch_query(&["X-GM-MSGID"], false),
         ] {
             assert!(!query.contains("  "), "doubled space in {query}");
+            assert!(query.contains(" REPLY-TO "), "{query}");
             assert!(!query.contains("( ") && !query.contains(" )"), "{query}");
         }
     }

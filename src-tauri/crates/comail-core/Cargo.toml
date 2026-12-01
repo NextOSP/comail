@@ -12,10 +12,11 @@ thiserror.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
 chrono.workspace = true
+chrono-tz = "0.10"
 
 # email protocols
 async-imap = { version = "0.11", default-features = false, features = ["runtime-tokio"] }
-lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1", "tokio1-rustls-tls", "tokio1-native-tls", "builder", "pool", "hostname"] }
+lettre = { version = "0.11.24", default-features = false, features = ["smtp-transport", "tokio1", "tokio1-rustls-tls", "tokio1-native-tls", "builder", "pool", "hostname"] }
 # full_encoding pulls in encoding_rs so non-UTF-8 header/body charsets
 # (GB2312/GBK/Big5, Shift-JIS, EUC-KR, ...) decode correctly instead of
 # turning into U+FFFD replacement chars. Default features are empty in 0.11.
@@ -34,6 +35,7 @@ tokio-native-tls = "0.3"
 futures = "0.3"
 
 # storage
+tempfile = "3"
 rusqlite = { version = "0.37", features = ["bundled", "backup", "functions"] }
 dirs = "6"
 
@@ -82,5 +84,4 @@ xattr = "1"
 [dev-dependencies]
 rcgen = { version = "0.14.10", default-features = false, features = ["pem", "aws_lc_rs"] }
 time = "0.3"
-tempfile = "3"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

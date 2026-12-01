@@ -13,6 +13,7 @@ import type {
   SplitRule,
   View,
 } from "../ipc/types";
+import { prepareComposeSource } from "../lib/composeSource";
 import { inboxTabOrder } from "../lib/splitOrder";
 import {
   deleteThreadDrafts,
@@ -23,7 +24,7 @@ import {
 import { queryClient } from "../queries/client";
 import { updateSettings } from "../queries/settings";
 import type { ThreadDetail } from "../ipc/types";
-import { SPLIT_IMPORTANT, SPLIT_OTHER, useUi } from "../stores/ui";
+import { activeMailView, SPLIT_IMPORTANT, SPLIT_OTHER, useUi, workspaceScreen } from "../stores/ui";
 import { withUndoHint } from "./registry";
 
 /** Maps an action kind to its i18n key for the undo-toast label. */
@@ -39,11 +40,19 @@ const ACTION_LABEL_KEY: Partial<Record<ActionKind, string>> = {
 };
 
 /** Kinds that remove the thread from the current view (drive auto-advance). */
-const ADVANCING: ActionKind[] = ["archive", "trash", "spam", "snooze", "move"];
+const ADVANCING: ActionKind[] = ["archive", "trash", "spam", "not_spam", "snooze", "move"];
+
+export function mailboxAction(view: View | null, kind: "trash" | "spam") {
+  if (kind === "trash" && view === "drafts") return { kind: "delete_drafts", labelKey: "thread:deleteDraft" } as const;
+  if (kind === "trash" && view === "trash") return { kind: "delete_permanently", labelKey: "common:permanentDelete.title" } as const;
+  if (kind === "spam" && view === "spam") return { kind: "not_spam", labelKey: "commands:actionLabel.notSpam" } as const;
+  return { kind, labelKey: undefined };
+}
 
 export interface CommandCtx {
   ui: ReturnType<typeof useUi.getState>;
   inConversation: boolean;
+  inMailList: boolean;
   inSearch: boolean;
   composerOpen: boolean;
   paletteOpen: boolean;
@@ -157,20 +166,38 @@ export function inboxTabs(): {
 
 export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
   const ui = useUi.getState();
-  // The context menu acts on a specific row that may not be the cursor/selection,
-  // so it passes the exact targets; everything else derives them from ui state.
-  const targets =
-    targetsOverride && targetsOverride.length > 0
-      ? targetsOverride
-      : currentTargets(ui);
+  const screen = workspaceScreen(ui);
+  const panelOpen =
+    ui.panel != null || ui.addAccountOpen || ui.attachmentPreview != null || ui.permanentDeleteTarget != null;
+  const mailCovered =
+    panelOpen || ui.helpOpen || ui.eventCreate != null || ui.eventDetail != null ||
+    ui.calendarDayList != null || ui.availabilityOpen || ui.snoozeTarget != null ||
+    ui.moveTarget != null || ui.labelTarget != null || ui.splitTarget != null ||
+    (ui.contextMenu != null && targetsOverride == null);
+  const inConversation = !mailCovered && screen === "conversation";
+  const inMailList = !mailCovered && (
+    screen === "inbox" || (screen === "search" && ui.searchMode === "search" && ui.searchQuery.trim() !== "")
+  );
 
-  const act: CommandCtx["act"] = (kind, params, labelOverride) => {
+  let targets: number[] = [];
+  if (inConversation || inMailList) {
+    // A row menu supplies its own targets. Global actions use the selection or cursor.
+    targets = targetsOverride ?? currentTargets(ui);
+    if (screen === "search" || (inMailList && targetsOverride != null)) {
+      targets = targets.filter((id) => ui.visibleThreadIds.includes(id));
+    }
+  }
+
+  const act: CommandCtx["act"] = (requested, params, labelOverride) => {
     if (targets.length === 0) return;
-    if (kind === "delete_permanently" || (kind === "trash" && ui.view === "trash")) {
+    const kind = requested === "trash" || requested === "spam"
+      ? mailboxAction(activeMailView(ui), requested).kind
+      : requested;
+    if (kind === "delete_permanently") {
       useUi.getState().set({ permanentDeleteTarget: [...targets] });
       return;
     }
-    const advancing = ADVANCING.includes(kind);
+    const advancing = kind === "delete_drafts" || ADVANCING.includes(kind);
     if (advancing) {
       const autoAdvance =
         queryClient.getQueryData<Settings>(["settings"])?.autoAdvance !== false;
@@ -182,7 +209,7 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     }
     // In Drafts, trash means "delete these drafts": the thread they reply to
     // stays put instead of going to Trash with them.
-    if (kind === "trash" && ui.view === "drafts") {
+    if (kind === "delete_drafts") {
       if (ui.selection.length > 0) ui.clearSelection();
       void deleteThreadDrafts(targets)
         .then((n) =>
@@ -200,12 +227,11 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
         );
       return;
     }
-    void performThreadAction(kind, targets, params);
     if (ui.selection.length > 0) ui.clearSelection();
-
     const labelKey = ACTION_LABEL_KEY[kind];
     const label = labelOverride ?? (labelKey ? i18n.t(labelKey) : undefined);
-    if (label) {
+    void performThreadAction(kind, targets, params).then((accepted) => {
+      if (!accepted || !label) return;
       const n = targets.length;
       const labelWithCount = n > 1 ? `${label} (${n})` : label;
       useUi.getState().set({ lastUndo: { type: "action", label } });
@@ -215,41 +241,21 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
         actionLabel: i18n.t("common:action.undo"),
         onAction: () => void doUndo(),
       });
-    }
+    });
   };
 
   const doUndo = async () => {
     const state = useUi.getState();
-    const last = state.lastUndo;
-    if (!last) {
+    const undo = state.lastUndo;
+    if (!undo) {
       void undoLastAction();
       return;
     }
-    state.set({ lastUndo: null });
-    if (last.type === "send") {
-      state.dismissToast(last.toastId);
-      try {
-        const { cancelled } = await call("cancel_send", {
-          actionId: last.actionId,
-        });
-        if (cancelled) {
-          state.openComposer(last.reopen);
-          if (last.reopen.replyTo)
-            state.openThread(last.reopen.replyTo.threadId);
-        } else {
-          state.pushToast({
-            kind: "error",
-            message: i18n.t("commands:undo.tooLate"),
-          });
-        }
-      } catch {
-        state.pushToast({
-          kind: "error",
-          message: i18n.t("commands:undo.cancelFailed"),
-        });
-      }
+    if (undo.type !== "action") {
+      undo.undo();
       return;
     }
+    state.set({ lastUndo: null });
     const undone = await undoLastAction();
     state.pushToast({
       kind: undone ? "info" : "error",
@@ -327,11 +333,10 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
   };
 
   const openSelected = () => {
+    if (!inMailList) return;
     const state = useUi.getState();
-    const id =
-      state.selectedThreadId ??
-      state.visibleThreadIds[state.selectedIndex] ??
-      null;
+    const id = state.selectedThreadId ?? state.visibleThreadIds[state.selectedIndex] ?? null;
+    if (screen === "search" && (id == null || !state.visibleThreadIds.includes(id))) return;
     if (id != null) state.openThread(id);
   };
 
@@ -380,6 +385,7 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     const tab = inboxTabs()[index];
     if (!tab) return;
     useUi.getState().set({
+      calendarScreen: false,
       view: "inbox",
       splitId: tab.splitId,
       labelFilter: tab.labelId,
@@ -399,7 +405,8 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
       state.openComposer({ mode: "new" });
       return;
     }
-    const threadId = state.openThreadId ?? state.selectedThreadId;
+    const threadId = state.selectedThreadId != null && targets.includes(state.selectedThreadId)
+      ? state.selectedThreadId : targets[0];
     if (threadId == null) return;
     void (async () => {
       // From the list the detail usually isn't cached yet - fetch it so
@@ -423,16 +430,22 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
         [...msgs].reverse().find((m) => !m.isOutgoing) ??
         msgs[msgs.length - 1];
       if (!replyTo) return;
+      const original = await prepareComposeSource(replyTo, mode === "forward");
       const ui = useUi.getState();
+      if (ui.composer !== state.composer ||
+          ui.openThreadId !== state.openThreadId ||
+          ui.selectedThreadId !== state.selectedThreadId ||
+          ui.focusedMessageId !== state.focusedMessageId) return;
       ui.openComposer({
         mode,
-        replyTo,
+        replyTo: original,
         accountId: replyTo.accountId,
         prefillQuote,
       });
-      // Replies live at the bottom of the thread, so make sure it's open.
-      if (ui.openThreadId !== threadId) ui.openThread(threadId);
-    })();
+    })().catch((err: unknown) => useUi.getState().pushToast({
+      kind: "error",
+      message: i18n.t("compose:sourceUnavailable", { detail: errorMessage(err) }),
+    }));
   };
 
   const escape = () => {
@@ -466,7 +479,10 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     }
     if (state.openThreadId != null) return state.openThread(null);
     if (state.searchOpen)
-      return state.set({ searchOpen: false, searchQuery: "" });
+      return state.set({
+        searchOpen: false, searchQuery: "", selection: [], selectAnchorId: null,
+        selectedIndex: 0, selectedThreadId: null, visibleThreadIds: [],
+      });
     if (state.selection.length > 0) return state.clearSelection();
     // A user folder is a detour off the inbox; once nothing else is open, Esc
     // returns home to the default inbox rather than sitting on the folder.
@@ -479,12 +495,12 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
 
   return {
     ui,
-    inConversation: ui.openThreadId != null,
-    inSearch: ui.searchOpen,
+    inConversation,
+    inMailList,
+    inSearch: screen === "search" || (inConversation && ui.searchOpen),
     composerOpen: ui.composer != null,
     paletteOpen: ui.paletteOpen,
-    panelOpen:
-      ui.panel != null || ui.addAccountOpen || ui.attachmentPreview != null || ui.permanentDeleteTarget != null,
+    panelOpen,
     hasTargets: targets.length > 0,
     targets,
     act,

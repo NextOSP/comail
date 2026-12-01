@@ -54,10 +54,10 @@ function BundleRowImpl({
   const inline = expanded !== undefined;
 
   return (
-    <div
-      role={inline ? "button" : undefined}
+    <button
+      type="button"
       aria-expanded={inline ? expanded : undefined}
-      className="co-row flex h-full cursor-default items-center gap-3 pr-5 pl-4"
+      className="co-row flex h-full w-full cursor-default text-start items-center gap-3 pr-5 pl-4"
       onClick={() => onOpen(bundle)}
     >
       <span className="flex w-5 shrink-0 items-center justify-center">
@@ -105,7 +105,7 @@ function BundleRowImpl({
           ))}
         </span>
       )}
-    </div>
+    </button>
   );
 }
 

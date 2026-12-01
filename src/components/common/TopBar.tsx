@@ -103,7 +103,7 @@ export function TopBar() {
           icon="search"
           label={t("common:topbar.search")}
           title={withShortcut(t("common:topbar.search"), hint("search"))}
-          onClick={() => set({ calendarScreen: false, searchOpen: true, openThreadId: null })}
+          onClick={() => useUi.getState().openSearch()}
         />
       )}
 

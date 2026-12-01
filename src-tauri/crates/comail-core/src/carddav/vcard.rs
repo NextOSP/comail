@@ -73,20 +73,36 @@ impl Prop {
     }
 }
 
-/// Parse the first vCard in `text`. None when there is no BEGIN:VCARD.
+/// Parse the first complete vCard in `text`. An unterminated card is unusable.
 pub fn parse(text: &str) -> Option<Card> {
     let mut card: Option<Card> = None;
     let mut depth = 0usize;
+    let mut has_name_property = false;
     // Groups of EMAIL/TEL entries, parallel to card.emails / card.phones, so
     // an X-ABLabel that appears after its property can still label it.
     let mut email_groups: Vec<Option<String>> = Vec::new();
     let mut phone_groups: Vec<Option<String>> = Vec::new();
     let mut labels: HashMap<String, String> = HashMap::new();
 
-    for line in unfold(text) {
-        let Some(prop) = split_line(&line) else {
+    let mut lines = unfold(text).into_iter().peekable();
+    while let Some(line) = lines.next() {
+        let Some(mut prop) = split_line(&line) else {
+            if depth == 1 {
+                return None;
+            }
             continue;
         };
+        // Some 2.1 exporters put base64 on unindented continuation lines.
+        if prop.param("ENCODING").is_some_and(|encoding| {
+            encoding.eq_ignore_ascii_case("B") || encoding.eq_ignore_ascii_case("BASE64")
+        }) {
+            while lines.peek().is_some_and(|s| {
+                s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+            }) {
+                prop.value.push_str(&lines.next()?);
+            }
+        }
         let is_vcard = prop.value.trim().eq_ignore_ascii_case("VCARD");
         match prop.name.as_str() {
             "BEGIN" if is_vcard => {
@@ -115,10 +131,22 @@ pub fn parse(text: &str) -> Option<Card> {
         let Some(card) = card.as_mut() else {
             continue;
         };
-        let Some(value) = decode_value(&prop) else {
-            continue; // binary (base64) payloads: photos, keys, sounds
+        let value = match prop.name.as_str() {
+            "UID"
+            | "FN"
+            | "N"
+            | "NICKNAME"
+            | "ORG"
+            | "TITLE"
+            | "KIND"
+            | "X-ADDRESSBOOKSERVER-KIND"
+            | "EMAIL"
+            | "TEL"
+            | "X-ABLABEL" => decode_value(&prop)?,
+            _ => continue, // unread properties include binary photos, keys and sounds
         };
 
+        has_name_property |= matches!(prop.name.as_str(), "FN" | "N");
         match prop.name.as_str() {
             "UID" => card.uid = clean(&unescape(&value)),
             "FN" => card.formatted_name = clean(&unescape(&value)),
@@ -130,8 +158,13 @@ pub fn parse(text: &str) -> Option<Card> {
                 card.is_group = value.trim().eq_ignore_ascii_case("group");
             }
             "EMAIL" => {
-                let Some(email) = email_value(&unescape(&value)) else {
+                if value.trim().is_empty() {
                     continue;
+                }
+                let email = match email_value(&unescape(&value)) {
+                    Some(email) => email,
+                    None if prop.types.iter().any(|t| t == "x400") => continue,
+                    None => return None,
                 };
                 let pref = is_pref(&prop);
                 if let Some(existing) = card.emails.iter_mut().find(|e| e.email == email) {
@@ -166,7 +199,18 @@ pub fn parse(text: &str) -> Option<Card> {
         }
     }
 
+    if depth != 0 {
+        return None;
+    }
     let mut card = card?;
+    if !has_name_property
+        && card.display_name().is_none()
+        && card.emails.is_empty()
+        && card.phones.is_empty()
+        && !card.is_group
+    {
+        return None;
+    }
     // A label names the entry more precisely than a generic TYPE.
     for (entry, group) in card.emails.iter_mut().zip(&email_groups) {
         if let Some(label) = group.as_ref().and_then(|g| labels.get(g)) {
@@ -302,51 +346,42 @@ fn param_values(v: &str) -> Vec<String> {
         .collect()
 }
 
-/// The property value as text: QUOTED-PRINTABLE decoded through its CHARSET,
-/// None for base64 binaries.
+/// Decode a text property or reject the card rather than dropping that field.
 fn decode_value(prop: &Prop) -> Option<String> {
+    use base64::Engine;
     let encoding = prop.param("ENCODING").map(str::to_ascii_uppercase);
-    match encoding.as_deref() {
-        Some("B") | Some("BASE64") => None,
-        Some("QUOTED-PRINTABLE") => {
-            let bytes = decode_qp(&prop.value);
-            Some(decode_charset(&bytes, prop.param("CHARSET")))
-        }
-        _ => Some(prop.value.clone()),
-    }
-}
-
-fn decode_qp(v: &str) -> Vec<u8> {
-    let b = v.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'=' && i + 2 < b.len() {
-            let hex = std::str::from_utf8(&b[i + 1..i + 3])
-                .ok()
-                .and_then(|h| u8::from_str_radix(h, 16).ok());
-            if let Some(byte) = hex {
-                out.push(byte);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    out
-}
-
-fn decode_charset(bytes: &[u8], charset: Option<&str>) -> String {
-    match charset.map(str::trim).filter(|c| !c.is_empty()) {
+    let bytes = match encoding.as_deref() {
+        Some("B" | "BASE64") => base64::engine::general_purpose::STANDARD
+            .decode(&prop.value)
+            .ok()?,
+        Some("QUOTED-PRINTABLE") => decode_qp(&prop.value)?,
+        None | Some("7BIT" | "8BIT") => return Some(prop.value.clone()),
+        _ => return None,
+    };
+    match prop.param("CHARSET").filter(|cs| !cs.is_empty()) {
         Some(cs) if !cs.eq_ignore_ascii_case("utf-8") && !cs.eq_ignore_ascii_case("utf8") => {
-            match mail_parser::decoders::charsets::map::charset_decoder(cs.as_bytes()) {
-                Some(decode) => decode(bytes),
-                None => String::from_utf8_lossy(bytes).into_owned(),
-            }
+            mail_parser::decoders::charsets::map::charset_decoder(cs.as_bytes())
+                .map(|decode| decode(&bytes))
         }
-        _ => String::from_utf8_lossy(bytes).into_owned(),
+        _ => String::from_utf8(bytes).ok(),
     }
+}
+
+fn decode_qp(v: &str) -> Option<Vec<u8>> {
+    let bytes = v.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'=' {
+            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    Some(out)
 }
 
 /// Split on `sep` where it isn't backslash-escaped; parts keep their escapes.
@@ -629,16 +664,16 @@ mod tests {
     fn tolerates_junk_and_duplicates() {
         assert!(parse("").is_none());
         assert!(parse("not a vcard at all").is_none());
+        assert!(parse("BEGIN:VCARD\nVERSION:3.0\ninvalid payload\nEND:VCARD").is_none());
+        assert!(parse("BEGIN:VCARD\nFN:Partial name\nEMAIL:ann@example.com").is_none());
         let card = parse(
             "garbage before\n\
              BEGIN:VCARD\n\
              VERSION:3.0\n\
              FN:Ann\n\
-             EMAIL:not-an-address\n\
              EMAIL:ann@example.com\n\
              EMAIL;TYPE=pref:ANN@example.com\n\
              EMAIL:Ann Example <ann.alt@example.com>\n\
-             no colon here\n\
              TEL:\n\
              END:VCARD\n\
              BEGIN:VCARD\n\
@@ -655,6 +690,25 @@ mod tests {
             ]
         );
         assert!(card.phones.is_empty());
+    }
+
+    #[test]
+    fn malformed_properties_do_not_turn_into_field_removals() {
+        for field in [
+            "EMAIL;TYPE=work",
+            "EMAIL:not-an-address",
+            "EMAIL;ENCODING=unknown:ann@example.test",
+            "FN;ENCODING=QUOTED-PRINTABLE:=A",
+        ] {
+            assert!(parse(&format!("BEGIN:VCARD\nFN:Ann\n{field}\nEND:VCARD")).is_none());
+        }
+        assert!(parse("BEGIN:VCARD\nUID:id\nEND:VCARD").is_none());
+        let card = parse(
+            "BEGIN:VCARD\nVERSION:2.1\nFN;BASE64:\nQm9i\nPHOTO;BASE64:\nAAEC\nEMAIL:\nEND:VCARD",
+        )
+        .unwrap();
+        assert_eq!(card.formatted_name.as_deref(), Some("Bob"));
+        assert!(card.emails.is_empty());
     }
 
     #[test]
