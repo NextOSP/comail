@@ -108,6 +108,7 @@ pub fn by_subject(
     account_id: i64,
     subject_norm: &str,
     since_ms: i64,
+    until_ms: i64,
 ) -> Result<Option<i64>> {
     if subject_norm.is_empty() {
         return Ok(None);
@@ -115,9 +116,9 @@ pub fn by_subject(
     Ok(conn
         .query_row(
             "SELECT id FROM threads
-             WHERE account_id = ?1 AND subject_norm = ?2 AND last_message_at >= ?3
+             WHERE account_id = ?1 AND subject_norm = ?2 AND last_message_at BETWEEN ?3 AND ?4
              ORDER BY last_message_at DESC LIMIT 1",
-            params![account_id, subject_norm, since_ms],
+            params![account_id, subject_norm, since_ms, until_ms],
             |r| r.get(0),
         )
         .optional()?)
