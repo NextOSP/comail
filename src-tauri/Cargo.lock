@@ -1014,7 +1014,7 @@ dependencies = [
 
 [[package]]
 name = "comail"
-version = "0.2.47"
+version = "0.2.48"
 dependencies = [
  "comail-core",
  "serde",
@@ -1038,7 +1038,7 @@ dependencies = [
 
 [[package]]
 name = "comail-core"
-version = "0.2.47"
+version = "0.2.48"
 dependencies = [
  "ammonia",
  "anyhow",

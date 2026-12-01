@@ -9,6 +9,46 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.48] - 2026-12-01
+
+### Security
+
+- **Sender photos can no longer write files.** A crafted sender address could
+  make the photo cache write outside its folder when the message was listed.
+  Sender domains are now checked, and cached logos are stored under a hashed
+  name.
+- **Links in an email stay out of the app window.** Clicking a `data:`,
+  relative or other non-web link in a message could replace Comail with a page
+  the sender wrote. Only the app's own pages load in the window now; web and
+  mail links open in your browser and mail handler as before.
+- **Attachments that run code are not opened from an email.** Programs,
+  scripts, installers, disk images and link files (for example `.app`,
+  `.command`, `.jar`, `.desktop`, `.webloc`, `.exe`) show a message instead.
+  You can still save them.
+- **No header injection through the subject.** Line breaks in a subject,
+  including encoded ones in mail you reply to, no longer reach outgoing
+  headers.
+- **Unsubscribe by email is limited** to one address and a short, single-line
+  subject and body.
+- **AI clients (MCP) can't widen their reach.** With the Settings permission
+  they can no longer change the AI or decision endpoints, the undo-send delay,
+  remote images or code copying. Sending always leaves at least 10 seconds to
+  undo. Creating or updating calendar events that email attendees needs the
+  Send permission, and rules that archive, trash, mark or star mail need the
+  Actions permission. Requests with an `Origin: null` header are refused.
+- **API keys stay with their host.** A key is never sent over plain `http://`
+  to another machine. Importing a settings file that points AI or a custom
+  decision endpoint at a new host removes the stored key for it, and a file
+  can no longer change MCP permissions. Settings exports are readable only by
+  your user account, and a file with an out-of-range key-derivation count is
+  refused.
+- **Calendar and contact passwords are never sent unencrypted.** CalDAV and
+  CardDAV addresses with a password must use `https://` (plain `http://` is
+  allowed for this computer only).
+- `COMAIL_TLS_INSECURE` now works in development builds only.
+- Updated dependencies with known vulnerabilities: lettre (SMTP), SQLite (via
+  rusqlite), url, cookie and quinn-udp.
+
 ### Added
 
 - **Webhook rule action.** A rule can send the sender, recipients, subject and
@@ -16,6 +56,22 @@ Installers for every release are on the
   token kept in the system keychain. It fires for new mail only, never for
   **Run automations**, and the AI rule drafting cannot propose one. See
   [docs/webhooks.md](docs/webhooks.md).
+- **Gmail labels as inbox tabs.** Turn on **Settings → Split inbox → Use Gmail
+  labels as tabs** to show your Gmail labels in place of the automatic tabs.
+
+### Fixed
+
+- **Sending.** Drafts go out from the account they were written in, From and
+  Reply-To are honored, forwarded files are kept, blind recipients stay
+  private, and a send whose delivery is uncertain is held for review instead
+  of sent twice.
+- **Calendar edits** keep the event's dates, notes and guests. A calendar that
+  fails to load shows the error and can be retried.
+- **Mailbox recovery.** Interrupted folder moves and older mailbox data are
+  recovered without changing a message that only looks like the original.
+- **Threading.** Old replies no longer join a much newer conversation that
+  happens to share their subject.
+- Fixes in search, labels, keyboard navigation and settings in both layouts.
 
 ## [0.2.47] - 2026-11-30
 
@@ -781,7 +837,10 @@ Installers for every release are on the
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.45...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.48...HEAD
+[0.2.48]: https://github.com/NextOSP/comail/releases/tag/v0.2.48
+[0.2.47]: https://github.com/NextOSP/comail/releases/tag/v0.2.47
+[0.2.46]: https://github.com/NextOSP/comail/releases/tag/v0.2.46
 [0.2.45]: https://github.com/NextOSP/comail/releases/tag/v0.2.45
 [0.2.44]: https://github.com/NextOSP/comail/releases/tag/v0.2.44
 [0.2.43]: https://github.com/NextOSP/comail/releases/tag/v0.2.43
