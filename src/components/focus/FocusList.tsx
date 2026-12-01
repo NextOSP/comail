@@ -237,6 +237,7 @@ export function FocusList({ hidden }: { hidden: boolean }) {
                     selfEmails={selfEmails}
                     labelMap={labelMap}
                     photos={photos}
+                    showPreview={settings?.showMessagePreviews !== false}
                     compact={compact}
                     onClick={onRowClick}
                     onToggle={onToggle}
@@ -266,6 +267,7 @@ const FocusRow = memo(function FocusRow({
   selfEmails,
   labelMap,
   photos,
+  showPreview,
   compact,
   onClick,
   onToggle,
@@ -280,6 +282,7 @@ const FocusRow = memo(function FocusRow({
   selfEmails: Set<string>;
   labelMap: Map<number, Label>;
   photos: boolean;
+  showPreview: boolean;
   compact: boolean;
   onClick: (id: number, e: MouseEvent) => void;
   onToggle: (id: number) => void;
@@ -345,7 +348,7 @@ const FocusRow = memo(function FocusRow({
           );
         })}
         <span className={s.subject}>{thread.subject || t("inbox:pane.noSubject")}</span>
-        <span className={s.preview}>{thread.snippet}</span>
+        {showPreview && <span className={s.preview}>{thread.snippet}</span>}
       </span>
 
       <span className={s.end}>

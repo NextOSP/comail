@@ -348,10 +348,11 @@ pub fn requeue_misdecoded_bodies(conn: &mut Connection) -> Result<Vec<i64>> {
                AND m.folder_id IS NOT NULL
                AND m.uid IS NOT NULL
                AND m.raw_path IS NULL
+               AND m.mime_plan_json IS NOT NULL
                AND (a.provider = 'gmail' OR COALESCE(f.role, '') <> 'all')
                AND (
-                 LOWER(COALESCE(m.mime_plan_json, '')) LIKE '%\"transfer_encoding\":\"base64\"%'
-                 OR LOWER(COALESCE(m.mime_plan_json, '')) LIKE '%\"transfer_encoding\":\"quoted-printable\"%'
+                 LOWER(m.mime_plan_json) LIKE '%\"transfer_encoding\":\"base64\"%'
+                 OR LOWER(m.mime_plan_json) LIKE '%\"transfer_encoding\":\"quoted-printable\"%'
                )",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -478,6 +479,7 @@ pub fn repair_escaped_html_snippets(conn: &mut Connection) -> Result<Vec<i64>> {
              JOIN message_bodies b ON b.message_id = m.id
              WHERE m.body_state = 'cached'
                AND b.html_body IS NOT NULL
+               AND instr(m.snippet, '&') > 0
                AND (
                  m.snippet LIKE '%&#%'
                  OR m.snippet LIKE '%&lt;%'

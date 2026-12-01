@@ -5,6 +5,7 @@ import { errorMessage } from "../../ipc/errors";
 import type { Address } from "../../ipc/types";
 import { call } from "../../ipc/commands";
 import { useBetaUi } from "../../lib/betaUi";
+import { overlayExit } from "../../lib/exitAnimation";
 import { parseQuickAdd } from "../../lib/quickadd";
 import { useAccounts, useCalendars, useCreateEvent, useUpdateEvent } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
@@ -616,6 +617,7 @@ export function EventCreate() {
 
   return (
     <div
+      ref={overlayExit}
       className="co-overlay flex items-start justify-center pt-[10vh]"
       onMouseDown={close}
       onKeyDown={(e) => {

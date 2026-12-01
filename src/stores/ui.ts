@@ -53,6 +53,7 @@ export type PanelKind = "settings" | "snippets" | "splits" | "labels";
 
 export type SettingsTab =
   | "appearance"
+  | "theme"
   | "notifications"
   | "reading"
   | "compose"

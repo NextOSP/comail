@@ -4,6 +4,7 @@ import { call } from "../../ipc/commands";
 import type { Address } from "../../ipc/types";
 import { addressName, isValidEmail } from "../../lib/format";
 import { useBetaUi } from "../../lib/betaUi";
+import { overlayExit } from "../../lib/exitAnimation";
 import { Avatar } from "../inbox/Avatar";
 import { Icon } from "../ui/Icon";
 import c from "./compose.module.css";
@@ -143,7 +144,7 @@ export function RecipientField({
           />
         </div>
         {menuOpen && (
-          <div className={`co-pop-in ${c.menu} ${c.menuBelow}`} role="listbox" aria-label={label}>
+          <div ref={overlayExit} className={`co-pop-in ${c.menu} ${c.menuBelow}`} role="listbox" aria-label={label}>
             {suggestions.map((s, i) => (
               <button
                 key={s.email}
@@ -203,6 +204,7 @@ export function RecipientField({
       />
       {focused && suggestions.length > 0 && (
         <div
+          ref={overlayExit}
           className="co-pop-in absolute top-full left-8 z-10 mt-1 min-w-72 rounded-card border border-hairline bg-bg1 p-1 shadow-elev-2"
         >
           {suggestions.map((s, i) => (

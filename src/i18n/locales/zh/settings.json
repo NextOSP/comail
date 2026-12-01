@@ -12,6 +12,7 @@
     "snippets": "片段",
     "labels": "标签",
     "sync": "同步",
+    "theme": "主题",
     "appearance": "外观",
     "notifications": "通知",
     "reading": "阅读",
@@ -34,6 +35,10 @@
   "theme": {
     "label": "主题",
     "hint": "雪白为浅色，碳黑为深色。",
+    "mode": "颜色模式",
+    "modeHint": "选择浅色、深色主题，或跟随设备设置。",
+    "light": "浅色",
+    "dark": "深色",
     "snow": "雪白",
     "carbon": "碳黑",
     "system": "跟随系统"
@@ -592,6 +597,14 @@
     "classic": "经典",
     "avatar": "头像"
   },
+  "pinSidebar": {
+    "label": "保持侧边栏打开",
+    "hint": "窗口较宽时始终显示文件夹和标签。"
+  },
+  "messagePreviews": {
+    "label": "显示邮件预览",
+    "hint": "在邮件列表的主题旁显示一行正文。"
+  },
   "showSenderPhotos": {
     "label": "显示发件人头像和标志",
     "hint": "在每个发件人旁显示头像或公司标志。每个发件人只查找一次（Gravatar、公司官方标志、网站图标），并保存在本机。否则显示姓名首字母。"
@@ -739,8 +752,10 @@
     "mail": "阅读与发送",
     "models": "模型与服务商",
     "advanced": "高级",
+    "colors": "颜色",
     "theme": "主题",
-    "font": "字体",
+    "font": "文字与缩放",
+    "appLayout": "应用布局",
     "inboxLayout": "收件箱布局",
     "language": "语言",
     "alerts": "提醒",
@@ -748,6 +763,34 @@
     "reading": "阅读",
     "sending": "发送",
     "calendarView": "日历视图"
+  },
+  "customColors": {
+    "title": "自定义颜色",
+    "lightHint": "微调浅色模式。更改即时生效并保存在此设备上。自定义颜色优先于预设。",
+    "darkHint": "微调深色模式。更改即时生效并保存在此设备上。自定义颜色优先于预设。",
+    "resetAll": "重置颜色",
+    "reset": "重置",
+    "pick": "选择{{color}}颜色",
+    "resetOne": "重置{{color}}颜色",
+    "roles": {
+      "accent": "强调色",
+      "base": "应用背景",
+      "surface": "面板和卡片",
+      "hover": "浮层和悬停背景",
+      "selected": "选中行",
+      "text": "主要文字",
+      "muted": "次要文字",
+      "faint": "弱化文字",
+      "border": "边框",
+      "strong-border": "强调边框",
+      "info": "未读和信息",
+      "star": "星标",
+      "danger": "警告和错误",
+      "ok": "成功"
+    }
+  },
+  "appearanceTabs": {
+    "layout": "布局"
   },
   "page": {
     "splits": "按发件人、主题或标签将收件箱拆分为多个标签页。",
@@ -757,7 +800,7 @@
     "ai_automation": "整理收到的邮件，并用规则对其执行操作。",
     "rag": "使用在你的 Mac 上运行的模型，按含义查找邮件。",
     "accounts": "邮件账户和登录应用。",
-    "appearance": "主题、强调色、字体和收件箱布局。",
+    "appearance": "选择收件箱显示的内容。展开主题以调整字体、缩放和颜色。",
     "notifications": "桌面提醒、声音和程序坞标记。",
     "reading": "邮件如何打开，以及操作后接下来发生什么。",
     "compose": "发送行为和你的签名。",
@@ -801,7 +844,7 @@
   },
   "accent": {
     "label": "强调色",
-    "hint": "用于选中项、链接和高亮。",
+    "hint": "更改链接、选中内容和高亮的颜色。",
     "colors": {
       "violet": "紫罗兰",
       "indigo": "靛蓝",
@@ -822,16 +865,16 @@
   },
   "zoom": {
     "label": "缩放",
-    "hint": "调整界面和邮件文字的大小。",
+    "hint": "放大或缩小应用界面和邮件内容。",
     "failed": "无法应用缩放：{{detail}}"
   },
   "darkContrast": {
-    "label": "提高深色模式下的文字对比度",
+    "label": "提高深色模式下的对比度",
     "hint": "让深色背景上的文字更明亮。"
   },
   "font": {
     "label": "字体",
-    "hint": "Comail 界面使用的字体。邮件正文保留其自身字体。",
+    "hint": "更改应用字体。邮件保留原有字体。",
     "system": "系统",
     "custom": "自定义 Google 字体",
     "customPlaceholder": "任意 Google 字体，例如 Poppins",
@@ -1070,7 +1113,8 @@
       "password_required": "此文件已加密，请输入密码。",
       "wrong_password": "密码错误，或文件已被修改。",
       "incompatible": "此文件中的设置与当前版本的 comail 不兼容。"
-    }
+    },
+    "tooShort": "太短：至少使用 6 个字符。"
   },
   "expandAllMessages": {
     "label": "展开所有邮件",

@@ -7,6 +7,7 @@ import { errorMessage } from "../../ipc/errors";
 import { isBetaUi, useBetaUi } from "../../lib/betaUi";
 import type { CalendarEvent, EventAttendee, RsvpResponse } from "../../ipc/types";
 import { placePopover } from "../../lib/calendarGrid";
+import { overlayExit } from "../../lib/exitAnimation";
 import { useAccounts, useCalendars, useDeleteEvent, useRsvpEvent } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
 import { Badge } from "../kit/badge/badge";
@@ -550,7 +551,7 @@ function DetailCard({ event, anchor }: { event: CalendarEvent; anchor?: Anchor }
 
   if (beta) {
     return (
-      <div onKeyDown={onKeyDown}>
+      <div ref={overlayExit} onKeyDown={onKeyDown}>
         {/* Transparent click-catcher: any press outside the card dismisses. */}
         <div className="co-no-drag fixed inset-0 z-40" onMouseDown={close} />
         <div
@@ -626,7 +627,7 @@ function DetailCard({ event, anchor }: { event: CalendarEvent; anchor?: Anchor }
   }
 
   return (
-    <div onKeyDown={onKeyDown}>
+    <div ref={overlayExit} onKeyDown={onKeyDown}>
       {/* Transparent click-catcher: any press outside the card dismisses. */}
       <div className="co-no-drag fixed inset-0 z-40" onMouseDown={close} />
       <div

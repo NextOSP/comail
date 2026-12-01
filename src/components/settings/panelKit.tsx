@@ -60,7 +60,7 @@ export function PanelShell({
         top="6vh"
         sheet
         className={`${fx.scope} flex max-h-[calc(100%-8vh)] flex-col overflow-hidden`}
-        style={sidebar ? { height: "min(820px, 86vh)" } : undefined}
+        style={sidebar ? { height: "min(820px, 86%)", maxWidth: "calc(100% - 32px)", maxHeight: "92%" } : undefined}
       >
         <header className={fx.shellHeader}>
           <h2 className={fx.shellTitle}>{title}</h2>
@@ -100,7 +100,7 @@ export function PanelShell({
       {tabs && <div className="co-hairline-b flex shrink-0 gap-1 px-4">{tabs}</div>}
       {sidebar ? (
         <div className="flex min-h-0 flex-1">
-          <aside className="co-scroll-none w-[224px] shrink-0 overflow-y-auto border-r border-hairline bg-bg0/55 p-3">
+          <aside className="co-scroll-none w-[min(224px,33%)] shrink-0 overflow-y-auto border-r border-hairline bg-bg0/55 p-3">
             {sidebar}
           </aside>
           {/* Stable gutter keeps the content from shifting when its scrollbar
@@ -172,7 +172,7 @@ export function PageHeader({
     );
   }
   return (
-    <div className="mb-6 flex items-start justify-between gap-6">
+    <div className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
         <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight text-ink">
           {title}

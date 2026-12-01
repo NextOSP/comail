@@ -33,6 +33,7 @@ function ThreadRowImpl({
   jumpHint,
   avatarUi = false,
   photos = false,
+  showPreview = true,
 }: {
   thread: ThreadSummary;
   selected: boolean;
@@ -65,6 +66,7 @@ function ThreadRowImpl({
   avatarUi?: boolean;
   /** Avatar UI only: load Gravatar photos into the avatar. */
   photos?: boolean;
+  showPreview?: boolean;
 }) {
   const { t } = useTranslation();
   const hint = useShortcutHint();
@@ -154,7 +156,7 @@ function ThreadRowImpl({
                 <PaperclipIcon />
               </span>
             )}
-            <span className="ml-2 min-w-0 truncate text-ink-faint">{thread.snippet}</span>
+            {showPreview && <span className="ml-2 min-w-0 truncate text-ink-faint">{thread.snippet}</span>}
           </span>
         </>
       ) : (
@@ -174,7 +176,7 @@ function ThreadRowImpl({
             <LabelChips labels={thread.labels} labelMap={labelMap} />
             <span className="min-w-0 truncate">
               <span className="text-ink">{thread.subject}</span>
-              <span className="text-ink-faint">&ensp;{thread.snippet}</span>
+              {showPreview && <span className="text-ink-faint">&ensp;{thread.snippet}</span>}
             </span>
           </span>
         </>

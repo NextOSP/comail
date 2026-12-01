@@ -1289,6 +1289,9 @@ pub struct Settings {
     /// Show which account each unified-inbox row belongs to (dot + short name).
     #[serde(default = "default_true")]
     pub show_account_badges: bool,
+    /// Show the first line of message text beside the subject in mail lists.
+    #[serde(default = "default_true")]
+    pub show_message_previews: bool,
     /// Per-account marker color (hex), keyed by stringified account id.
     /// Missing = the frontend derives a stable hue from the address.
     #[serde(default)]
@@ -1540,6 +1543,7 @@ impl Default for Settings {
             signature_defaults: std::collections::HashMap::new(),
             account_themes: std::collections::HashMap::new(),
             show_account_badges: true,
+            show_message_previews: true,
             account_colors: std::collections::HashMap::new(),
             account_short_names: std::collections::HashMap::new(),
             keyboard_shortcuts: std::collections::HashMap::new(),

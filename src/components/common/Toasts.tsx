@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CircleAlert, Info, X } from "lucide-react";
 import { useBetaUi } from "../../lib/betaUi";
+import { toastExit } from "../../lib/exitAnimation";
 import { useUi, type ToastItem } from "../../stores/ui";
 import { Button as KitButton } from "../kit/button/button";
 import { Button, IconButton } from "../ui/Button";
@@ -22,7 +23,7 @@ export function Toasts() {
     return () => clearInterval(t);
   }, [hasCountdown]);
 
-  if (toasts.length === 0) return null;
+  // Stays mounted while empty so the last toast has somewhere to animate out.
   if (beta) {
     return (
       <div className={s.toastRegion}>
@@ -44,6 +45,7 @@ export function Toasts() {
         return (
           <div
             key={t.id}
+            ref={toastExit}
             role={isError ? "alert" : "status"}
             aria-live={isError ? "assertive" : "polite"}
             className={`co-toast-in pointer-events-auto relative flex max-w-[min(30rem,92vw)] items-center gap-2.5 overflow-hidden rounded-card border py-2 pr-1.5 pl-3 text-base text-ink shadow-elev-2 ${
@@ -150,6 +152,7 @@ function BetaToast({
   const Glyph = isError ? CircleAlert : Info;
   return (
     <div
+      ref={toastExit}
       role={isError ? "alert" : "status"}
       aria-live={isError ? "assertive" : "polite"}
       className={s.toast}

@@ -187,7 +187,9 @@ textarea {
 }
 
 /* Focus rings only for keyboard */
-:focus-visible {
+/* Classic UI only: the BETA kit draws its own keyboard focus and keeps each
+   control's own corner radius (this rule squared off focused fields). */
+:root:not([data-ui="beta"]) :focus-visible {
   outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
   outline-offset: 1px;
   border-radius: 4px;
@@ -200,7 +202,7 @@ textarea {
 @keyframes co-pop-in {
   from {
     opacity: 0;
-    transform: scale(0.965) translateY(6px);
+    transform: scale(0.97) translateY(4px);
   }
   to {
     opacity: 1;
@@ -253,8 +255,10 @@ textarea {
   }
 }
 
+/* Entrances use the kit's enter curve (kit/motion-tokens.ts): fast start,
+   soft settle, no overshoot. Exits (below) are shorter than entrances. */
 .co-pop-in {
-  animation: co-pop-in 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: co-pop-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 @keyframes co-sidebar-enter {
   from { transform: translateX(-100%); }
@@ -282,11 +286,64 @@ textarea {
   }
 }
 .co-chip-pop {
-  animation: co-chip-pop 240ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  animation: co-chip-pop 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .co-toast-in {
-  animation: co-toast-in 160ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: co-toast-in 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
+/* Exit copies left behind by lib/exitAnimation.ts when an overlay unmounts.
+   The copy is inert. Only its outer layer and the panel inside it move;
+   everything else holds still so nested entrances don't replay on the way
+   out. */
+@keyframes co-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+/* Transform only: the copy's outer layer already fades it out. */
+@keyframes co-pop-out {
+  to {
+    transform: scale(0.98) translateY(2px);
+  }
+}
+@keyframes co-toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+@keyframes co-sidebar-exit {
+  to {
+    transform: translateX(-100%);
+  }
+}
+/* Doubled attribute: outranks single-class entrance rules (here and in CSS
+   modules) whatever the load order, so nothing inside a copy replays. */
+[data-co-leaving][data-co-leaving],
+[data-co-leaving][data-co-leaving] * {
+  animation: none;
+  transition: none;
+  pointer-events: none !important;
+}
+[data-co-leaving][data-co-leaving] {
+  animation: co-fade-out 150ms ease-out forwards;
+}
+[data-co-leaving] .co-pop-in {
+  animation: co-pop-out 150ms ease-out forwards;
+}
+/* A popover that is itself the copy (no backdrop around it). */
+.co-pop-in[data-co-leaving][data-co-leaving] {
+  animation:
+    co-fade-out 150ms ease-out forwards,
+    co-pop-out 150ms ease-out forwards;
+}
+[data-co-leaving] .co-sidebar {
+  animation: co-sidebar-exit 160ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+.co-toast-in[data-co-leaving] {
+  animation: co-toast-out 150ms ease-out forwards;
+}
+
 .co-row-leaving {
   animation: co-row-out 150ms ease-in forwards;
   pointer-events: none;
@@ -756,6 +813,14 @@ textarea {
      blur is extremely expensive on WebKitGTK's software compositing path and
      janks every overlay/palette open. */
   background: color-mix(in srgb, var(--bg0) 60%, transparent);
+  /* Fade the tint, not the layer: opacity here would multiply into the
+     dialog's own co-pop-in fade and slow it down. */
+  animation: co-overlay-in 150ms ease-out;
+}
+@keyframes co-overlay-in {
+  from {
+    background-color: transparent;
+  }
 }
 
 [data-tauri-drag-region] {

@@ -12,6 +12,7 @@
     "snippets": "Extraits",
     "labels": "Libellés",
     "sync": "Synchronisation",
+    "theme": "Thème",
     "appearance": "Apparence",
     "notifications": "Notifications",
     "reading": "Lecture",
@@ -34,6 +35,10 @@
   "theme": {
     "label": "Thème",
     "hint": "Snow est clair, Carbon est sombre.",
+    "mode": "Mode de couleur",
+    "modeHint": "Choisissez un thème clair ou sombre, ou suivez les réglages de votre appareil.",
+    "light": "Clair",
+    "dark": "Sombre",
     "snow": "Snow",
     "carbon": "Carbon",
     "system": "Système"
@@ -592,6 +597,14 @@
     "classic": "Classique",
     "avatar": "Avatar"
   },
+  "pinSidebar": {
+    "label": "Garder la barre latérale ouverte",
+    "hint": "Gardez vos dossiers et libellés visibles dans les fenêtres larges."
+  },
+  "messagePreviews": {
+    "label": "Afficher un aperçu des messages",
+    "hint": "Affiche une ligne du message à côté de l’objet dans la liste des e-mails."
+  },
   "showSenderPhotos": {
     "label": "Afficher les photos et logos des expéditeurs",
     "hint": "Affiche une photo ou le logo de l'entreprise à côté de chaque expéditeur. Chaque expéditeur est recherché une seule fois (Gravatar, le logo officiel de l'entreprise, puis l'icône de son site) et conservé sur cet appareil. Sinon, les initiales sont affichées."
@@ -739,8 +752,10 @@
     "mail": "Lecture et envoi",
     "models": "Modèles et fournisseur",
     "advanced": "Avancé",
+    "colors": "Couleurs",
     "theme": "Thème",
-    "font": "Police",
+    "font": "Texte et zoom",
+    "appLayout": "Disposition de l’application",
     "inboxLayout": "Disposition de la boîte",
     "language": "Langue",
     "alerts": "Alertes",
@@ -748,6 +763,34 @@
     "reading": "Lecture",
     "sending": "Envoi",
     "calendarView": "Vue du calendrier"
+  },
+  "customColors": {
+    "title": "Couleurs personnalisées",
+    "lightHint": "Ajustez le mode clair. Les changements s’appliquent aussitôt et restent sur cet appareil. Les couleurs personnalisées priment sur les préréglages.",
+    "darkHint": "Ajustez le mode sombre. Les changements s’appliquent aussitôt et restent sur cet appareil. Les couleurs personnalisées priment sur les préréglages.",
+    "resetAll": "Réinitialiser les couleurs",
+    "reset": "Réinitialiser",
+    "pick": "Choisir la couleur pour {{color}}",
+    "resetOne": "Réinitialiser la couleur de {{color}}",
+    "roles": {
+      "accent": "Accent",
+      "base": "Arrière-plan de l’application",
+      "surface": "Panneaux et cartes",
+      "hover": "Surfaces en relief et survolées",
+      "selected": "Lignes sélectionnées",
+      "text": "Texte principal",
+      "muted": "Texte secondaire",
+      "faint": "Texte atténué",
+      "border": "Bordures",
+      "strong-border": "Bordures marquées",
+      "info": "Non lus et informations",
+      "star": "Étoile",
+      "danger": "Avertissements et erreurs",
+      "ok": "Réussite"
+    }
+  },
+  "appearanceTabs": {
+    "layout": "Disposition"
   },
   "page": {
     "splits": "Répartissez votre boîte de réception en onglets par expéditeur, objet ou libellé.",
@@ -757,7 +800,7 @@
     "ai_automation": "Triez le courrier entrant et agissez dessus avec des règles.",
     "rag": "Trouvez des e-mails par leur sens grâce à un modèle exécuté sur votre Mac.",
     "accounts": "Comptes de messagerie et applications de connexion.",
-    "appearance": "Thème, couleur d'accent, police et disposition de la boîte.",
+    "appearance": "Choisissez ce que votre boîte de réception affiche. Développez Thème pour la police, le zoom et les couleurs.",
     "notifications": "Alertes de bureau, sons et pastille du Dock.",
     "reading": "Ouverture des messages et ce qui se passe après une action.",
     "compose": "Comportement d'envoi et vos signatures.",
@@ -801,7 +844,7 @@
   },
   "accent": {
     "label": "Couleur d'accent",
-    "hint": "Utilisée pour la sélection, les liens et les surlignages.",
+    "hint": "Change la couleur des liens, des sélections et de la mise en évidence.",
     "colors": {
       "violet": "Violet",
       "indigo": "Indigo",
@@ -822,16 +865,16 @@
   },
   "zoom": {
     "label": "Zoom",
-    "hint": "Ajuste la taille de l’interface et du texte des messages.",
+    "hint": "Agrandissez ou réduisez l’application et les messages.",
     "failed": "Impossible d’appliquer le zoom : {{detail}}"
   },
   "darkContrast": {
-    "label": "Contraste du texte renforcé en mode sombre",
+    "label": "Augmenter le contraste en mode sombre",
     "hint": "Éclaircit le texte sur les fonds sombres."
   },
   "font": {
     "label": "Police",
-    "hint": "La police utilisée dans Comail. Le corps des messages garde ses propres polices.",
+    "hint": "Changez la police de l’application. Les e-mails conservent leurs polices d’origine.",
     "system": "Système",
     "custom": "Police Google personnalisée",
     "customPlaceholder": "N'importe quelle police Google, ex. Poppins",
@@ -1070,7 +1113,8 @@
       "password_required": "Ce fichier est chiffré. Saisissez son mot de passe.",
       "wrong_password": "Mot de passe incorrect, ou le fichier a été modifié.",
       "incompatible": "Les réglages de ce fichier ne conviennent pas à cette version de comail."
-    }
+    },
+    "tooShort": "Trop court : utilisez au moins 6 caractères."
   },
   "expandAllMessages": {
     "label": "Développer tous les messages",

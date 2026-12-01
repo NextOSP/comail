@@ -272,6 +272,17 @@
     transform: translateY(8px) scale(0.98);
   }
 }
+/* The exit copy Toasts.tsx leaves behind (lib/exitAnimation.ts). The doubled
+   attribute outranks app.css's generic exit for copies. */
+.toast:global([data-co-leaving][data-co-leaving]) {
+  animation: toast-out var(--duration-fast) ease-out forwards;
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
 .toastIcon {
   display: grid;
   width: 18px;

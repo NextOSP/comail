@@ -14,8 +14,11 @@
 }
 /* An open email sits on a slightly grey page, so its white message cards
    stand out; the list itself stays on white. */
+.shell {
+  --fx-reading-bg: #f5f6f8;
+}
 .shell[data-reading] {
-  background: var(--fx-reading-bg, #f5f6f8);
+  background: var(--fx-reading-bg);
   transition: background-color var(--duration-fast) var(--ease-standard);
 }
 :global(:root[data-theme="carbon"]) .shell[data-reading] {
@@ -87,6 +90,8 @@
   color: var(--text-muted);
 }
 .tabs {
+  --segmented-selection-surface: color-mix(in oklab, var(--accent) 24%, var(--surface));
+  --segmented-selection-border: color-mix(in oklab, var(--accent) 58%, var(--border));
   border-color: var(--bar-border);
   border-radius: var(--radius-pill);
 }
@@ -97,6 +102,10 @@
   border-radius: var(--radius-pill);
   padding: 0 12px;
   font-size: 14px;
+}
+.tabs button:focus-visible {
+  --focus-outline: var(--accent);
+  --focus-outline-offset: -2px;
 }
 .topCenter {
   display: flex;
@@ -117,32 +126,37 @@
 }
 
 
+/* Sync and indexing share one small dot; the words live in its tooltip. */
 .sync {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  white-space: nowrap;
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  padding: 0;
+}
+button.sync {
+  cursor: pointer;
+}
+button.sync:hover {
+  background: var(--surface-muted);
 }
 .syncDot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: var(--radius-pill);
   background: var(--success);
 }
-.sync[data-state="syncing"] .syncDot {
+.sync[data-state="syncing"] .syncDot,
+.sync[data-state="indexing"] .syncDot {
   background: var(--accent);
   animation: fx-pulse 1.2s var(--ease-standard, ease) infinite;
 }
 .sync[data-state="offline"] .syncDot {
   background: var(--danger);
-}
-/* Narrower windows: the tabs need the room, so sync shows as its dot only. */
-@media (max-width: 1500px) {
-  .syncText {
-    display: none;
-  }
 }
 /* Narrower still: Compose keeps its icon and C key, drops the word. */
 @media (max-width: 1360px) {
@@ -525,11 +539,26 @@
 
 .reader {
   position: absolute;
-  /* Ends above the floating command bar (48px + 20px + a 12px gap). */
-  inset: 0 16px 80px;
+  /* Runs to the window's bottom edge: the email scrolls under the floating
+     command bar (its column keeps 96px of bottom padding, so the last line
+     still clears the bar). */
+  inset: 0 16px;
   display: flex;
   min-height: 0;
   flex-direction: column;
+}
+/* The email fades out under the command bar, like the list: a static
+   gradient composited over the scroller, so scrolling stays a layer move. */
+.reader::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  height: 96px;
+  background: linear-gradient(to bottom, transparent, var(--fx-reading-bg));
+  content: "";
+  pointer-events: none;
 }
 .readerSurface {
   /* Only carries the open/close morph; no panel of its own (no box in box). */
@@ -668,7 +697,8 @@
     animation: none;
     opacity: 0;
   }
-  .sync[data-state="syncing"] .syncDot {
+  .sync[data-state="syncing"] .syncDot,
+  .sync[data-state="indexing"] .syncDot {
     animation: none;
   }
 }
@@ -697,4 +727,13 @@
 }
 .group[data-compact] {
   padding-left: 42px;
+}
+
+/* A label's color in the view menu, sized to sit where the icons sit. */
+.labelDot {
+  display: block;
+  width: 9px;
+  height: 9px;
+  margin: 0 3.5px;
+  border-radius: var(--radius-pill);
 }

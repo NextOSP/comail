@@ -48,6 +48,8 @@ export function TransferSettings() {
   const [pw2, setPw2] = useState("");
   const [exporting, setExporting] = useState(false);
   const pwMismatch = encrypt && pw2.length > 0 && pw !== pw2;
+  // Say why Export is greyed out as soon as something is typed.
+  const pwTooShort = encrypt && pw.length > 0 && pw.length < 6;
   const exportBlocked = encrypt && (pw.length < 6 || pw !== pw2);
 
   async function onExport() {
@@ -190,6 +192,7 @@ export function TransferSettings() {
               aria-label={t("settings:transfer.password")}
               className={`${inputCls} max-w-[240px]`}
               fxClassName="min-w-[200px] flex-1"
+              error={pwTooShort ? t("settings:transfer.tooShort") : undefined}
             />
             <FxInput
               type="password"
@@ -203,6 +206,7 @@ export function TransferSettings() {
               error={pwMismatch ? t("settings:transfer.mismatch") : undefined}
             />
           </div>
+          {pwTooShort && !beta && <p className="mt-1 text-xs text-danger">{t("settings:transfer.tooShort")}</p>}
           {pwMismatch && !beta && <p className="mt-1 text-xs text-danger">{t("settings:transfer.mismatch")}</p>}
         </SettingRow>
       )}

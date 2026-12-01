@@ -12,6 +12,7 @@
     "snippets": "Mẫu văn bản",
     "labels": "Nhãn",
     "sync": "Đồng bộ",
+    "theme": "Giao diện",
     "appearance": "Giao diện",
     "notifications": "Thông báo",
     "reading": "Đọc thư",
@@ -34,6 +35,10 @@
   "theme": {
     "label": "Giao diện",
     "hint": "Snow là sáng, Carbon là tối.",
+    "mode": "Chế độ màu",
+    "modeHint": "Chọn giao diện sáng, tối hoặc theo cài đặt của thiết bị.",
+    "light": "Sáng",
+    "dark": "Tối",
     "snow": "Snow",
     "carbon": "Carbon",
     "system": "Hệ thống"
@@ -592,6 +597,14 @@
     "classic": "Cổ điển",
     "avatar": "Ảnh đại diện"
   },
+  "pinSidebar": {
+    "label": "Giữ thanh bên luôn mở",
+    "hint": "Luôn thấy thư mục và nhãn khi cửa sổ đủ rộng."
+  },
+  "messagePreviews": {
+    "label": "Hiện nội dung xem trước",
+    "hint": "Hiện một dòng nội dung thư bên cạnh tiêu đề trong danh sách thư."
+  },
   "showSenderPhotos": {
     "label": "Hiện ảnh và logo người gửi",
     "hint": "Hiện ảnh hoặc logo công ty bên cạnh mỗi người gửi. Mỗi người gửi chỉ được tra cứu một lần (Gravatar, logo chính thức của công ty, rồi biểu tượng trang web) và lưu trên máy này. Nếu không, hiển thị chữ cái đầu."
@@ -739,8 +752,10 @@
     "mail": "Đọc và gửi",
     "models": "Mô hình và nhà cung cấp",
     "advanced": "Nâng cao",
+    "colors": "Màu sắc",
     "theme": "Chủ đề",
-    "font": "Phông chữ",
+    "font": "Văn bản và thu phóng",
+    "appLayout": "Bố cục ứng dụng",
     "inboxLayout": "Bố cục hộp thư",
     "language": "Ngôn ngữ",
     "alerts": "Cảnh báo",
@@ -748,6 +763,34 @@
     "reading": "Đọc thư",
     "sending": "Gửi thư",
     "calendarView": "Chế độ xem lịch"
+  },
+  "customColors": {
+    "title": "Màu tùy chỉnh",
+    "lightHint": "Tinh chỉnh chế độ sáng. Thay đổi áp dụng ngay và được lưu trên thiết bị này. Màu tùy chỉnh thay thế màu có sẵn.",
+    "darkHint": "Tinh chỉnh chế độ tối. Thay đổi áp dụng ngay và được lưu trên thiết bị này. Màu tùy chỉnh thay thế màu có sẵn.",
+    "resetAll": "Đặt lại màu",
+    "reset": "Đặt lại",
+    "pick": "Chọn màu cho {{color}}",
+    "resetOne": "Đặt lại màu cho {{color}}",
+    "roles": {
+      "accent": "Màu nhấn",
+      "base": "Nền ứng dụng",
+      "surface": "Bảng và thẻ",
+      "hover": "Bề mặt nổi và khi di chuột",
+      "selected": "Dòng được chọn",
+      "text": "Chữ chính",
+      "muted": "Chữ phụ",
+      "faint": "Chữ mờ",
+      "border": "Đường viền",
+      "strong-border": "Đường viền đậm",
+      "info": "Chưa đọc và thông tin",
+      "star": "Dấu sao",
+      "danger": "Cảnh báo và lỗi",
+      "ok": "Thành công"
+    }
+  },
+  "appearanceTabs": {
+    "layout": "Bố cục"
   },
   "page": {
     "splits": "Chia hộp thư đến thành các tab theo người gửi, tiêu đề hoặc nhãn.",
@@ -757,7 +800,7 @@
     "ai_automation": "Phân loại thư đến và xử lý thư bằng quy tắc.",
     "rag": "Tìm thư theo ý nghĩa bằng một mô hình chạy trên máy Mac của bạn.",
     "accounts": "Tài khoản thư và ứng dụng đăng nhập.",
-    "appearance": "Chủ đề, màu nhấn, phông chữ và bố cục hộp thư.",
+    "appearance": "Chọn nội dung hiển thị trong hộp thư đến. Mở Chủ đề để đổi phông chữ, mức thu phóng và màu sắc.",
     "notifications": "Cảnh báo trên màn hình, âm thanh và huy hiệu Dock.",
     "reading": "Cách thư được mở và điều xảy ra sau khi bạn thao tác.",
     "compose": "Cách gửi thư và chữ ký của bạn.",
@@ -801,7 +844,7 @@
   },
   "accent": {
     "label": "Màu nhấn",
-    "hint": "Dùng cho vùng chọn, liên kết và điểm nhấn.",
+    "hint": "Đổi màu liên kết, vùng được chọn và phần tô sáng.",
     "colors": {
       "violet": "Tím",
       "indigo": "Chàm",
@@ -822,16 +865,16 @@
   },
   "zoom": {
     "label": "Thu phóng",
-    "hint": "Thay đổi kích thước giao diện và chữ trong thư.",
+    "hint": "Phóng to hoặc thu nhỏ ứng dụng và thư.",
     "failed": "Không thể áp dụng mức thu phóng: {{detail}}"
   },
   "darkContrast": {
-    "label": "Tăng độ tương phản chữ trong chế độ tối",
+    "label": "Tăng độ tương phản ở chế độ tối",
     "hint": "Làm sáng chữ trên nền tối."
   },
   "font": {
     "label": "Phông chữ",
-    "hint": "Phông chữ dùng trong Comail. Nội dung thư giữ phông chữ riêng.",
+    "hint": "Đổi phông chữ của ứng dụng. Thư giữ nguyên phông chữ gốc.",
     "system": "Hệ thống",
     "custom": "Phông Google tùy chỉnh",
     "customPlaceholder": "Bất kỳ phông Google nào, vd. Poppins",
@@ -1070,7 +1113,8 @@
       "password_required": "Tệp này đã được mã hóa. Hãy nhập mật khẩu.",
       "wrong_password": "Sai mật khẩu, hoặc tệp đã bị sửa.",
       "incompatible": "Cài đặt trong tệp này không hợp với phiên bản comail này."
-    }
+    },
+    "tooShort": "Quá ngắn: dùng ít nhất 6 ký tự."
   },
   "expandAllMessages": {
     "label": "Mở rộng tất cả thư",

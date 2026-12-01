@@ -23,7 +23,6 @@ import {
   installFrameMouseNav,
   reclaimIframeFocus,
 } from "../../keyboard/registry";
-import { fileKind } from "../../lib/fileKind";
 import { AttachmentThumb } from "./viewer/AttachmentThumb";
 import { Icon } from "../ui/Icon";
 import { Avatar } from "../inbox/Avatar";
@@ -283,7 +282,6 @@ export function MessageCard({
         {files.length > 0 && (
           <footer className={s.files}>
             {files.map((a, i) => {
-              const kind = fileKind(a.filename, a.mimeType);
               const size = formatSize(a.size);
               return (
                 <button
@@ -307,7 +305,7 @@ export function MessageCard({
                   <AttachmentThumb attachment={a} size={36} />
                   <span className={s.fileText}>
                     <span className={s.fileName}>{a.filename ?? t("thread:attachment.fallbackName")}</span>
-                    <span className={s.fileMeta}>{[kind.label, size].filter(Boolean).join(" · ")}</span>
+                    <span className={s.fileMeta}>{size}</span>
                   </span>
                   <span className={s.fileEye}>
                     <Icon name="eye" size={15} />
@@ -457,7 +455,6 @@ export function MessageCard({
       {files.length > 0 && (
         <footer className="flex flex-wrap gap-2 px-5 pb-4">
           {files.map((a, i) => {
-              const kind = fileKind(a.filename, a.mimeType);
               const size = formatSize(a.size);
               return (
                 <button
@@ -495,9 +492,9 @@ export function MessageCard({
                     <span className="truncate text-base font-medium leading-tight text-ink">
                       {a.filename ?? t("thread:attachment.fallbackName")}
                     </span>
-                    <span className="mt-0.5 truncate text-xs leading-tight text-ink-faint">
-                      {[kind.label, size].filter(Boolean).join(" · ")}
-                    </span>
+                    {/* Size only: the badge (or image thumbnail) and the
+                        extension already say what kind of file it is. */}
+                    <span className="mt-0.5 truncate text-xs leading-tight text-ink-faint">{size}</span>
                   </span>
                   {/* Explicit "view" affordance so the card reads as openable. */}
                   <Icon
