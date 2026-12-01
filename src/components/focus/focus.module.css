@@ -191,9 +191,9 @@ button.sync:hover {
 }
 
 .shell[data-sidebar-pinned] {
-  --focus-navigation-width: clamp(124px, 22vw, 220px);
+  --sidebar-width: clamp(176px, 22vw, 272px);
   display: grid;
-  grid-template: auto minmax(0, 1fr) / var(--focus-navigation-width) minmax(0, 1fr);
+  grid-template: auto minmax(0, 1fr) / var(--sidebar-width) minmax(0, 1fr);
 }
 .shell[data-sidebar-pinned] .topbar {
   grid-column: 1 / -1;
@@ -204,48 +204,9 @@ button.sync:hover {
   min-width: 0;
 }
 .shell[data-sidebar-pinned] .bar {
-  left: calc(50% + var(--focus-navigation-width) / 2);
-  max-width: calc(100% - var(--focus-navigation-width) - 24px);
+  left: calc(50% + var(--sidebar-width) / 2);
+  max-width: calc(100% - var(--sidebar-width) - 24px);
 }
-.navigation {
-  grid-column: 1;
-  grid-row: 2;
-  min-width: 0;
-  overflow-y: auto;
-  padding: 8px;
-  border-inline-end: 1px solid var(--border);
-  background: var(--background);
-}
-.navigationRow[data-separator] {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
-}
-.navigationRow button {
-  display: flex;
-  width: 100%;
-  min-height: 36px;
-  align-items: center;
-  gap: 8px;
-  border-radius: var(--radius-control);
-  padding: 4px 8px;
-  text-align: start;
-}
-.navigationRow button :first-child {
-  flex-shrink: 0;
-}
-.navigationRow button span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.navigationRow button:hover {
-  background: var(--surface-muted);
-}
-.navigationRow button[aria-current="page"] {
-  background: color-mix(in oklab, var(--accent) 15%, var(--surface));
-}
-
 /* Narrower still: Compose keeps its icon and C key, drops the word. */
 @media (max-width: 1360px) {
   .composeText {

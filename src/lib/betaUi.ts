@@ -66,10 +66,21 @@ export function setBetaUi(next: boolean) {
 
 export const toggleBetaUi = () => setBetaUi(!enabled);
 
-/** Window event that toggles the Focus top bar's view menu (the BETA
- *  stand-in for the classic sidebar; fired by the ⌘\ "menu" shortcut). */
+/** The menu shortcut opens the Focus view menu or focuses its pinned sidebar. */
 export const FOCUS_VIEW_MENU_EVENT = "comail:focus-view-menu";
 export const isBetaUi = () => enabled;
+
+/** Close a standalone composer before changing screens in Focus. */
+export function leaveFocusCompose(): boolean {
+  const ui = useUi.getState();
+  if (ui.composer == null || ui.composer.replyTo != null) return true;
+  if (ui.composerDirty) {
+    ui.set({ composerConfirmOpen: true });
+    return false;
+  }
+  ui.closeComposer();
+  return true;
+}
 
 const subscribe = (notify: () => void) => {
   listeners.add(notify);

@@ -592,7 +592,7 @@
     "toolbarIconsLabel": "Icon-only toolbar",
     "toolbarIconsHint": "Show icons instead of labels for Calendar, Compose, and the account menu.",
     "sidebarPinnedLabel": "Pin navigation sidebar",
-    "sidebarPinnedHint": "Move the mailbox, labels, and folders menu from the toolbar to the left sidebar.",
+    "sidebarPinnedHint": "Use the Classic sidebar for accounts, mailboxes, labels, folders, and calendar in Focus.",
     "label": "Focus layout",
     "hint": "One calm column, rows that open into the reader, and a ⌘K command bar. Only on this device.",
     "fullWidthLabel": "Full-width mail list",

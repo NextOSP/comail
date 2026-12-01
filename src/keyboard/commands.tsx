@@ -1287,8 +1287,7 @@ export const ALL_COMMANDS: Command[] = [
     keys: ["mod+\\"],
     section: "Meta",
     when: (ctx) => !ctx.composerOpen && !ctx.panelOpen,
-    // BETA has no sidebar: the same key opens the top-left view menu
-    // (Inbox, Starred, Sent, ... Calendar), its stand-in.
+    // Focus routes the shortcut to whichever navigation is visible.
     run: () => (isBetaUi() ? window.dispatchEvent(new Event(FOCUS_VIEW_MENU_EVENT)) : toggleSidebar()),
   },
   {

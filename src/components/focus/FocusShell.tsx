@@ -5,6 +5,7 @@ import { motionTokens } from "../kit/motion-tokens";
 import { CalendarDrawer } from "../calendar/CalendarDrawer";
 import { CalendarScreen } from "../calendar/CalendarScreen";
 import { ErrorBoundary } from "../common/ErrorBoundary";
+import { Sidebar } from "../common/Sidebar";
 import { Composer } from "../compose/Composer";
 import { SearchScreen } from "../search/SearchScreen";
 import { CommandBar } from "./CommandBar";
@@ -43,6 +44,7 @@ export function FocusShell({ screen }: { screen: Screen }) {
   return (
     <div className={s.shell} data-sidebar-pinned={sidebarPinned || undefined} data-reading={(mail && openThreadId != null) || undefined}>
       <FocusTopBar screen={screen} sidebarPinned={sidebarPinned} />
+      {sidebarPinned && <Sidebar focus />}
       <main
         className={s.stage}
         data-full-width={fullWidth || undefined}
