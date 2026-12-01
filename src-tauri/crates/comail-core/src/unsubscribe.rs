@@ -76,7 +76,12 @@ fn parse_mailto(uri: &str) -> Option<UnsubscribePlan> {
         None => (rest, None),
     };
     let to = percent_decode(addr.trim());
-    if to.is_empty() || !to.contains('@') {
+    // Exactly one plain address: the header must not fan the request out to
+    // several recipients or smuggle in header text.
+    let plain = !to
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace() || ",;<>\"".contains(c));
+    if !plain || to.matches('@').count() != 1 || to.starts_with('@') || to.ends_with('@') {
         return None;
     }
     let mut subject = None;
@@ -84,8 +89,8 @@ fn parse_mailto(uri: &str) -> Option<UnsubscribePlan> {
     for pair in query.unwrap_or("").split('&') {
         let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
         match k.to_ascii_lowercase().as_str() {
-            "subject" => subject = Some(percent_decode(v)),
-            "body" => body = Some(percent_decode(v)),
+            "subject" => subject = Some(short_line(&percent_decode(v))),
+            "body" => body = Some(short_line(&percent_decode(v))),
             _ => {}
         }
     }
@@ -96,6 +101,19 @@ fn parse_mailto(uri: &str) -> Option<UnsubscribePlan> {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| subject.clone());
     Some(UnsubscribePlan::Mailto { to, subject, body })
+}
+
+/// The sender of the list picks the subject and body of a mail sent from
+/// the user's account, so keep them to one short line of text.
+fn short_line(value: &str) -> String {
+    const MAX_CHARS: usize = 200;
+    value
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(MAX_CHARS)
+        .collect::<String>()
+        .trim()
+        .to_string()
 }
 
 /// Minimal percent-decoding ('+' as space, %XX bytes, lossy UTF-8) - enough

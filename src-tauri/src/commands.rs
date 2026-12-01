@@ -268,6 +268,14 @@ pub async fn open_attachment(
         .get_attachment(attachment_id)
         .await
         .map_err(err)?;
+    // One click on a mail attachment must never run a program or follow a
+    // link file; the user can save it and open it deliberately.
+    if comail_core::quarantine::runs_code(std::path::Path::new(&path)) {
+        return Err(err(comail_core::error::CoreError::Other(
+            "This file type can run code, so it can't be opened from an email. Save it to open it yourself.".into(),
+        )
+        .localized("blocked_file_type")));
+    }
     app.opener()
         .open_path(path, None::<String>)
         .map_err(|e| err(comail_core::error::CoreError::Other(e.to_string())))

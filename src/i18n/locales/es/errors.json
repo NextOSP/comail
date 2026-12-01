@@ -40,5 +40,6 @@
     "copied": "Copiado",
     "reload": "Recargar app",
     "retry": "Reintentar"
-  }
+  },
+  "blocked_file_type": "Este tipo de archivo puede ejecutar código, así que Comail no lo abre desde un correo. Guárdalo y ábrelo tú si confías en el remitente."
 }

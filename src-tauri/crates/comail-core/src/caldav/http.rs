@@ -44,6 +44,20 @@ pub(crate) fn parse_dav_url(input: &str) -> Option<Url> {
     is_dav_url(&url).then_some(url)
 }
 
+/// https, or plain http to this computer only.
+fn encrypted_or_local(url: &Url) -> bool {
+    match url.scheme() {
+        "https" => true,
+        "http" => match url.host() {
+            Some(url::Host::Domain(name)) => name.eq_ignore_ascii_case("localhost"),
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+            None => false,
+        },
+        _ => false,
+    }
+}
+
 fn is_dav_url(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https")
         && url.host().is_some()
@@ -124,6 +138,13 @@ impl HttpTransport {
                     "DAV destination {} differs from the configured server {}. To trust that destination, enter its address in settings.",
                     target.origin().ascii_serialization(),
                     self.base.origin().ascii_serialization()
+                )));
+            }
+            // A password in plain http can be read by anyone on the network.
+            if matches!(self.auth, DavAuth::Basic(..)) && !encrypted_or_local(&target) {
+                return Err(CoreError::CalDav(format!(
+                    "{} uses plain http, which would send your password unencrypted. Use the server's https:// address.",
+                    target.origin().ascii_serialization()
                 )));
             }
             let mut req = self.client.request(method.clone(), target.clone());

@@ -40,5 +40,6 @@
     "copied": "Đã sao chép",
     "reload": "Tải lại ứng dụng",
     "retry": "Thử lại"
-  }
+  },
+  "blocked_file_type": "Loại tệp này có thể chạy mã, nên Comail không mở nó từ email. Hãy lưu và tự mở nếu bạn tin người gửi."
 }

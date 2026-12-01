@@ -307,7 +307,8 @@ async fn handle(
     body: Bytes,
 ) -> Response {
     if let Some(origin) = headers.get("origin").and_then(|v| v.to_str().ok()) {
-        if origin != "null" && !is_loopback_authority(origin) {
+        // "null" comes from sandboxed frames and file:// pages; no MCP client sends it.
+        if !is_loopback_authority(origin) {
             return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
         }
     }

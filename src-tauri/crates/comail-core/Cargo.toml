@@ -36,7 +36,7 @@ futures = "0.3"
 
 # storage
 tempfile = "3"
-rusqlite = { version = "0.37", features = ["bundled", "backup", "functions"] }
+rusqlite = { version = "0.41", features = ["bundled", "backup", "functions"] }
 dirs = "6"
 
 # local embeddings (pure Rust, CPU backend only - no MKL/CUDA/Accelerate,

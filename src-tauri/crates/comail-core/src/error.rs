@@ -81,7 +81,7 @@ impl CoreError {
         }
     }
 
-    pub(crate) fn localized(self, key: &'static str) -> Self {
+    pub fn localized(self, key: &'static str) -> Self {
         Self::Localized {
             key,
             source: Box::new(self),

@@ -3229,6 +3229,8 @@ impl Core {
     ) -> Result<ai::AiConfig> {
         let on_device = ai::apple::is_apple(&settings.ai_base_url);
         let api_key = match credentials::load_async(0, Slot::AiApiKey).await {
+            // Never put the key on the wire in plain text to another machine.
+            Ok(_) if !on_device && !key_may_travel_to(&settings.ai_base_url) => String::new(),
             Ok(k) if !on_device => k,
             // Apple Intelligence runs on-device; local endpoints (LM Studio,
             // Ollama over http://) need no key either. Hosted ones do, so fail
@@ -3334,9 +3336,12 @@ impl Core {
         };
         let share_ai_key = match ep.provider.as_str() {
             "openai" => settings.ai_base_url.contains("api.openai.com"),
+            // The chat key goes to a custom endpoint only on the chat host.
+            "custom" => same_origin(&url, &settings.ai_base_url),
             _ => true,
         };
         let api_key = match credentials::load_async(0, slot).await {
+            _ if !key_may_travel_to(&url) => String::new(),
             Ok(k) => k,
             Err(_) => match credentials::load_async(0, Slot::AiApiKey).await {
                 Ok(k) if share_ai_key => k,
@@ -5476,7 +5481,7 @@ impl Core {
             let forget = move || credentials::delete(0, Slot::WebhookToken(rule_id));
             return tokio::task::spawn_blocking(forget)
                 .await
-                .map_err(|e| CoreError::Other(e.to_string()));
+                .map_err(|e| CoreError::Other(e.to_string()))?;
         }
         if !webhook::valid_token(&token) {
             return Err(CoreError::Other(
@@ -5691,7 +5696,9 @@ impl Core {
     /// themselves: they can't change MCP settings, and awaiting the server
     /// restart from inside one of its own handlers would make the handler
     /// future recursive (and not provably `Send`).
-    pub(crate) async fn store_settings(&self, settings: Settings) -> Result<()> {
+    pub(crate) async fn store_settings(&self, mut settings: Settings) -> Result<()> {
+        // A negative delay would send at once; keep it in the range the UI offers.
+        settings.undo_send_seconds = settings.undo_send_seconds.clamp(0, 300);
         apply_oauth_settings(&settings);
         let orphaned = self
             .db
@@ -5714,8 +5721,10 @@ impl Core {
         if !orphaned.is_empty() {
             let forget = move || {
                 for rule_id in orphaned {
-                    if webhook::valid_token_owner(&rule_id) {
-                        credentials::delete(0, Slot::WebhookToken(rule_id));
+                    if webhook::valid_token_owner(&rule_id)
+                        && let Err(e) = credentials::delete(0, Slot::WebhookToken(rule_id))
+                    {
+                        tracing::warn!("webhooks: forgetting an unused token failed: {e}");
                     }
                 }
             };
@@ -5746,7 +5755,21 @@ impl Core {
             now_ms(),
         )
         .await?;
-        tokio::fs::write(&path, text).await?;
+        // The file can hold API keys and OAuth secrets: owner-only on Unix.
+        tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+            use std::io::Write;
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            let mut file = options.open(&path)?;
+            // An existing file keeps its old mode on open; tighten it.
+            #[cfg(unix)]
+            file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+            file.write_all(text.as_bytes())
+        })
+        .await
+        .map_err(|e| CoreError::Other(e.to_string()))??;
         Ok(())
     }
 
@@ -5774,13 +5797,20 @@ impl Core {
         include_secrets: bool,
     ) -> Result<settings_transfer::ImportSummary> {
         let current = self.get_settings().await?;
+        let current_copy = current.clone();
         let (merged, secrets, applied, kind) = tokio::task::spawn_blocking(move || {
             let text = settings_transfer::read_file(std::path::Path::new(&path))?;
             settings_transfer::merge(&current, &text, password.as_deref(), include_secrets)
         })
         .await
         .map_err(|e| CoreError::Other(e.to_string()))??;
+        let forget = settings_transfer::keys_to_forget(&current_copy, &merged, &secrets);
         self.set_settings(merged).await?;
+        for slot in forget {
+            tokio::task::spawn_blocking(move || credentials::delete(0, slot))
+                .await
+                .map_err(|e| CoreError::Other(e.to_string()))??;
+        }
         let secrets_applied = secrets.len();
         for (slot, secret) in secrets {
             credentials::store_async(0, slot, secret).await?;
@@ -6552,6 +6582,33 @@ enum AutomationScope {
     /// These threads as of their newest incoming message, however old and
     /// whether or not the rules ran on them before.
     Threads(Vec<i64>),
+}
+
+/// Whether two URLs share scheme, host and port.
+fn same_origin(a: &str, b: &str) -> bool {
+    match (url::Url::parse(a.trim()), url::Url::parse(b.trim())) {
+        (Ok(a), Ok(b)) => a.origin() == b.origin(),
+        _ => false,
+    }
+}
+
+/// Whether an API key may be sent to `base_url`: over https, or over plain
+/// http only to this computer (LM Studio, Ollama). A key sent in plain text
+/// across a network can be read by anyone on the path.
+fn key_may_travel_to(base_url: &str) -> bool {
+    let Ok(url) = url::Url::parse(base_url.trim()) else {
+        return false;
+    };
+    match url.scheme() {
+        "https" => true,
+        "http" => match url.host() {
+            Some(url::Host::Domain(name)) => name.eq_ignore_ascii_case("localhost"),
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+            None => false,
+        },
+        _ => false,
+    }
 }
 
 /// A webhook a matched rule asked for, before the message facts are loaded.

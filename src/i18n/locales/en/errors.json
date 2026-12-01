@@ -40,5 +40,6 @@
     "copied": "Copied",
     "reload": "Reload app",
     "retry": "Try again"
-  }
+  },
+  "blocked_file_type": "This file type can run code, so Comail won't open it from an email. Save it and open it yourself if you trust the sender."
 }

@@ -795,6 +795,18 @@ impl PlannedAttachment {
     }
 }
 
+/// Header text on one line: control characters (CR, LF, tabs, NUL) become
+/// spaces, so a decoded subject can never inject or end the header block.
+pub(crate) fn single_line(value: &str) -> String {
+    if !value.chars().any(char::is_control) {
+        return value.to_string();
+    }
+    value
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
 #[cfg(test)]
 mod selective_section_tests {
     use super::*;
@@ -1311,6 +1323,24 @@ static SANITIZER: Lazy<ammonia::Builder<'static>> = Lazy::new(|| {
     .url_schemes(std::collections::HashSet::from([
         "http", "https", "mailto", "cid", "data",
     ]))
+    // A relative link resolves against the app's own origin, so clicking it
+    // would load the app itself on a foreign path. Mail has no base URL.
+    .url_relative(ammonia::UrlRelative::Deny)
+    // data: is for inline pictures only. As a link it would open a page the
+    // sender wrote, in place of the app.
+    .attribute_filter(|element, attribute, value| {
+        let data = value
+            .trim_start()
+            .get(..5)
+            .is_some_and(|p| p.eq_ignore_ascii_case("data:"));
+        if !data {
+            return Some(value.into());
+        }
+        let image = value.trim_start()[5..]
+            .get(..6)
+            .is_some_and(|p| p.eq_ignore_ascii_case("image/"));
+        (element == "img" && attribute == "src" && image).then(|| value.into())
+    })
     .link_rel(Some("noopener noreferrer"));
     b
 });
@@ -1673,7 +1703,7 @@ fn parse_headers(msg: &mail_parser::Message) -> ParsedHeaders {
 
     ParsedHeaders {
         message_id: msg.message_id().map(|s| s.to_string()),
-        subject: msg.subject().unwrap_or_default().to_string(),
+        subject: single_line(msg.subject().unwrap_or_default()),
         from,
         reply_to: collect_addrs(msg.reply_to()),
         to: collect_addrs(msg.to()),
@@ -1836,6 +1866,15 @@ fn extract_data_uri_images(html: &str) -> (String, Vec<InlineImage>) {
         let decoded = uri
             .strip_prefix("data:")
             .and_then(|u| u.split_once(";base64,"))
+            // The type becomes a MIME header: only a plain image type.
+            .filter(|(mime, _)| {
+                mime.strip_prefix("image/").is_some_and(|sub| {
+                    !sub.is_empty()
+                        && sub
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-'))
+                })
+            })
             .and_then(|(mime, b64)| {
                 base64::engine::general_purpose::STANDARD
                     .decode(b64.trim())
@@ -1885,7 +1924,9 @@ pub fn build_message(out: &OutgoingMessage) -> Result<(String, Vec<u8>)> {
             out.from.name.clone().unwrap_or_default(),
             out.from.email.clone(),
         ))
-        .subject(out.subject);
+        // A subject reaches us from the user, a quoted reply or a list header;
+        // a CR or LF in it would start a new header line.
+        .subject(single_line(&out.subject));
 
     // Body tree, built by hand: mail-builder's default lumps inline images
     // into a flat multipart/mixed, where Gmail / Apple Mail / Outlook won't

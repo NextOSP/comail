@@ -142,3 +142,106 @@ mod tests {
         assert_eq!(std::fs::read(zone_stream(&file)).unwrap(), ZONE_IDENTIFIER);
     }
 }
+
+/// File types the OS runs, installs or follows instead of just showing:
+/// programs, scripts, installers, disk images and link files. An attachment
+/// of one of these types is never opened straight from an email; the user can
+/// still save it and open it deliberately.
+const RUNS_CODE: &[&str] = &[
+    // macOS
+    "app",
+    "command",
+    "tool",
+    "terminal",
+    "scpt",
+    "scptd",
+    "applescript",
+    "workflow",
+    "action",
+    "pkg",
+    "mpkg",
+    "dmg",
+    "webloc",
+    "inetloc",
+    "fileloc",
+    "prefpane",
+    "kext",
+    "osax",
+    // Unix and cross-platform scripts and binaries
+    "sh",
+    "bash",
+    "zsh",
+    "csh",
+    "ksh",
+    "fish",
+    "py",
+    "pyc",
+    "pyw",
+    "pl",
+    "rb",
+    "php",
+    "jar",
+    "jnlp",
+    "class",
+    "desktop",
+    "appimage",
+    "run",
+    "bin",
+    "elf",
+    "so",
+    "dylib",
+    "deb",
+    "rpm",
+    "flatpakref",
+    "snap",
+    // Windows
+    "url",
+    "lnk",
+    "exe",
+    "com",
+    "bat",
+    "cmd",
+    "ps1",
+    "psm1",
+    "vbs",
+    "vbe",
+    "js",
+    "jse",
+    "wsf",
+    "wsh",
+    "hta",
+    "msi",
+    "msp",
+    "msix",
+    "appx",
+    "scr",
+    "pif",
+    "cpl",
+    "reg",
+    "inf",
+    "chm",
+    "iso",
+    "img",
+    "vhd",
+    "vhdx",
+    "xll",
+    "library-ms",
+    "searchconnector-ms",
+    "settingcontent-ms",
+];
+
+/// Whether opening `path` would run, install or redirect rather than display.
+/// Compares the last extension, ignoring case and trailing dots or spaces
+/// (which Windows drops when it opens a file).
+pub fn runs_code(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let name = name.trim_end_matches(['.', ' ']);
+    let Some((_, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    let ext = ext.to_ascii_lowercase();
+    RUNS_CODE.contains(&ext.as_str())
+}

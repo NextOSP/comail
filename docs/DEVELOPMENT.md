@@ -48,7 +48,7 @@ COMAIL_TEST_IMAP=1 COMAIL_TEST_SINK_DIR=/tmp/sink-out cargo test -p comail-core 
 Dev and test switches (never set these for real accounts):
 
 - `COMAIL_TLS_INSECURE=1` skips TLS certificate verification, for self-signed
-  servers.
+  test servers. Debug builds only; release builds ignore it.
 - `COMAIL_CREDENTIALS_INSECURE_FILE=<path>` uses a plaintext-JSON credential
   store, for machines without an OS keyring or Secret Service.
 

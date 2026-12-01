@@ -47,13 +47,15 @@ impl Connector {
     }
 }
 
-/// Dev/self-hosted escape hatch: COMAIL_TLS_INSECURE=1 disables certificate
-/// verification (e.g. self-signed Dovecot). Off by default; never set it for
-/// real accounts.
+/// Development escape hatch: COMAIL_TLS_INSECURE=1 disables certificate
+/// verification (e.g. a local self-signed Dovecot). Debug builds only, so a
+/// stray environment variable can never expose a release build's passwords
+/// and tokens; self-hosted servers use an account's trusted certificate.
 pub fn tls_insecure() -> bool {
-    std::env::var("COMAIL_TLS_INSECURE")
-        .map(|v| v == "1")
-        .unwrap_or(false)
+    cfg!(debug_assertions)
+        && std::env::var("COMAIL_TLS_INSECURE")
+            .map(|v| v == "1")
+            .unwrap_or(false)
 }
 
 #[derive(Debug)]

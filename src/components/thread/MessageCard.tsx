@@ -1097,12 +1097,16 @@ function HtmlBody({ html: fullHtml, messageId }: { html: string; messageId: numb
     doc.addEventListener(
       "click",
       (e) => {
-        const anchor = (e.target as HTMLElement | null)?.closest?.("a[href]") as
+        const anchor = (e.target as Element | null)?.closest?.("a[href],area[href]") as
           | HTMLAnchorElement
+          | HTMLAreaElement
           | null;
-        const href = anchor?.href;
-        if (href && /^(https?|mailto):/i.test(href)) {
-          e.preventDefault();
+        if (!anchor) return;
+        // No link in an email navigates this window: data:, relative and
+        // other schemes would replace the app with the sender's page.
+        e.preventDefault();
+        const href = anchor.href;
+        if (/^(https?|mailto):/i.test(href)) {
           void openUrl(href).catch(() => {});
         }
       },

@@ -33,6 +33,23 @@ fn write_blocked(key: &str) -> Option<&'static str> {
     }
     if matches!(
         key,
+        // Where AI requests go carries the stored API key and mail content;
+        // undo delay, remote images and code copying are safety switches.
+        "aiBaseUrl"
+            | "aiZeroRetention"
+            | "decisionProvider"
+            | "decisionBaseUrl"
+            | "decisionFormat"
+            | "decisionBackups"
+            | "embeddingBackend"
+            | "undoSendSeconds"
+            | "loadRemoteImages"
+            | "copyVerificationCodes"
+    ) {
+        return Some("this security setting can only be changed by the user in comail Settings");
+    }
+    if matches!(
+        key,
         "signatures"
             | "signatureList"
             | "signatureDefaults"
@@ -452,6 +469,20 @@ pub(super) async fn call(core: &Core, name: &str, args: &Value) -> Option<ToolRe
             if !plan.supported || plan.actions.is_empty() {
                 return Ok(json!({ "status": "not_supported", "summary": plan.summary, "issues": plan.issues }));
             }
+            // A rule acts on every new message, so one that archives, trashes,
+            // marks or stars mail needs the permission to do that directly.
+            let mut settings = core.get_settings().await?;
+            let acts = plan
+                .actions
+                .iter()
+                .any(|a| matches!(a.kind.as_str(), "archive" | "trash" | "mark_read" | "star"));
+            if acts && !settings.mcp_allow_actions {
+                return Err(
+                    "this rule would archive, trash, mark or star mail, and actions are turned off. \
+                     The user can allow them in comail Settings > AI clients (MCP)."
+                        .into(),
+                );
+            }
             let rule = AiAutomationRule {
                 id: format!("automation-{}", crate::models::now_ms()),
                 name: plan.name.clone(),
@@ -462,7 +493,6 @@ pub(super) async fn call(core: &Core, name: &str, args: &Value) -> Option<ToolRe
                 condition: None,
                 min_confidence: None,
             };
-            let mut settings = core.get_settings().await?;
             settings.ai_automation_rules.push(rule.clone());
             core.store_settings(settings).await?;
             Ok(json!({ "status": "saved", "rule": rule, "summary": plan.summary, "issues": plan.issues }))
@@ -613,10 +643,16 @@ mod tests {
             "mcpInstructions",
             "googleClientSecret",
             "msClientSecret",
+            "aiBaseUrl",
+            "decisionBaseUrl",
+            "decisionProvider",
+            "decisionBackups",
+            "undoSendSeconds",
+            "loadRemoteImages",
         ] {
             assert!(write_blocked(k).is_some(), "{k} should be blocked");
         }
-        for k in ["theme", "undoSendSeconds", "aiModel", "language"] {
+        for k in ["theme", "aiModel", "language"] {
             assert!(write_blocked(k).is_none(), "{k} should be allowed");
         }
     }

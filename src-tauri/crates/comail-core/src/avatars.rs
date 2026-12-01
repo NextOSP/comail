@@ -71,7 +71,15 @@ fn http() -> &'static reqwest::Client {
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .timeout(Duration::from_secs(8))
-            .redirect(reqwest::redirect::Policy::limited(3))
+            // Follow a few redirects, and only to https: a sender's site must
+            // not bounce the request to plain http or another scheme.
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() >= 3 || attempt.url().scheme() != "https" {
+                    attempt.stop()
+                } else {
+                    attempt.follow()
+                }
+            }))
             .user_agent(concat!("comail/", env!("CARGO_PKG_VERSION")))
             .build()
             .unwrap_or_default()
@@ -89,15 +97,16 @@ fn data_url(mime: &str, bytes: &[u8]) -> String {
 /// Picture for `email` as a data URL, or None when no source has one.
 pub async fn resolve(data_dir: &Path, email: &str) -> Option<String> {
     let email = email.trim().to_ascii_lowercase();
-    let domain = email.rsplit_once('@')?.1.to_string();
-    if domain.is_empty() || !domain.contains('.') {
-        return None;
-    }
+    // The sender picks this text, and it ends up in a URL and a cache path.
+    let domain = dns_domain(email.rsplit_once('@')?.1)?;
     let dir = data_dir.join("avatars");
     let hash = hex(&sha2::Sha256::digest(email.as_bytes()));
 
     let person_key = dir.join(format!("p-{hash}"));
-    let domain_key = dir.join(format!("d-{domain}"));
+    let domain_key = dir.join(format!(
+        "d-{}",
+        hex(&sha2::Sha256::digest(domain.as_bytes()))
+    ));
     let use_logo = !WEBMAIL_DOMAINS.contains(&domain.as_str());
 
     // Fast path: everything needed is already cached.
@@ -301,6 +310,28 @@ fn store(path: &Path, value: Option<&str>) {
     }
 }
 
+/// A sender's mail domain as a plain DNS name (punycode for IDNs), or None
+/// when it is anything else: an IP literal, a path, a port, empty labels.
+fn dns_domain(raw: &str) -> Option<String> {
+    let host = url::Host::parse(raw.trim()).ok()?;
+    let url::Host::Domain(name) = host else {
+        return None;
+    };
+    let labels: Vec<&str> = name.split('.').collect();
+    let valid = name.len() <= 253
+        && labels.len() >= 2
+        && labels.iter().all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        });
+    valid.then_some(name)
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -308,6 +339,26 @@ fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sender_domains_never_become_paths_or_urls() {
+        assert_eq!(dns_domain("Example.COM").as_deref(), Some("example.com"));
+        assert_eq!(dns_domain("bücher.de").as_deref(), Some("xn--bcher-kva.de"));
+        for bad in [
+            "evil.com/../../../../.ssh/authorized_keys",
+            "evil.com/x",
+            "evil.com:8080",
+            "evil.com\\..\\x",
+            "127.0.0.1",
+            "[::1]",
+            "localhost",
+            "a..b",
+            "-a.com",
+            "",
+        ] {
+            assert_eq!(dns_domain(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn org_domain_strips_subdomains() {

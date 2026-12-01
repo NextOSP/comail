@@ -279,7 +279,7 @@ mod tests {
             CREATE TEMP TABLE old_configs AS SELECT * FROM caldav_config;
         ").unwrap();
         run(&mut conn).unwrap();
-        let missing: u64 = conn.query_row("SELECT count(*) FROM (SELECT * FROM old_configs EXCEPT SELECT * FROM caldav_config)", [], |r| r.get(0)).unwrap();
+        let missing: i64 = conn.query_row("SELECT count(*) FROM (SELECT * FROM old_configs EXCEPT SELECT * FROM caldav_config)", [], |r| r.get(0)).unwrap();
         assert_eq!(missing, 0);
         let microsoft = caldav::CaldavConfig {
             account_id: 3,
@@ -320,7 +320,7 @@ mod tests {
             INSERT INTO contact_card_emails (card_id,email,position) VALUES (1,'old@example.test',0);
         ").unwrap();
         run(&mut conn).unwrap();
-        let count = |sql| conn.query_row(sql, [], |r| r.get::<_, u64>(0)).unwrap();
+        let count = |sql| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
         assert_eq!(
             count(
                 "SELECT count(*) FROM calendars WHERE ctag IS NULL AND sync_token IS NULL AND last_synced_at IS NULL"

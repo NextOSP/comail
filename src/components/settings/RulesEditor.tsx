@@ -256,7 +256,6 @@ export function RuleForm({
   // form only learns whether one is stored, and sends a new one on save.
   const [token, setToken] = useState("");
   const [forgetToken, setForgetToken] = useState(false);
-  const [saving, setSaving] = useState(false);
   const patch = (p: Partial<AiAutomationRule>) =>
     setRule((r) => ({ ...r, ...p }));
   const hooks = rule.actions.filter((a) => a.kind === "webhook");

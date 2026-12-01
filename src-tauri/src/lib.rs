@@ -247,27 +247,24 @@ pub fn run() {
     tauri::Builder::default()
         .manage(PendingMailtos::default())
         .plugin(tauri_plugin_opener::init())
-        // Backstop for external links the in-webview JS interception didn't catch
+        // Backstop for links the in-webview JS interception didn't catch
         // (email-body links in the sandboxed iframe, AI-answer links): open
-        // external web/mailto targets in the OS default browser and cancel the
-        // in-app navigation so the SPA is never replaced. Internal app
-        // navigations (tauri://, localhost, about:, data:) proceed untouched.
+        // web and mailto targets in the OS and cancel the in-app navigation.
+        // Only the app itself and inline frames load in the window; data:,
+        // blob:, file:, other tauri:// hosts and anything else from an email
+        // would replace the app with a page the sender wrote.
         .plugin(
             // Pin the (unused) plugin-config type to `()`; only the runtime is
             // inferred. Without this the config type param can't be resolved.
             tauri::plugin::Builder::<_, ()>::new("comail-external-links")
                 .on_navigation(|_webview, url| {
-                    let host = url.host_str().unwrap_or("");
-                    let app_host = host.is_empty()
-                        || host == "localhost"
-                        || host == "tauri.localhost"
-                        || host.ends_with(".localhost");
-                    let external_web = matches!(url.scheme(), "http" | "https") && !app_host;
-                    if external_web || url.scheme() == "mailto" {
-                        let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
-                        return false;
+                    if is_app_navigation(url) {
+                        return true;
                     }
-                    true
+                    if matches!(url.scheme(), "http" | "https" | "mailto") {
+                        let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
+                    }
+                    false
                 })
                 .build(),
         )
@@ -551,4 +548,18 @@ pub fn run() {
                 show_main(_app);
             }
         });
+}
+
+/// Whether a navigation stays inside the app: its own pages (tauri://localhost
+/// on macOS and Linux, http(s)://tauri.localhost on Windows, the dev server in
+/// debug builds) and the blank or srcdoc documents of its inline frames.
+fn is_app_navigation(url: &tauri::Url) -> bool {
+    let host = url.host_str().unwrap_or("");
+    match url.scheme() {
+        "tauri" => host == "localhost",
+        "http" | "https" if host == "tauri.localhost" => true,
+        "http" if cfg!(debug_assertions) => host == "localhost" || host == "127.0.0.1",
+        "about" => matches!(url.path(), "blank" | "srcdoc"),
+        _ => false,
+    }
 }

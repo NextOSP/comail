@@ -112,9 +112,9 @@ fn upgraded_mailbox(
             // Exercise each actual intermediate schema before the normal startup upgrade.
             crate::db::migrations::run_through(&mut c, checkpoint);
             assert_eq!(
-                c.query_row("PRAGMA user_version", [], |r| r.get::<_, usize>(0))
+                c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                     .unwrap(),
-                checkpoint
+                checkpoint as i64
             );
             let stored: (String, String, i64) = c
                 .query_row(

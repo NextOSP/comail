@@ -174,6 +174,12 @@ fn b64() -> base64::engine::GeneralPurpose {
 }
 
 fn derive_key(password: &str, salt: &[u8], iterations: u32) -> Result<LessSafeKey> {
+    // The count comes from the file: a huge one would hang the import.
+    if !(100_000..=10 * PBKDF2_ITERATIONS).contains(&iterations) {
+        return Err(CoreError::Other(
+            "invalid settings file: bad iterations".into(),
+        ));
+    }
     let iterations = NonZeroU32::new(iterations)
         .ok_or_else(|| CoreError::Other("invalid settings file: bad iterations".into()))?;
     let mut key = [0u8; 32];
@@ -369,6 +375,10 @@ pub fn merge(
     let mut applied = 0;
     let mut rules_replaced = false;
     for (k, v) in payload.settings {
+        // A file never changes what AI clients may do here.
+        if k.starts_with("mcp") {
+            continue;
+        }
         if base.contains_key(&k) && exportable(kind, &k, include_secrets) {
             rules_replaced |= k == RULES_KEY;
             base.insert(k, v);
@@ -393,6 +403,44 @@ pub fn merge(
         }
     }
     Ok((merged, secrets, applied, kind))
+}
+
+/// Stored API keys an import must drop: a key belongs to the host it was
+/// entered for. A file that points AI or a custom decision endpoint at a new
+/// host, without carrying a key for it, would otherwise send this machine's
+/// key (and mail content) to whoever wrote the file.
+pub fn keys_to_forget(
+    before: &Settings,
+    after: &Settings,
+    imported: &[(Slot, String)],
+) -> Vec<Slot> {
+    fn origin(url: &str) -> Option<String> {
+        url::Url::parse(url.trim())
+            .ok()
+            .map(|u| u.origin().ascii_serialization())
+    }
+    fn custom_origins(s: &Settings) -> Vec<Option<String>> {
+        let primary = (s.decision_provider == "custom").then(|| origin(&s.decision_base_url));
+        let backups = s
+            .decision_backups
+            .iter()
+            .filter(|e| e.provider == "custom")
+            .map(|e| origin(&e.base_url));
+        primary.into_iter().chain(backups).collect()
+    }
+    let has = |want: fn(&Slot) -> bool| imported.iter().any(|(slot, _)| want(slot));
+    let mut forget = Vec::new();
+    if origin(&before.ai_base_url) != origin(&after.ai_base_url)
+        && !has(|s| matches!(s, Slot::AiApiKey))
+    {
+        forget.push(Slot::AiApiKey);
+    }
+    let known = custom_origins(before);
+    let moved = custom_origins(after).iter().any(|o| !known.contains(o));
+    if moved && !has(|s| matches!(s, Slot::DecisionCustomKey)) {
+        forget.push(Slot::DecisionCustomKey);
+    }
+    forget
 }
 
 #[cfg(test)]

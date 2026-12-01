@@ -23,7 +23,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: cid: asset: http://asset.localhost https: http:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; frame-src 'self' data:; font-src 'self' data: https://fonts.gstatic.com"
+      "csp": "default-src 'self'; img-src 'self' data: cid: asset: http://asset.localhost https: http:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; frame-src 'self'; font-src 'self' data: https://fonts.gstatic.com"
     }
   },
   "bundle": {

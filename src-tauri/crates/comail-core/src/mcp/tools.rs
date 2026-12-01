@@ -342,6 +342,9 @@ pub(super) fn list(settings: &Settings) -> Vec<Value> {
         .collect()
 }
 
+/// Shortest undo window for mail an MCP client sends, in seconds.
+const MIN_MCP_UNDO_SECONDS: i64 = 10;
+
 pub(super) type ToolResult = std::result::Result<String, String>;
 
 pub(super) async fn call(core: &Core, name: &str, args: Value) -> ToolResult {
@@ -362,6 +365,23 @@ pub(super) async fn call(core: &Core, name: &str, args: Value) -> ToolResult {
             "delete_permanently is turned off. The user can allow it separately in comail Settings > AI clients (MCP)."
                 .into(),
         );
+    }
+    // Invitations go out as real email from the user's account, so a client
+    // that may not send mail may not invite people either.
+    let invites = match name {
+        "create_event" => args["attendees"].as_array().is_some_and(|a| !a.is_empty()),
+        "update_event" => {
+            args["attendees"].as_array().is_some_and(|a| !a.is_empty())
+                || args["notify"].as_bool() != Some(false)
+        }
+        "delete_event" => args["notify"].as_bool() != Some(false),
+        _ => false,
+    };
+    if invites && !settings.mcp_allow_send {
+        return Err(format!(
+            "{name} would email the attendees, and sending is turned off. Pass no attendees \
+             and notify=false, or the user can allow sending in comail Settings > AI clients (MCP)."
+        ));
     }
     if let Some(result) = super::admin_tools::call(core, name, &args).await {
         return result;
@@ -544,10 +564,13 @@ pub(super) async fn call(core: &Core, name: &str, args: Value) -> ToolResult {
             let draft_id = i64_arg(&args, "draft_id")?;
             // queue_send trusts its caller; make sure this really is a draft.
             core.get_draft(draft_id).await?;
+            // Always leave the user a window to cancel what a client sends,
+            // whatever the undo delay is set to.
+            let undo = settings.undo_send_seconds.max(MIN_MCP_UNDO_SECONDS);
             let r = core
                 .queue_send(QueueSendArgs {
                     draft_id,
-                    send_at: None,
+                    send_at: Some(crate::models::now_ms() + undo * 1000),
                 })
                 .await?;
             json!({
