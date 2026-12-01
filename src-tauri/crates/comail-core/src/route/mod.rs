@@ -1315,6 +1315,7 @@ mod tests {
             target: Some(crate::models::RouteKey::Label(news)),
             ai: None,
             count_all: false,
+            color: None,
         };
         route_thread_deterministic(&c, &[rule], Fallback::Heuristic, t).unwrap();
         let key: Option<String> = c
@@ -1504,6 +1505,7 @@ mod tests {
             target: Some(crate::models::RouteKey::Important),
             ai: None,
             count_all: false,
+            color: None,
         };
         route_thread_deterministic(&c, &[rule], Fallback::Heuristic, t).unwrap();
         assert_eq!(routed(&c, t).as_deref(), Some("important"));
@@ -1693,6 +1695,7 @@ mod tests {
             target: None,
             ai: None,
             count_all: false,
+            color: None,
         };
         // Before the label exists: no split matches, so the tab is left as-is.
         assert!(!reapply_splits_only(&c, std::slice::from_ref(&rule), t).unwrap());
@@ -1732,6 +1735,7 @@ mod tests {
             target,
             ai: None,
             count_all: false,
+            color: None,
         }
     }
 
@@ -1958,6 +1962,7 @@ mod tests {
             target: None,
             ai: None,
             count_all: false,
+            color: None,
         }];
         let raw = r#"```json
           {"supported":true,"name":"Invoices","instruction":"It is a vendor invoice","actions":[{"kind":"add_label","value":"7"},{"kind":"route_to","value":"split:3"}],"summary":"Label and route invoices","issues":[]}

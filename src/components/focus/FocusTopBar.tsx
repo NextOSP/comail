@@ -190,7 +190,14 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
             className={s.tabs}
             label={t("common:splitTabs.label")}
             value={activeKey}
-            options={tabs.map((tab, i) => ({ value: tab.key, label: tab.name, accessory: tabAccessory(tab, i) }))}
+            options={tabs.map((tab, i) => ({
+              value: tab.key,
+              label: tab.name,
+              accessory: <>
+                {tab.color && <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: tab.color }} aria-hidden />}
+                {tabAccessory(tab, i)}
+              </>,
+            }))}
             onValueChange={(key) => {
               const tab = tabs.find((x) => x.key === key);
               if (tab) selectInboxTab(tab);

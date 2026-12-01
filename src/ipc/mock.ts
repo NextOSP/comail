@@ -3610,6 +3610,12 @@ export async function mockInvoke(
       return delay({ ...created });
     }
 
+    case "set_split_color": {
+      const split = splits.find((item) => item.id === a.splitId);
+      if (split) split.color = a.color as string | null;
+      return delay(undefined);
+    }
+
     case "delete_split": {
       const i = splits.findIndex((x) => x.id === a.splitId);
       if (i >= 0) splits.splice(i, 1);

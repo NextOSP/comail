@@ -431,6 +431,7 @@ mod tests {
             target: None,
             ai: None,
             count_all: false,
+            color: None,
         };
         let label = Label {
             id: 5,
@@ -466,6 +467,7 @@ mod tests {
             target: None,
             ai: None,
             count_all: false,
+            color: None,
         };
 
         let unread_only = unread_counts(&conn, None, std::slice::from_ref(&split), &[]).unwrap();
@@ -510,6 +512,7 @@ mod tests {
             target: None,
             ai: None,
             count_all: false,
+            color: None,
         };
         let label = Label {
             id: 9,

@@ -112,6 +112,7 @@ impl RuleChange {
                     target: *target,
                     ai: ai.clone(),
                     count_all: false,
+                    color: None,
                 });
             }
             RuleChange::Delete { id } => {
@@ -306,6 +307,7 @@ mod tests {
             target,
             ai: None,
             count_all: false,
+            color: None,
         }
     }
 

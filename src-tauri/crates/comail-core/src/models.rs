@@ -748,6 +748,9 @@ pub struct SplitRule {
     /// ones, so a split that is fully read still shows its size.
     #[serde(default)]
     pub count_all: bool,
+    /// Optional color marker in the inbox tab bar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 /// A yes/no question answered by the decision model (or chat fallback).

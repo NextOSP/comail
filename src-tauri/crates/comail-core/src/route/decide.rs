@@ -431,6 +431,7 @@ mod tests {
             target,
             ai: None,
             count_all: false,
+            color: None,
         }
     }
 

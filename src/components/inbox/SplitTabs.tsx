@@ -117,6 +117,7 @@ export function SplitTabs() {
               else tabRefs.current.delete(tab.key);
             }}
             name={tab.name}
+            color={tab.color}
             count={tabCount(countMode, tab, counts, totals)}
             countLabel={countMode === "all" ? "total" : "unread"}
             // The open tab's pile is in view, so "all" hides its number; the
@@ -142,6 +143,7 @@ export function SplitTabs() {
 function SplitTab({
   ref,
   name,
+  color,
   count: rawCount,
   countLabel,
   hideCount,
@@ -154,6 +156,7 @@ function SplitTab({
 }: {
   ref: (el: HTMLButtonElement | null) => void;
   name: string;
+  color?: string | null;
   /** the number beside the name (unread or total, per the tab-count setting) */
   count: number | undefined;
   /** what the number counts, for screen readers */
@@ -202,6 +205,7 @@ function SplitTab({
             : "text-ink-faint hover:text-ink-muted"
       }`}
     >
+      {color && <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden />}
       {hasNew && (
         <>
           <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden />

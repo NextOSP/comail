@@ -104,6 +104,7 @@ export function activeInboxTabKey(
 export type InboxNavTab = {
   key: string;
   name: string;
+  color?: string | null;
   splitId?: number;
   labelId?: number;
   folderId?: number;
@@ -114,7 +115,7 @@ export function inboxNavTab(item: InboxTabOrderItem, names: { important: string;
   switch (item.kind) {
     case "important": return { key: item.kind, name: names.important, splitId: -1 };
     case "other": return { key: item.kind, name: names.other, splitId: -2 };
-    case "split": return { key: `s${item.id}`, name: item.name, splitId: item.id };
+    case "split": return { key: `s${item.id}`, name: item.name, splitId: item.id, color: item.rule.color };
     case "label": return { key: `l${item.id}`, name: item.name, labelId: item.id };
     case "folder": return { key: `f${item.id}`, name: item.name, folderId: item.id };
   }

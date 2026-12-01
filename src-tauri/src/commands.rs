@@ -954,6 +954,15 @@ pub async fn save_split(
         .map_err(err)
 }
 
+#[tauri::command]
+pub async fn set_split_color(
+    state: State<'_, AppState>,
+    split_id: i64,
+    color: Option<String>,
+) -> CmdResult<()> {
+    state.core.set_split_color(split_id, color).await.map_err(err)
+}
+
 /// `apply_existing` (default true) also re-sorts inbox threads the change
 /// affects; false applies the rule to future mail only.
 #[tauri::command]
