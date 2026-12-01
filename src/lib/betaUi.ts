@@ -154,3 +154,39 @@ export function useBetaReaderFullWidth(): boolean {
   );
 }
 
+
+/** Focus-only layout preferences, remembered on this device. */
+function focusPreference(key: string) {
+  const subscribers = new Set<() => void>();
+  let value = false;
+  try {
+    value = typeof window !== "undefined" && localStorage.getItem(key) === "1";
+  } catch {
+    // Storage can be disabled in some browser previews.
+  }
+  const subscribe = (notify: () => void) => {
+    subscribers.add(notify);
+    return () => subscribers.delete(notify);
+  };
+  const snapshot = () => value;
+  return {
+    useValue: () => useSyncExternalStore(subscribe, snapshot, () => false),
+    setValue(next: boolean) {
+      if (next === value) return;
+      value = next;
+      try {
+        localStorage.setItem(key, next ? "1" : "0");
+      } catch {
+        // The preference still applies for this session.
+      }
+      subscribers.forEach((notify) => notify());
+    },
+  };
+}
+
+const toolbarIcons = focusPreference("comail:focusToolbarIcons");
+export const useFocusToolbarIcons = toolbarIcons.useValue;
+export const setFocusToolbarIcons = toolbarIcons.setValue;
+const sidebarPinned = focusPreference("comail:focusSidebarPinned");
+export const useFocusSidebarPinned = sidebarPinned.useValue;
+export const setFocusSidebarPinned = sidebarPinned.setValue;

@@ -1,16 +1,16 @@
 import {
-  Archive, CalendarDays, Clock3, FileText, Folder, Inbox, Keyboard, Layers3,
+  Archive, CalendarDays, Check, Clock3, FileText, Folder, Inbox, Keyboard, Layers3,
   Mail, Mails, PanelTop, PenLine, Search, Send, Settings, ShieldAlert,
-  Star, Trash2,
+  Star, Trash2, TriangleAlert, WifiOff,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { View } from "../../ipc/types";
 import { buildCommandContext } from "../../keyboard/context";
 import { displayShortcut, getCommands, useShortcutHint } from "../../keyboard/registry";
 import { useModHeld } from "../../lib/useModHeld";
 import { useTabNewMail } from "../../lib/useTabNewMail";
-import { FOCUS_VIEW_MENU_EVENT, setBetaUi } from "../../lib/betaUi";
+import { FOCUS_VIEW_MENU_EVENT, setBetaUi, useFocusToolbarIcons } from "../../lib/betaUi";
 import { folderLeafName, isUserFolder } from "../../lib/folders";
 import { accountColor, accountLabel, accountShortName } from "../../lib/format";
 import { activeInboxTabKey, inboxNavTab, inboxTabOrder } from "../../lib/splitOrder";
@@ -59,16 +59,25 @@ function menuIcon(Icon: typeof Inbox) {
  * looking at (inbox tabs as one segmented control), and who you are (sync
  * state, compose, account menu). Also the window's drag region.
  */
-export function FocusTopBar({ screen }: { screen: Screen }) {
+export function FocusTopBar({ screen, sidebarPinned }: { screen: Screen; sidebarPinned: boolean }) {
   const { t } = useTranslation();
   const hint = useShortcutHint();
   // ⌘\ (the classic "toggle sidebar" key) opens this view menu in BETA.
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
+  const sidebar = useRef<HTMLElement>(null);
+  const iconOnly = useFocusToolbarIcons();
   useEffect(() => {
-    const toggle = () => setViewMenuOpen((o) => !o);
+    const toggle = () => {
+      if (!sidebarPinned) {
+        setViewMenuOpen((o) => !o);
+        return;
+      }
+      (sidebar.current?.querySelector<HTMLButtonElement>('[aria-current="page"]')
+        ?? sidebar.current?.querySelector("button"))?.focus();
+    };
     window.addEventListener(FOCUS_VIEW_MENU_EVENT, toggle);
     return () => window.removeEventListener(FOCUS_VIEW_MENU_EVENT, toggle);
-  }, []);
+  }, [sidebarPinned]);
   const menuKey = hint("toggle-sidebar");
   const view = useUi((st) => st.view);
   const splitId = useUi((st) => st.splitId);
@@ -210,14 +219,26 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
   };
   const showTabs = view === "inbox" && screen === "inbox" && !searchOpen && tabs.length > 1;
 
-  // Sync state, said in words.
   const sync = aggregateSyncStatuses(syncStatuses, accountFilter);
-  const syncState = offline ? "offline" : sync.foregroundSyncing ? "syncing" : "idle";
+  const selectedStatuses = Object.values(syncStatuses).filter((status) => accountFilter == null || status.accountId === accountFilter);
+  const issue = selectedStatuses.some((status) => status.state === "error" || status.state === "needs_reauth");
+  const syncState = offline || selectedStatuses.some((status) => status.state === "offline")
+    ? "offline" : issue ? "issue" : sync.foregroundSyncing || sync.background?.phase === "indexing" ? "syncing" : "idle";
   const syncText = t(`common:focus.sync.${syncState}`);
-  // One quiet status dot for sync and search indexing, no words: indexing
-  // pulses violet and opens its settings; otherwise the dot is sync state.
   const indexing = useRagIndexing();
   const statusTitle = indexing ? `${syncText}\n${indexing.label}: ${indexing.detail}\n${indexing.cpu}` : syncText;
+  const progress = indexing?.percent ?? (
+    !indexing && syncState === "syncing" && !sync.foregroundSyncing
+      && sync.background?.phase === "indexing" && sync.background.total > 0
+      ? Math.min(99, Math.floor(100 * sync.background.done / sync.background.total)) : null
+  );
+  const progressLabel = !indexing && progress != null
+    ? t("common:ragIndexing.label", { pct: progress }) : statusTitle;
+  const ring = (
+    <span className={s.syncRing} data-measured={progress != null || undefined} aria-hidden="true">
+      {progress != null && `${progress}%`}
+    </span>
+  );
 
   const current = accounts?.find((a) => a.id === accountFilter);
   const showAccountChoice = (accounts ?? []).length > 1;
@@ -265,9 +286,10 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
   const viewIcon = onCalendar ? CalendarDays : screen === "compose" ? PenLine : searchOpen ? Search : activeFolder ? Folder : VIEW_ICONS[view];
 
   return (
+    <>
     <header className={s.topbar} data-tauri-drag-region>
       <div className={s.topLeft} data-tauri-drag-region>
-        <DropdownMenu
+        {!sidebarPinned && <DropdownMenu
           label={where}
           items={viewItems}
           icon={menuIcon(viewIcon)}
@@ -277,7 +299,7 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
           // Like the tab jump keys: the keycap shows while ⌘ is held (or the
           // menu is open), not all the time.
           accessory={menuKey && (modHeld || viewMenuOpen) ? <Kbd size="sm">{menuKey}</Kbd> : null}
-        />
+        />}
       </div>
 
       <div className={s.topCenter}>
@@ -318,11 +340,14 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
             aria-label={statusTitle.replace(/\n/g, ". ")}
             onClick={openRagSettings}
           >
-            <span className={s.syncDot} aria-hidden="true" />
+            {ring}
           </button>
         ) : (
-          <span className={s.sync} data-state={syncState} role="status" aria-label={syncText} title={statusTitle}>
-            <span className={s.syncDot} aria-hidden="true" />
+          <span className={s.sync} data-state={syncState} role="status" aria-label={progressLabel} title={progressLabel}>
+            {syncState === "syncing" ? ring
+              : syncState === "offline" ? <WifiOff size={16} aria-hidden="true" />
+              : syncState === "issue" ? <TriangleAlert size={16} aria-hidden="true" />
+              : <Check size={16} strokeWidth={2.25} aria-hidden="true" />}
           </span>
         )}
         {/* Calendar and mail are one press apart, like the classic top bar. */}
@@ -330,6 +355,7 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
           variant="secondary"
           size="sm"
           className={s.control}
+          data-icon-only={iconOnly || undefined}
           aria-label={onCalendar ? t("common:topbar.mail") : t("common:focus.calendar")}
           title={onCalendar ? t("common:topbar.mail") : t("common:focus.calendar")}
           onClick={() => (onCalendar ? set({ calendarScreen: false, calendarFocusDay: null }) : showCalendar())}
@@ -339,19 +365,34 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
           ) : (
             <CalendarDays size={16} strokeWidth={1.75} aria-hidden="true" />
           )}
-          <span className={s.composeText}>{onCalendar ? t("common:topbar.mail") : t("common:focus.calendar")}</span>
+          {!iconOnly && <span className={s.composeText}>{onCalendar ? t("common:topbar.mail") : t("common:focus.calendar")}</span>}
         </Button>
         {screen !== "compose" && (
-          <Button variant="secondary" size="sm" className={s.control} onClick={() => run("compose")}>
+          <Button variant="secondary" size="sm" className={s.control} data-icon-only={iconOnly || undefined}
+            aria-label={t("common:focus.compose")} title={t("common:focus.compose")} onClick={() => run("compose")}>
             <PenLine size={16} strokeWidth={1.75} aria-hidden="true" style={{ color: "var(--accent)" }} />
-            <span className={s.composeText}>{t("common:focus.compose")}</span>
-            {hint("compose") && <Kbd size="sm">{hint("compose")}</Kbd>}
+            {!iconOnly && <span className={s.composeText}>{t("common:focus.compose")}</span>}
+            {!iconOnly && hint("compose") && <Kbd size="sm">{hint("compose")}</Kbd>}
           </Button>
         )}
         <div className={s.account}>
-          <DropdownMenu label={accountName} items={accountItems} icon={triggerAccount ? accountAvatar(triggerAccount) : menuIcon(Layers3)} />
+          <DropdownMenu label={accountName} items={accountItems} iconOnly={iconOnly} icon={triggerAccount ? accountAvatar(triggerAccount) : menuIcon(Layers3)} />
         </div>
       </div>
     </header>
+    {sidebarPinned && (
+      <nav ref={sidebar} className={s.navigation} aria-label={t("common:focus.navigation")}>
+        {viewItems.map((item) => (
+          <div key={item.id ?? item.label} className={s.navigationRow} data-separator={item.separatorBefore || undefined}>
+            <button type="button" aria-current={item.current ? "page" : undefined}
+              title={item.detail ?? item.label} onClick={item.onSelect}>
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          </div>
+        ))}
+      </nav>
+    )}
+    </>
   );
 }

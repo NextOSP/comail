@@ -51,9 +51,13 @@ import {
   setBetaFullWidth,
   setBetaReaderFullWidth,
   setBetaUi,
+  setFocusSidebarPinned,
+  setFocusToolbarIcons,
   useBetaFullWidth,
   useBetaReaderFullWidth,
   useBetaUi,
+  useFocusSidebarPinned,
+  useFocusToolbarIcons,
 } from "../../lib/betaUi";
 import { BetaBadge } from "../ui/BetaBadge";
 import { LabelsSection } from "./LabelsPanel";
@@ -568,6 +572,18 @@ export function SettingsPanel() {
       label: t("settings:messagePreviews.label"),
       keywords: "message email snippet subject preview hide",
     },
+    ...(beta ? [
+      {
+        tab: "appearance" as const,
+        label: t("settings:betaUi.toolbarIconsLabel"),
+        keywords: "focus toolbar icons calendar compose account compact",
+      },
+      {
+        tab: "appearance" as const,
+        label: t("settings:betaUi.sidebarPinnedLabel"),
+        keywords: "focus navigation sidebar pin folders labels",
+      },
+    ] : []),
     ...(!beta ? [{
       tab: "appearance" as const,
       label: t("settings:pinSidebar.label"),
@@ -3373,6 +3389,8 @@ function BetaUiRow() {
   const beta = useBetaUi();
   const fullWidth = useBetaFullWidth();
   const readerFullWidth = useBetaReaderFullWidth();
+  const focusSidebarPinned = useFocusSidebarPinned();
+  const toolbarIcons = useFocusToolbarIcons();
   return (
     <>
     <SettingRow
@@ -3386,9 +3404,15 @@ function BetaUiRow() {
     >
       <Toggle label={t("settings:betaUi.label")} checked={beta} onChange={setBetaUi} />
     </SettingRow>
-    {/* Only while BETA is on: how wide the mail list and open email are. */}
+    {/* Focus layout preferences apply only while Focus is enabled. */}
     {beta && (
       <>
+        <SettingRow label={t("settings:betaUi.toolbarIconsLabel")} hint={t("settings:betaUi.toolbarIconsHint")}>
+          <Toggle label={t("settings:betaUi.toolbarIconsLabel")} checked={toolbarIcons} onChange={setFocusToolbarIcons} />
+        </SettingRow>
+        <SettingRow label={t("settings:betaUi.sidebarPinnedLabel")} hint={t("settings:betaUi.sidebarPinnedHint")}>
+          <Toggle label={t("settings:betaUi.sidebarPinnedLabel")} checked={focusSidebarPinned} onChange={setFocusSidebarPinned} />
+        </SettingRow>
         <SettingRow label={t("settings:betaUi.fullWidthLabel")} hint={t("settings:betaUi.fullWidthHint")}>
           <Toggle label={t("settings:betaUi.fullWidthLabel")} checked={fullWidth} onChange={setBetaFullWidth} />
         </SettingRow>

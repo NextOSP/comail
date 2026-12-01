@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useUi, type Screen } from "../../stores/ui";
-import { useBetaFullWidth, useBetaReaderFullWidth } from "../../lib/betaUi";
+import { useBetaFullWidth, useBetaReaderFullWidth, useFocusSidebarPinned } from "../../lib/betaUi";
 import { motionTokens } from "../kit/motion-tokens";
 import { CalendarDrawer } from "../calendar/CalendarDrawer";
 import { CalendarScreen } from "../calendar/CalendarScreen";
@@ -16,7 +16,7 @@ import { FocusTopBar } from "./FocusTopBar";
 import s from "./focus.module.css";
 
 /**
- * BETA "Focus" shell, built on kit. No sidebar: one wide column,
+ * BETA "Focus" shell, built on kit. An optional pinned sidebar,
  * a top bar for where-am-I, and a floating command bar for everything else.
  * The list stays mounted under the reader, so opening and closing a thread
  * never rebuilds or re-scrolls it.
@@ -27,6 +27,7 @@ export function FocusShell({ screen }: { screen: Screen }) {
   const composer = useUi((st) => st.composer);
   const monthView = useUi((st) => st.calendarView === "month");
   const mail = screen === "inbox" || screen === "conversation";
+  const sidebarPinned = useFocusSidebarPinned();
   const fullWidth = useBetaFullWidth();
   const readerFullWidth = useBetaReaderFullWidth();
 
@@ -40,8 +41,8 @@ export function FocusShell({ screen }: { screen: Screen }) {
       };
 
   return (
-    <div className={s.shell} data-reading={(mail && openThreadId != null) || undefined}>
-      <FocusTopBar screen={screen} />
+    <div className={s.shell} data-sidebar-pinned={sidebarPinned || undefined} data-reading={(mail && openThreadId != null) || undefined}>
+      <FocusTopBar screen={screen} sidebarPinned={sidebarPinned} />
       <main
         className={s.stage}
         data-full-width={fullWidth || undefined}

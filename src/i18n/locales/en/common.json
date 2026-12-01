@@ -392,9 +392,11 @@
     "settings": "Settings",
     "shortcuts": "Keyboard shortcuts",
     "classicUi": "Switch to classic UI",
+    "navigation": "Mailbox navigation",
     "sync": {
       "idle": "Up to date",
       "syncing": "Syncing",
+      "issue": "Mail sync needs attention",
       "offline": "Offline"
     },
     "fullWidth": "Full width",

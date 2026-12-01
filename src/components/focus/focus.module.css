@@ -137,17 +137,18 @@
 }
 
 
-/* Sync and indexing share one small dot; the words live in its tooltip. */
+/* One compact status indicator for mail sync and search indexing. */
 .sync {
   display: inline-grid;
-  width: 24px;
+  min-width: 24px;
   height: 24px;
   flex-shrink: 0;
   place-items: center;
   border: 0;
   border-radius: var(--radius-pill);
   background: transparent;
-  padding: 0;
+  padding: 0 3px;
+  color: var(--success);
 }
 button.sync {
   cursor: pointer;
@@ -155,20 +156,96 @@ button.sync {
 button.sync:hover {
   background: var(--surface-muted);
 }
-.syncDot {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--radius-pill);
-  background: var(--success);
+.sync[data-state="offline"],
+.sync[data-state="issue"] {
+  color: var(--danger);
 }
-.sync[data-state="syncing"] .syncDot,
-.sync[data-state="indexing"] .syncDot {
-  background: var(--accent);
-  animation: fx-pulse 1.2s var(--ease-standard, ease) infinite;
+.sync[data-state="indexing"],
+.sync[data-state="syncing"] {
+  color: var(--info);
 }
-.sync[data-state="offline"] .syncDot {
-  background: var(--danger);
+.syncRing {
+  display: grid;
+  width: 15px;
+  height: 15px;
+  place-items: center;
+  border: 2px dotted currentColor;
+  border-radius: 50%;
 }
+.syncRing[data-measured] {
+  width: 33px;
+  height: 33px;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.sync:has(.syncRing[data-measured]) {
+  height: var(--bar-control);
+}
+.topbar .control[data-icon-only],
+.topbar .account button[data-icon-only] {
+  box-sizing: border-box;
+  width: var(--bar-control);
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.shell[data-sidebar-pinned] {
+  --focus-navigation-width: clamp(124px, 22vw, 220px);
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / var(--focus-navigation-width) minmax(0, 1fr);
+}
+.shell[data-sidebar-pinned] .topbar {
+  grid-column: 1 / -1;
+}
+.shell[data-sidebar-pinned] .stage {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+}
+.shell[data-sidebar-pinned] .bar {
+  left: calc(50% + var(--focus-navigation-width) / 2);
+  max-width: calc(100% - var(--focus-navigation-width) - 24px);
+}
+.navigation {
+  grid-column: 1;
+  grid-row: 2;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 8px;
+  border-inline-end: 1px solid var(--border);
+  background: var(--background);
+}
+.navigationRow[data-separator] {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.navigationRow button {
+  display: flex;
+  width: 100%;
+  min-height: 36px;
+  align-items: center;
+  gap: 8px;
+  border-radius: var(--radius-control);
+  padding: 4px 8px;
+  text-align: start;
+}
+.navigationRow button :first-child {
+  flex-shrink: 0;
+}
+.navigationRow button span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.navigationRow button:hover {
+  background: var(--surface-muted);
+}
+.navigationRow button[aria-current="page"] {
+  background: color-mix(in oklab, var(--accent) 15%, var(--surface));
+}
+
 /* Narrower still: Compose keeps its icon and C key, drops the word. */
 @media (max-width: 1360px) {
   .composeText {
@@ -176,11 +253,6 @@ button.sync:hover {
   }
   .topbar {
     gap: 10px;
-  }
-}
-@keyframes fx-pulse {
-  50% {
-    opacity: 0.35;
   }
 }
 
@@ -707,10 +779,6 @@ button.sync:hover {
   .row[data-leaving] {
     animation: none;
     opacity: 0;
-  }
-  .sync[data-state="syncing"] .syncDot,
-  .sync[data-state="indexing"] .syncDot {
-    animation: none;
   }
 }
 
