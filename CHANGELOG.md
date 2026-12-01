@@ -9,7 +9,10 @@ Installers for every release are on the
 
 ## [Unreleased]
 
-## [0.2.48] - 2026-12-01
+## [0.2.49] - 2026-12-01
+
+Version 0.2.48 was tagged but its installers failed to build; its changes ship
+here.
 
 ### Security
 
@@ -69,6 +72,9 @@ Installers for every release are on the
   fails to load shows the error and can be retried.
 - **Mailbox recovery.** Interrupted folder moves and older mailbox data are
   recovered without changing a message that only looks like the original.
+- **New-mail dot in the Focus layout.** Inbox tabs in the top bar now show a
+  dot when mail arrives in them after you last opened them, as the classic
+  tab bar does.
 - **Threading.** Old replies no longer join a much newer conversation that
   happens to share their subject.
 - Fixes in search, labels, keyboard navigation and settings in both layouts.
@@ -837,8 +843,8 @@ Installers for every release are on the
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.48...HEAD
-[0.2.48]: https://github.com/NextOSP/comail/releases/tag/v0.2.48
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.49...HEAD
+[0.2.49]: https://github.com/NextOSP/comail/releases/tag/v0.2.49
 [0.2.47]: https://github.com/NextOSP/comail/releases/tag/v0.2.47
 [0.2.46]: https://github.com/NextOSP/comail/releases/tag/v0.2.46
 [0.2.45]: https://github.com/NextOSP/comail/releases/tag/v0.2.45
