@@ -1,5 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import i18n, {
   setLanguage,
@@ -3391,40 +3391,41 @@ function BetaUiRow() {
   const readerFullWidth = useBetaReaderFullWidth();
   const focusSidebarPinned = useFocusSidebarPinned();
   const toolbarIcons = useFocusToolbarIcons();
+  const focusLabelId = useId();
   return (
-    <>
-    <SettingRow
-      label={
-        <span className="flex items-center gap-2">
-          {t("settings:betaUi.label")}
-          <BetaBadge />
-        </span>
-      }
-      hint={t("settings:betaUi.hint")}
-    >
-      <Toggle label={t("settings:betaUi.label")} checked={beta} onChange={setBetaUi} />
-    </SettingRow>
-    {/* Focus layout preferences apply only while Focus is enabled. */}
-    {beta && (
-      <>
-        <SettingRow label={t("settings:betaUi.toolbarIconsLabel")} hint={t("settings:betaUi.toolbarIconsHint")}>
-          <Toggle label={t("settings:betaUi.toolbarIconsLabel")} checked={toolbarIcons} onChange={setFocusToolbarIcons} />
-        </SettingRow>
-        <SettingRow label={t("settings:betaUi.sidebarPinnedLabel")} hint={t("settings:betaUi.sidebarPinnedHint")}>
-          <Toggle label={t("settings:betaUi.sidebarPinnedLabel")} checked={focusSidebarPinned} onChange={setFocusSidebarPinned} />
-        </SettingRow>
-        <SettingRow label={t("settings:betaUi.fullWidthLabel")} hint={t("settings:betaUi.fullWidthHint")}>
-          <Toggle label={t("settings:betaUi.fullWidthLabel")} checked={fullWidth} onChange={setBetaFullWidth} />
-        </SettingRow>
-        <SettingRow label={t("settings:betaUi.readerFullWidthLabel")} hint={t("settings:betaUi.readerFullWidthHint")}>
-          <Toggle
-            label={t("settings:betaUi.readerFullWidthLabel")}
-            checked={readerFullWidth}
-            onChange={setBetaReaderFullWidth}
-          />
-        </SettingRow>
-      </>
-    )}
-    </>
+    <div>
+      <SettingRow
+        label={
+          <span id={focusLabelId} className="flex items-center gap-2">
+            {t("settings:betaUi.label")}
+            <BetaBadge />
+          </span>
+        }
+        hint={t("settings:betaUi.hint")}
+      >
+        <Toggle label={t("settings:betaUi.label")} checked={beta} onChange={setBetaUi} />
+      </SettingRow>
+      {/* Focus layout preferences apply only while Focus is enabled. */}
+      {beta && (
+        <div className={fx.focusSubsettings} role="group" aria-labelledby={focusLabelId}>
+          <SettingRow label={t("settings:betaUi.toolbarIconsLabel")} hint={t("settings:betaUi.toolbarIconsHint")}>
+            <Toggle label={t("settings:betaUi.toolbarIconsLabel")} checked={toolbarIcons} onChange={setFocusToolbarIcons} />
+          </SettingRow>
+          <SettingRow label={t("settings:betaUi.sidebarPinnedLabel")} hint={t("settings:betaUi.sidebarPinnedHint")}>
+            <Toggle label={t("settings:betaUi.sidebarPinnedLabel")} checked={focusSidebarPinned} onChange={setFocusSidebarPinned} />
+          </SettingRow>
+          <SettingRow label={t("settings:betaUi.fullWidthLabel")} hint={t("settings:betaUi.fullWidthHint")}>
+            <Toggle label={t("settings:betaUi.fullWidthLabel")} checked={fullWidth} onChange={setBetaFullWidth} />
+          </SettingRow>
+          <SettingRow label={t("settings:betaUi.readerFullWidthLabel")} hint={t("settings:betaUi.readerFullWidthHint")}>
+            <Toggle
+              label={t("settings:betaUi.readerFullWidthLabel")}
+              checked={readerFullWidth}
+              onChange={setBetaReaderFullWidth}
+            />
+          </SettingRow>
+        </div>
+      )}
+    </div>
   );
 }
