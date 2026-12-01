@@ -8,6 +8,8 @@
 //!
 //! An AI client must never be able to widen its own reach, so `update_settings`
 //! refuses every `mcp*` key, API keys and OAuth app secrets no matter what.
+//! For the same reason a rule that posts to a webhook is the user's alone: a
+//! client reads its host only, cannot make one, and cannot change one.
 
 use serde_json::{Map, Value, json};
 
@@ -78,7 +80,8 @@ pub(super) fn defs() -> Vec<ToolDef> {
         ToolDef {
             name: "list_automation_rules",
             title: "List automation rules",
-            description: "List the AI automation rules (id, name, instruction, enabled, actions).",
+            description: "List the AI automation rules (id, name, instruction, enabled, actions). \
+                A webhook action shows its host only.",
             group: Group::Read,
             destructive: false,
             schema: json!({ "type": "object", "properties": {} }),
@@ -197,7 +200,8 @@ pub(super) fn defs() -> Vec<ToolDef> {
         ToolDef {
             name: "update_automation_rule",
             title: "Edit an automation rule",
-            description: "Rename, turn on/off, or change the instruction of an automation rule.",
+            description: "Rename, turn on/off, or change the instruction of an automation rule. \
+                A rule that sends mail to a webhook can only be changed by the user.",
             group: Group::Settings,
             destructive: false,
             schema: json!({ "type": "object", "properties": {
@@ -289,6 +293,8 @@ fn redacted(settings: &Settings) -> std::result::Result<Map<String, Value>, Stri
     for k in HIDDEN_KEYS {
         map.remove(*k);
     }
+    let rules = crate::webhook::redacted_rules(&settings.ai_automation_rules);
+    map.insert("aiAutomationRules".into(), json!(rules));
     Ok(map)
 }
 
@@ -327,9 +333,11 @@ pub(super) async fn call(core: &Core, name: &str, args: &Value) -> Option<ToolRe
         .await,
         "list_splits" => async { Ok(json!(core.list_splits().await?)) }.await,
         "list_snippets" => async { Ok(json!(core.list_snippets().await?)) }.await,
-        "list_automation_rules" => {
-            async { Ok(json!(core.get_settings().await?.ai_automation_rules)) }.await
+        "list_automation_rules" => async {
+            let rules = core.get_settings().await?.ai_automation_rules;
+            Ok(json!(crate::webhook::redacted_rules(&rules)))
         }
+        .await,
         "list_calendars" => async { Ok(json!(core.list_calendars(opt_i64(args, "account_id")).await?)) }.await,
 
         "update_settings" => async {
@@ -468,6 +476,13 @@ pub(super) async fn call(core: &Core, name: &str, args: &Value) -> Option<ToolRe
                 .iter_mut()
                 .find(|r| r.id == id)
                 .ok_or("no automation rule with that rule_id")?;
+            // Which mail leaves the device is the user's call, not a client's.
+            if crate::webhook::has_webhook(rule) {
+                return Err(
+                    "this rule sends mail to a webhook; only the user can change it, in comail Settings"
+                        .into(),
+                );
+            }
             if let Some(v) = opt_str(args, "name") {
                 rule.name = v;
             }
@@ -618,5 +633,19 @@ mod tests {
         assert!(
             !text.contains("\"gs\"") && !text.contains("\"ms\"") && !text.contains("voiceProfile")
         );
+    }
+
+    #[test]
+    fn reads_show_the_host_of_a_webhook_only() {
+        let s: Settings = serde_json::from_value(json!({
+            "theme": "light", "undoSendSeconds": 5, "loadRemoteImages": false,
+            "aiAutomationRules": [{ "id": "r", "name": "R", "instruction": "", "actions": [
+                { "kind": "webhook", "value": "https://hooks.example/services/s3cret" }
+            ] }]
+        }))
+        .unwrap();
+        let text = Value::Object(redacted(&s).unwrap()).to_string();
+        assert!(text.contains("\"https://hooks.example\""));
+        assert!(!text.contains("s3cret"));
     }
 }

@@ -198,7 +198,8 @@
       "archive": "Archivar",
       "trash": "Mover a la papelera",
       "subject_prefix": "Añadir prefijo al asunto",
-      "body_note": "Añadir nota al cuerpo"
+      "body_note": "Añadir nota al cuerpo",
+      "webhook": "Enviar a un webhook"
     },
     "automation": {
       "newTitle": "Nueva automatización",
@@ -989,7 +990,17 @@
     "aiCheckHint_splits": "Opcional. Añade una pregunta de sí o no para la IA. Sin condición, la IA decide por sí sola qué llega a esta pestaña.",
     "answeredByDecisionThenChat": "Responde {{model}} o, si no está disponible, {{chat}}.",
     "ownConfidence": "Umbral de confianza propio (predeterminado {{pct}} %)",
-    "ownConfidenceLabel": "Confianza mínima para esta comprobación"
+    "ownConfidenceLabel": "Confianza mínima para esta comprobación",
+    "webhookUrl": "URL del webhook",
+    "webhookToken": "Token Bearer",
+    "webhookTokenPlaceholder": "Token Bearer (opcional)",
+    "webhookTokenSaved": "Token guardado. Escribe para reemplazarlo",
+    "webhookTokenForget": "Quitar token",
+    "webhookTokenMoved": "El token guardado se queda con el host anterior. Introduce uno para este host si lo necesita.",
+    "webhookHint": "Envía a esta URL, en JSON, el remitente, los destinatarios, el asunto y el texto de cada correo nuevo que coincida. Los adjuntos no se envían. El correo que ya está en tu bandeja de entrada no se envía, ni siquiera con Ejecutar automatizaciones. El token se envía en una cabecera Authorization: Bearer y se guarda en el llavero del sistema.",
+    "needWebhookUrl": "Introduce la URL completa del webhook, empezando por https://. http:// solo funciona para este ordenador (localhost).",
+    "oneWebhook": "Una regla puede enviar a un solo webhook. Añade otra regla para un segundo.",
+    "badWebhookToken": "El token no puede contener espacios ni caracteres que no sean ASCII."
   },
   "decision": {
     "section": "Modelo de decisión",

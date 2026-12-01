@@ -727,7 +727,7 @@ fn plain_body(m: &MessageDetail) -> String {
     crate::ai::clean_untrusted(&raw)
 }
 
-fn strip_html(html: &str) -> String {
+pub(crate) fn strip_html(html: &str) -> String {
     use once_cell::sync::Lazy;
     static BLOCKS: Lazy<regex::Regex> = Lazy::new(|| {
         regex::Regex::new(r"(?is)<(script|style|head)[^>]*>.*?</(script|style|head)>").unwrap()

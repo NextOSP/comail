@@ -5,6 +5,7 @@ import { replaceEqualDeep } from "@tanstack/react-query";
 import { calendarEditSnapshot } from "../lib/calendarEdit";
 import { moveDestination } from "../lib/moveFolders";
 import { parseQuickAdd } from "../lib/quickadd";
+import { webhookOrigin } from "../lib/webhook";
 import { DEFAULT_ZOOM_PERCENT } from "../lib/zoom";
 import { exportMockSettings, importMockSettings, inspectMockSettings } from "./mockTransfer";
 import { emitMockEvent } from "./mockEvents";
@@ -20,6 +21,7 @@ import type {
   Address,
   AddPasswordAccountArgs,
   AiAutomationPlan,
+  AiAutomationRule,
   AiStatus,
   AiUsageStats,
   McpCall,
@@ -1669,6 +1671,26 @@ function applyMockAutomations() {
             break;
         }
       }
+    }
+  }
+}
+
+/** Rule ids whose webhook has a token. The demo keeps no token and never
+ *  posts anywhere. */
+const mockWebhookTokens = new Set<string>();
+
+/** As comail-core's store_settings: a token goes with its rule, or when the
+ *  rule's webhook goes to another origin. */
+function forgetMockWebhookTokens(before: AiAutomationRule[], after: AiAutomationRule[]) {
+  const origin = (rule: AiAutomationRule | undefined) => {
+    const hook = rule?.actions.find((x) => x.kind === "webhook");
+    return hook ? webhookOrigin(hook.value) : "";
+  };
+  for (const old of before) {
+    if (!old.actions.some((x) => x.kind === "webhook")) continue;
+    const was = origin(old);
+    if (was === "" || origin(after.find((r) => r.id === old.id)) !== was) {
+      mockWebhookTokens.delete(old.id);
     }
   }
 }
@@ -4020,7 +4042,9 @@ export async function mockInvoke(
     }
 
     case "set_settings": {
-      settings = { ...(a.settings as Settings) };
+      const next = a.settings as Settings;
+      forgetMockWebhookTokens(settings.aiAutomationRules, next.aiAutomationRules);
+      settings = { ...next };
       try {
         localStorage.setItem("comail:mock-settings", JSON.stringify(settings));
       } catch {
@@ -4581,6 +4605,16 @@ export async function mockInvoke(
 
     case "ai_plan_automation":
       return delay(mockPlanAutomation(String(a.prompt ?? "")), 450);
+
+    case "set_rule_webhook_token": {
+      const ruleId = String(a.ruleId ?? "");
+      if (String(a.token ?? "").trim()) mockWebhookTokens.add(ruleId);
+      else mockWebhookTokens.delete(ruleId);
+      return delay(undefined, 150);
+    }
+
+    case "has_rule_webhook_token":
+      return delay(mockWebhookTokens.has(String(a.ruleId ?? "")), 40);
 
     case "ai_search_filter": {
       // Resolve sender names against this mailbox and ask only if ambiguous.

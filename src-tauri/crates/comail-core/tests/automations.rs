@@ -6,6 +6,7 @@
 mod support;
 
 use comail_core::Core;
+use comail_core::accounts::credentials::{self, Slot};
 use comail_core::config::Paths;
 use comail_core::db::{Db, repo};
 use comail_core::models::*;
@@ -805,4 +806,193 @@ async fn rule_queue_failure_rolls_back_all_actions_and_can_retry() {
         state().await.unwrap(),
         (true, true, true, "[Paid] ".into(), 2)
     );
+}
+
+/// Requests a local endpoint received, as (head, body).
+type Posts = std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>;
+
+/// A local endpoint that records every request and answers 200.
+async fn fake_webhook() -> (u16, Posts) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = Posts::default();
+    let log = seen.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                return;
+            };
+            let log = log.clone();
+            tokio::spawn(async move {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 4096];
+                // Read the head, then exactly Content-Length body bytes.
+                let (head, body) = loop {
+                    let n = sock.read(&mut chunk).await.unwrap_or(0);
+                    if n == 0 {
+                        return;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                    let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") else {
+                        continue;
+                    };
+                    let head = String::from_utf8_lossy(&buf[..end]).to_string();
+                    let len = head
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    let start = end + 4;
+                    if buf.len() >= start + len {
+                        let body = String::from_utf8_lossy(&buf[start..start + len]).to_string();
+                        break (head, body);
+                    }
+                };
+                log.lock().unwrap().push((head, body));
+                let _ = sock
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    .await;
+            });
+        }
+    });
+    (port, seen)
+}
+
+/// The requests seen once there are `count` of them, or after ten seconds.
+async fn received(seen: &Posts, count: usize) -> Vec<(String, String)> {
+    for _ in 0..500 {
+        if seen.lock().unwrap().len() >= count {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    seen.lock().unwrap().clone()
+}
+
+/// A `webhook` action announces a newly received message once, with its
+/// text and the rule's bearer token, and stays quiet when "Run automations"
+/// re-applies the rule to mail already in the inbox. The token stays with the
+/// webhook's origin.
+#[tokio::test(flavor = "multi_thread")]
+async fn webhook_announces_new_mail_once_with_the_rule_token() {
+    if !support::in_test_process(webhook_announces_new_mail_once_with_the_rule_token, false) {
+        return;
+    }
+    let (port, seen) = fake_webhook().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = Paths::for_tests(tmp.path());
+    paths.ensure().unwrap();
+    let db = Db::open(&paths.db_file()).unwrap();
+
+    let id = "vendor-hook";
+    let mut hook = rule(id, "", Some(vendor_condition()), "[V] ");
+    hook.name = "Vendor mail".into();
+    hook.actions.push(AiAutomationAction {
+        kind: "webhook".into(),
+        value: format!("http://127.0.0.1:{port}/hooks/mail?source=comail"),
+    });
+    let mut settings = Settings::default();
+    settings.ai_automation_rules = vec![hook];
+    let threads = seed(&db, settings).await;
+    skip_backfill(&db).await;
+    // The account is offline, so the body the webhook waits for is already
+    // downloaded; a message without one would be announced with a null body
+    // after the wait.
+    let vendor = threads[0];
+    db.write(move |conn| {
+        let message: i64 = conn.query_row(
+            "SELECT id FROM messages WHERE thread_id = ?1",
+            [vendor],
+            |r| r.get(0),
+        )?;
+        let text = "Amount due: $40.\nPay by Friday.";
+        repo::messages::store_body(conn, message, Some(text), None, None, false, None)
+    })
+    .await
+    .unwrap();
+    // Stored before the core starts, so the background pass sends it too.
+    credentials::store(0, Slot::WebhookToken(id.into()), "s3cret-key").unwrap();
+
+    let core = Core::start(Paths::for_tests(tmp.path())).await.unwrap();
+    // The background router may race us; either pass announces it once.
+    while core.run_automations(50).await.unwrap() > 0 {}
+
+    let posts = received(&seen, 1).await;
+    assert_eq!(posts.len(), 1, "only the recent vendor mail is announced");
+    let (head, body) = &posts[0];
+    assert!(
+        head.starts_with("POST /hooks/mail?source=comail HTTP/1.1"),
+        "{head}"
+    );
+    let head = head.to_ascii_lowercase();
+    assert!(head.contains("authorization: bearer s3cret-key"), "{head}");
+    assert!(head.contains("content-type: application/json"), "{head}");
+    let sent: serde_json::Value = serde_json::from_str(body).unwrap();
+    assert_eq!(sent["event"], "rule.matched");
+    assert_eq!(
+        sent["rule"],
+        serde_json::json!({ "id": id, "name": "Vendor mail" })
+    );
+    let message = &sent["message"];
+    assert_eq!(message["threadId"], threads[0]);
+    assert_eq!(message["account"], "me@example.com");
+    assert_eq!(message["messageId"], "m0@example.com");
+    assert_eq!(
+        message["from"],
+        serde_json::json!({ "name": null, "email": "billing@vendor.test" })
+    );
+    assert_eq!(message["to"][0]["email"], "me@example.com");
+    // The original subject, not the rule's local "[V] " prefix.
+    assert_eq!(message["subject"], "Invoice 1042");
+    assert_eq!(message["snippet"], "amount due");
+    assert_eq!(message["hasAttachments"], false);
+    assert_eq!(message["body"], "Amount due: $40.\nPay by Friday.");
+    assert_eq!(message["bodyTruncated"], false);
+    assert!(message["date"].as_str().unwrap().ends_with('Z'));
+
+    // "Run automations" re-applies the rule to existing mail, quietly.
+    core.reroute_all().await.unwrap();
+    assert_eq!(core.run_automations(50).await.unwrap(), 0);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(seen.lock().unwrap().len(), 1, "existing mail stays quiet");
+
+    // The token belongs to the rule's webhook and its origin: a new path
+    // keeps it, another host drops it, and so does removing the webhook.
+    let retarget = |settings: &mut Settings, url: String| {
+        let hook = settings.ai_automation_rules[0]
+            .actions
+            .iter_mut()
+            .find(|action| action.kind == "webhook")
+            .unwrap();
+        hook.value = url;
+    };
+    assert!(core.has_rule_webhook_token(id.into()).await.unwrap());
+    let mut settings = core.get_settings().await.unwrap();
+    retarget(&mut settings, format!("http://127.0.0.1:{port}/hooks/v2"));
+    core.set_settings(settings).await.unwrap();
+    assert!(core.has_rule_webhook_token(id.into()).await.unwrap());
+    let mut settings = core.get_settings().await.unwrap();
+    retarget(&mut settings, format!("http://localhost:{port}/hooks/v2"));
+    core.set_settings(settings).await.unwrap();
+    assert!(!core.has_rule_webhook_token(id.into()).await.unwrap());
+
+    credentials::store(0, Slot::WebhookToken(id.into()), "s3cret-key").unwrap();
+    let mut settings = core.get_settings().await.unwrap();
+    settings.ai_automation_rules[0]
+        .actions
+        .retain(|action| action.kind != "webhook");
+    core.set_settings(settings).await.unwrap();
+    assert!(!core.has_rule_webhook_token(id.into()).await.unwrap());
+
+    // Set and cleared through the API; unsendable tokens are refused.
+    let set = |rule: &str, token: &str| core.set_rule_webhook_token(rule.into(), token.into());
+    set(id, " key-2 ").await.unwrap();
+    assert!(core.has_rule_webhook_token(id.into()).await.unwrap());
+    assert!(set(id, "two words").await.is_err());
+    assert!(set("a:c0", "key").await.is_err());
+    set(id, "").await.unwrap();
+    assert!(!core.has_rule_webhook_token(id.into()).await.unwrap());
 }

@@ -437,10 +437,12 @@ export type AiAutomationActionKind =
   | "archive"
   | "trash"
   | "subject_prefix"
-  | "body_note";
+  | "body_note"
+  | "webhook";
 
 /** A deterministic action executed only after the AI matches its parent rule.
- * `value` is a route key, label id, or annotation text depending on `kind`. */
+ * `value` is a route key, label id, annotation text, or webhook URL depending
+ * on `kind`. */
 export interface AiAutomationAction {
   kind: AiAutomationActionKind;
   value: string;
@@ -1462,6 +1464,11 @@ export interface Commands {
   ai_usage_stats(args: Record<string, never>): Promise<AiUsageStats>;
   email_stats(args: Record<string, never>): Promise<EmailStats>;
   ai_plan_automation(args: { prompt: string }): Promise<AiAutomationPlan>;
+  /** Store the bearer token a rule's webhook sends, in the OS keyring; an
+   *  empty token forgets it. */
+  set_rule_webhook_token(args: { ruleId: string; token: string }): Promise<void>;
+  /** Whether a rule's webhook has a stored token. The token never comes back. */
+  has_rule_webhook_token(args: { ruleId: string }): Promise<boolean>;
   set_ai_key(args: { apiKey: string }): Promise<void>;
   set_decision_key(args: {
     provider: Exclude<DecisionProvider, "off">;

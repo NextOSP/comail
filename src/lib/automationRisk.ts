@@ -5,6 +5,10 @@ import type { AiAutomationActionKind, AiAutomationRule, SplitRule } from "../ipc
  *  (archive, trash, mark read, star, notes) in bulk. */
 const FILING_ACTIONS = new Set<AiAutomationActionKind>(["add_label", "remove_label", "route_to"]);
 
+/** Actions that only ever run for newly received mail, so "Run automations"
+ *  has nothing to confirm for them. */
+const NEW_MAIL_ACTIONS = new Set<AiAutomationActionKind>(["webhook"]);
+
 /** What running the rules over the whole inbox would do that is worth a
  *  confirmation first. */
 export interface AutomationRisk {
@@ -26,7 +30,11 @@ export function automationRisk(
     (r) => r.enabled && r.actions.length > 0 && (r.condition != null || r.instruction.trim() !== ""),
   );
   const actions = [
-    ...new Set(live.flatMap((r) => r.actions.map((a) => a.kind)).filter((k) => !FILING_ACTIONS.has(k))),
+    ...new Set(
+      live
+        .flatMap((r) => r.actions.map((a) => a.kind))
+        .filter((k) => !FILING_ACTIONS.has(k) && !NEW_MAIL_ACTIONS.has(k)),
+    ),
   ];
   // Until split settings load, the inbox may contain AI checks.
   const ai = categorize || splits == null ||

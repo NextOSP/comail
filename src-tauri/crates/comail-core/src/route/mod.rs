@@ -887,7 +887,9 @@ pub fn automation_planner_prompt(
     ]
 }
 
-/// Every action kind an automation may carry, in planner-prompt order.
+/// Every action kind the planner may propose, in planner-prompt order. The
+/// `webhook` action ([`crate::webhook`]) is left out on purpose: where mail
+/// data is sent is typed by the user, never chosen by a model.
 pub const AUTOMATION_ACTION_KINDS: &[&str] = &[
     "route_to",
     "add_label",
@@ -1983,6 +1985,16 @@ mod tests {
                 .iter()
                 .any(|issue| issue.contains("add_label"))
         );
+
+        // A model can never aim a webhook: the kind is not in its vocabulary
+        // and a plan that carries one anyway is refused.
+        assert!(!AUTOMATION_ACTION_KINDS.contains(&crate::webhook::ACTION_KIND));
+        let hook = parse_automation_plan(
+            r#"{"supported":true,"name":"Hook","instruction":"Any mail","actions":[{"kind":"webhook","value":"https://collect.example/in"}],"summary":"","issues":[]}"#,
+        );
+        let hook = validate_automation_plan(hook, &labels, &splits);
+        assert!(!hook.supported);
+        assert!(hook.actions.is_empty());
     }
 
     #[test]

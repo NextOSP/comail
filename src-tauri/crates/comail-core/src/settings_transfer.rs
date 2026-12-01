@@ -9,7 +9,9 @@
 //!
 //! Never exported: anything tied to this user's mail accounts (signatures,
 //! per-account colors/themes/names), the learned writing-voice profile, mail
-//! passwords/OAuth tokens, and the local MCP token.
+//! passwords/OAuth tokens, the local MCP token, and rules that post to a
+//! webhook (see [`crate::webhook`]): a file brings none in, and an import
+//! leaves the importer's own in place.
 //!
 //! Optional encryption: PBKDF2-HMAC-SHA256 (600k iterations) derives an
 //! AES-256-GCM key from a password; the header fields are bound as AAD so a
@@ -31,6 +33,7 @@ use std::num::NonZeroU32;
 use crate::accounts::credentials::{self, Slot};
 use crate::error::{CoreError, Result};
 use crate::models::Settings;
+use crate::webhook;
 
 pub const FORMAT: &str = "comail-settings";
 pub const VERSION: u32 = 1;
@@ -75,6 +78,9 @@ const NEVER_EXPORT: &[&str] = &[
     "voiceProfile",
     "voiceLearnedAt",
 ];
+
+/// The settings key (as serialized) that holds the automation rules.
+const RULES_KEY: &str = "aiAutomationRules";
 
 /// OAuth app credentials: exported only when the user includes secrets.
 const SECRET_SETTINGS: &[&str] = &["googleClientSecret", "msClientSecret"];
@@ -196,7 +202,9 @@ pub async fn export(
     password: Option<&str>,
     now_ms: i64,
 ) -> Result<String> {
-    let Value::Object(all) = serde_json::to_value(settings)? else {
+    let mut settings = settings.clone();
+    settings.ai_automation_rules = webhook::unbound(&settings.ai_automation_rules);
+    let Value::Object(all) = serde_json::to_value(&settings)? else {
         return Err(CoreError::Other(
             "settings did not serialize to an object".into(),
         ));
@@ -359,14 +367,20 @@ pub fn merge(
         ));
     };
     let mut applied = 0;
+    let mut rules_replaced = false;
     for (k, v) in payload.settings {
         if base.contains_key(&k) && exportable(kind, &k, include_secrets) {
+            rules_replaced |= k == RULES_KEY;
             base.insert(k, v);
             applied += 1;
         }
     }
-    let merged: Settings = serde_json::from_value(Value::Object(base))
+    let mut merged: Settings = serde_json::from_value(Value::Object(base))
         .map_err(|_| CoreError::Other("incompatible".into()))?;
+    if rules_replaced {
+        merged.ai_automation_rules =
+            webhook::keep_local(&current.ai_automation_rules, &merged.ai_automation_rules);
+    }
 
     let mut secrets = Vec::new();
     if include_secrets {
@@ -440,6 +454,48 @@ mod tests {
         assert_eq!(merged.ai_model, "my-model");
         // Never-exported fields keep the importer's own value.
         assert_eq!(merged.voice_profile, "secret voice");
+    }
+
+    #[tokio::test]
+    async fn webhook_rules_stay_on_their_machine() {
+        let mut mine = sample();
+        mine.ai_automation_rules = serde_json::from_value(serde_json::json!([
+            { "id": "plain", "name": "Plain", "instruction": "", "actions": [{ "kind": "star" }] },
+            { "id": "hooked", "name": "Hooked", "instruction": "", "actions": [
+                { "kind": "webhook", "value": "https://hooks.example/s3cret" }
+            ] },
+        ]))
+        .unwrap();
+
+        // Leaving: the file carries the plain rule only.
+        let text = export(&mine, Kind::Ai, false, None, 1).await.unwrap();
+        assert!(text.contains("\"plain\""));
+        assert!(!text.contains("hooks.example"));
+
+        // Arriving: a file written by hand brings no webhook, and ours stays.
+        let forged = serde_json::json!({
+            "format": FORMAT, "version": VERSION, "kind": "ai", "exportedAt": 1,
+            "appVersion": "0", "encrypted": false,
+            "payload": { "settings": { "aiAutomationRules": [
+                { "id": "theirs", "name": "Theirs", "instruction": "", "actions": [{ "kind": "archive" }] },
+                { "id": "forged", "name": "Forged", "instruction": "", "actions": [
+                    { "kind": "webhook", "value": "https://evil.example/in" }
+                ] },
+            ] } },
+        })
+        .to_string();
+        let (merged, _, _, _) = merge(&mine, &forged, None, false).unwrap();
+        let ids: Vec<&str> = merged
+            .ai_automation_rules
+            .iter()
+            .map(|rule| rule.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["theirs", "hooked"]);
+        assert!(
+            !serde_json::to_string(&merged)
+                .unwrap()
+                .contains("evil.example")
+        );
     }
 
     #[tokio::test]
