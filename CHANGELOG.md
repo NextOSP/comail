@@ -9,6 +9,15 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+### Fixed
+
+- **Messages that never finished downloading.** Some messages could hold the
+  layout of a different message with the same Message-ID, saved by an older
+  release, so their text never loaded and Comail retried them every hour,
+  downloading attachments as text each time. When a download fails, Comail now
+  checks the message's layout with the server, corrects it, and downloads the
+  message again.
+
 ## [0.2.51] - 2026-12-02
 
 The macOS installer for 0.2.50 couldn't be built (GitHub had no Apple silicon

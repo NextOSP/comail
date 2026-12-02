@@ -936,6 +936,33 @@ pub fn upsert_planned_attachments(
     Ok(ids)
 }
 
+/// Delete planned attachment rows whose IMAP section `planned` no longer
+/// lists, after a message's plan was replaced. Rows with a downloaded file or
+/// a staged copy are kept.
+pub fn retire_unplanned_attachments(
+    conn: &Connection,
+    message_id: i64,
+    planned: &[PlannedAttachment],
+) -> Result<()> {
+    let stale: Vec<(i64, String)> = conn
+        .prepare(
+            "SELECT id, imap_section FROM attachments
+             WHERE message_id = ?1 AND imap_section IS NOT NULL
+               AND file_path IS NULL AND staged_id IS NULL",
+        )?
+        .query_map(params![message_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (id, section) in stale {
+        if !planned
+            .iter()
+            .any(|attachment| attachment.section == section)
+        {
+            conn.execute("DELETE FROM attachments WHERE id = ?1", params![id])?;
+        }
+    }
+    Ok(())
+}
+
 /// Remove a message that was expunged remotely.
 pub fn delete(conn: &Connection, id: i64) -> Result<()> {
     conn.execute("DELETE FROM messages_fts WHERE rowid = ?1", params![id])
@@ -1802,6 +1829,42 @@ mod tests {
             .unwrap(),
             1
         );
+    }
+
+    #[test]
+    fn retired_attachment_rows_are_only_unplanned_and_uncached() {
+        let c = testutil::conn();
+        testutil::seed_account(&c);
+        let (_, message_id) = testutil::seed_message(&c, "a@test.dev", "Twin", false);
+        let pdf = |section: &str| PlannedAttachment {
+            section: section.into(),
+            filename: Some("scan.pdf".into()),
+            mime_type: "application/pdf".into(),
+            size: 1_136_956,
+            content_id: None,
+            is_inline: false,
+            transfer_encoding: "base64".into(),
+        };
+        // Section 2 is the message's own PDF; section 3 came from a twin's
+        // plan and doesn't exist in this message. Section 4 was downloaded.
+        upsert_planned_attachments(&c, message_id, &[pdf("2"), pdf("3"), pdf("4")]).unwrap();
+        c.execute(
+            "UPDATE attachments SET file_path = '/cache/4.pdf'
+             WHERE message_id = ?1 AND imap_section = '4'",
+            params![message_id],
+        )
+        .unwrap();
+
+        retire_unplanned_attachments(&c, message_id, &[pdf("2")]).unwrap();
+
+        let sections: Vec<String> = c
+            .prepare("SELECT imap_section FROM attachments WHERE message_id = ?1 ORDER BY id")
+            .unwrap()
+            .query_map(params![message_id], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(sections, ["2", "4"]);
     }
 
     #[test]

@@ -4454,6 +4454,142 @@ mod content_batch_tests {
             BodyChunkError::Fatal(_)
         ));
     }
+
+    /// A Gmail Sent message (UID 25) and its twin under the same Message-ID
+    /// (UID 26), from a database first synced by 0.2.45: UID 25 is
+    /// multipart/mixed(alternative(plain, html), pdf) but held UID 26's flat
+    /// plan, so it fetched the alternative container and the twin's PDF
+    /// section as text. Returns (stored, server).
+    fn twin_plans() -> (crate::mime::MimePlan, crate::mime::MimePlan) {
+        use crate::mime::{MimePlan, PlannedAttachment, PlannedTextSection, TextSectionKind};
+        let text = |section: &str, kind, mime_type: &str, size| PlannedTextSection {
+            section: section.into(),
+            kind,
+            mime_type: mime_type.into(),
+            charset: Some("utf-8".into()),
+            transfer_encoding: "base64".into(),
+            size,
+        };
+        let pdf = |section: &str| PlannedAttachment {
+            section: section.into(),
+            filename: Some("scan.pdf".into()),
+            mime_type: "application/pdf".into(),
+            size: 1_136_956,
+            content_id: None,
+            is_inline: false,
+            transfer_encoding: "base64".into(),
+        };
+        let stored = MimePlan {
+            version: crate::mime::MIME_PLAN_VERSION,
+            text_sections: vec![
+                text("1", TextSectionKind::Html, "text/html", 326),
+                text("2", TextSectionKind::Plain, "text/plain", 38),
+            ],
+            attachments: vec![pdf("3")],
+        };
+        let server = MimePlan {
+            version: crate::mime::MIME_PLAN_VERSION,
+            text_sections: vec![
+                text("1.1", TextSectionKind::Plain, "text/plain", 38),
+                text("1.2", TextSectionKind::Html, "text/html", 326),
+            ],
+            attachments: vec![pdf("2")],
+        };
+        (stored, server)
+    }
+
+    #[test]
+    fn only_failed_messages_whose_server_plan_differs_are_stale() {
+        let (stored, server) = twin_plans();
+        let failures = vec![
+            (7, "invalid Base64 selective MIME section".to_string()),
+            (8, "server omitted selective content for UID 26".to_string()),
+            (9, "server omitted selective content for UID 27".to_string()),
+        ];
+        let known = std::collections::HashMap::from([
+            (7, (25, stored.clone())),
+            (8, (26, server.clone())),
+            (9, (27, stored.clone())),
+        ]);
+        let discovered =
+            std::collections::HashMap::from([(25, server.clone()), (26, server.clone())]);
+        // 7: the plan changed. 8: same plan, a real failure. 9: no structure.
+        assert_eq!(
+            stale_plans(&failures, &known, &discovered),
+            vec![(7, 25, server)]
+        );
+    }
+
+    #[tokio::test]
+    async fn refreshed_plan_replaces_a_twin_plan_and_makes_the_message_due() {
+        let (_root, ctx) = context().await;
+        let (stored, server) = twin_plans();
+        let epoch = FolderEpoch {
+            id: 1,
+            validity: Some(10),
+        };
+        let seed = (stored.clone(), server.clone());
+        let (id, uid) = ctx
+            .db
+            .write(move |conn| {
+                let (stored, server) = seed;
+                let (_, id) = crate::db::testutil::seed_message(conn, "me@test.dev", "Scan", false);
+                let uid: i64 =
+                    conn.query_row("SELECT uid FROM messages WHERE id = ?1", [id], |r| r.get(0))?;
+                repo::messages::set_mime_plan(conn, id, Some(&stored))?;
+                // Its own PDF (section 2) plus the twin's (section 3).
+                repo::messages::upsert_planned_attachments(
+                    conn,
+                    id,
+                    &[server.attachments[0].clone(), stored.attachments[0].clone()],
+                )?;
+                repo::sync_failures::record_content(
+                    conn,
+                    id,
+                    Some(i64::MAX),
+                    "invalid Base64 selective MIME section",
+                )?;
+                Ok((id, uid as u32))
+            })
+            .await
+            .unwrap();
+
+        // A row that moved to another UID meanwhile is left alone.
+        assert!(
+            persist_refreshed_plans(&ctx, epoch, vec![(id, uid + 1, server.clone())])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let refreshed = persist_refreshed_plans(&ctx, epoch, vec![(id, uid, server.clone())])
+            .await
+            .unwrap();
+        assert_eq!(refreshed, std::collections::HashSet::from([id]));
+
+        ctx.db
+            .read(move |conn| {
+                assert_eq!(repo::messages::mime_plan(conn, id)?, Some(server));
+                let sections: Vec<String> = conn
+                    .prepare("SELECT imap_section FROM attachments WHERE message_id = ?1")?
+                    .query_map([id], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                assert_eq!(sections, ["2"]);
+                let failures: i64 = conn.query_row(
+                    "SELECT COUNT(*) FROM sync_failures WHERE stage = 'content' AND message_id = ?1",
+                    [id],
+                    |row| row.get(0),
+                )?;
+                assert_eq!(failures, 0);
+                assert!(
+                    background_body_candidates(conn, epoch)?
+                        .iter()
+                        .any(|(message_id, _)| *message_id == id)
+                );
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
 }
 
 /// Background body backfill. Waits for a nudge from the sync actor (headers
@@ -4914,6 +5050,10 @@ async fn fetch_body_chunk(
                 continue;
             }
             let uids: Vec<u32> = batch.iter().map(|item| item.uid).collect();
+            let known: std::collections::HashMap<i64, (u32, crate::mime::MimePlan)> = batch
+                .iter()
+                .map(|item| (item.message_id, (item.uid, item.plan.clone())))
+                .collect();
             let fetched = imap::fetch_content_sections_batch(session, &uids, &sections)
                 .await
                 .map_err(BodyChunkError::Reconnect)?;
@@ -4948,6 +5088,21 @@ async fn fetch_body_chunk(
                     "content decode task failed: {error}"
                 )))
             })?;
+            // A stored plan that doesn't describe the message fails the same
+            // way on every retry, so re-read the structure of what failed. A
+            // message whose plan changed is fetched with the new one next
+            // round instead of being recorded as a failure.
+            let (refreshed, refresh_error) =
+                match refresh_stale_plans(ctx, session, chunk.epoch(), &batch_failures, &known)
+                    .await
+                {
+                    Ok(refreshed) => (refreshed, None),
+                    Err(error) => (Default::default(), Some(error)),
+                };
+            let batch_failures: Vec<_> = batch_failures
+                .into_iter()
+                .filter(|(message_id, _)| !refreshed.contains(message_id))
+                .collect();
             for (message_id, _) in &batch_failures {
                 skip.lock().unwrap().insert(*message_id);
             }
@@ -4962,9 +5117,99 @@ async fn fetch_body_chunk(
             )
             .await
             .map_err(BodyChunkError::Fatal)?;
+            if let Some(error) = refresh_error {
+                return Err(BodyChunkError::Reconnect(error));
+            }
         }
     }
     Ok(cached)
+}
+
+/// Re-read BODYSTRUCTURE for messages whose planned text sections couldn't be
+/// fetched or decoded, and save every plan that changed. Returns the messages
+/// whose plan was replaced. A row can hold the plan of another message with
+/// the same Message-ID (seen in a database first synced by 0.2.45), and then
+/// fails on every retry: Gmail refuses a section that doesn't exist, and a
+/// container or image section doesn't decode as text.
+async fn refresh_stale_plans(
+    ctx: &SyncCtx,
+    session: &mut Session,
+    epoch: FolderEpoch,
+    failures: &[(i64, String)],
+    known: &std::collections::HashMap<i64, (u32, crate::mime::MimePlan)>,
+) -> Result<std::collections::HashSet<i64>> {
+    let uids: Vec<u32> = failures
+        .iter()
+        .filter_map(|(message_id, _)| known.get(message_id).map(|(uid, _)| *uid))
+        .collect();
+    if uids.is_empty() {
+        return Ok(Default::default());
+    }
+    let discovered: std::collections::HashMap<u32, crate::mime::MimePlan> =
+        imap::fetch_mime_plans_batch(session, &uids)
+            .await?
+            .into_iter()
+            .map(|fetched| (fetched.uid, fetched.plan))
+            .collect();
+    let stale = stale_plans(failures, known, &discovered);
+    if stale.is_empty() {
+        return Ok(Default::default());
+    }
+    let refreshed = persist_refreshed_plans(ctx, epoch, stale).await?;
+    tracing::info!(
+        folder_id = epoch.id,
+        count = refreshed.len(),
+        "body backfill: replaced MIME plans that no longer match their messages"
+    );
+    Ok(refreshed)
+}
+
+/// The failed messages whose plan on the server differs from the stored one.
+fn stale_plans(
+    failures: &[(i64, String)],
+    known: &std::collections::HashMap<i64, (u32, crate::mime::MimePlan)>,
+    discovered: &std::collections::HashMap<u32, crate::mime::MimePlan>,
+) -> Vec<(i64, u32, crate::mime::MimePlan)> {
+    failures
+        .iter()
+        .filter_map(|(message_id, _)| {
+            let (uid, stored) = known.get(message_id)?;
+            let fresh = discovered.get(uid)?;
+            (fresh.version == crate::mime::MIME_PLAN_VERSION && fresh != stored)
+                .then(|| (*message_id, *uid, fresh.clone()))
+        })
+        .collect()
+}
+
+/// Store re-read plans for rows still at the same location, drop planned
+/// attachment rows the new plan no longer lists, and clear the content
+/// failure so the next background round fetches the message again.
+async fn persist_refreshed_plans(
+    ctx: &SyncCtx,
+    epoch: FolderEpoch,
+    stale: Vec<(i64, u32, crate::mime::MimePlan)>,
+) -> Result<std::collections::HashSet<i64>> {
+    ctx.db
+        .write(move |conn| {
+            let tx = conn.transaction()?;
+            let mut refreshed = std::collections::HashSet::new();
+            for (message_id, uid, plan) in stale {
+                let Some(current) = current_body_row(&tx, message_id)? else {
+                    continue;
+                };
+                if !is_current_background_row(&current, epoch, i64::from(uid)) {
+                    continue;
+                }
+                repo::messages::set_mime_plan(&tx, message_id, Some(&plan))?;
+                repo::messages::upsert_planned_attachments(&tx, message_id, &plan.attachments)?;
+                repo::messages::retire_unplanned_attachments(&tx, message_id, &plan.attachments)?;
+                repo::sync_failures::clear_content(&tx, message_id)?;
+                refreshed.insert(message_id);
+            }
+            tx.commit()?;
+            Ok(refreshed)
+        })
+        .await
 }
 
 /// Load persisted MIME plans in one DB call and discover legacy/null plans in
