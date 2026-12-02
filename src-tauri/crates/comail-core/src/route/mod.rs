@@ -1639,7 +1639,7 @@ mod tests {
         };
 
         // A real subject whose keyword lives inside a leading [TAG]. subject_norm
-        // strips the bracket for threading, so matching that column would miss it;
+        // folds the tag for threading, so matching that column could miss it;
         // matching the message subject catches it.
         let tagged = seed_auto_thread(&c, "billing@vendor.com", "[INVOICE] Payment #7", true);
         assert!(split_matches(&c, tagged, &q("invoice")).unwrap());

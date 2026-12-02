@@ -4,7 +4,7 @@
 
 use crate::db::repo;
 use crate::error::Result;
-use crate::mime::{ParsedHeaders, normalize_subject};
+use crate::mime::{ParsedHeaders, has_reply_prefix, normalize_subject};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{HashMap, HashSet};
 
@@ -53,9 +53,7 @@ pub fn resolve_thread(
     // Subject fallback only for replies (has Re:-style prefix stripped away
     // meaningfully) or when references exist but matched nothing yet. Never
     // when Gmail named a thread: no stored message belongs to it yet.
-    let looks_like_reply = normalize_subject(&headers.subject)
-        != headers.subject.trim().to_lowercase()
-        || !headers.references.is_empty();
+    let looks_like_reply = has_reply_prefix(&headers.subject) || !headers.references.is_empty();
     if gm_thrid.is_none() && looks_like_reply && !subject_norm.is_empty() {
         let candidates =
             repo::threads::by_subject(conn, account_id, &subject_norm, date_ms, SUBJECT_WINDOW_MS)?;
@@ -133,7 +131,8 @@ pub fn split_subject_merges(conn: &Connection) -> Result<usize> {
                    AND (p.thread_id = t.id OR p.message_id IN
                         (SELECT id FROM messages WHERE thread_id = t.id)))
              GROUP BY t.id
-             HAVING COUNT(*) > 1 AND MAX(m.date) - MIN(m.date) > ?1",
+             HAVING COUNT(*) > 1
+                AND (MAX(m.date) - MIN(m.date) > ?1 OR COUNT(DISTINCT m.subject) > 1)",
         )?;
         stmt.query_map(params![SUBJECT_WINDOW_MS], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?
@@ -175,11 +174,33 @@ pub fn split_subject_merges(conn: &Connection) -> Result<usize> {
     Ok(created)
 }
 
+/// Rewrite every thread's stored subject key with the current
+/// [`normalize_subject`], from its oldest message (the one that started it).
+pub fn recompute_subject_keys(conn: &Connection) -> Result<usize> {
+    let firsts: Vec<(i64, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT m.thread_id, m.subject FROM messages m
+             WHERE m.id = (SELECT m2.id FROM messages m2 WHERE m2.thread_id = m.thread_id
+                           ORDER BY m2.date, m2.id LIMIT 1)",
+        )?;
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let mut update = conn.prepare_cached(
+        "UPDATE threads SET subject_norm = ?1 WHERE id = ?2 AND subject_norm IS NOT ?1",
+    )?;
+    let mut changed = 0;
+    for (thread_id, subject) in firsts {
+        changed += update.execute(params![normalize_subject(&subject), thread_id])?;
+    }
+    Ok(changed)
+}
+
 /// The thread's messages grouped as the current rules would thread them,
 /// oldest group first.
 fn subject_groups(conn: &Connection, thread_id: i64) -> Result<Vec<Vec<i64>>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT m.id, m.date, m.message_id, r.ref_message_id
+        "SELECT m.id, m.date, m.message_id, r.ref_message_id, m.subject
          FROM messages m LEFT JOIN message_refs r ON r.message_id = m.id
          WHERE m.thread_id = ?1
          ORDER BY m.id",
@@ -187,6 +208,7 @@ fn subject_groups(conn: &Connection, thread_id: i64) -> Result<Vec<Vec<i64>>> {
     let mut rows = stmt.query(params![thread_id])?;
     let mut ids: Vec<i64> = Vec::new();
     let mut dates: Vec<i64> = Vec::new();
+    let mut keys: Vec<String> = Vec::new();
     let mut parent: Vec<usize> = Vec::new();
     let mut seen: HashMap<String, usize> = HashMap::new();
     fn find(parent: &mut [usize], mut i: usize) -> usize {
@@ -210,6 +232,7 @@ fn subject_groups(conn: &Connection, thread_id: i64) -> Result<Vec<Vec<i64>>> {
         if ids.last() != Some(&id) {
             ids.push(id);
             dates.push(row.get(1)?);
+            keys.push(normalize_subject(&row.get::<_, String>(4)?));
             parent.push(ids.len() - 1);
             if let Some(own) = row.get::<_, Option<String>>(2)? {
                 link(&mut parent, own, ids.len() - 1);
@@ -220,34 +243,42 @@ fn subject_groups(conn: &Connection, thread_id: i64) -> Result<Vec<Vec<i64>>> {
         }
     }
 
-    // Reference-linked components with their date spans.
-    let mut components: HashMap<usize, (i64, i64, Vec<i64>)> = HashMap::new();
+    // Reference-linked components with their date spans and subject keys.
+    type Component = (i64, i64, Vec<i64>, HashSet<String>);
+    let mut components: HashMap<usize, Component> = HashMap::new();
     for i in 0..ids.len() {
         let root = find(&mut parent, i);
-        let entry = components
-            .entry(root)
-            .or_insert((dates[i], dates[i], Vec::new()));
+        let entry =
+            components
+                .entry(root)
+                .or_insert((dates[i], dates[i], Vec::new(), HashSet::new()));
         entry.0 = entry.0.min(dates[i]);
         entry.1 = entry.1.max(dates[i]);
         entry.2.push(ids[i]);
+        entry.3.insert(keys[i].clone());
     }
     let mut components: Vec<_> = components.into_values().collect();
     components.sort_by_key(|c| (c.0, c.1));
 
-    // Merge components whose spans come within the window of each other.
-    let mut groups: Vec<(i64, Vec<i64>)> = Vec::new();
-    for (first, last, members) in components {
-        match groups.last_mut() {
-            Some((end, group)) if first <= end.saturating_add(SUBJECT_WINDOW_MS) => {
+    // Join a component to the latest group it could have threaded into: same
+    // subject key, and a date span within the window of that group's.
+    let mut groups: Vec<(i64, Vec<i64>, HashSet<String>)> = Vec::new();
+    for (first, last, members, subjects) in components {
+        let joinable = groups.iter_mut().rev().find(|(end, _, keys)| {
+            first <= end.saturating_add(SUBJECT_WINDOW_MS) && !keys.is_disjoint(&subjects)
+        });
+        match joinable {
+            Some((end, group, keys)) => {
                 *end = (*end).max(last);
                 group.extend(members);
+                keys.extend(subjects);
             }
-            _ => groups.push((last, members)),
+            None => groups.push((last, members, subjects)),
         }
     }
     // The group with the newest message keeps the original thread.
-    groups.sort_by_key(|(end, _)| *end);
-    Ok(groups.into_iter().map(|(_, members)| members).collect())
+    groups.sort_by_key(|(end, _, _)| *end);
+    Ok(groups.into_iter().map(|(_, members, _)| members).collect())
 }
 
 #[cfg(test)]
@@ -561,5 +592,114 @@ mod tests {
         .unwrap();
         assert_eq!(split_subject_merges(&conn).unwrap(), 0);
         assert_eq!(thread_of(&conn, old), thread);
+    }
+
+    fn keyed(conn: &Connection, thread: i64, subject: &str) {
+        conn.execute(
+            "UPDATE threads SET subject_norm = ?1 WHERE id = ?2",
+            params![normalize_subject(subject), thread],
+        )
+        .unwrap();
+    }
+
+    /// Different "[tag] Title" mails are separate conversations; a reply that
+    /// keeps the tag still finds its thread by subject.
+    #[test]
+    fn bracket_tags_keep_same_titled_mail_apart() {
+        let conn = testutil::conn();
+        testutil::seed_account(&conn);
+        let subject = "[Day 1 - ACME] Kickoff Meeting";
+        let (thread, message) = testutil::seed_message(&conn, "ops@corp.example", subject, false);
+        let now = 20_000 * DAY;
+        dated(&conn, thread, message, now);
+        keyed(&conn, thread, subject);
+
+        // Same title, another customer, no Re: and no References: a new thread.
+        let other = headers(
+            "From: ops@corp.example\r\nTo: me@test.dev\r\n\
+             Subject: [Day 1 - Globex] Kickoff Meeting\r\nMessage-ID: <g@corp.example>\r\n\r\n",
+        );
+        assert_ne!(
+            resolve_thread(&conn, 1, &other, now + DAY, None).unwrap(),
+            thread
+        );
+
+        // A tag alone is not a reply: the same subject sent fresh doesn't join.
+        let again = headers(
+            "From: ops@corp.example\r\nTo: me@test.dev\r\n\
+             Subject: [Day 1 - ACME] Kickoff Meeting\r\nMessage-ID: <again@corp.example>\r\n\r\n",
+        );
+        assert_ne!(
+            resolve_thread(&conn, 1, &again, now + DAY, None).unwrap(),
+            thread
+        );
+
+        // A reply keeping the tag (spacing aside) joins by subject.
+        let reply = headers(
+            "From: ops@corp.example\r\nTo: me@test.dev\r\n\
+             Subject: Re: [Day 1- ACME] Kickoff Meeting\r\nMessage-ID: <r@corp.example>\r\n\r\n",
+        );
+        assert_eq!(
+            resolve_thread(&conn, 1, &reply, now + DAY, None).unwrap(),
+            thread
+        );
+    }
+
+    /// Repair: mail merged only because the old key dropped the [tag] is split
+    /// per tag, even inside one week; replies to the same tag stay together.
+    #[test]
+    fn repair_splits_threads_that_only_shared_a_title_after_the_tag() {
+        let conn = testutil::conn();
+        testutil::seed_account(&conn);
+        let (thread, acme) = testutil::seed_message(
+            &conn,
+            "ops@corp.example",
+            "[Day 1 - ACME] Kickoff Meeting",
+            false,
+        );
+        let now = 20_000 * DAY;
+        dated(&conn, thread, acme, now);
+        let tagged = |mid: &str, subject: &str, date: i64| -> i64 {
+            conn.execute(
+                "INSERT INTO messages (thread_id, account_id, folder_id, message_id, subject, date)
+                 VALUES (?1, 1, 1, ?2, ?3, ?4)",
+                params![thread, mid, subject, date],
+            )
+            .unwrap();
+            conn.last_insert_rowid()
+        };
+        let acme_reply = tagged("acme-r@x", "Re: [Day 1- ACME] Kickoff Meeting", now + DAY);
+        let globex = tagged(
+            "globex@x",
+            "[Day 1 - Globex] Kickoff Meeting",
+            now + 2 * DAY,
+        );
+        let initech = tagged(
+            "initech@x",
+            "[Day 1 - Initech] Kickoff Meeting",
+            now + 3 * DAY,
+        );
+        repo::threads::recompute(&conn, thread).unwrap();
+
+        assert_eq!(split_subject_merges(&conn).unwrap(), 2);
+        assert_eq!(thread_of(&conn, acme), thread_of(&conn, acme_reply));
+        assert_ne!(thread_of(&conn, acme), thread_of(&conn, globex));
+        assert_ne!(thread_of(&conn, globex), thread_of(&conn, initech));
+        assert_eq!(
+            thread_of(&conn, initech),
+            thread,
+            "the newest keeps the thread"
+        );
+
+        recompute_subject_keys(&conn).unwrap();
+        let key: String = conn
+            .query_row(
+                "SELECT subject_norm FROM threads WHERE id = ?1",
+                [thread_of(&conn, acme)],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(key, normalize_subject("[Day 1 - ACME] Kickoff Meeting"));
+        assert_eq!(split_subject_merges(&conn).unwrap(), 0);
     }
 }

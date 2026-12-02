@@ -66,6 +66,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/059_private_sent_snapshots.sql"),
     include_str!("migrations/060_split_color.sql"),
     include_str!("migrations/061_split_subject_merges.sql"),
+    include_str!("migrations/062_subject_tags.sql"),
 ];
 
 pub fn run(conn: &mut Connection) -> Result<()> {
@@ -94,11 +95,14 @@ fn apply(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
             if target == 43 {
                 legacy_calendar_edits::recover(&tx)?;
             }
-            if target == 61 {
+            if target == 61 || target == 62 {
                 let split = crate::sync::threading::split_subject_merges(&tx)?;
                 if split > 0 {
                     tracing::info!(split, "split threads merged by subject");
                 }
+            }
+            if target == 62 {
+                crate::sync::threading::recompute_subject_keys(&tx)?;
             }
             tx.pragma_update(None, "user_version", target)?;
             tx.commit()?;

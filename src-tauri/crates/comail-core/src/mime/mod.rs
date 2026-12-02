@@ -2038,16 +2038,48 @@ pub fn quote_body(original_text: &str, from: &Address, date_ms: i64) -> String {
     format!("\n\nOn {when}, {who} <{}> wrote:\n{quoted}", from.email)
 }
 
-/// Strip Re:/Fwd: prefixes and normalize whitespace/case for subject threading.
+static REPLY_PREFIX: Lazy<regex::Regex> =
+    Lazy::new(|| regex::Regex::new(r"(?i)^\s*((re|fwd?|fw|aw|sv)\s*(\[\d+\])?\s*:\s*)+").unwrap());
+static LEADING_TAG: Lazy<regex::Regex> =
+    Lazy::new(|| regex::Regex::new(r"^\s*\[([^\]]{1,60})\]\s*").unwrap());
+
+/// The subject key used for threading: Re:/Fwd: prefixes stripped (before or
+/// after a leading `[tag]`), case and whitespace folded. A leading `[tag]` is
+/// kept as part of the key (with its inner spacing removed), because it often
+/// names what the mail is about: "[Day 1 - ACME] Kickoff" and
+/// "[Day 1 - Globex] Kickoff" are different conversations, while
+/// "Re: [team] Standup" and "[team] Re: Standup" are the same one.
 pub fn normalize_subject(subject: &str) -> String {
-    static PREFIX: Lazy<regex::Regex> = Lazy::new(|| {
-        regex::Regex::new(r"(?i)^\s*((re|fwd?|fw|aw|sv)\s*(\[\d+\])?\s*:\s*)+").unwrap()
-    });
-    static BRACKETS: Lazy<regex::Regex> =
-        Lazy::new(|| regex::Regex::new(r"^\s*\[[^\]]{1,60}\]\s*").unwrap());
-    let s = PREFIX.replace(subject, "");
-    let s = BRACKETS.replace(&s, "");
-    s.trim().to_lowercase()
+    let s = REPLY_PREFIX.replace(subject, "");
+    let (tag, rest) = match LEADING_TAG.captures(&s) {
+        Some(c) => {
+            let tag: String = c[1].chars().filter(|ch| !ch.is_whitespace()).collect();
+            (tag, &s[c.get(0).map_or(0, |m| m.end())..])
+        }
+        None => (String::new(), &s[..]),
+    };
+    let rest = REPLY_PREFIX.replace(rest, "");
+    let rest = rest.split_whitespace().collect::<Vec<_>>().join(" ");
+    let key = if tag.is_empty() {
+        rest
+    } else if rest.is_empty() {
+        format!("[{tag}]")
+    } else {
+        format!("[{tag}] {rest}")
+    };
+    key.to_lowercase()
+}
+
+/// True when the subject carries a reply/forward prefix ("Re:", "Fwd:", ...),
+/// at the start or right after a leading `[tag]`.
+pub fn has_reply_prefix(subject: &str) -> bool {
+    if REPLY_PREFIX.is_match(subject) {
+        return true;
+    }
+    match LEADING_TAG.find(subject) {
+        Some(m) => REPLY_PREFIX.is_match(&subject[m.end()..]),
+        None => false,
+    }
 }
 
 #[cfg(test)]
@@ -2057,8 +2089,32 @@ mod tests {
     #[test]
     fn normalizes_subjects() {
         assert_eq!(normalize_subject("Re: Re: Hello World"), "hello world");
-        assert_eq!(normalize_subject("Fwd: [team] Standup"), "standup");
+        assert_eq!(normalize_subject("Fwd: [team] Standup"), "[team] standup");
+        assert_eq!(normalize_subject("[team] Re: Standup"), "[team] standup");
         assert_eq!(normalize_subject("FW: RE: x"), "x");
+        assert_eq!(normalize_subject("  Hello   World "), "hello world");
+    }
+
+    #[test]
+    fn bracket_tags_keep_subjects_apart() {
+        assert_ne!(
+            normalize_subject("[Buổi 1 - CTT] Kickoff Meeting"),
+            normalize_subject("[Buổi 1 - BOM] Kickoff Meeting")
+        );
+        // Spacing inside the tag doesn't matter.
+        assert_eq!(
+            normalize_subject("[Buổi 1- Xuân Hòa] Kickoff Meeting"),
+            normalize_subject("Re: [Buổi 1 - Xuân Hòa] Kickoff Meeting ")
+        );
+    }
+
+    #[test]
+    fn detects_reply_prefixes() {
+        assert!(has_reply_prefix("Re: hello"));
+        assert!(has_reply_prefix("[team] Re: Standup"));
+        assert!(has_reply_prefix("AW: Termin"));
+        assert!(!has_reply_prefix("[Buổi 1 - CTT] Kickoff Meeting"));
+        assert!(!has_reply_prefix("Regarding the plan"));
     }
 
     #[test]
