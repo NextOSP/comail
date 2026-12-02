@@ -1030,10 +1030,6 @@ async fn ai_check_reads_the_body_only_when_its_rule_asks() {
     paths.ensure().unwrap();
     let db = Db::open(&paths.db_file()).unwrap();
 
-    let mut settings = Settings::default();
-    settings.decision_provider = "custom".into();
-    settings.decision_base_url = format!("http://127.0.0.1:{port}/api/alpha/decisions");
-    settings.decision_model = "typesafe/jev-1.14".into();
     let mut reader = rule(
         "reader",
         "It asks to pay by a date",
@@ -1053,7 +1049,13 @@ async fn ai_check_reads_the_body_only_when_its_rule_asks() {
         value: "@pals.test".into(),
     };
     let preview = rule("preview", "It is an invitation", Some(friends), "[P] ");
-    settings.ai_automation_rules = vec![reader, skimmer, preview];
+    let settings = Settings {
+        decision_provider: "custom".into(),
+        decision_base_url: format!("http://127.0.0.1:{port}/api/alpha/decisions"),
+        decision_model: "typesafe/jev-1.14".into(),
+        ai_automation_rules: vec![reader, skimmer, preview],
+        ..Default::default()
+    };
     let threads = seed(&db, settings).await;
     skip_backfill(&db).await;
     store_bodies(
@@ -1132,8 +1134,10 @@ async fn webhook_test_sends_a_sample_and_keeps_the_token_to_its_origin() {
         kind: "webhook".into(),
         value: url.clone(),
     });
-    let mut settings = Settings::default();
-    settings.ai_automation_rules = vec![hook];
+    let settings = Settings {
+        ai_automation_rules: vec![hook],
+        ..Default::default()
+    };
     // No mail, so only the tests reach the endpoints.
     seed_mail(&db, settings, vec![]).await;
     skip_backfill(&db).await;
