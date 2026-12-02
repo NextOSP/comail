@@ -18,6 +18,7 @@ pub mod settings;
 pub mod snippets;
 pub mod snoozes;
 pub mod splits;
+pub mod subscriptions;
 pub mod sync_failures;
 pub mod threads;
 

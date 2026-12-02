@@ -1196,20 +1196,20 @@ impl Core {
             .ok_or_else(|| CoreError::NotFound("message has no List-Unsubscribe header".into()))?;
         let plan = unsubscribe::plan(&raw, detail.list_unsubscribe_post.as_deref())
             .ok_or_else(|| CoreError::Other("List-Unsubscribe header has no usable URI".into()))?;
-        match plan {
+        let outcome = match plan {
             unsubscribe::UnsubscribePlan::OneClick { url } => {
                 match unsubscribe::post_one_click(&url).await {
                     // The URL and recipient identify the user to the list (and
                     // often carry a token), so only the message id is logged.
                     Ok(()) => {
                         tracing::info!(message_id, "one-click unsubscribe accepted");
-                        Ok(UnsubscribeOutcome::OneClick)
+                        UnsubscribeOutcome::OneClick
                     }
                     // The endpoint exists but didn't take the POST (blocked
                     // bots, expired token, outage): let the user finish there.
                     Err(e) => {
                         tracing::warn!(message_id, error = %e, "one-click unsubscribe failed; deferring to browser");
-                        Ok(UnsubscribeOutcome::NeedsBrowser { url })
+                        UnsubscribeOutcome::NeedsBrowser { url }
                     }
                 }
             }
@@ -1217,12 +1217,31 @@ impl Core {
                 self.send_unsubscribe_mail(detail.account_id, &to, &subject, &body)
                     .await?;
                 tracing::info!(message_id, "mailto unsubscribe sent");
-                Ok(UnsubscribeOutcome::MailtoSent)
+                UnsubscribeOutcome::MailtoSent
             }
             unsubscribe::UnsubscribePlan::Browser { url } => {
-                Ok(UnsubscribeOutcome::NeedsBrowser { url })
+                UnsubscribeOutcome::NeedsBrowser { url }
             }
+        };
+        let method = match outcome {
+            UnsubscribeOutcome::OneClick => UnsubscribeMethod::OneClick,
+            UnsubscribeOutcome::MailtoSent => UnsubscribeMethod::Mailto,
+            UnsubscribeOutcome::NeedsBrowser { .. } => UnsubscribeMethod::Browser,
+        };
+        let (account_id, sender) = (detail.account_id, detail.from.email);
+        let at = chrono::Utc::now().timestamp_millis();
+        // The unsubscribe already happened; losing the record only costs the
+        // Subscriptions page its "Unsubscribed" row.
+        if let Err(e) = self
+            .db
+            .write(move |conn| {
+                repo::subscriptions::record_unsubscribe(conn, account_id, &sender, method, at)
+            })
+            .await
+        {
+            tracing::warn!(message_id, error = %e, "couldn't record the unsubscribe");
         }
+        Ok(outcome)
     }
 
     /// Build and send the tiny unsubscribe-request message a mailto: List-

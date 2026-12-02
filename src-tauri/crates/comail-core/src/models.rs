@@ -935,6 +935,61 @@ pub struct EmailStats {
     pub days: Vec<EmailActivityDay>,
 }
 
+/// One bulk sender (mail carrying List-Unsubscribe) in one account, for the
+/// Subscriptions page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubscriptionSender {
+    pub account_id: i64,
+    /// Lowercased From address.
+    pub address: String,
+    pub name: Option<String>,
+    /// Emails received in the last 30 days.
+    pub month_count: i64,
+    pub latest_subject: Option<String>,
+    pub latest_at: i64,
+    /// The newest message, which the unsubscribe acts on.
+    pub latest_message_id: i64,
+    pub unsubscribed: Option<UnsubscribeRecord>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnsubscribeRecord {
+    pub at: i64,
+    pub method: UnsubscribeMethod,
+    /// Mail arrived more than 14 days (10 business days) after unsubscribing.
+    pub still_sending: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UnsubscribeMethod {
+    OneClick,
+    Mailto,
+    /// Handed to the browser, so it may never have been finished.
+    Browser,
+}
+
+impl UnsubscribeMethod {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::OneClick => "oneClick",
+            Self::Mailto => "mailto",
+            Self::Browser => "browser",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "oneClick" => Some(Self::OneClick),
+            "mailto" => Some(Self::Mailto),
+            "browser" => Some(Self::Browser),
+            _ => None,
+        }
+    }
+}
+
 /// Exact unread badge counts for split tabs and sidebar rows.
 /// Map keys are stringified ids (JSON object keys must be strings).
 #[derive(Debug, Clone, Serialize)]
