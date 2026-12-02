@@ -27,8 +27,13 @@ jobs:
             args: "--bundles deb,appimage"
           - name: macos-universal
             # macOS 26 image: its Xcode SDK ships FoundationModels, which the
-            # Apple Intelligence provider is compiled against.
-            runner: macos-26
+            # Apple Intelligence provider is compiled against. The Intel image:
+            # GitHub's arm64 macOS pool ran out of capacity and cancelled the
+            # v0.2.50 build three times ("job was not acquired by Runner").
+            # The universal build cross-compiles both architectures (Rust and
+            # the Swift shim pass explicit targets), so the host arch doesn't
+            # matter.
+            runner: macos-26-intel
             # `app` produces Comail.app plus the .app.tar.gz updater artifact;
             # without an explicit list the config's Linux-only targets apply
             # and macOS bundles nothing.
@@ -92,7 +97,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Add macOS universal targets
-        if: matrix.runner == 'macos-26'
+        if: startsWith(matrix.runner, 'macos-')
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
       - uses: Swatinem/rust-cache@v2
@@ -118,7 +123,7 @@ jobs:
       # otherwise. Validate secrets cheaply with the "Check Apple signing
       # secrets" workflow before tagging.
       - name: Enable Apple code signing
-        if: matrix.runner == 'macos-26' && vars.ENABLE_APPLE_SIGNING == 'true'
+        if: startsWith(matrix.runner, 'macos-') && vars.ENABLE_APPLE_SIGNING == 'true'
         run: |
           {
             echo "APPLE_CERTIFICATE<<__CERT__"
@@ -136,7 +141,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Precompile macOS app icon
-        if: matrix.runner == 'macos-26'
+        if: startsWith(matrix.runner, 'macos-')
         run: bash scripts/macos-app-icon.sh
 
       - name: Build and release

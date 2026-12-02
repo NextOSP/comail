@@ -9,6 +9,16 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.51] - 2026-12-02
+
+The macOS installer for 0.2.50 couldn't be built (GitHub had no Apple silicon
+build machines free); this release ships everything in 0.2.50 for macOS too.
+
+### Changed
+
+- **macOS builds** now run on GitHub's Intel macOS 26 machines. The app is
+  still a universal build for Apple silicon and Intel Macs.
+
 ## [0.2.50] - 2026-12-02
 
 ### Added
@@ -891,7 +901,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.50...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.51...HEAD
+[0.2.51]: https://github.com/NextOSP/comail/releases/tag/v0.2.51
 [0.2.50]: https://github.com/NextOSP/comail/releases/tag/v0.2.50
 [0.2.49]: https://github.com/NextOSP/comail/releases/tag/v0.2.49
 [0.2.47]: https://github.com/NextOSP/comail/releases/tag/v0.2.47
