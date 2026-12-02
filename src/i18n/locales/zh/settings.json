@@ -587,6 +587,8 @@
     "cancel": "取消"
   },
   "betaUi": {
+    "toolbarIconsLabel": "仅图标工具栏",
+    "toolbarIconsHint": "日历、写邮件和账户菜单只显示图标，不显示文字。",
     "label": "Focus 布局",
     "hint": "一个简洁的列、邮件行直接展开为阅读视图，以及 ⌘K 命令栏。仅限本设备。",
     "fullWidthLabel": "全宽邮件列表",

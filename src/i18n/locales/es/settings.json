@@ -587,6 +587,8 @@
     "cancel": "Cancelar"
   },
   "betaUi": {
+    "toolbarIconsLabel": "Barra de herramientas solo con iconos",
+    "toolbarIconsHint": "Muestra iconos en lugar de etiquetas para Calendario, Redactar y el menú de la cuenta.",
     "label": "Diseño Focus",
     "hint": "Una sola columna tranquila, filas que se abren en el lector y una barra de comandos ⌘K. Solo en este dispositivo.",
     "fullWidthLabel": "Lista de correo a ancho completo",

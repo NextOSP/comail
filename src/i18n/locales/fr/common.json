@@ -326,6 +326,8 @@
   "splitTabs": {
     "tabToSwitch": "Tab pour changer",
     "label": "Onglets de la boîte de réception",
+    "scrollLeft": "Faire défiler les onglets de la boîte de réception vers la gauche",
+    "scrollRight": "Faire défiler les onglets de la boîte de réception vers la droite",
     "newMail": "nouveau message",
     "unread_one": "{{count}} non lu",
     "unread_other": "{{count}} non lus",
@@ -395,6 +397,7 @@
     "sync": {
       "idle": "À jour",
       "syncing": "Synchronisation",
+      "issue": "La synchronisation du courrier demande votre attention",
       "offline": "Hors ligne"
     },
     "fullWidth": "Pleine largeur",

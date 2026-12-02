@@ -15,6 +15,8 @@ export interface DropdownMenuProps {
   open?: boolean; onOpenChange?: (open: boolean) => void;
   /** comail: shown after the label in the trigger, e.g. the shortcut keycap. */
   accessory?: ReactNode;
+  /** Keep the icon and accessible name, but hide the text and chevron. */
+  iconOnly?: boolean;
 }
 
 type Highlight = { top: number; height: number; danger: boolean; glide: boolean };
@@ -47,7 +49,7 @@ function TriggerLabel({ text }: { text: string }) {
   </motion.span>;
 }
 
-export function DropdownMenu({ label, items, icon, open, onOpenChange, accessory, align = "end" }: DropdownMenuProps) {
+export function DropdownMenu({ label, items, icon, open, onOpenChange, accessory, iconOnly = false, align = "end" }: DropdownMenuProps) {
   const reduced = useReducedMotion();
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const pointer = useRef(false);
@@ -67,7 +69,7 @@ export function DropdownMenu({ label, items, icon, open, onOpenChange, accessory
     setHighlight(current => ({ ...next, glide: glide && current !== null }));
   }
   return <DropdownPrimitive.Root open={open} onOpenChange={next => { if (next) { window.clearTimeout(clearTimer.current); setHighlight(null); } onOpenChange?.(next); }}>
-    <DropdownPrimitive.Trigger className={styles.trigger} type="button">{icon && <span className={styles.triggerIcon} aria-hidden="true">{icon}</span>}<TriggerLabel text={label}/>{accessory}<ChevronDown className={styles.chevron} size={15} strokeWidth={1.8} aria-hidden="true"/></DropdownPrimitive.Trigger>
+    <DropdownPrimitive.Trigger className={styles.trigger} type="button" data-icon-only={iconOnly || undefined} aria-label={iconOnly ? label : undefined} title={iconOnly ? label : undefined}>{icon && <span className={styles.triggerIcon} aria-hidden="true">{icon}</span>}{!iconOnly && <><TriggerLabel text={label}/>{accessory}<ChevronDown className={styles.chevron} size={15} strokeWidth={1.8} aria-hidden="true"/></>}</DropdownPrimitive.Trigger>
     <DropdownPrimitive.Portal><DropdownPrimitive.Content className={styles.menu} sideOffset={6} align={align} collisionPadding={12} loop onFocus={onMenuFocus} onPointerMoveCapture={() => { pointer.current = true; }} onKeyDownCapture={() => { pointer.current = false; }}>
       {/* One highlight glides between items for the pointer and jumps instantly for the keyboard. */}
       <motion.span className={styles.highlight} data-tone={highlight?.danger ? "danger" : undefined} aria-hidden="true" initial={false} animate={highlight ? { y: highlight.top, height: highlight.height, opacity: 1 } : { opacity: 0 }} transition={{ default: highlight?.glide && !reduced ? motionTokens.spring.morph : { duration: 0 }, opacity: { duration: reduced ? 0 : motionTokens.duration.instant } }}/>

@@ -154,3 +154,34 @@ export function useBetaReaderFullWidth(): boolean {
   );
 }
 
+/** Focus top bar: icons only for Calendar, Compose and the account menu.
+ *  Remembered on this device. */
+const TOOLBAR_ICONS_KEY = "comail:focusToolbarIcons";
+const toolbarIconsListeners = new Set<() => void>();
+let toolbarIcons = (() => {
+  try {
+    return typeof window !== "undefined" && localStorage.getItem(TOOLBAR_ICONS_KEY) === "1";
+  } catch {
+    return false;
+  }
+})();
+export function setFocusToolbarIcons(next: boolean) {
+  if (next === toolbarIcons) return;
+  toolbarIcons = next;
+  try {
+    localStorage.setItem(TOOLBAR_ICONS_KEY, next ? "1" : "0");
+  } catch {
+    /* storage blocked: lasts for this session */
+  }
+  toolbarIconsListeners.forEach((l) => l());
+}
+export function useFocusToolbarIcons(): boolean {
+  return useSyncExternalStore(
+    (n) => {
+      toolbarIconsListeners.add(n);
+      return () => toolbarIconsListeners.delete(n);
+    },
+    () => toolbarIcons,
+    () => false,
+  );
+}

@@ -97,7 +97,7 @@
 }
 /* 3px track padding + 1px border each side; tabs and their highlight are
    pills too (the highlight inherits the tab's radius). */
-.tabs button {
+.tabs button[data-value] {
   min-height: calc(var(--bar-control) - 8px);
   border-radius: var(--radius-pill);
   padding: 0 12px;
@@ -137,17 +137,18 @@
 }
 
 
-/* Sync and indexing share one small dot; the words live in its tooltip. */
+/* One compact status indicator for mail sync and search indexing. */
 .sync {
   display: inline-grid;
-  width: 24px;
+  min-width: 24px;
   height: 24px;
   flex-shrink: 0;
   place-items: center;
   border: 0;
   border-radius: var(--radius-pill);
   background: transparent;
-  padding: 0;
+  padding: 0 3px;
+  color: var(--success);
 }
 button.sync {
   cursor: pointer;
@@ -155,20 +156,40 @@ button.sync {
 button.sync:hover {
   background: var(--surface-muted);
 }
-.syncDot {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--radius-pill);
-  background: var(--success);
+.sync[data-state="offline"],
+.sync[data-state="issue"] {
+  color: var(--danger);
 }
-.sync[data-state="syncing"] .syncDot,
-.sync[data-state="indexing"] .syncDot {
-  background: var(--accent);
-  animation: fx-pulse 1.2s var(--ease-standard, ease) infinite;
+.sync[data-state="indexing"],
+.sync[data-state="syncing"] {
+  color: var(--info);
 }
-.sync[data-state="offline"] .syncDot {
-  background: var(--danger);
+.syncRing {
+  display: grid;
+  width: 15px;
+  height: 15px;
+  place-items: center;
+  border: 2px dotted currentColor;
+  border-radius: 50%;
 }
+.syncRing[data-measured] {
+  width: 33px;
+  height: 33px;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.sync:has(.syncRing[data-measured]) {
+  height: var(--bar-control);
+}
+.topbar .control[data-icon-only],
+.topbar .account button[data-icon-only] {
+  box-sizing: border-box;
+  width: var(--bar-control);
+  justify-content: center;
+  padding-inline: 0;
+}
+
 /* Narrower still: Compose keeps its icon and C key, drops the word. */
 @media (max-width: 1360px) {
   .composeText {
@@ -176,11 +197,6 @@ button.sync:hover {
   }
   .topbar {
     gap: 10px;
-  }
-}
-@keyframes fx-pulse {
-  50% {
-    opacity: 0.35;
   }
 }
 
@@ -707,10 +723,6 @@ button.sync:hover {
   .row[data-leaving] {
     animation: none;
     opacity: 0;
-  }
-  .sync[data-state="syncing"] .syncDot,
-  .sync[data-state="indexing"] .syncDot {
-    animation: none;
   }
 }
 
