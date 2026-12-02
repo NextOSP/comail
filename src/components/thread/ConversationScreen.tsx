@@ -323,7 +323,13 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
           archive/delete included) replaces the scroll container outright -
           a fresh node is born at scrollTop 0, independent of how the engine
           times scroll clamping while async iframe bodies grow in. */}
-      <div key={threadId} ref={scrollerRef} className="min-w-0 flex-1 overflow-y-auto">
+      <div
+        key={threadId}
+        ref={scrollerRef}
+        // BETA: the reader runs under the floating command bar, so anything
+        // scrolled into view (an inline reply, a focused message) stops above it.
+        className={`min-w-0 flex-1 overflow-y-auto ${beta ? "scroll-pb-28" : ""}`}
+      >
       <div
         data-reader-column
         className={`mx-auto flex max-w-[860px] flex-col gap-4 px-6 py-6 pb-24 ${beta ? st.column : ""}`}
@@ -506,11 +512,32 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
   );
 }
 
-/** Scrolls the inline reply into view when it appears. */
+/** Scrolls the inline reply into view when it appears, and keeps it there
+ *  while it settles (AI reply suggestions load a moment later and push the
+ *  footer down). Stops at the first scroll the user makes. */
 function InlineComposerAnchor({ children }: { children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const el = ref.current;
+    if (!el) return;
+    el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    let follow = true;
+    const stop = () => {
+      follow = false;
+    };
+    const ro = new ResizeObserver(() => {
+      if (follow) el.scrollIntoView({ block: "nearest" });
+    });
+    ro.observe(el);
+    const done = window.setTimeout(stop, 2500);
+    window.addEventListener("wheel", stop, { passive: true, once: true });
+    window.addEventListener("touchmove", stop, { passive: true, once: true });
+    return () => {
+      ro.disconnect();
+      window.clearTimeout(done);
+      window.removeEventListener("wheel", stop);
+      window.removeEventListener("touchmove", stop);
+    };
   }, []);
   return <div ref={ref}>{children}</div>;
 }

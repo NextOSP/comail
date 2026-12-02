@@ -10,6 +10,7 @@ pub mod caldav;
 pub mod calendar;
 pub mod carddav;
 pub mod config;
+pub mod data_location;
 pub mod db;
 pub mod embed;
 pub mod error;
@@ -53,7 +54,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
-pub use crate::db::repo::notifications::{NotificationOutboxItem, RoutedTab};
+pub use crate::db::repo::notifications::{BodyExcerpt, NotificationOutboxItem, RoutedTab};
 
 /// An AI feature, each routed to a configurable model tier.
 
@@ -282,6 +283,18 @@ impl Core {
     pub async fn start(paths: Paths) -> Result<Core> {
         paths.ensure()?;
         let db = Db::open(&paths.db_file())?;
+        // Cached-file paths in the DB are absolute: point them at this folder
+        // if the data was moved since they were written.
+        let data_dir = paths.data_dir.clone();
+        let rebased = db
+            .write(move |conn| data_location::rebase_stored_paths(conn, &data_dir))
+            .await?;
+        if rebased > 0 {
+            tracing::info!(
+                rows = rebased,
+                "pointed cached file paths at the moved data folder"
+            );
+        }
         // Consume migration/discovery repair evidence before actors can GC action history.
         let repaired = db.write(trash::repair_legacy_trash_intent).await?;
         if repaired > 0 {
@@ -6016,6 +6029,15 @@ impl Core {
     pub async fn notification_thread_tab(&self, thread_id: i64) -> Result<Option<RoutedTab>> {
         self.db
             .read(move |conn| repo::notifications::resolve_tab(conn, thread_id))
+            .await
+    }
+
+    /// A short, cleaned excerpt of a message's body for its new-mail
+    /// notification (opt-in via `notification_body_excerpt`). Never returns
+    /// text for mail in a spam folder.
+    pub async fn notification_body_excerpt(&self, message_id: i64) -> Result<BodyExcerpt> {
+        self.db
+            .read(move |conn| repo::notifications::body_excerpt(conn, message_id))
             .await
     }
 

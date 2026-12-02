@@ -324,3 +324,60 @@ where
     })
     .await
 }
+
+/// Gmail's thread id (X-GM-THRID) for each UID in `uid_set`. async-imap
+/// parses the attribute but exposes no accessor for it, so this reads the
+/// raw responses. A tagged NO/BAD leaves the session usable and yields an
+/// empty map: threading then falls back to References and subject.
+pub async fn fetch_gmail_thread_ids<T>(
+    session: &mut async_imap::Session<T>,
+    uid_set: &str,
+) -> Result<std::collections::HashMap<u32, u64>>
+where
+    T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
+{
+    use async_imap::imap_proto::AttributeValue;
+    validate_uid_set(uid_set)?;
+    let tag = session
+        .run_command(format!("UID FETCH {uid_set} (UID X-GM-THRID)"))
+        .await
+        .map_err(imap_error)?;
+    let mut out = std::collections::HashMap::new();
+    while let Some(reply) = session.read_response().await? {
+        match reply.parsed() {
+            Response::Fetch(_, attrs) => {
+                let (mut uid, mut thrid) = (None, None);
+                for attr in attrs {
+                    match attr {
+                        AttributeValue::Uid(id) => uid = Some(*id),
+                        AttributeValue::GmailThrId(id) => thrid = Some(*id),
+                        _ => {}
+                    }
+                }
+                if let (Some(uid), Some(thrid)) = (uid, thrid) {
+                    out.insert(uid, thrid);
+                }
+            }
+            Response::Done {
+                tag: response_tag,
+                status,
+                information,
+                ..
+            } if *response_tag == tag => {
+                if *status != Status::Ok {
+                    tracing::warn!(?status, ?information, "X-GM-THRID fetch refused");
+                    out.clear();
+                }
+                return Ok(out);
+            }
+            Response::Data {
+                status: Status::Bye,
+                ..
+            } => break,
+            _ => {}
+        }
+    }
+    Err(CoreError::Imap(
+        "Connection lost before X-GM-THRID fetch completed".into(),
+    ))
+}

@@ -43,7 +43,8 @@
   "unit": {
     "bytes": "B",
     "kilobytes": "KB",
-    "megabytes": "MB"
+    "megabytes": "MB",
+    "gigabytes": "GB"
   },
   "action": {
     "done": "Hecho",
@@ -326,6 +327,8 @@
   "splitTabs": {
     "tabToSwitch": "Tab para cambiar",
     "label": "Pestañas de la bandeja",
+    "scrollLeft": "Desplazar las pestañas de la bandeja a la izquierda",
+    "scrollRight": "Desplazar las pestañas de la bandeja a la derecha",
     "newMail": "correo nuevo",
     "unread_one": "{{count}} sin leer",
     "unread_other": "{{count}} sin leer",
@@ -395,6 +398,7 @@
     "sync": {
       "idle": "Al día",
       "syncing": "Sincronizando",
+      "issue": "La sincronización del correo necesita atención",
       "offline": "Sin conexión"
     },
     "fullWidth": "Ancho completo",
@@ -406,7 +410,7 @@
     "loadingDetail": "Cargando el modelo de búsqueda semántica",
     "detail_one": "Falta indexar {{n}} mensaje",
     "detail_other": "Faltan indexar {{n}} mensajes",
-    "cpu": "La indexación se ejecuta en este Mac y puede usar mucha CPU hasta que termine."
+    "cpu": "La indexación se ejecuta en este equipo y puede usar mucha CPU hasta que termine."
   },
   "betaInvite": {
     "title": "Prueba el nuevo diseño",

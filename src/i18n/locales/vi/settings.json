@@ -3,6 +3,7 @@
   "title": "Cài đặt",
   "section": {
     "stats": "Thống kê",
+    "storage": "Lưu trữ",
     "ai": "AI",
     "aiAutomation": "Quy tắc và tự động hóa",
     "ragSearch": "Tìm kiếm RAG",
@@ -543,13 +544,22 @@
     "tabs": "Tab cụ thể",
     "noTabs": "Chưa có tab hộp thư nào được thiết lập."
   },
+  "notificationExcerpt": {
+    "label": "Hiện xem trước nội dung thư",
+    "hint": "Thêm vài dòng đầu của thư vào thông báo thư mới. Bất kỳ ai nhìn thấy màn hình của bạn đều có thể đọc được. Thư rác không bao giờ hiện xem trước."
+  },
   "sound": {
-    "label": "Âm thanh",
-    "hint": "Phát âm thanh khi có thư mới và khi gửi."
+    "label": "Âm thanh thư mới",
+    "hint": "Phát âm thanh khi có thư mới."
+  },
+  "sendSound": {
+    "label": "Âm thanh khi gửi",
+    "hint": "Phát âm thanh khi bạn gửi thư."
   },
   "verificationCodes": {
     "label": "Sao chép mã xác minh",
-    "hint": "Khi nhận được mã dùng một lần, tự sao chép vào bộ nhớ tạm và hiện trong thông báo. Trên máy Mac, Bộ nhớ tạm chung cho phép dán mã trên iPhone và iPad của bạn."
+    "hint": "Khi nhận được mã dùng một lần, tự sao chép vào bộ nhớ tạm và hiện trong thông báo.",
+    "hintMac": "Bộ nhớ tạm chung cho phép dán mã trên iPhone và iPad của bạn."
   },
   "dockBadge": {
     "label": "Huy hiệu trên Dock",
@@ -587,6 +597,8 @@
     "cancel": "Hủy"
   },
   "betaUi": {
+    "toolbarIconsLabel": "Thanh công cụ chỉ có biểu tượng",
+    "toolbarIconsHint": "Hiển thị biểu tượng thay cho nhãn của Lịch, Soạn thư và menu tài khoản.",
     "label": "Bố cục Focus",
     "hint": "Một cột gọn gàng, dòng thư mở rộng thành trình đọc và thanh lệnh ⌘K. Chỉ trên thiết bị này.",
     "fullWidthLabel": "Danh sách thư toàn chiều rộng",
@@ -701,6 +713,52 @@
     "logsHint": "Mở thư mục chứa các tệp nhật ký trên máy tính này.",
     "openLogs": "Xem thư mục nhật ký"
   },
+  "storage": {
+    "folderLabel": "Thư mục dữ liệu",
+    "description": "Nơi comail lưu cơ sở dữ liệu thư, thư đã tải về, tệp đính kèm và chỉ mục tìm kiếm. Mật khẩu và khóa API vẫn nằm trong kho khóa của hệ thống.",
+    "current": "Thư mục hiện tại",
+    "isDefault": "Vị trí mặc định",
+    "isCustom": "Vị trí tùy chỉnh",
+    "usage": "dùng {{size}}",
+    "reveal": "Hiển thị",
+    "moveLabel": "Chuyển thư mục dữ liệu",
+    "moveHint": "Chọn một thư mục trống, ví dụ trên ổ đĩa lớn hơn. comail sẽ khởi động lại và sao chép dữ liệu trước khi mở. Hộp thư lớn có thể mất vài phút.",
+    "move": "Chuyển thư mục dữ liệu…",
+    "pickTitle": "Chọn thư mục cho dữ liệu comail",
+    "reset": "Đặt lại vị trí mặc định",
+    "resetHint": "Chuyển dữ liệu về lại {{path}}.",
+    "resetButton": "Đặt lại mặc định…",
+    "confirmTitle": "Chuyển dữ liệu sang thư mục này?",
+    "confirmResetTitle": "Chuyển dữ liệu về thư mục mặc định?",
+    "confirmCopy": "comail sẽ khởi động lại, sao chép dữ liệu vào đây, kiểm tra từng tệp rồi chuyển sang dùng nó. Cửa sổ sẽ mở lại khi xong. Nếu có lỗi, sẽ không có gì thay đổi.",
+    "confirmExisting": "Thư mục này đã có dữ liệu comail. comail sẽ khởi động lại và dùng dữ liệu đó thay cho dữ liệu hiện tại, vẫn được giữ ở {{current}}.",
+    "deleteOld": "Xóa bản cũ sau khi chuyển",
+    "deleteOldOn": "Chỉ xóa khi bản mới đã được kiểm tra và đang dùng.",
+    "deleteOldOff": "Bản cũ vẫn ở {{path}}. Bạn có thể tự xóa sau.",
+    "keychainNote": "Mật khẩu và khóa API nằm trong kho khóa của hệ thống và không bị di chuyển. Nhật ký vẫn ở thư mục mặc định.",
+    "cancel": "Hủy",
+    "confirmMove": "Chuyển và khởi động lại",
+    "confirmUse": "Dùng và khởi động lại",
+    "pendingLabel": "Đã lên lịch chuyển",
+    "pendingCopyHint": "Dữ liệu sẽ được sao chép sang {{to}} vào lần khởi động comail tiếp theo.",
+    "pendingExistingHint": "comail sẽ dùng dữ liệu trong {{to}} vào lần khởi động tiếp theo.",
+    "cancelMove": "Hủy chuyển",
+    "restartNow": "Khởi động lại ngay",
+    "retry": "Khởi động lại và thử lại",
+    "useDefault": "Tiếp tục dùng thư mục mặc định",
+    "openSettings": "Cài đặt",
+    "demoScheduled": "Bản demo: đã lên lịch chuyển. Ứng dụng máy tính sẽ khởi động lại ngay bây giờ.",
+    "notice": {
+      "moved": "Dữ liệu đã được chuyển sang {{to}}.",
+      "oldRemoved": "Bản cũ đã được xóa.",
+      "oldKept": "Bản cũ vẫn ở {{from}}; bạn có thể xóa nó.",
+      "oldNotRemoved": "Không xóa được một phần bản cũ ở {{from}} ({{error}}); bạn có thể tự xóa.",
+      "switched": "comail đang dùng dữ liệu trong {{to}}. Dữ liệu trước đó vẫn ở {{from}}.",
+      "moveFailed": "Không chuyển được dữ liệu sang {{to}} ({{error}}). Không có gì thay đổi: comail vẫn dùng {{current}}.",
+      "unavailable": "comail không mở được thư mục dữ liệu {{configured}} ({{reason}}) nên tạm thời dùng thư mục mặc định. Hãy cắm lại ổ đĩa rồi khởi động lại, hoặc tiếp tục dùng thư mục mặc định.",
+      "pointerUnreadable": "Thiết lập thư mục dữ liệu bị hỏng ({{reason}}) nên comail đang dùng thư mục mặc định."
+    }
+  },
   "calendar": {
     "section": "Đồng bộ lịch",
     "hint": "Đồng bộ hai chiều: Google và Microsoft cần cấp quyền lại một lần; máy chủ CalDAV Fastmail/iCloud/tự vận hành dùng mật khẩu ứng dụng.",
@@ -801,7 +859,7 @@
     "labels": "Sắp xếp cuộc hội thoại bằng nhãn màu.",
     "ai": "Giọng văn của bạn, mô hình đứng sau các tính năng AI và mức sử dụng.",
     "ai_automation": "Phân loại thư đến và xử lý thư bằng quy tắc.",
-    "rag": "Tìm thư theo ý nghĩa bằng một mô hình chạy trên máy Mac của bạn.",
+    "rag": "Tìm thư theo ý nghĩa bằng một mô hình chạy trên máy tính của bạn.",
     "accounts": "Tài khoản thư và ứng dụng đăng nhập.",
     "appearance": "Chọn nội dung hiển thị trong hộp thư đến. Mở Chủ đề để đổi phông chữ, mức thu phóng và màu sắc.",
     "notifications": "Cảnh báo trên màn hình, âm thanh và huy hiệu Dock.",
@@ -810,6 +868,7 @@
     "calendar": "Chế độ xem lịch, nhắc cuộc họp, lịch và sổ địa chỉ đã kết nối.",
     "shortcuts": "Đổi phím cho bất kỳ lệnh nào. Nhấp vào một phím tắt để ghi phím mới.",
     "about": "Phiên bản, cập nhật và chẩn đoán.",
+    "storage": "Nơi lưu dữ liệu thư trên máy này và chuyển dữ liệu sang ổ đĩa khác.",
     "mcp": "Cho phép Claude, ChatGPT, Cursor, VS Code và các ứng dụng AI khác dùng thư của bạn qua MCP."
   },
   "rag": {
@@ -830,7 +889,7 @@
     "historyHint": "Tìm kiếm học từ những kết quả bạn mở, để thư và người bạn hay tìm được xếp cao hơn. Chỉ lưu trên thiết bị này.",
     "historyClear": "Xóa lịch sử",
     "historyCleared": "Đã xóa lịch sử tìm kiếm",
-    "cpuWarning": "Việc lập chỉ mục chạy mô hình trên máy Mac này. Lần lập chỉ mục đầu, khi xây dựng lại hoặc đổi mô hình có thể dùng nhiều CPU (và pin) cho đến khi xong; mô hình lớn hơn mất nhiều thời gian hơn."
+    "cpuWarning": "Việc lập chỉ mục chạy mô hình trên máy tính này. Lần lập chỉ mục đầu, khi xây dựng lại hoặc đổi mô hình có thể dùng nhiều CPU (và pin) cho đến khi xong; mô hình lớn hơn mất nhiều thời gian hơn."
   },
   "voice": {
     "section": "Giọng văn",

@@ -41,5 +41,12 @@
     "reload": "Tải lại ứng dụng",
     "retry": "Thử lại"
   },
-  "blocked_file_type": "Loại tệp này có thể chạy mã, nên Comail không mở nó từ email. Hãy lưu và tự mở nếu bạn tin người gửi."
+  "blocked_file_type": "Loại tệp này có thể chạy mã, nên Comail không mở nó từ email. Hãy lưu và tự mở nếu bạn tin người gửi.",
+  "data_location_missing": "Không tìm thấy thư mục đó. Hãy chọn thư mục khác.",
+  "data_location_same": "comail đã lưu dữ liệu trong thư mục đó.",
+  "data_location_nested": "Hãy chọn thư mục nằm ngoài thư mục dữ liệu hiện tại.",
+  "data_location_not_empty": "Hãy chọn thư mục trống hoặc thư mục có dữ liệu comail.",
+  "data_location_not_writable": "comail không ghi được vào thư mục đó. Hãy chọn thư mục khác.",
+  "data_location_unreadable": "comail không đọc được thư mục đó.",
+  "data_location_unavailable": "Thư mục dữ liệu không dùng được. Hãy khởi động lại, hoặc trước hết tiếp tục dùng thư mục mặc định."
 }

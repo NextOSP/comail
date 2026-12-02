@@ -43,7 +43,8 @@
   "unit": {
     "bytes": "B",
     "kilobytes": "KB",
-    "megabytes": "MB"
+    "megabytes": "MB",
+    "gigabytes": "GB"
   },
   "action": {
     "done": "完成",
@@ -326,6 +327,8 @@
   "splitTabs": {
     "tabToSwitch": "按 Tab 切换",
     "label": "收件箱分栏",
+    "scrollLeft": "向左滚动收件箱分栏",
+    "scrollRight": "向右滚动收件箱分栏",
     "newMail": "有新邮件",
     "unread_one": "{{count}} 封未读",
     "unread_other": "{{count}} 封未读",
@@ -395,6 +398,7 @@
     "sync": {
       "idle": "已是最新",
       "syncing": "正在同步",
+      "issue": "邮件同步需要处理",
       "offline": "离线"
     },
     "fullWidth": "全宽",
@@ -406,7 +410,7 @@
     "loadingDetail": "正在加载语义搜索模型",
     "detail_one": "还有 {{n}} 封邮件待索引",
     "detail_other": "还有 {{n}} 封邮件待索引",
-    "cpu": "索引在这台 Mac 上运行，完成前可能占用大量 CPU。"
+    "cpu": "索引在这台电脑上运行，完成前可能占用大量 CPU。"
   },
   "betaInvite": {
     "title": "试试新界面",

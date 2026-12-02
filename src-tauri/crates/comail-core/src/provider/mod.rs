@@ -13,6 +13,8 @@ pub struct ServerCaps {
     pub gmail_ext: bool,
     pub objectid: bool,
     pub idle: bool,
+    /// RFC 2971 ID: the server accepts the client's name and version.
+    pub id: bool,
 }
 
 impl ServerCaps {
@@ -28,6 +30,7 @@ impl ServerCaps {
                 gmail_ext: caps.has_str("X-GM-EXT-1"),
                 objectid: caps.has_str("OBJECTID"),
                 idle: caps.has_str("IDLE"),
+                id: caps.has_str("ID"),
             })
         })
         .await
@@ -110,6 +113,10 @@ pub type ExpungeFuture<'a> = Pin<Box<dyn Future<Output = Result<()>> + Send + 'a
 
 pub trait MailboxBehavior: Send + Sync {
     fn identity_fetch_items(&self) -> &'static [&'static str];
+    /// The server reports Gmail's thread id (X-GM-THRID, from X-GM-EXT-1).
+    fn fetches_gmail_thread_ids(&self) -> bool {
+        false
+    }
     fn remote_key(&self, row: &MessageRow) -> Option<RemoteKey> {
         remote_key(row)
     }
@@ -151,6 +158,10 @@ struct Behavior {
 impl MailboxBehavior for Behavior {
     fn identity_fetch_items(&self) -> &'static [&'static str] {
         if self.gmail { &["X-GM-MSGID"] } else { &[] }
+    }
+
+    fn fetches_gmail_thread_ids(&self) -> bool {
+        self.gmail
     }
 
     fn requires_special_use_for_delete(&self) -> bool {

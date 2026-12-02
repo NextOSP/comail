@@ -12,7 +12,7 @@ chrono = { version = "0.4", features = ["serde"] }
 
 [package]
 name = "comail"
-version = "0.2.49"
+version = "0.2.51"
 description = "Comail - a fast, offline-first, keyboard-driven email client"
 authors = ["hello@deanoss.com"]
 license = "AGPL-3.0-only"
@@ -42,6 +42,11 @@ tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tauri-plugin-dialog = "2.7.1"
 tauri-plugin-clipboard-manager = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSNotification", "NSOperation", "NSString", "block2"] }
 
 [dev-dependencies]
 tempfile = "3"

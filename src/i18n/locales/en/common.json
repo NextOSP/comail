@@ -43,7 +43,8 @@
   "unit": {
     "bytes": "B",
     "kilobytes": "KB",
-    "megabytes": "MB"
+    "megabytes": "MB",
+    "gigabytes": "GB"
   },
   "action": {
     "done": "Done",
@@ -326,6 +327,8 @@
   "splitTabs": {
     "tabToSwitch": "Tab to switch",
     "label": "Inbox tabs",
+    "scrollLeft": "Scroll inbox tabs left",
+    "scrollRight": "Scroll inbox tabs right",
     "newMail": "new mail",
     "unread_one": "{{count}} unread",
     "unread_other": "{{count}} unread",
@@ -395,6 +398,7 @@
     "sync": {
       "idle": "Up to date",
       "syncing": "Syncing",
+      "issue": "Mail sync needs attention",
       "offline": "Offline"
     },
     "fullWidth": "Full width",
@@ -406,7 +410,7 @@
     "loadingDetail": "Loading the semantic search model",
     "detail_one": "{{n}} message left to index",
     "detail_other": "{{n}} messages left to index",
-    "cpu": "Indexing runs on this Mac and can use a lot of CPU until it finishes."
+    "cpu": "Indexing runs on this computer and can use a lot of CPU until it finishes."
   },
   "betaInvite": {
     "title": "Try the new look",

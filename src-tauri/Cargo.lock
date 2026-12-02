@@ -1014,9 +1014,12 @@ dependencies = [
 
 [[package]]
 name = "comail"
-version = "0.2.49"
+version = "0.2.51"
 dependencies = [
+ "block2",
  "comail-core",
+ "objc2-app-kit",
+ "objc2-foundation",
  "serde",
  "serde_json",
  "tauri",
@@ -1038,7 +1041,7 @@ dependencies = [
 
 [[package]]
 name = "comail-core"
-version = "0.2.49"
+version = "0.2.51"
 dependencies = [
  "ammonia",
  "anyhow",

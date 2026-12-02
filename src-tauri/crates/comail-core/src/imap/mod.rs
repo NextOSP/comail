@@ -236,6 +236,14 @@ impl async_imap::Authenticator for XOAuth2Authenticator {
     }
 }
 
+/// What Comail sends with the IMAP ID command (RFC 2971): the program's name,
+/// version and project page. Nothing about the user, account or machine.
+const CLIENT_ID: [(&str, Option<&str>); 3] = [
+    ("name", Some("Comail")),
+    ("version", Some(env!("CARGO_PKG_VERSION"))),
+    ("support-url", Some("https://github.com/NextOSP/comail")),
+];
+
 pub async fn connect(host: &str, port: u16, creds: ImapCredentials) -> Result<Session> {
     connect_with_security(host, port, creds, ImapSecurity::Tls, None).await
 }
@@ -314,11 +322,23 @@ async fn connect_inner(
         }
     };
     tracing::debug!(%host, "imap connect: authenticated");
-    Ok(Session {
+    let mut session = Session {
         inner: session,
         caps: None,
         reconcile_stamps: Default::default(),
-    })
+    };
+    // RFC 2971 ID: say which client this is when the server offers it.
+    // NetEase (163.com, 126.com) refuses SELECT with "Unsafe Login" until a
+    // client has. If CAPABILITY fails, skip ID; the next command reports the
+    // problem as before.
+    if session.server_caps().await.is_ok_and(|caps| caps.id) {
+        session
+            .inner
+            .id(CLIENT_ID)
+            .await
+            .map_err(|e| CoreError::Imap(format!("imap ID: {}", log_safe_imap_error(&e))))?;
+    }
+    Ok(session)
 }
 
 async fn read_greeting<T>(client: &mut async_imap::Client<T>, host: &str) -> Result<()>
@@ -410,6 +430,8 @@ pub struct FetchedHeader {
     pub uid: u32,
     pub flags: FetchedFlags,
     pub gm_msgid: Option<String>,
+    /// Gmail's X-GM-THRID, when the server supports X-GM-EXT-1.
+    pub gm_thrid: Option<String>,
     pub internal_date_ms: Option<i64>,
     pub size: Option<u32>,
     pub header_bytes: Vec<u8>,
@@ -508,6 +530,7 @@ async fn fetch_headers_inner(
                 uid,
                 flags: flags_of(&fetch),
                 gm_msgid: crate::provider::gmail_id(&fetch).map(|id| id.to_string()),
+                gm_thrid: None,
                 internal_date_ms: fetch.internal_date().map(|d| d.timestamp_millis()),
                 size: fetch.size,
                 header_bytes: fetch.header().map(|h| h.to_vec()).unwrap_or_default(),
@@ -516,6 +539,14 @@ async fn fetch_headers_inner(
                     .is_some_and(MimePlan::has_file_attachments),
                 mime_plan,
             });
+        }
+    }
+    // A second, numbers-only FETCH: async-imap cannot hand X-GM-THRID back
+    // from the header FETCH above.
+    if behavior.fetches_gmail_thread_ids() && !out.is_empty() {
+        let thread_ids = identity::fetch_gmail_thread_ids(&mut session.inner, uid_set).await?;
+        for header in &mut out {
+            header.gm_thrid = thread_ids.get(&header.uid).map(|id| id.to_string());
         }
     }
     Ok(out)
@@ -1644,6 +1675,94 @@ mod tests {
         assert_eq!(MIME_PLAN_QUERY, "(UID BODYSTRUCTURE)");
         for excluded in ["FLAGS", "INTERNALDATE", "RFC822.SIZE", "HEADER.FIELDS"] {
             assert!(!MIME_PLAN_QUERY.contains(excluded));
+        }
+    }
+
+    /// A session logged in to a scripted server that answers each command
+    /// with the next reply (`$TAG` is the command's tag) and returns the
+    /// commands it read, tags removed.
+    async fn scripted(
+        replies: Vec<String>,
+    ) -> (
+        async_imap::Session<tokio::io::DuplexStream>,
+        tokio::task::JoinHandle<Vec<String>>,
+    ) {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let (client, server) = tokio::io::duplex(8192);
+        let task = tokio::spawn(async move {
+            let (reader, mut writer) = tokio::io::split(server);
+            let mut lines = BufReader::new(reader).lines();
+            let mut commands = Vec::new();
+            for reply in replies {
+                let Ok(Some(line)) = lines.next_line().await else {
+                    break;
+                };
+                let (tag, command) = line.split_once(' ').unwrap();
+                commands.push(command.to_string());
+                let reply = reply.replace("$TAG", tag);
+                writer.write_all(reply.as_bytes()).await.unwrap();
+            }
+            commands
+        });
+        let session = async_imap::Client::new(client)
+            .login("u", "p")
+            .await
+            .unwrap();
+        (session, task)
+    }
+
+    #[tokio::test]
+    async fn client_id_is_sent_and_real_server_replies_keep_the_session() {
+        let sent = format!(
+            "ID (\"name\" \"Comail\" \"version\" \"{}\" \"support-url\" \
+             \"https://github.com/NextOSP/comail\")",
+            env!("CARGO_PKG_VERSION")
+        );
+        // ID replies from the live servers on 2026-12-01; client IPs and
+        // per-connection tokens replaced.
+        for reply in [
+            // imap.163.com and imap.126.com (Coremail)
+            r#"* ID ("name" "Coremail Imap" "vendor" "Mailtech" "TransID" "x")"#,
+            // imap.gmail.com
+            r#"* ID ("name" "GImap" "vendor" "Google, Inc." "support-url" "http://support.google.com/mail" "remote-host" "192.0.2.1" "connection-token" "x")"#,
+            // outlook.office365.com
+            r#"* ID ("name" "Microsoft.Exchange.Imap4.Imap4Server" "version" "15.21.0688.009")"#,
+            // imap.mail.yahoo.com and imap.aol.com
+            r#"* ID ("version" "1.1.27078" "host" "x" "name" "Y!IMAP" "vendor" "Yahoo! Inc." "support-url" "http://help.yahoo.com/" "remote-host" "192.0.2.1")"#,
+            // imap.qq.com
+            "* ID NIL",
+            // imap.zoho.com
+            r#"* ID ("name" "zoho imap" "vendor" "zoho corporation" "support-url" "mailto:support@zohomail.com")"#,
+            // imap.gmx.com
+            r#"* ID ("name" "nemesis" "version" "32.6")"#,
+            // imap.yandex.com
+            r#"* ID ("name" "Yandex Mail" "vendor" "Yandex" "support-url" "http://feedback.yandex.ru/?from=mail")"#,
+        ] {
+            let (mut session, server) = scripted(vec![
+                "$TAG OK logged in\r\n".into(),
+                format!("{reply}\r\n$TAG OK ID completed\r\n"),
+                "$TAG OK NOOP completed\r\n".into(),
+            ])
+            .await;
+            session.id(super::CLIENT_ID).await.unwrap();
+            session.noop().await.unwrap();
+            let commands = server.await.unwrap();
+            assert_eq!(commands[1..], [sent.as_str(), "NOOP"], "{reply}");
+        }
+    }
+
+    #[tokio::test]
+    async fn id_capability_is_the_exact_atom() {
+        for (capabilities, id) in [("IMAP4rev1 ID IDLE", true), ("IMAP4rev1 IDLE", false)] {
+            let (mut session, _server) = scripted(vec![
+                "$TAG OK logged in\r\n".into(),
+                format!("* CAPABILITY {capabilities}\r\n$TAG OK done\r\n"),
+            ])
+            .await;
+            let caps = crate::provider::ServerCaps::from_session(&mut session)
+                .await
+                .unwrap();
+            assert_eq!(caps.id, id, "{capabilities}");
         }
     }
 }

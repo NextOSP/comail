@@ -43,7 +43,8 @@
   "unit": {
     "bytes": "B",
     "kilobytes": "KB",
-    "megabytes": "MB"
+    "megabytes": "MB",
+    "gigabytes": "GB"
   },
   "action": {
     "done": "Hoàn tất",
@@ -326,6 +327,8 @@
   "splitTabs": {
     "tabToSwitch": "Tab để chuyển",
     "label": "Các tab hộp thư",
+    "scrollLeft": "Cuộn các tab hộp thư sang trái",
+    "scrollRight": "Cuộn các tab hộp thư sang phải",
     "newMail": "có thư mới",
     "unread_one": "{{count}} chưa đọc",
     "unread_other": "{{count}} chưa đọc",
@@ -395,6 +398,7 @@
     "sync": {
       "idle": "Đã cập nhật",
       "syncing": "Đang đồng bộ",
+      "issue": "Đồng bộ thư cần bạn chú ý",
       "offline": "Ngoại tuyến"
     },
     "fullWidth": "Toàn chiều rộng",
@@ -406,7 +410,7 @@
     "loadingDetail": "Đang tải mô hình tìm kiếm ngữ nghĩa",
     "detail_one": "Còn {{n}} thư cần lập chỉ mục",
     "detail_other": "Còn {{n}} thư cần lập chỉ mục",
-    "cpu": "Việc lập chỉ mục chạy trên máy Mac này và có thể dùng nhiều CPU cho đến khi xong."
+    "cpu": "Việc lập chỉ mục chạy trên máy tính này và có thể dùng nhiều CPU cho đến khi xong."
   },
   "betaInvite": {
     "title": "Dùng thử giao diện mới",

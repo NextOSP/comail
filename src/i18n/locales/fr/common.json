@@ -43,7 +43,8 @@
   "unit": {
     "bytes": "B",
     "kilobytes": "KB",
-    "megabytes": "MB"
+    "megabytes": "MB",
+    "gigabytes": "GB"
   },
   "action": {
     "done": "Terminé",
@@ -326,6 +327,8 @@
   "splitTabs": {
     "tabToSwitch": "Tab pour changer",
     "label": "Onglets de la boîte de réception",
+    "scrollLeft": "Faire défiler les onglets de la boîte de réception vers la gauche",
+    "scrollRight": "Faire défiler les onglets de la boîte de réception vers la droite",
     "newMail": "nouveau message",
     "unread_one": "{{count}} non lu",
     "unread_other": "{{count}} non lus",
@@ -395,6 +398,7 @@
     "sync": {
       "idle": "À jour",
       "syncing": "Synchronisation",
+      "issue": "La synchronisation du courrier demande votre attention",
       "offline": "Hors ligne"
     },
     "fullWidth": "Pleine largeur",
@@ -406,7 +410,7 @@
     "loadingDetail": "Chargement du modèle de recherche sémantique",
     "detail_one": "{{n}} message reste à indexer",
     "detail_other": "{{n}} messages restent à indexer",
-    "cpu": "L'indexation s'exécute sur ce Mac et peut utiliser beaucoup de processeur jusqu'à la fin."
+    "cpu": "L'indexation s'exécute sur cet ordinateur et peut utiliser beaucoup de processeur jusqu'à la fin."
   },
   "betaInvite": {
     "title": "Essayez la nouvelle interface",

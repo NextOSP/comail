@@ -6,10 +6,18 @@ pub struct Paths {
 }
 
 impl Paths {
+    /// The OS default data folder. It always holds logs, the keyring lock and
+    /// the data-location pointer; the mail data itself may live elsewhere
+    /// (see `data_location::resolve_at_startup`).
     pub fn default_dirs() -> Self {
         let data_dir = dirs::data_dir()
             .unwrap_or_else(|| PathBuf::from("."))
             .join("comail");
+        Paths { data_dir }
+    }
+
+    /// Data kept in `data_dir`.
+    pub fn at(data_dir: PathBuf) -> Self {
         Paths { data_dir }
     }
 

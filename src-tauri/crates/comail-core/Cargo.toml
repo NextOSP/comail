@@ -1,6 +1,6 @@
 [package]
 name = "comail-core"
-version = "0.2.49"
+version = "0.2.51"
 edition = "2024"
 license = "AGPL-3.0-only"
 

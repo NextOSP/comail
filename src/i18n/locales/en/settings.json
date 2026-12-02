@@ -3,6 +3,7 @@
   "title": "Settings",
   "section": {
     "stats": "Stats",
+    "storage": "Storage",
     "ai": "AI",
     "aiAutomation": "Rules & automations",
     "ragSearch": "RAG Search",
@@ -331,7 +332,7 @@
     "colorLabel": "Color",
     "themeLabel": "Theme",
     "dangerTitle": "Remove account",
-    "dangerHint": "Stops syncing and deletes this account's mail from this Mac. Mail on the server is not affected.",
+    "dangerHint": "Stops syncing and deletes this account's mail from this computer. Mail on the server is not affected.",
     "save": "Save",
     "saved": "Account updated",
     "cancel": "Cancel",
@@ -545,13 +546,22 @@
     "tabs": "Specific tabs",
     "noTabs": "No inbox tabs configured yet."
   },
+  "notificationExcerpt": {
+    "label": "Show message preview",
+    "hint": "Add the first lines of the message to new-mail notifications. Anyone who can see your screen can read them. Spam never shows a preview."
+  },
   "sound": {
-    "label": "Sound",
-    "hint": "Play a sound on new mail and when sending."
+    "label": "New mail sound",
+    "hint": "Play a sound when new mail arrives."
+  },
+  "sendSound": {
+    "label": "Send sound",
+    "hint": "Play a sound when you send an email."
   },
   "verificationCodes": {
     "label": "Copy verification codes",
-    "hint": "When a one-time code arrives, copy it to the clipboard and show it in the notification. On a Mac, Universal Clipboard makes it pasteable on your iPhone and iPad too."
+    "hint": "When a one-time code arrives, copy it to the clipboard and show it in the notification.",
+    "hintMac": "Universal Clipboard makes it pasteable on your iPhone and iPad too."
   },
   "dockBadge": {
     "label": "Dock badge",
@@ -589,6 +599,8 @@
     "cancel": "Cancel"
   },
   "betaUi": {
+    "toolbarIconsLabel": "Icon-only toolbar",
+    "toolbarIconsHint": "Show icons instead of labels for Calendar, Compose, and the account menu.",
     "label": "Focus layout",
     "hint": "One calm column, rows that open into the reader, and a ⌘K command bar. Only on this device.",
     "fullWidthLabel": "Full-width mail list",
@@ -612,7 +624,7 @@
   },
   "showSenderPhotos": {
     "label": "Show sender photos and logos",
-    "hint": "Show a photo or company logo next to each sender. Looks each sender up once (Gravatar, the company's official logo, then its site icon) and keeps it on this Mac. Initials are shown otherwise."
+    "hint": "Show a photo or company logo next to each sender. Looks each sender up once (Gravatar, the company's official logo, then its site icon) and keeps it on this computer. Initials are shown otherwise."
   },
   "showBundles": {
     "label": "Show other tabs at the top",
@@ -702,6 +714,52 @@
     "logs": "Logs",
     "logsHint": "Open the folder where log files are stored on this computer.",
     "openLogs": "View logs folder"
+  },
+  "storage": {
+    "folderLabel": "Data folder",
+    "description": "Where comail keeps your mail database, downloaded messages, attachments and search index. Passwords and API keys stay in your system keychain.",
+    "current": "Current folder",
+    "isDefault": "Default location",
+    "isCustom": "Custom location",
+    "usage": "uses {{size}}",
+    "reveal": "Show",
+    "moveLabel": "Move data folder",
+    "moveHint": "Choose an empty folder, for example on a larger drive. comail restarts and copies your data before it opens. A big mailbox can take a few minutes.",
+    "move": "Move data folder…",
+    "pickTitle": "Choose a folder for comail's data",
+    "reset": "Reset to default location",
+    "resetHint": "Move your data back to {{path}}.",
+    "resetButton": "Reset to default…",
+    "confirmTitle": "Move data to this folder?",
+    "confirmResetTitle": "Move data back to the default folder?",
+    "confirmCopy": "comail will restart, copy your data here, check every file, and then switch to it. The window opens again when it's done. If anything goes wrong, nothing changes.",
+    "confirmExisting": "This folder already holds comail data. comail will restart and use that data instead of your current data, which stays in {{current}}.",
+    "deleteOld": "Delete the old copy after moving",
+    "deleteOldOn": "Removed only after the new copy is verified and in use.",
+    "deleteOldOff": "The old copy stays in {{path}}. You can delete it yourself later.",
+    "keychainNote": "Passwords and API keys are kept in your system keychain and don't move. Logs stay in the default folder.",
+    "cancel": "Cancel",
+    "confirmMove": "Move and restart",
+    "confirmUse": "Use it and restart",
+    "pendingLabel": "Move scheduled",
+    "pendingCopyHint": "Your data will be copied to {{to}} the next time comail starts.",
+    "pendingExistingHint": "comail will switch to the data in {{to}} the next time it starts.",
+    "cancelMove": "Cancel move",
+    "restartNow": "Restart now",
+    "retry": "Restart and try again",
+    "useDefault": "Keep using the default folder",
+    "openSettings": "Settings",
+    "demoScheduled": "Demo: the move is scheduled. The desktop app would restart now.",
+    "notice": {
+      "moved": "Your data was moved to {{to}}.",
+      "oldRemoved": "The old copy was removed.",
+      "oldKept": "The old copy is still in {{from}}; you can delete it.",
+      "oldNotRemoved": "Some of the old copy in {{from}} couldn't be removed ({{error}}); you can delete it yourself.",
+      "switched": "comail now uses the data in {{to}}. Your previous data is still in {{from}}.",
+      "moveFailed": "Couldn't move your data to {{to}} ({{error}}). Nothing changed: comail still uses {{current}}.",
+      "unavailable": "comail couldn't open your data folder {{configured}} ({{reason}}), so it's using the default folder for now. Reconnect the drive and restart, or keep using the default folder.",
+      "pointerUnreadable": "The data folder setting is damaged ({{reason}}), so comail is using the default folder."
+    }
   },
   "calendar": {
     "section": "Calendar sync",
@@ -803,7 +861,7 @@
     "labels": "Organize threads with colored labels.",
     "ai": "Your writing voice, the model behind AI features, and usage.",
     "ai_automation": "Sort incoming mail and act on it with rules.",
-    "rag": "Find mail by meaning with a model that runs on your Mac.",
+    "rag": "Find mail by meaning with a model that runs on your computer.",
     "accounts": "Mail accounts and sign-in apps.",
     "appearance": "Choose what your inbox shows. Expand Theme for fonts, zoom, and colors.",
     "notifications": "Desktop alerts, sounds and the dock badge.",
@@ -812,6 +870,7 @@
     "calendar": "Calendar view, meeting reminders, connected calendars and address books.",
     "shortcuts": "Change the keys for any command. Click a shortcut to record new keys.",
     "about": "Version, updates and diagnostics.",
+    "storage": "Where your mail data lives on this computer, and moving it to another drive.",
     "mcp": "Let Claude, ChatGPT, Cursor, VS Code and other AI apps use your mail through MCP."
   },
   "rag": {
@@ -832,7 +891,7 @@
     "historyHint": "Search learns from the results you open, so the mail and people you look for rank higher. Stored only on this device.",
     "historyClear": "Clear history",
     "historyCleared": "Search history cleared",
-    "cpuWarning": "Indexing runs the model on this Mac. The first index, a Rebuild, or a model change can use a lot of CPU (and battery) until it finishes; larger models take longer."
+    "cpuWarning": "Indexing runs the model on this computer. The first index, a Rebuild, or a model change can use a lot of CPU (and battery) until it finishes; larger models take longer."
   },
   "voice": {
     "section": "Writing voice",

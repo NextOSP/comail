@@ -1,5 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import i18n, {
   setLanguage,
@@ -47,13 +47,16 @@ import { SignaturesSection } from "./SignaturesSettings";
 import { InboxUiPicker } from "./InboxUiPicker";
 import { ThemeColorEditor } from "./ThemeColorEditor";
 import { TransferSettings } from "./TransferSettings";
+import { DataLocationSettings } from "./DataLocationSettings";
 import {
   setBetaFullWidth,
   setBetaReaderFullWidth,
   setBetaUi,
+  setFocusToolbarIcons,
   useBetaFullWidth,
   useBetaReaderFullWidth,
   useBetaUi,
+  useFocusToolbarIcons,
 } from "../../lib/betaUi";
 import { BetaBadge } from "../ui/BetaBadge";
 import { LabelsSection } from "./LabelsPanel";
@@ -69,6 +72,7 @@ import { FONT_PRESETS, normalizeFontFamily } from "../../lib/font";
 import { DEFAULT_ZOOM_PERCENT, ZOOM_LEVELS, zoomPercent } from "../../lib/zoom";
 import { splitModelTags, tagsFor, toggleModelTag } from "../../lib/modelTags";
 import { usesOpenRouter } from "../../lib/openrouter";
+import { IS_MAC } from "../../lib/format";
 import { ShortcutsSection } from "./ShortcutsSettings";
 import { SnippetsSection } from "./SnippetsPanel";
 import { SplitInboxSection } from "./SplitsPanel";
@@ -141,6 +145,8 @@ const DEFAULT_SETTINGS: Settings = {
   notificationScope: "important",
   notificationTabs: [],
   soundEnabled: true,
+  sendSoundEnabled: true,
+  notificationBodyExcerpt: false,
   copyVerificationCodes: true,
   autoAdvance: true,
   selectAdvance: true,
@@ -229,6 +235,13 @@ function SettingsNavIcon({ tab }: { tab: SettingsTab }) {
       <>
         <circle cx="12" cy="12" r="9" />
         <path d="M12 11v5M12 8h.01" />
+      </>
+    ),
+    storage: (
+      <>
+        <ellipse cx="12" cy="6" rx="8" ry="3" />
+        <path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6" />
+        <path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" />
       </>
     ),
     stats: (
@@ -342,6 +355,7 @@ export function SettingsPanel() {
     "accounts",
     "sync",
     "stats",
+    "storage",
     "about",
   ];
 
@@ -410,6 +424,7 @@ export function SettingsPanel() {
     mcp: t("settings:section.mcp"),
     accounts: t("settings:section.accounts"),
     sync: t("settings:section.sync"),
+    storage: t("settings:section.storage"),
     about: t("settings:section.about"),
   };
 
@@ -428,7 +443,7 @@ export function SettingsPanel() {
     },
     {
       label: t("settings:navigation.system"),
-      tabs: ["accounts", "sync", "stats", "about"],
+      tabs: ["accounts", "sync", "stats", "storage", "about"],
     },
   ];
 
@@ -485,7 +500,17 @@ export function SettingsPanel() {
     {
       tab: "notifications",
       label: t("settings:sound.label"),
-      keywords: "sound chime audio new mail",
+      keywords: "sound chime audio new mail incoming",
+    },
+    {
+      tab: "notifications",
+      label: t("settings:sendSound.label"),
+      keywords: "sound audio send sent whoosh outgoing",
+    },
+    {
+      tab: "notifications",
+      label: t("settings:notificationExcerpt.label"),
+      keywords: "notification preview body excerpt snippet content privacy banner",
     },
     {
       tab: "notifications",
@@ -568,6 +593,11 @@ export function SettingsPanel() {
       label: t("settings:messagePreviews.label"),
       keywords: "message email snippet subject preview hide",
     },
+    ...(beta ? [{
+      tab: "appearance" as const,
+      label: t("settings:betaUi.toolbarIconsLabel"),
+      keywords: "focus toolbar icons calendar compose account compact",
+    }] : []),
     ...(!beta ? [{
       tab: "appearance" as const,
       label: t("settings:pinSidebar.label"),
@@ -675,6 +705,17 @@ export function SettingsPanel() {
       label: t("settings:sync.background"),
       keywords:
         "background cache caching history headers content indexing failed retry",
+    },
+    {
+      tab: "storage",
+      label: t("settings:storage.folderLabel"),
+      keywords:
+        "data folder location move storage disk drive space database cache appdata path relocate",
+    },
+    {
+      tab: "storage",
+      label: t("settings:storage.reset"),
+      keywords: "reset default data folder location",
     },
     {
       tab: "about",
@@ -1080,6 +1121,20 @@ export function SettingsPanel() {
                 </div>
               </SettingRow>
             )}
+            {s.notificationsEnabled && (
+              <SettingRow
+                label={t("settings:notificationExcerpt.label")}
+                hint={t("settings:notificationExcerpt.hint")}
+              >
+                <Toggle
+                  label={t("settings:notificationExcerpt.label")}
+                  checked={s.notificationBodyExcerpt}
+                  onChange={(notificationBodyExcerpt) =>
+                    void updateSettings({ notificationBodyExcerpt })
+                  }
+                />
+              </SettingRow>
+            )}
             <SettingRow
               label={t("settings:sound.label")}
               hint={t("settings:sound.hint")}
@@ -1093,8 +1148,24 @@ export function SettingsPanel() {
               />
             </SettingRow>
             <SettingRow
+              label={t("settings:sendSound.label")}
+              hint={t("settings:sendSound.hint")}
+            >
+              <Toggle
+                label={t("settings:sendSound.label")}
+                checked={s.sendSoundEnabled}
+                onChange={(sendSoundEnabled) =>
+                  void updateSettings({ sendSoundEnabled })
+                }
+              />
+            </SettingRow>
+            <SettingRow
               label={t("settings:verificationCodes.label")}
-              hint={t("settings:verificationCodes.hint")}
+              hint={
+                IS_MAC
+                  ? `${t("settings:verificationCodes.hint")} ${t("settings:verificationCodes.hintMac")}`
+                  : t("settings:verificationCodes.hint")
+              }
             >
               <Toggle
                 label={t("settings:verificationCodes.label")}
@@ -1275,6 +1346,8 @@ export function SettingsPanel() {
         )}
 
         {tab === "shortcuts" && <ShortcutsSection settings={s} />}
+
+        {tab === "storage" && <DataLocationSettings />}
 
         {tab === "about" && <AboutSection />}
         {tab === "about" && <TransferSettings />}
@@ -3373,34 +3446,39 @@ function BetaUiRow() {
   const beta = useBetaUi();
   const fullWidth = useBetaFullWidth();
   const readerFullWidth = useBetaReaderFullWidth();
+  const toolbarIcons = useFocusToolbarIcons();
+  const focusLabelId = useId();
   return (
-    <>
-    <SettingRow
-      label={
-        <span className="flex items-center gap-2">
-          {t("settings:betaUi.label")}
-          <BetaBadge />
-        </span>
-      }
-      hint={t("settings:betaUi.hint")}
-    >
-      <Toggle label={t("settings:betaUi.label")} checked={beta} onChange={setBetaUi} />
-    </SettingRow>
-    {/* Only while BETA is on: how wide the mail list and open email are. */}
-    {beta && (
-      <>
-        <SettingRow label={t("settings:betaUi.fullWidthLabel")} hint={t("settings:betaUi.fullWidthHint")}>
-          <Toggle label={t("settings:betaUi.fullWidthLabel")} checked={fullWidth} onChange={setBetaFullWidth} />
-        </SettingRow>
-        <SettingRow label={t("settings:betaUi.readerFullWidthLabel")} hint={t("settings:betaUi.readerFullWidthHint")}>
-          <Toggle
-            label={t("settings:betaUi.readerFullWidthLabel")}
-            checked={readerFullWidth}
-            onChange={setBetaReaderFullWidth}
-          />
-        </SettingRow>
-      </>
-    )}
-    </>
+    <div>
+      <SettingRow
+        label={
+          <span id={focusLabelId} className="flex items-center gap-2">
+            {t("settings:betaUi.label")}
+            <BetaBadge />
+          </span>
+        }
+        hint={t("settings:betaUi.hint")}
+      >
+        <Toggle label={t("settings:betaUi.label")} checked={beta} onChange={setBetaUi} />
+      </SettingRow>
+      {/* Focus layout preferences apply only while Focus is enabled. */}
+      {beta && (
+        <div className={fx.focusSubsettings} role="group" aria-labelledby={focusLabelId}>
+          <SettingRow label={t("settings:betaUi.toolbarIconsLabel")} hint={t("settings:betaUi.toolbarIconsHint")}>
+            <Toggle label={t("settings:betaUi.toolbarIconsLabel")} checked={toolbarIcons} onChange={setFocusToolbarIcons} />
+          </SettingRow>
+          <SettingRow label={t("settings:betaUi.fullWidthLabel")} hint={t("settings:betaUi.fullWidthHint")}>
+            <Toggle label={t("settings:betaUi.fullWidthLabel")} checked={fullWidth} onChange={setBetaFullWidth} />
+          </SettingRow>
+          <SettingRow label={t("settings:betaUi.readerFullWidthLabel")} hint={t("settings:betaUi.readerFullWidthHint")}>
+            <Toggle
+              label={t("settings:betaUi.readerFullWidthLabel")}
+              checked={readerFullWidth}
+              onChange={setBetaReaderFullWidth}
+            />
+          </SettingRow>
+        </div>
+      )}
+    </div>
   );
 }

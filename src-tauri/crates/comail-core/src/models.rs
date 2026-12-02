@@ -1163,9 +1163,18 @@ pub struct Settings {
     /// Desktop notification on new mail.
     #[serde(default = "default_true")]
     pub notifications_enabled: bool,
-    /// Play a sound on new mail and when sending.
+    /// Show the opening of the message body in new-mail notifications. Off by
+    /// default: banners can be seen by anyone near the screen. Spam never
+    /// shows an excerpt.
+    #[serde(default)]
+    pub notification_body_excerpt: bool,
+    /// Play a sound when new mail arrives.
     #[serde(default = "default_true")]
     pub sound_enabled: bool,
+    /// Play a sound when sending. Blobs saved before this existed inherit
+    /// `sound_enabled`, which used to cover both (see `repo::settings::get`).
+    #[serde(default = "default_true")]
+    pub send_sound_enabled: bool,
     /// Copy verification codes from newly arrived mail to the clipboard
     /// (Universal Clipboard then offers them on the user's other devices).
     #[serde(default = "default_true")]
@@ -1525,7 +1534,9 @@ impl Default for Settings {
             voice_learned_at: 0,
             meeting_notify_lead_minutes: 10,
             notifications_enabled: true,
+            notification_body_excerpt: false,
             sound_enabled: true,
+            send_sound_enabled: true,
             copy_verification_codes: true,
             auto_advance: true,
             select_advance: true,

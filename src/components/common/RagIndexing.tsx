@@ -7,16 +7,17 @@ import { useUi } from "../../stores/ui";
  * What the indexing indicator would say right now, or null while semantic
  * search is off or idle. Shared by the classic pill and the BETA status dot.
  */
-export function useRagIndexing(): { label: string; detail: string; cpu: string } | null {
+export function useRagIndexing(): { label: string; detail: string; cpu: string; percent: number | null } | null {
   const { t } = useTranslation();
   const { data: status } = useEmbeddingStatus();
   if (!status?.enabled) return null;
   const loading = !status.ready;
   if (!loading && status.pending <= 0) return null;
 
-  const pct = status.total > 0 ? Math.min(99, Math.floor((status.embedded / status.total) * 100)) : 0;
+  const pct = !loading && status.total > 0 ? Math.max(0, Math.min(99, Math.floor((status.embedded / status.total) * 100))) : null;
   return {
-    label: loading ? t("common:ragIndexing.loading") : t("common:ragIndexing.label", { pct }),
+    percent: pct,
+    label: loading ? t("common:ragIndexing.loading") : t("common:ragIndexing.label", { pct: pct ?? 0 }),
     detail: loading
       ? t("common:ragIndexing.loadingDetail")
       : t("common:ragIndexing.detail", {

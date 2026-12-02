@@ -3,6 +3,7 @@
   "title": "Paramètres",
   "section": {
     "stats": "Statistiques",
+    "storage": "Stockage",
     "ai": "IA",
     "aiAutomation": "Règles et automatisations",
     "ragSearch": "Recherche RAG",
@@ -543,13 +544,22 @@
     "tabs": "Onglets spécifiques",
     "noTabs": "Aucun onglet de boîte de réception configuré pour l’instant."
   },
+  "notificationExcerpt": {
+    "label": "Afficher un aperçu du message",
+    "hint": "Ajoute les premières lignes du message aux notifications de nouvel e-mail. Toute personne qui voit votre écran peut les lire. Le spam n’affiche jamais d’aperçu."
+  },
   "sound": {
-    "label": "Son",
-    "hint": "Jouer un son à la réception d’un nouvel e-mail et à l’envoi."
+    "label": "Son des nouveaux e-mails",
+    "hint": "Jouer un son à la réception d’un nouvel e-mail."
+  },
+  "sendSound": {
+    "label": "Son d’envoi",
+    "hint": "Jouer un son lorsque vous envoyez un e-mail."
   },
   "verificationCodes": {
     "label": "Copier les codes de vérification",
-    "hint": "Quand un code à usage unique arrive, le copier dans le presse-papiers et l’afficher dans la notification. Sur Mac, le presse-papiers universel permet aussi de le coller sur votre iPhone et votre iPad."
+    "hint": "Quand un code à usage unique arrive, le copier dans le presse-papiers et l’afficher dans la notification.",
+    "hintMac": "Le presse-papiers universel permet aussi de le coller sur votre iPhone et votre iPad."
   },
   "dockBadge": {
     "label": "Badge du Dock",
@@ -587,6 +597,8 @@
     "cancel": "Annuler"
   },
   "betaUi": {
+    "toolbarIconsLabel": "Barre d'outils en icônes seules",
+    "toolbarIconsHint": "Afficher des icônes au lieu des libellés pour Calendrier, Écrire et le menu du compte.",
     "label": "Mise en page Focus",
     "hint": "Une seule colonne calme, des lignes qui s'ouvrent dans le lecteur et une barre de commandes ⌘K. Sur cet appareil uniquement.",
     "fullWidthLabel": "Liste pleine largeur",
@@ -701,6 +713,52 @@
     "logsHint": "Ouvrir le dossier où les fichiers journaux sont stockés sur cet ordinateur.",
     "openLogs": "Afficher le dossier des journaux"
   },
+  "storage": {
+    "folderLabel": "Dossier de données",
+    "description": "L'endroit où comail conserve la base de données, les messages téléchargés, les pièces jointes et l'index de recherche. Les mots de passe et clés d'API restent dans le trousseau du système.",
+    "current": "Dossier actuel",
+    "isDefault": "Emplacement par défaut",
+    "isCustom": "Emplacement personnalisé",
+    "usage": "occupe {{size}}",
+    "reveal": "Afficher",
+    "moveLabel": "Déplacer le dossier de données",
+    "moveHint": "Choisissez un dossier vide, par exemple sur un disque plus grand. comail redémarre et copie vos données avant de s'ouvrir. Pour une grosse boîte, cela peut prendre quelques minutes.",
+    "move": "Déplacer le dossier de données…",
+    "pickTitle": "Choisissez un dossier pour les données de comail",
+    "reset": "Revenir à l'emplacement par défaut",
+    "resetHint": "Replace vos données dans {{path}}.",
+    "resetButton": "Revenir par défaut…",
+    "confirmTitle": "Déplacer les données dans ce dossier ?",
+    "confirmResetTitle": "Replacer les données dans le dossier par défaut ?",
+    "confirmCopy": "comail va redémarrer, copier vos données ici, vérifier chaque fichier, puis les utiliser. La fenêtre se rouvre une fois terminé. En cas de problème, rien ne change.",
+    "confirmExisting": "Ce dossier contient déjà des données comail. comail va redémarrer et utiliser ces données à la place des actuelles, qui restent dans {{current}}.",
+    "deleteOld": "Supprimer l'ancienne copie après le déplacement",
+    "deleteOldOn": "Supprimée seulement une fois la nouvelle copie vérifiée et utilisée.",
+    "deleteOldOff": "L'ancienne copie reste dans {{path}}. Vous pourrez la supprimer vous-même.",
+    "keychainNote": "Les mots de passe et clés d'API sont dans le trousseau du système et ne bougent pas. Les journaux restent dans le dossier par défaut.",
+    "cancel": "Annuler",
+    "confirmMove": "Déplacer et redémarrer",
+    "confirmUse": "L'utiliser et redémarrer",
+    "pendingLabel": "Déplacement prévu",
+    "pendingCopyHint": "Vos données seront copiées dans {{to}} au prochain démarrage de comail.",
+    "pendingExistingHint": "comail utilisera les données de {{to}} au prochain démarrage.",
+    "cancelMove": "Annuler le déplacement",
+    "restartNow": "Redémarrer maintenant",
+    "retry": "Redémarrer et réessayer",
+    "useDefault": "Continuer avec le dossier par défaut",
+    "openSettings": "Paramètres",
+    "demoScheduled": "Démo : le déplacement est prévu. L'app de bureau redémarrerait maintenant.",
+    "notice": {
+      "moved": "Vos données ont été déplacées dans {{to}}.",
+      "oldRemoved": "L'ancienne copie a été supprimée.",
+      "oldKept": "L'ancienne copie est toujours dans {{from}} ; vous pouvez la supprimer.",
+      "oldNotRemoved": "Une partie de l'ancienne copie dans {{from}} n'a pas pu être supprimée ({{error}}) ; vous pouvez la supprimer vous-même.",
+      "switched": "comail utilise maintenant les données de {{to}}. Vos données précédentes sont toujours dans {{from}}.",
+      "moveFailed": "Impossible de déplacer vos données dans {{to}} ({{error}}). Rien n'a changé : comail utilise toujours {{current}}.",
+      "unavailable": "comail n'a pas pu ouvrir votre dossier de données {{configured}} ({{reason}}) et utilise pour l'instant le dossier par défaut. Rebranchez le disque et redémarrez, ou continuez avec le dossier par défaut.",
+      "pointerUnreadable": "Le réglage du dossier de données est endommagé ({{reason}}) ; comail utilise le dossier par défaut."
+    }
+  },
   "calendar": {
     "section": "Synchronisation du calendrier",
     "hint": "Synchronisation bidirectionnelle : Google et Microsoft demandent un nouveau consentement unique ; les serveurs CalDAV Fastmail/iCloud/auto-hébergés utilisent un mot de passe d’application.",
@@ -801,7 +859,7 @@
     "labels": "Organisez les conversations avec des libellés de couleur.",
     "ai": "Votre style d'écriture, le modèle derrière les fonctions d'IA et l'utilisation.",
     "ai_automation": "Triez le courrier entrant et agissez dessus avec des règles.",
-    "rag": "Trouvez des e-mails par leur sens grâce à un modèle exécuté sur votre Mac.",
+    "rag": "Trouvez des e-mails par leur sens grâce à un modèle exécuté sur votre ordinateur.",
     "accounts": "Comptes de messagerie et applications de connexion.",
     "appearance": "Choisissez ce que votre boîte de réception affiche. Développez Thème pour la police, le zoom et les couleurs.",
     "notifications": "Alertes de bureau, sons et pastille du Dock.",
@@ -810,6 +868,7 @@
     "calendar": "Vue du calendrier, rappels de réunion, calendriers et carnets d’adresses connectés.",
     "shortcuts": "Changez les touches de n'importe quelle commande. Cliquez sur un raccourci pour enregistrer de nouvelles touches.",
     "about": "Version, mises à jour et diagnostics.",
+    "storage": "L'emplacement de vos données de messagerie sur cet ordinateur, et leur déplacement vers un autre disque.",
     "mcp": "Laissez Claude, ChatGPT, Cursor, VS Code et d'autres apps d'IA utiliser votre courrier via MCP."
   },
   "rag": {
@@ -830,7 +889,7 @@
     "historyHint": "La recherche apprend des résultats que vous ouvrez pour mieux classer les messages et les personnes que vous cherchez. Stocké uniquement sur cet appareil.",
     "historyClear": "Effacer l'historique",
     "historyCleared": "Historique de recherche effacé",
-    "cpuWarning": "L'indexation exécute le modèle sur ce Mac. Le premier index, une reconstruction ou un changement de modèle peuvent utiliser beaucoup de processeur (et de batterie) jusqu'à la fin ; les modèles plus grands prennent plus de temps."
+    "cpuWarning": "L'indexation exécute le modèle sur cet ordinateur. Le premier index, une reconstruction ou un changement de modèle peuvent utiliser beaucoup de processeur (et de batterie) jusqu'à la fin ; les modèles plus grands prennent plus de temps."
   },
   "voice": {
     "section": "Style d'écriture",

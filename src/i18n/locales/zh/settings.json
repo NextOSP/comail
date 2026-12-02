@@ -3,6 +3,7 @@
   "title": "设置",
   "section": {
     "stats": "统计",
+    "storage": "存储",
     "ai": "AI",
     "aiAutomation": "规则与自动化",
     "ragSearch": "RAG 搜索",
@@ -543,13 +544,22 @@
     "tabs": "指定标签页",
     "noTabs": "尚未配置收件箱标签页。"
   },
+  "notificationExcerpt": {
+    "label": "显示邮件预览",
+    "hint": "在新邮件通知中显示邮件的开头几行。能看到你屏幕的人都能读到这些内容。垃圾邮件从不显示预览。"
+  },
   "sound": {
-    "label": "声音",
-    "hint": "收到新邮件和发送时播放声音。"
+    "label": "新邮件提示音",
+    "hint": "收到新邮件时播放声音。"
+  },
+  "sendSound": {
+    "label": "发送提示音",
+    "hint": "发送邮件时播放声音。"
   },
   "verificationCodes": {
     "label": "复制验证码",
-    "hint": "收到一次性验证码时，自动复制到剪贴板并显示在通知中。在 Mac 上，通用剪贴板还能让你在 iPhone 和 iPad 上直接粘贴。"
+    "hint": "收到一次性验证码时，自动复制到剪贴板并显示在通知中。",
+    "hintMac": "通用剪贴板还能让你在 iPhone 和 iPad 上直接粘贴。"
   },
   "dockBadge": {
     "label": "程序坞角标",
@@ -587,6 +597,8 @@
     "cancel": "取消"
   },
   "betaUi": {
+    "toolbarIconsLabel": "仅图标工具栏",
+    "toolbarIconsHint": "日历、写邮件和账户菜单只显示图标，不显示文字。",
     "label": "Focus 布局",
     "hint": "一个简洁的列、邮件行直接展开为阅读视图，以及 ⌘K 命令栏。仅限本设备。",
     "fullWidthLabel": "全宽邮件列表",
@@ -701,6 +713,52 @@
     "logsHint": "打开本机存放日志文件的文件夹。",
     "openLogs": "查看日志文件夹"
   },
+  "storage": {
+    "folderLabel": "数据文件夹",
+    "description": "comail 在这里保存邮件数据库、已下载的邮件、附件和搜索索引。密码和 API 密钥保存在系统钥匙串中。",
+    "current": "当前文件夹",
+    "isDefault": "默认位置",
+    "isCustom": "自定义位置",
+    "usage": "占用 {{size}}",
+    "reveal": "显示",
+    "moveLabel": "移动数据文件夹",
+    "moveHint": "选择一个空文件夹，例如在容量更大的磁盘上。comail 会重启并在打开前复制你的数据。邮箱较大时可能需要几分钟。",
+    "move": "移动数据文件夹…",
+    "pickTitle": "为 comail 数据选择文件夹",
+    "reset": "恢复默认位置",
+    "resetHint": "把数据移回 {{path}}。",
+    "resetButton": "恢复默认…",
+    "confirmTitle": "将数据移到此文件夹？",
+    "confirmResetTitle": "将数据移回默认文件夹？",
+    "confirmCopy": "comail 将重启，把数据复制到这里，逐个校验文件，然后切换过去。完成后窗口会重新打开。如果出现问题，一切保持不变。",
+    "confirmExisting": "此文件夹已包含 comail 数据。comail 将重启并使用这些数据，你当前的数据仍保留在 {{current}}。",
+    "deleteOld": "移动后删除旧副本",
+    "deleteOldOn": "只有在新副本校验通过并开始使用后才会删除。",
+    "deleteOldOff": "旧副本保留在 {{path}}，你可以稍后自行删除。",
+    "keychainNote": "密码和 API 密钥保存在系统钥匙串中，不会移动。日志保留在默认文件夹。",
+    "cancel": "取消",
+    "confirmMove": "移动并重启",
+    "confirmUse": "使用并重启",
+    "pendingLabel": "已安排移动",
+    "pendingCopyHint": "下次启动 comail 时，你的数据将被复制到 {{to}}。",
+    "pendingExistingHint": "下次启动时，comail 将使用 {{to}} 中的数据。",
+    "cancelMove": "取消移动",
+    "restartNow": "立即重启",
+    "retry": "重启并重试",
+    "useDefault": "继续使用默认文件夹",
+    "openSettings": "设置",
+    "demoScheduled": "演示：已安排移动。桌面版此时会重启。",
+    "notice": {
+      "moved": "数据已移到 {{to}}。",
+      "oldRemoved": "旧副本已删除。",
+      "oldKept": "旧副本仍在 {{from}}，你可以删除它。",
+      "oldNotRemoved": "{{from}} 中的部分旧副本无法删除（{{error}}），你可以自行删除。",
+      "switched": "comail 现在使用 {{to}} 中的数据。之前的数据仍在 {{from}}。",
+      "moveFailed": "无法将数据移到 {{to}}（{{error}}）。一切未变：comail 仍在使用 {{current}}。",
+      "unavailable": "comail 无法打开数据文件夹 {{configured}}（{{reason}}），暂时使用默认文件夹。请重新连接磁盘并重启，或继续使用默认文件夹。",
+      "pointerUnreadable": "数据文件夹设置已损坏（{{reason}}），comail 正在使用默认文件夹。"
+    }
+  },
   "calendar": {
     "section": "日历同步",
     "hint": "双向同步：Google 和 Microsoft 需要一次性重新授权；Fastmail/iCloud/自建 CalDAV 服务器使用应用专用密码。",
@@ -801,7 +859,7 @@
     "labels": "用彩色标签整理会话。",
     "ai": "你的写作风格、AI 功能所用的模型以及用量。",
     "ai_automation": "整理收到的邮件，并用规则对其执行操作。",
-    "rag": "使用在你的 Mac 上运行的模型，按含义查找邮件。",
+    "rag": "使用在你的电脑上运行的模型，按含义查找邮件。",
     "accounts": "邮件账户和登录应用。",
     "appearance": "选择收件箱显示的内容。展开主题以调整字体、缩放和颜色。",
     "notifications": "桌面提醒、声音和程序坞标记。",
@@ -810,6 +868,7 @@
     "calendar": "日历视图、会议提醒、已连接的日历和通讯录。",
     "shortcuts": "为任意命令更换按键。点击一个快捷键即可录入新按键。",
     "about": "版本、更新和诊断。",
+    "storage": "邮件数据在这台电脑上的位置，以及将其移到其他磁盘。",
     "mcp": "通过 MCP 让 Claude、ChatGPT、Cursor、VS Code 等 AI 应用使用你的邮件。"
   },
   "rag": {
@@ -830,7 +889,7 @@
     "historyHint": "搜索会根据你打开的结果进行学习，让你常找的邮件和联系人排得更靠前。仅保存在本设备上。",
     "historyClear": "清除历史",
     "historyCleared": "已清除搜索历史",
-    "cpuWarning": "索引会在这台 Mac 上运行模型。首次索引、重建或更换模型时，完成前可能占用大量 CPU（和电量）；模型越大耗时越长。"
+    "cpuWarning": "索引会在这台电脑上运行模型。首次索引、重建或更换模型时，完成前可能占用大量 CPU（和电量）；模型越大耗时越长。"
   },
   "voice": {
     "section": "写作风格",
