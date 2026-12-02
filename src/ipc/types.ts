@@ -1165,6 +1165,41 @@ export interface SettingsFileInfo {
   secretNames: string[] | null;
 }
 
+/** How a scheduled data-folder move is carried out at the next launch. */
+export type DataMoveMode = "copy" | "use_existing";
+
+export interface DataPendingMove {
+  /** Destination folder; null = the default folder. */
+  to: string | null;
+  mode: DataMoveMode;
+  deleteOld: boolean;
+}
+
+/** What happened to the data folder at this launch (data_location.rs `Notice`). */
+export type DataLocationNotice =
+  | { kind: "moved"; from: string; to: string; oldRemoved: boolean; cleanupError: string | null }
+  | { kind: "switched_to_existing"; from: string; to: string }
+  | { kind: "move_failed"; to: string; error: string }
+  | { kind: "unavailable"; configured: string; reason: string }
+  | { kind: "pointer_unreadable"; reason: string };
+
+export interface DataLocationReport {
+  defaultDir: string;
+  /** Folder in use this launch. */
+  dataDir: string;
+  /** Custom folder the pointer names (may be unavailable this launch). */
+  configuredDir: string | null;
+  pendingMove: DataPendingMove | null;
+  notice: DataLocationNotice | null;
+}
+
+export interface DataTargetCheck {
+  /** Folder the data would live in (may be `<picked>/comail`). */
+  target: string;
+  isDefault: boolean;
+  mode: DataMoveMode;
+}
+
 export interface SettingsImportSummary {
   kind: SettingsTransferKind;
   settingsApplied: number;
@@ -1250,6 +1285,22 @@ export interface Commands {
   save_attachment(args: { attachmentId: number; dest: string }): Promise<void>;
   /** Reveals the app's logs folder in the OS file manager. */
   open_logs_dir(args: Record<string, never>): Promise<void>;
+  /** Where the data lives this launch, and any startup move/fallback notice. */
+  data_location_status(args: Record<string, never>): Promise<DataLocationReport>;
+  /** Bytes of comail data in the folder in use. */
+  data_location_usage(args: Record<string, never>): Promise<number>;
+  /** Validate a destination folder (null = default) without changing anything. */
+  data_location_check(args: { path: string | null }): Promise<DataTargetCheck>;
+  /** Schedule a move for the next launch; restart the app to carry it out. */
+  data_location_schedule(args: {
+    path: string | null;
+    deleteOld: boolean;
+  }): Promise<DataLocationReport>;
+  data_location_cancel(args: Record<string, never>): Promise<DataLocationReport>;
+  /** After a fallback, stop pointing at the unavailable custom folder. */
+  data_location_forget(args: Record<string, never>): Promise<DataLocationReport>;
+  /** Reveals the data folder in use in the OS file manager. */
+  open_data_dir(args: Record<string, never>): Promise<void>;
   /** Brings the (possibly tray-hidden) main window forward and focuses it. */
   focus_main_window(args: Record<string, never>): Promise<void>;
   /** Converts the attachment to a safe in-app preview payload. */

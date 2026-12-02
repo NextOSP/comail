@@ -295,6 +295,121 @@ pub fn open_logs_dir(app: tauri::AppHandle) -> CmdResult<()> {
         .map_err(|e| err(comail_core::error::CoreError::Other(e.to_string())))
 }
 
+// ---------- data folder ----------
+
+use comail_core::data_location::{self, LocationReport, TargetCheck};
+
+/// Where this launch keeps its data, plus anything to tell the user about it.
+/// The startup move itself runs before Tauri starts (see `lib.rs::run`).
+pub struct DataLocationState(std::sync::Mutex<LocationReport>);
+
+impl DataLocationState {
+    pub fn new(report: LocationReport) -> Self {
+        Self(std::sync::Mutex::new(report))
+    }
+
+    fn get(&self) -> LocationReport {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn update(&self, f: impl FnOnce(&mut LocationReport)) -> LocationReport {
+        let mut report = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut report);
+        report.clone()
+    }
+}
+
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> comail_core::error::Result<T> + Send + 'static,
+) -> CmdResult<T> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| err(comail_core::error::CoreError::Other(e.to_string())))?
+        .map_err(err)
+}
+
+#[tauri::command]
+pub fn data_location_status(state: State<'_, DataLocationState>) -> LocationReport {
+    state.get()
+}
+
+/// Bytes of comail data in the folder in use (walks the folder).
+#[tauri::command]
+pub async fn data_location_usage(state: State<'_, DataLocationState>) -> CmdResult<u64> {
+    let dir = state.get().data_dir;
+    blocking(move || Ok(data_location::data_usage(&dir).bytes)).await
+}
+
+/// Validate a destination (`None` = the default folder) without changing anything.
+#[tauri::command]
+pub async fn data_location_check(
+    state: State<'_, DataLocationState>,
+    path: Option<String>,
+) -> CmdResult<TargetCheck> {
+    let report = state.get();
+    blocking(move || {
+        data_location::check_target(
+            &report.default_dir,
+            &report.data_dir,
+            path.as_deref().map(std::path::Path::new),
+        )
+        .map_err(Into::into)
+    })
+    .await
+}
+
+/// Record a move for the next launch; the frontend then restarts the app.
+#[tauri::command]
+pub async fn data_location_schedule(
+    state: State<'_, DataLocationState>,
+    path: Option<String>,
+    delete_old: bool,
+) -> CmdResult<LocationReport> {
+    let report = state.get();
+    let pending = blocking(move || {
+        data_location::schedule_move(
+            &report,
+            path.as_deref().map(std::path::Path::new),
+            delete_old,
+        )
+    })
+    .await?;
+    Ok(state.update(|r| r.pending_move = Some(pending)))
+}
+
+#[tauri::command]
+pub fn data_location_cancel(state: State<'_, DataLocationState>) -> CmdResult<LocationReport> {
+    data_location::cancel_move(&state.get().default_dir).map_err(err)?;
+    Ok(state.update(|r| r.pending_move = None))
+}
+
+/// After a fallback to the default folder, stop pointing at the unavailable
+/// custom folder. Nothing is copied or deleted.
+#[tauri::command]
+pub fn data_location_forget(state: State<'_, DataLocationState>) -> CmdResult<LocationReport> {
+    let report = state.get();
+    if !report.fell_back() {
+        return Err(err(comail_core::error::CoreError::Other(
+            "the data folder is available".into(),
+        )));
+    }
+    data_location::forget_custom(&report.default_dir).map_err(err)?;
+    Ok(state.update(|r| {
+        r.configured_dir = None;
+        r.pending_move = None;
+        r.notice = None;
+    }))
+}
+
+/// Reveal the data folder in use in the OS file manager.
+#[tauri::command]
+pub fn open_data_dir(app: tauri::AppHandle, state: State<'_, DataLocationState>) -> CmdResult<()> {
+    let dir = state.get().data_dir;
+    app.opener()
+        .open_path(dir.to_string_lossy(), None::<String>)
+        .map_err(|e| err(comail_core::error::CoreError::Other(e.to_string())))
+}
+
 /// Bring the main window forward, re-showing it if it was hidden to the tray.
 /// Called when the user clicks a desktop notification so the app actually opens.
 #[tauri::command]

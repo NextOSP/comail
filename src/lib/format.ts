@@ -118,7 +118,8 @@ export function formatSize(bytes: number | null): string {
     new Intl.NumberFormat(i18n.language, { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(n);
   if (bytes < 1024) return `${num(bytes, 0)} ${i18n.t("common:unit.bytes")}`;
   if (bytes < 1024 * 1024) return `${num(bytes / 1024, 0)} ${i18n.t("common:unit.kilobytes")}`;
-  return `${num(bytes / (1024 * 1024), 1)} ${i18n.t("common:unit.megabytes")}`;
+  if (bytes < 1024 * 1024 * 1024) return `${num(bytes / (1024 * 1024), 1)} ${i18n.t("common:unit.megabytes")}`;
+  return `${num(bytes / (1024 * 1024 * 1024), 1)} ${i18n.t("common:unit.gigabytes")}`;
 }
 
 export function isValidEmail(s: string): boolean {

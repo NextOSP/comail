@@ -47,6 +47,7 @@ import { SignaturesSection } from "./SignaturesSettings";
 import { InboxUiPicker } from "./InboxUiPicker";
 import { ThemeColorEditor } from "./ThemeColorEditor";
 import { TransferSettings } from "./TransferSettings";
+import { DataLocationSettings } from "./DataLocationSettings";
 import {
   setBetaFullWidth,
   setBetaReaderFullWidth,
@@ -234,6 +235,13 @@ function SettingsNavIcon({ tab }: { tab: SettingsTab }) {
         <path d="M12 11v5M12 8h.01" />
       </>
     ),
+    storage: (
+      <>
+        <ellipse cx="12" cy="6" rx="8" ry="3" />
+        <path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6" />
+        <path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" />
+      </>
+    ),
     stats: (
       <>
         <path d="M4 20V10M10 20V4M16 20v-7M22 20V7" />
@@ -345,6 +353,7 @@ export function SettingsPanel() {
     "accounts",
     "sync",
     "stats",
+    "storage",
     "about",
   ];
 
@@ -413,6 +422,7 @@ export function SettingsPanel() {
     mcp: t("settings:section.mcp"),
     accounts: t("settings:section.accounts"),
     sync: t("settings:section.sync"),
+    storage: t("settings:section.storage"),
     about: t("settings:section.about"),
   };
 
@@ -431,7 +441,7 @@ export function SettingsPanel() {
     },
     {
       label: t("settings:navigation.system"),
-      tabs: ["accounts", "sync", "stats", "about"],
+      tabs: ["accounts", "sync", "stats", "storage", "about"],
     },
   ];
 
@@ -688,6 +698,17 @@ export function SettingsPanel() {
       label: t("settings:sync.background"),
       keywords:
         "background cache caching history headers content indexing failed retry",
+    },
+    {
+      tab: "storage",
+      label: t("settings:storage.folderLabel"),
+      keywords:
+        "data folder location move storage disk drive space database cache appdata path relocate",
+    },
+    {
+      tab: "storage",
+      label: t("settings:storage.reset"),
+      keywords: "reset default data folder location",
     },
     {
       tab: "about",
@@ -1318,6 +1339,8 @@ export function SettingsPanel() {
         )}
 
         {tab === "shortcuts" && <ShortcutsSection settings={s} />}
+
+        {tab === "storage" && <DataLocationSettings />}
 
         {tab === "about" && <AboutSection />}
         {tab === "about" && <TransferSettings />}

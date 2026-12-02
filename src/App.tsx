@@ -25,6 +25,7 @@ import { FocusShell } from "./components/focus/FocusShell";
 import { BetaInvite } from "./components/common/BetaInvite";
 import { Sidebar } from "./components/common/Sidebar";
 import { SettingsPanel } from "./components/settings/SettingsPanel";
+import { dataNoticeText } from "./components/settings/DataLocationSettings";
 import { ShortcutHelp } from "./components/common/ShortcutHelp";
 import { SnippetsPanel } from "./components/settings/SnippetsPanel";
 import { SplitsPanel } from "./components/settings/SplitsPanel";
@@ -66,6 +67,7 @@ export default function App() {
   useThemeSync();
   useKeyOverridesSync();
   useStartupUpdateCheck();
+  useDataLocationNotice();
 
   useEffect(() => installKeyboard(), []);
   useEffect(() => installMouseNav(), []);
@@ -216,6 +218,42 @@ function useStartupUpdateCheck() {
       cancelled = true;
     };
   }, [t, pushToast, install]);
+}
+
+let dataNoticeShown = false;
+
+/**
+ * Tell the user once per launch what happened to the data folder at startup:
+ * a move scheduled in Settings finished or failed, or the custom folder was
+ * unavailable and comail fell back to the default one.
+ */
+function useDataLocationNotice() {
+  const { t } = useTranslation();
+  const pushToast = useUi((s) => s.pushToast);
+  useEffect(() => {
+    if (dataNoticeShown) return;
+    let cancelled = false;
+    void call("data_location_status", {})
+      .then((report) => {
+        const notice = report.notice;
+        if (cancelled || !notice || dataNoticeShown) return;
+        dataNoticeShown = true;
+        const ok = notice.kind === "moved" || notice.kind === "switched_to_existing";
+        pushToast({
+          kind: ok ? "info" : "error",
+          message: dataNoticeText(t, notice, report.dataDir),
+          actionLabel: t("settings:storage.openSettings"),
+          onAction: () => useUi.getState().set({ panel: "settings", settingsTab: "storage" }),
+          durationMs: ok ? 12000 : 60000,
+        });
+      })
+      .catch(() => {
+        // best effort; Settings > Storage shows the same notice
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [t, pushToast]);
 }
 
 /**

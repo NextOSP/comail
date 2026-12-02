@@ -12,6 +12,8 @@ import { emitMockEvent } from "./mockEvents";
 import { mockAvatar, mockBanner, mockDocHtml, mockImage, mockSheet, mockText } from "./mockMedia";
 import { seedCorpus } from "./mockCorpus";
 import type {
+  DataLocationReport,
+  DataTargetCheck,
   Calendar,
   CalendarLogin,
   ContactCard,
@@ -2477,6 +2479,30 @@ function delay<T>(v: T, ms = 25 + Math.random() * 45): Promise<T> {
   return new Promise((resolve) => setTimeout(() => resolve(v), ms));
 }
 
+// Demo data folder: moves are only recorded (the real one runs at relaunch).
+const MOCK_DEFAULT_DATA_DIR = "/Users/demo/Library/Application Support/comail";
+let mockDataLocation: DataLocationReport = {
+  defaultDir: MOCK_DEFAULT_DATA_DIR,
+  dataDir: MOCK_DEFAULT_DATA_DIR,
+  configuredDir: null,
+  pendingMove: null,
+  notice: null,
+};
+
+function mockDataTarget(path: string | null): DataTargetCheck {
+  if (path === null || path === mockDataLocation.defaultDir) {
+    if (mockDataLocation.dataDir === mockDataLocation.defaultDir) {
+      throw mockError("other", "comail already uses this folder", "data_location_same");
+    }
+    return { target: mockDataLocation.defaultDir, isDefault: true, mode: "copy" };
+  }
+  if (path === mockDataLocation.dataDir) {
+    throw mockError("other", "comail already uses this folder", "data_location_same");
+  }
+  const target = path.endsWith("/comail") ? path : `${path.replace(/\/+$/, "")}/comail`;
+  return { target, isDefault: false, mode: "copy" };
+}
+
 // ---------------------------------------------------------------------------
 // Mutations, undo log, send queue
 // ---------------------------------------------------------------------------
@@ -4000,6 +4026,38 @@ export async function mockInvoke(
     }
 
     case "open_logs_dir":
+      return delay(undefined);
+
+    case "data_location_status":
+      return delay({ ...mockDataLocation });
+
+    case "data_location_usage":
+      return delay(1_842_000_000, 200);
+
+    case "data_location_check": {
+      const { path } = args as { path: string | null };
+      return delay(mockDataTarget(path));
+    }
+
+    case "data_location_schedule": {
+      const { path, deleteOld } = args as { path: string | null; deleteOld: boolean };
+      const check = mockDataTarget(path);
+      mockDataLocation = {
+        ...mockDataLocation,
+        pendingMove: { to: check.isDefault ? null : check.target, mode: check.mode, deleteOld },
+      };
+      return delay({ ...mockDataLocation });
+    }
+
+    case "data_location_cancel":
+      mockDataLocation = { ...mockDataLocation, pendingMove: null };
+      return delay({ ...mockDataLocation });
+
+    case "data_location_forget":
+      mockDataLocation = { ...mockDataLocation, configuredDir: null, pendingMove: null, notice: null };
+      return delay({ ...mockDataLocation });
+
+    case "open_data_dir":
       return delay(undefined);
 
     case "focus_main_window":

@@ -18,6 +18,7 @@ describe("formatSize", () => {
     expect(formatSize(512)).toMatch(/512/);
     expect(formatSize(2048)).toMatch(/2/);
     expect(formatSize(5 * 1024 * 1024)).toMatch(/5/);
+    expect(formatSize(3 * 1024 * 1024 * 1024)).toMatch(/^3\D0 GB$/);
   });
 });
 
