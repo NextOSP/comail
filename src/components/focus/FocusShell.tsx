@@ -1,5 +1,4 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useState, type CSSProperties } from "react";
 import { useUi, type Screen } from "../../stores/ui";
 import { useBetaFullWidth, useBetaReaderFullWidth } from "../../lib/betaUi";
 import { motionTokens } from "../kit/motion-tokens";
@@ -17,8 +16,8 @@ import { FocusTopBar } from "./FocusTopBar";
 import s from "./focus.module.css";
 
 /**
- * BETA "Focus" shell, built on kit. A top bar for where-am-I and a
- * floating command bar for everything else.
+ * BETA "Focus" shell, built on kit. No sidebar: one wide column,
+ * a top bar for where-am-I, and a floating command bar for everything else.
  * The list stays mounted under the reader, so opening and closing a thread
  * never rebuilds or re-scrolls it.
  */
@@ -28,11 +27,6 @@ export function FocusShell({ screen }: { screen: Screen }) {
   const composer = useUi((st) => st.composer);
   const monthView = useUi((st) => st.calendarView === "month");
   const mail = screen === "inbox" || screen === "conversation";
-  const [menuContainer, setMenuContainer] = useState<HTMLDivElement | null>(null);
-  const [stickyMenuWidth, setStickyMenuWidth] = useState(0);
-  const mailInset = (mail || screen === "search") && stickyMenuWidth > 0
-    ? { "--mail-inset": `calc(${stickyMenuWidth}px + 2 * var(--focus-edge))` } as CSSProperties
-    : undefined;
   const fullWidth = useBetaFullWidth();
   const readerFullWidth = useBetaReaderFullWidth();
 
@@ -46,50 +40,48 @@ export function FocusShell({ screen }: { screen: Screen }) {
       };
 
   return (
-    <div ref={setMenuContainer} className={s.workspace}>
-      <div className={s.shell} style={mailInset} data-reading={(mail && openThreadId != null) || undefined}>
-        <FocusTopBar screen={screen} menuContainer={menuContainer} onStickyMenuWidthChange={setStickyMenuWidth} />
-        <main
-          className={s.stage}
-          data-full-width={fullWidth || undefined}
-          data-reader-full-width={(readerFullWidth && openThreadId != null) || undefined}
-        >
-          {mail ? (
-            <div className={s.column}>
-              <FocusList hidden={openThreadId != null} />
-              <AnimatePresence>
-                {openThreadId != null && <FocusReader key="reader" threadId={openThreadId} />}
-              </AnimatePresence>
+    <div className={s.shell} data-reading={(mail && openThreadId != null) || undefined}>
+      <FocusTopBar screen={screen} />
+      <main
+        className={s.stage}
+        data-full-width={fullWidth || undefined}
+        data-reader-full-width={(readerFullWidth && openThreadId != null) || undefined}
+      >
+        {mail ? (
+          <div className={s.column}>
+            <FocusList hidden={openThreadId != null} />
+            <AnimatePresence>
+              {openThreadId != null && <FocusReader key="reader" threadId={openThreadId} />}
+            </AnimatePresence>
+          </div>
+        ) : screen === "calendar" ? (
+          <motion.div key="calendar" className={s.wide} {...enter}>
+            <ErrorBoundary resetKey="calendar">
+              {monthView ? <CalendarScreen /> : <FocusCalendar />}
+            </ErrorBoundary>
+          </motion.div>
+        ) : screen === "compose" && composer ? (
+          <motion.div key="compose" className={s.column} {...enter}>
+            <div className={s.sheet}>
+              <ErrorBoundary resetKey="compose">
+                <Composer
+                  key={`${composer.mode}-${composer.replyTo?.id ?? "new"}-${composer.draftId ?? 0}`}
+                  state={composer}
+                />
+              </ErrorBoundary>
             </div>
-          ) : screen === "calendar" ? (
-            <motion.div key="calendar" className={s.wide} {...enter}>
-              <ErrorBoundary resetKey="calendar">
-                {monthView ? <CalendarScreen /> : <FocusCalendar />}
-              </ErrorBoundary>
-            </motion.div>
-          ) : screen === "compose" && composer ? (
-            <motion.div key="compose" className={s.column} {...enter}>
-              <div className={s.sheet}>
-                <ErrorBoundary resetKey="compose">
-                  <Composer
-                    key={`${composer.mode}-${composer.replyTo?.id ?? "new"}-${composer.draftId ?? 0}`}
-                    state={composer}
-                  />
-                </ErrorBoundary>
-              </div>
-            </motion.div>
-          ) : (
-            <motion.div key="search" className={s.column} {...enter}>
-              <ErrorBoundary resetKey="search">
-                <SearchScreen />
-              </ErrorBoundary>
-            </motion.div>
-          )}
-          <CalendarDrawer />
-        </main>
-        <CommandBar screen={screen} />
-        <FocusPalette />
-      </div>
+          </motion.div>
+        ) : (
+          <motion.div key="search" className={s.column} {...enter}>
+            <ErrorBoundary resetKey="search">
+              <SearchScreen />
+            </ErrorBoundary>
+          </motion.div>
+        )}
+        <CalendarDrawer />
+      </main>
+      <CommandBar screen={screen} />
+      <FocusPalette />
     </div>
   );
 }

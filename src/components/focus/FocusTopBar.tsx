@@ -10,7 +10,7 @@ import { buildCommandContext } from "../../keyboard/context";
 import { displayShortcut, getCommands, useShortcutHint } from "../../keyboard/registry";
 import { useModHeld } from "../../lib/useModHeld";
 import { useTabNewMail } from "../../lib/useTabNewMail";
-import { FOCUS_VIEW_MENU_EVENT, setBetaUi, useFocusStickySidebar, useFocusToolbarIcons } from "../../lib/betaUi";
+import { FOCUS_VIEW_MENU_EVENT, setBetaUi, useFocusToolbarIcons } from "../../lib/betaUi";
 import { folderLeafName, isUserFolder } from "../../lib/folders";
 import { accountColor, accountLabel, accountShortName } from "../../lib/format";
 import { activeInboxTabKey, inboxNavTab, inboxTabOrder } from "../../lib/splitOrder";
@@ -59,28 +59,14 @@ function menuIcon(Icon: typeof Inbox) {
  * looking at (inbox tabs as one segmented control), and who you are (sync
  * state, compose, account menu). Also the window's drag region.
  */
-export function FocusTopBar({
-  screen,
-  menuContainer,
-  onStickyMenuWidthChange,
-}: {
-  screen: Screen;
-  menuContainer: HTMLDivElement | null;
-  onStickyMenuWidthChange: (width: number) => void;
-}) {
+export function FocusTopBar({ screen }: { screen: Screen }) {
   const { t } = useTranslation();
   const hint = useShortcutHint();
-  const stickySidebar = useFocusStickySidebar();
-  const settingsOpen = useUi((st) => st.panel === "settings");
-  const [viewMenu, setViewMenu] = useState({ sticky: stickySidebar, open: false });
-  // Enable it after Settings closes so the menu gets focus after the dialog.
-  if (viewMenu.sticky !== stickySidebar && (!stickySidebar || !settingsOpen)) {
-    setViewMenu({ sticky: stickySidebar, open: stickySidebar });
-  }
-  const viewMenuOpen = viewMenu.sticky === stickySidebar && viewMenu.open && (!stickySidebar || menuContainer !== null);
+  // ⌘\ (the classic "toggle sidebar" key) opens this view menu in BETA.
+  const [viewMenuOpen, setViewMenuOpen] = useState(false);
   const iconOnly = useFocusToolbarIcons();
   useEffect(() => {
-    const toggle = () => setViewMenu((menu) => ({ ...menu, open: !menu.open }));
+    const toggle = () => setViewMenuOpen((o) => !o);
     window.addEventListener(FOCUS_VIEW_MENU_EVENT, toggle);
     return () => window.removeEventListener(FOCUS_VIEW_MENU_EVENT, toggle);
   }, []);
@@ -300,9 +286,7 @@ export function FocusTopBar({
           icon={menuIcon(viewIcon)}
           align="start"
           open={viewMenuOpen}
-          onOpenChange={(open) => setViewMenu({ sticky: stickySidebar, open })}
-          persistentContainer={stickySidebar ? menuContainer : null}
-          onPersistentWidthChange={onStickyMenuWidthChange}
+          onOpenChange={setViewMenuOpen}
           // Like the tab jump keys: the keycap shows while ⌘ is held (or the
           // menu is open), not all the time.
           accessory={menuKey && (modHeld || viewMenuOpen) ? <Kbd size="sm">{menuKey}</Kbd> : null}

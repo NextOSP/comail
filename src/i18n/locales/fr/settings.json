@@ -587,6 +587,8 @@
     "cancel": "Annuler"
   },
   "betaUi": {
+    "toolbarIconsLabel": "Barre d'outils en icônes seules",
+    "toolbarIconsHint": "Afficher des icônes au lieu des libellés pour Calendrier, Écrire et le menu du compte.",
     "label": "Mise en page Focus",
     "hint": "Une seule colonne calme, des lignes qui s'ouvrent dans le lecteur et une barre de commandes ⌘K. Sur cet appareil uniquement.",
     "fullWidthLabel": "Liste pleine largeur",

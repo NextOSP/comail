@@ -66,7 +66,8 @@ export function setBetaUi(next: boolean) {
 
 export const toggleBetaUi = () => setBetaUi(!enabled);
 
-/** The menu shortcut toggles the Focus mailbox menu. */
+/** Window event that toggles the Focus top bar's view menu (the BETA
+ *  stand-in for the classic sidebar; fired by the ⌘\ "menu" shortcut). */
 export const FOCUS_VIEW_MENU_EVENT = "comail:focus-view-menu";
 export const isBetaUi = () => enabled;
 
@@ -153,40 +154,34 @@ export function useBetaReaderFullWidth(): boolean {
   );
 }
 
-
-/** Focus-only layout preferences, remembered on this device. */
-function focusPreference(key: string) {
-  const subscribers = new Set<() => void>();
-  let value = false;
+/** Focus top bar: icons only for Calendar, Compose and the account menu.
+ *  Remembered on this device. */
+const TOOLBAR_ICONS_KEY = "comail:focusToolbarIcons";
+const toolbarIconsListeners = new Set<() => void>();
+let toolbarIcons = (() => {
   try {
-    value = typeof window !== "undefined" && localStorage.getItem(key) === "1";
+    return typeof window !== "undefined" && localStorage.getItem(TOOLBAR_ICONS_KEY) === "1";
   } catch {
-    // Storage can be disabled in some browser previews.
+    return false;
   }
-  const subscribe = (notify: () => void) => {
-    subscribers.add(notify);
-    return () => subscribers.delete(notify);
-  };
-  const snapshot = () => value;
-  return {
-    useValue: () => useSyncExternalStore(subscribe, snapshot, () => false),
-    setValue(next: boolean) {
-      if (next === value) return;
-      value = next;
-      try {
-        localStorage.setItem(key, next ? "1" : "0");
-      } catch {
-        // The preference still applies for this session.
-      }
-      subscribers.forEach((notify) => notify());
-    },
-  };
+})();
+export function setFocusToolbarIcons(next: boolean) {
+  if (next === toolbarIcons) return;
+  toolbarIcons = next;
+  try {
+    localStorage.setItem(TOOLBAR_ICONS_KEY, next ? "1" : "0");
+  } catch {
+    /* storage blocked: lasts for this session */
+  }
+  toolbarIconsListeners.forEach((l) => l());
 }
-
-const toolbarIcons = focusPreference("comail:focusToolbarIcons");
-export const useFocusToolbarIcons = toolbarIcons.useValue;
-export const setFocusToolbarIcons = toolbarIcons.setValue;
-// Keep the same per-device preference as the earlier pinned sidebar.
-const stickySidebar = focusPreference("comail:focusSidebarPinned");
-export const useFocusStickySidebar = stickySidebar.useValue;
-export const setFocusStickySidebar = stickySidebar.setValue;
+export function useFocusToolbarIcons(): boolean {
+  return useSyncExternalStore(
+    (n) => {
+      toolbarIconsListeners.add(n);
+      return () => toolbarIconsListeners.delete(n);
+    },
+    () => toolbarIcons,
+    () => false,
+  );
+}
