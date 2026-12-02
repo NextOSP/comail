@@ -9,6 +9,8 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.50] - 2026-12-02
+
 ### Added
 
 - **Move the data folder.** Settings > Storage shows where Comail keeps your
@@ -21,6 +23,14 @@ Installers for every release are on the
   drive), Comail says so and uses the default folder instead of starting an
   empty mailbox there. "Reset to default location" moves the data back.
   ([#134](https://github.com/NextOSP/comail/issues/134))
+- **Separate send sound and message previews.** The new-mail sound and the
+  send sound are now two switches in Settings > Notifications, and new-mail
+  notifications can show the start of the message (off by default; never for
+  spam or mail with a verification code).
+  ([#114](https://github.com/NextOSP/comail/issues/114))
+- **Compact Focus toolbar.** An option to show the Focus top bar's buttons as
+  icons only, clearer sync status icons, and scroll arrows when the inbox tabs
+  don't fit.
 
 ### Fixed
 
@@ -29,6 +39,23 @@ Installers for every release are on the
   said which mail program it is. Comail now sends its name and version (the
   IMAP ID command) to any server that offers it, as Thunderbird does. Nothing
   about you, your account or your computer is sent.
+- **Unrelated conversations no longer merge into one thread.** Mail with the
+  same generic subject (for example "Following up") could be grouped with
+  replies from years earlier during history sync, and mails like "[Day 1 -
+  ACME] Kickoff" and "[Day 1 - Globex] Kickoff" were grouped together. Threads
+  now join by subject only close in time and with a shared participant, a
+  leading [tag] counts as part of the subject, and Gmail's own thread ids are
+  used. Existing mailboxes are repaired once on update; no mail is removed.
+  ([#131](https://github.com/NextOSP/comail/issues/131))
+- **No empty Space after closing in macOS full screen.**
+- **Composer buttons line up.** Send, Attach, Proofread and the rest share one
+  height, and the shortcut hint shortens instead of wrapping.
+- **Notifications stay visible over Settings** and other dialogs instead of
+  appearing blurred behind them.
+- **Replying in the Focus layout** keeps the reply in view as it grows, and the
+  command bar steps aside while you write.
+- **Settings say "this computer"** instead of "this Mac" on Windows and Linux.
+  ([#135](https://github.com/NextOSP/comail/issues/135))
 
 ## [0.2.49] - 2026-12-01
 
@@ -864,7 +891,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.49...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.50...HEAD
+[0.2.50]: https://github.com/NextOSP/comail/releases/tag/v0.2.50
 [0.2.49]: https://github.com/NextOSP/comail/releases/tag/v0.2.49
 [0.2.47]: https://github.com/NextOSP/comail/releases/tag/v0.2.47
 [0.2.46]: https://github.com/NextOSP/comail/releases/tag/v0.2.46
