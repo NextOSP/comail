@@ -172,7 +172,7 @@ async fn recover(
 
 fn header(uid: u32, id: &str, subject: &str) -> imap::FetchedHeader {
     imap::FetchedHeader {
-        uid, flags: Default::default(), gm_msgid: None, internal_date_ms: Some(1000),
+        uid, flags: Default::default(), gm_msgid: None, gm_thrid: None, internal_date_ms: Some(1000),
         size: Some(160), has_attachments: false, mime_plan: None,
         header_bytes: format!("From: sender@example.test\r\nTo: me@test.dev\r\nSubject: {subject}\r\nMessage-ID: <{id}>\r\n\r\n").into_bytes(),
     }

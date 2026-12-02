@@ -422,6 +422,7 @@ mod mutation_worker_tests {
                 flags: Default::default(),
                 internal_date_ms: Some(1_000),
                 gm_msgid: Some("123".into()),
+                gm_thrid: None,
                 size: Some(50),
                 header_bytes: format!(
                     "Message-ID: <{mid}>\r\nFrom: a@test.dev\r\nReply-To: helpdesk@test.dev\r\nSubject: s\r\nDate: Mon, 1 Jan 2024 00:00:00 +0000\r\n\r\n"
@@ -497,6 +498,7 @@ mod mutation_worker_tests {
                 flags: Default::default(),
                 internal_date_ms: Some(1_000),
                 gm_msgid: None,
+                gm_thrid: None,
                 size: Some(42),
                 header_bytes: b"Message-ID: <duplicate@test.dev>\r\nFrom: a@test.dev\r\nSubject: ambiguous\r\n\r\n".to_vec(),
                 has_attachments: false,
@@ -2735,6 +2737,7 @@ mod isolate_tests {
                     uid,
                     flags: Default::default(),
                     gm_msgid: None,
+                    gm_thrid: None,
                     internal_date_ms: None,
                     size: None,
                     header_bytes: Vec::new(),
@@ -3327,8 +3330,13 @@ pub(crate) async fn store_headers(
                 let is_outgoing =
                     from_email == account_email || folder_role.as_deref() == Some(roles::SENT);
 
-                let thread_id =
-                    crate::sync::threading::resolve_thread(&tx, account_id, &parsed, date_ms)?;
+                let thread_id = crate::sync::threading::resolve_thread(
+                    &tx,
+                    account_id,
+                    &parsed,
+                    date_ms,
+                    fh.gm_thrid.as_deref(),
+                )?;
 
                 let nm = NewMessage {
                     account_id,
@@ -3336,7 +3344,7 @@ pub(crate) async fn store_headers(
                     uid: Some(fh.uid as i64),
                     message_id: parsed.message_id.clone(),
                     gm_msgid: fh.gm_msgid.clone(),
-                    gm_thrid: None,
+                    gm_thrid: fh.gm_thrid.clone(),
                     subject: parsed.subject.clone(),
                     from: parsed.from.clone(),
                     to: parsed.to.clone(),

@@ -446,6 +446,46 @@ async fn stable_backfill_fetch_is_bulk_and_does_not_fetch_headers_or_capabilitie
     task.await.unwrap();
 }
 
+#[tokio::test]
+async fn gmail_thread_ids_are_read_from_raw_fetch_responses() {
+    let command = "UID FETCH 5,9 (UID X-GM-THRID)";
+    let (mut session, task) = scripted_session(vec![
+        login(),
+        (
+            command,
+            "* 1 FETCH (X-GM-THRID 1278455344230334865 UID 5)\r\n* 3 EXISTS\r\n\
+             * 2 FETCH (UID 9 X-GM-THRID 42)\r\n$TAG OK fetched\r\n"
+                .into(),
+        ),
+        (command, "$TAG BAD unknown attribute\r\n".into()),
+        (command, "* 1 FETCH (UID 5 X-GM-THRID 7)\r\n".into()),
+    ])
+    .await;
+    let ids = fetch_gmail_thread_ids(&mut session, "5,9").await.unwrap();
+    assert_eq!(ids.len(), 2);
+    assert_eq!(ids[&5], 1_278_455_344_230_334_865);
+    assert_eq!(ids[&9], 42);
+    // A refusal leaves the session usable and threading falls back.
+    assert!(
+        fetch_gmail_thread_ids(&mut session, "5,9")
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // A reply cut off before its tagged completion is not a result.
+    assert!(fetch_gmail_thread_ids(&mut session, "5,9").await.is_err());
+    task.await.unwrap();
+    assert!(!test_behavior().identity_fetch_items().is_empty());
+    assert!(test_behavior().fetches_gmail_thread_ids());
+    assert!(
+        !crate::provider::behavior_for(
+            crate::models::Provider::Gmail,
+            &crate::provider::ServerCaps::default()
+        )
+        .fetches_gmail_thread_ids()
+    );
+}
+
 fn test_behavior() -> Box<dyn crate::provider::MailboxBehavior> {
     crate::provider::behavior_for(
         crate::models::Provider::Gmail,
