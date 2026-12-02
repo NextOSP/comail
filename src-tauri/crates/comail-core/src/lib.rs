@@ -1244,6 +1244,17 @@ impl Core {
         Ok(outcome)
     }
 
+    /// Bulk senders for the Subscriptions page; `account_id` None = all accounts.
+    pub async fn list_subscriptions(
+        &self,
+        account_id: Option<i64>,
+    ) -> Result<Vec<SubscriptionSender>> {
+        let now = chrono::Utc::now().timestamp_millis();
+        self.db
+            .read(move |conn| repo::subscriptions::list(conn, account_id, now))
+            .await
+    }
+
     /// Build and send the tiny unsubscribe-request message a mailto: List-
     /// Unsubscribe asks for. Sent directly (not through the pending-action
     /// queue): the user expects an immediate, definite answer, and there is no

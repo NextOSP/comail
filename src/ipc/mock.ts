@@ -56,10 +56,12 @@ import type {
   Settings,
   Snippet,
   SplitRule,
+  SubscriptionSender,
   SyncStatus,
   ThreadDetail,
   ThreadPage,
   ThreadSummary,
+  UnsubscribeRecord,
   VerificationCode,
   View,
 } from "./types";
@@ -1401,6 +1403,55 @@ addThread(2, "Dolomites: route, huts and gear list", [
 
 // Complex hand-written threads + ~9 months of generated history.
 seedCorpus(addThread, SELF, NOW);
+
+// Bulk senders for the Subscriptions page, filed under Done so the inbox
+// stays as it was. Keyed `${accountId}:${sender}`, like the unsubscribes table.
+const mockUnsubscribes = new Map<string, { at: number; method: UnsubscribeRecord["method"] }>();
+
+function seedSubscriptions() {
+  const bulk = (
+    accountId: number,
+    from: Address,
+    subjects: string[],
+    agoDays: number[],
+    listUnsubscribe: string,
+    oneClick = false,
+  ) => {
+    agoDays.forEach((ago, i) =>
+      addThread(accountId, subjects[i % subjects.length], [{
+        from,
+        ago: ago * D + 3 * H,
+        body: subjects[i % subjects.length],
+        listUnsubscribe,
+        listUnsubscribePost: oneClick ? "List-Unsubscribe=One-Click" : undefined,
+      }], { folder: "done" }),
+    );
+  };
+  bulk(2, { name: "Threadline", email: "notifications@threadline.social" },
+    ["You appeared in 9 searches this week", "Sofia and 4 others viewed your profile", "New jobs that match your profile"],
+    Array.from({ length: 24 }, (_, i) => i * 1.2),
+    "<https://threadline.social/unsub?t=mock>", true);
+  bulk(1, { name: "Parcelpass", email: "deals@parcelpass.app" },
+    ["Free delivery ends tonight", "Your weekend deals are here", "3 stores near you just joined"],
+    [1, 4, 7, 10, 13, 17, 20, 24, 28],
+    "<https://parcelpass.app/u/mock>", true);
+  bulk(2, { name: "Urbanwear", email: "news@urbanwear.shop" },
+    ["New arrivals: winter layers", "Last call: 30% off outerwear"],
+    [3, 12, 38, 45],
+    "<https://urbanwear.shop/unsubscribe?id=mock>", true);
+  bulk(2, { name: "Grubline", email: "offers@grubline.com" },
+    ["$5 off your next order", "We miss you"],
+    [26, 40, 60],
+    "<mailto:unsubscribe@grubline.com>");
+  bulk(1, { name: "Fieldnotes", email: "hello@fieldnotes.blog" },
+    ["Fieldnotes #41: slow software", "Fieldnotes #40: the case for paper"],
+    [13, 20],
+    "<https://fieldnotes.blog/unsubscribe>");
+  mockUnsubscribes.set("2:news@urbanwear.shop", { at: NOW - 30 * D, method: "oneClick" });
+  mockUnsubscribes.set("2:offers@grubline.com", { at: NOW - 25 * D, method: "mailto" });
+  mockUnsubscribes.set("1:hello@fieldnotes.blog", { at: NOW - 12 * D, method: "browser" });
+}
+seedSubscriptions();
 
 // ---------------------------------------------------------------------------
 
@@ -3573,14 +3624,63 @@ export async function mockInvoke(
         // Mirror the backend's preference order: one-click POST, mailto, browser.
         const uris = [...m.listUnsubscribe.matchAll(/<([^>]+)>/g)].map((x) => x[1].trim());
         const https = uris.find((u) => /^https:\/\//i.test(u));
+        const record = (method: UnsubscribeRecord["method"]) =>
+          mockUnsubscribes.set(`${m.accountId}:${m.from.email.toLowerCase()}`, { at: Date.now(), method });
         if (https && m.listUnsubscribePost?.trim().toLowerCase() === "list-unsubscribe=one-click") {
+          record("oneClick");
           return delay({ kind: "oneClick" as const });
         }
-        if (uris.some((u) => /^mailto:/i.test(u))) return delay({ kind: "mailtoSent" as const });
+        if (uris.some((u) => /^mailto:/i.test(u))) {
+          record("mailto");
+          return delay({ kind: "mailtoSent" as const });
+        }
         const web = uris.find((u) => /^https?:\/\//i.test(u));
-        if (web) return delay({ kind: "needsBrowser" as const, url: web });
+        if (web) {
+          record("browser");
+          return delay({ kind: "needsBrowser" as const, url: web });
+        }
       }
       throw new Error(`Message ${a.messageId} has no unsubscribe link`);
+    }
+
+    case "list_subscriptions": {
+      const now = Date.now();
+      const groups = new Map<string, { latest: MockMessage; monthCount: number }>();
+      for (const t of threads) {
+        if (t.folder === "drafts") continue;
+        for (const m of t.messages) {
+          if (!m.listUnsubscribe || m.isDraft || m.isOutgoing) continue;
+          if (a.accountId != null && m.accountId !== a.accountId) continue;
+          const key = `${m.accountId}:${m.from.email.toLowerCase()}`;
+          const g = groups.get(key) ?? { latest: m, monthCount: 0 };
+          if (m.date > g.latest.date) g.latest = m;
+          if (m.date >= now - 30 * D) g.monthCount++;
+          groups.set(key, g);
+        }
+      }
+      const out: SubscriptionSender[] = [];
+      for (const [key, { latest, monthCount }] of groups) {
+        const unsub = mockUnsubscribes.get(key);
+        if (!unsub && latest.date < now - 90 * D) continue;
+        out.push({
+          accountId: latest.accountId,
+          address: latest.from.email.toLowerCase(),
+          name: latest.from.name ?? null,
+          monthCount,
+          latestSubject: latest.subject,
+          latestAt: latest.date,
+          latestMessageId: latest.id,
+          unsubscribed: unsub
+            ? { ...unsub, stillSending: latest.date > unsub.at + 14 * D }
+            : null,
+        });
+      }
+      out.sort((x, y) =>
+        (x.unsubscribed ? 1 : 0) - (y.unsubscribed ? 1 : 0)
+        || (y.unsubscribed?.at ?? 0) - (x.unsubscribed?.at ?? 0)
+        || y.monthCount - x.monthCount
+        || y.latestAt - x.latestAt);
+      return delay(out);
     }
 
     case "get_attachment":

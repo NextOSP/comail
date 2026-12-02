@@ -175,6 +175,14 @@ pub async fn unsubscribe_message(
 }
 
 #[tauri::command]
+pub async fn list_subscriptions(
+    state: State<'_, AppState>,
+    account_id: Option<i64>,
+) -> CmdResult<Vec<SubscriptionSender>> {
+    state.core.list_subscriptions(account_id).await.map_err(err)
+}
+
+#[tauri::command]
 pub async fn list_folders(
     state: State<'_, AppState>,
     account_id: Option<i64>,

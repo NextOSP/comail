@@ -147,6 +147,7 @@ function refetchLists() {
   void queryClient.invalidateQueries({ queryKey: ["bundles"] });
   void queryClient.invalidateQueries({ queryKey: ["unreadCounts"] });
   void queryClient.invalidateQueries({ queryKey: ["search"] });
+  void queryClient.invalidateQueries({ queryKey: ["subscriptions"] });
 }
 
 /**

@@ -431,6 +431,7 @@ pub fn run() {
             commands::prepare_compose_source,
             commands::thread_unsubscribe_message,
             commands::unsubscribe_message,
+            commands::list_subscriptions,
             commands::get_attachment,
             commands::open_attachment,
             commands::save_attachment,

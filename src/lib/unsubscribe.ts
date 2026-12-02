@@ -54,7 +54,8 @@ export function unsubscribeFromMessage(msg: MessageDetail): Promise<void> {
   return unsubscribeMessageId(msg.id);
 }
 
-async function unsubscribeMessageId(messageId: number): Promise<void> {
+/** Same, by message id (the Subscriptions page has no loaded message). */
+export async function unsubscribeMessageId(messageId: number): Promise<void> {
   const push = useUi.getState().pushToast;
   try {
     const outcome = await call("unsubscribe_message", { messageId });
@@ -80,4 +81,5 @@ async function unsubscribeMessageId(messageId: number): Promise<void> {
       message: i18n.t("commands:toast.unsubscribeFailed", { detail: errorMessage(err) }),
     });
   }
+  void queryClient.invalidateQueries({ queryKey: ["subscriptions"] });
 }
