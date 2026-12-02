@@ -543,13 +543,22 @@
     "tabs": "Tab cụ thể",
     "noTabs": "Chưa có tab hộp thư nào được thiết lập."
   },
+  "notificationExcerpt": {
+    "label": "Hiện xem trước nội dung thư",
+    "hint": "Thêm vài dòng đầu của thư vào thông báo thư mới. Bất kỳ ai nhìn thấy màn hình của bạn đều có thể đọc được. Thư rác không bao giờ hiện xem trước."
+  },
   "sound": {
-    "label": "Âm thanh",
-    "hint": "Phát âm thanh khi có thư mới và khi gửi."
+    "label": "Âm thanh thư mới",
+    "hint": "Phát âm thanh khi có thư mới."
+  },
+  "sendSound": {
+    "label": "Âm thanh khi gửi",
+    "hint": "Phát âm thanh khi bạn gửi thư."
   },
   "verificationCodes": {
     "label": "Sao chép mã xác minh",
-    "hint": "Khi nhận được mã dùng một lần, tự sao chép vào bộ nhớ tạm và hiện trong thông báo. Trên máy Mac, Bộ nhớ tạm chung cho phép dán mã trên iPhone và iPad của bạn."
+    "hint": "Khi nhận được mã dùng một lần, tự sao chép vào bộ nhớ tạm và hiện trong thông báo.",
+    "hintMac": "Bộ nhớ tạm chung cho phép dán mã trên iPhone và iPad của bạn."
   },
   "dockBadge": {
     "label": "Huy hiệu trên Dock",
@@ -801,7 +810,7 @@
     "labels": "Sắp xếp cuộc hội thoại bằng nhãn màu.",
     "ai": "Giọng văn của bạn, mô hình đứng sau các tính năng AI và mức sử dụng.",
     "ai_automation": "Phân loại thư đến và xử lý thư bằng quy tắc.",
-    "rag": "Tìm thư theo ý nghĩa bằng một mô hình chạy trên máy Mac của bạn.",
+    "rag": "Tìm thư theo ý nghĩa bằng một mô hình chạy trên máy tính của bạn.",
     "accounts": "Tài khoản thư và ứng dụng đăng nhập.",
     "appearance": "Chọn nội dung hiển thị trong hộp thư đến. Mở Chủ đề để đổi phông chữ, mức thu phóng và màu sắc.",
     "notifications": "Cảnh báo trên màn hình, âm thanh và huy hiệu Dock.",
@@ -830,7 +839,7 @@
     "historyHint": "Tìm kiếm học từ những kết quả bạn mở, để thư và người bạn hay tìm được xếp cao hơn. Chỉ lưu trên thiết bị này.",
     "historyClear": "Xóa lịch sử",
     "historyCleared": "Đã xóa lịch sử tìm kiếm",
-    "cpuWarning": "Việc lập chỉ mục chạy mô hình trên máy Mac này. Lần lập chỉ mục đầu, khi xây dựng lại hoặc đổi mô hình có thể dùng nhiều CPU (và pin) cho đến khi xong; mô hình lớn hơn mất nhiều thời gian hơn."
+    "cpuWarning": "Việc lập chỉ mục chạy mô hình trên máy tính này. Lần lập chỉ mục đầu, khi xây dựng lại hoặc đổi mô hình có thể dùng nhiều CPU (và pin) cho đến khi xong; mô hình lớn hơn mất nhiều thời gian hơn."
   },
   "voice": {
     "section": "Giọng văn",

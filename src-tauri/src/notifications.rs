@@ -5,7 +5,7 @@
 //! tray-hidden windows and temporarily unmounted frontend listeners cannot lose
 //! notifications.
 
-use comail_core::{Core, NotificationOutboxItem, RoutedTab};
+use comail_core::{BodyExcerpt, Core, NotificationOutboxItem, RoutedTab};
 use std::collections::VecDeque;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::AppHandle;
@@ -22,6 +22,9 @@ const MAX_RETRY_DELAY_MS: i64 = 5 * 60 * 1_000;
 const MAX_ROUTING_WAIT_MS: i64 = 30_000;
 /// How far out a still-routing notification is deferred between re-checks.
 const ROUTING_RECHECK_MS: i64 = 3_000;
+/// How long a notification waits for its body to download when the body
+/// excerpt is on, before showing without one.
+const MAX_BODY_WAIT_MS: i64 = 15_000;
 
 fn now_ms() -> i64 {
     SystemTime::now()
@@ -202,6 +205,30 @@ async fn dispatch_due(
             }
         }
 
+        // Optional body excerpt. Never for verification-code mail: the body
+        // would reveal the code the banner deliberately hides or reformats.
+        let excerpt = if settings.notification_body_excerpt && code.is_none() {
+            match core.notification_body_excerpt(item.message_id).await {
+                Ok(BodyExcerpt::Text(text)) => Some(text),
+                Ok(BodyExcerpt::Pending) if now_ms() - item.created_at < MAX_BODY_WAIT_MS => {
+                    // The body usually lands within seconds of the headers.
+                    let not_before = now_ms() + ROUTING_RECHECK_MS;
+                    if let Err(error) = core.defer_notification_delivery(item.id, not_before).await
+                    {
+                        tracing::warn!(outbox_id = item.id, %error, "notification defer failed");
+                    }
+                    continue;
+                }
+                Ok(_) => None,
+                Err(error) => {
+                    tracing::warn!(outbox_id = item.id, %error, "notification excerpt lookup failed");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
         match core.claim_notification_delivery(item.id).await {
             Ok(true) => {}
             Ok(false) => continue,
@@ -216,6 +243,7 @@ async fn dispatch_due(
             code.as_deref(),
             settings.copy_verification_codes,
             copied,
+            excerpt.as_deref(),
         );
         match notify(title, body) {
             Ok(()) => match core.mark_notification_delivered(item.id).await {
@@ -269,6 +297,7 @@ fn notification_copy(
     code: Option<&str>,
     show_code: bool,
     copied: bool,
+    excerpt: Option<&str>,
 ) -> (String, String) {
     let sender = nonempty(item.sender_name.as_deref())
         .or_else(|| nonempty(item.sender_addr.as_deref()))
@@ -285,7 +314,10 @@ fn notification_copy(
         return (format!("Verification code {code}"), body);
     }
     let subject = nonempty(Some(&item.subject)).unwrap_or("New message");
-    (sender.to_owned(), subject.to_owned())
+    match nonempty(excerpt) {
+        Some(excerpt) => (sender.to_owned(), format!("{subject}\n{excerpt}")),
+        None => (sender.to_owned(), subject.to_owned()),
+    }
 }
 
 /// A retry must not overwrite the clipboard after a successful copy.
@@ -346,7 +378,8 @@ mod tests {
                 &item(Some(" Alice "), Some("alice@test.dev"), " Hi "),
                 None,
                 false,
-                false
+                false,
+                None
             ),
             ("Alice".to_owned(), "Hi".to_owned())
         );
@@ -355,13 +388,30 @@ mod tests {
                 &item(Some(" "), Some(" alice@test.dev "), ""),
                 None,
                 false,
-                false
+                false,
+                None
             ),
             ("alice@test.dev".to_owned(), "New message".to_owned())
         );
         assert_eq!(
-            notification_copy(&item(None, None, "Subject"), None, false, false),
+            notification_copy(&item(None, None, "Subject"), None, false, false, None),
             ("Comail".to_owned(), "Subject".to_owned())
+        );
+    }
+
+    #[test]
+    fn excerpt_follows_the_subject_and_blank_excerpts_are_dropped() {
+        let mail = item(Some("Alice"), None, "Lunch");
+        assert_eq!(
+            notification_copy(&mail, None, false, false, Some("Noon at the usual place?")),
+            (
+                "Alice".to_owned(),
+                "Lunch\nNoon at the usual place?".to_owned()
+            )
+        );
+        assert_eq!(
+            notification_copy(&mail, None, false, false, Some("  ")),
+            ("Alice".to_owned(), "Lunch".to_owned())
         );
     }
 
@@ -445,15 +495,15 @@ mod tests {
         );
         let code = comail_core::otp::extract(&mail.subject, "");
         assert_eq!(
-            notification_copy(&mail, code.as_deref(), false, false),
+            notification_copy(&mail, code.as_deref(), false, false, None),
             ("Test service".into(), "New message".into())
         );
         assert_eq!(
-            notification_copy(&mail, code.as_deref(), true, false),
+            notification_copy(&mail, code.as_deref(), true, false, None),
             ("Verification code 123456".into(), "Test service".into())
         );
         assert_eq!(
-            notification_copy(&mail, code.as_deref(), true, true),
+            notification_copy(&mail, code.as_deref(), true, true, None),
             (
                 "Verification code 123456".into(),
                 "Test service · Copied to clipboard".into()

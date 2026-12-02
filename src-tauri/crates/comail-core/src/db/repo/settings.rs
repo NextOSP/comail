@@ -11,13 +11,29 @@ pub fn get(conn: &Connection) -> Result<Settings> {
         )
         .optional()?;
     let mut settings: Settings = json
-        .and_then(|j| serde_json::from_str(&j).ok())
+        .as_deref()
+        .and_then(|j| serde_json::from_str(j).ok())
         .unwrap_or_default();
+    // `soundEnabled` used to cover the send sound too; a blob saved before the
+    // separate `sendSoundEnabled` existed keeps the user's earlier choice.
+    if json.as_deref().is_some_and(lacks_send_sound) {
+        settings.send_sound_enabled = settings.sound_enabled;
+    }
     // Fold any legacy plain-text signatures into the rich model. Migrated data is
     // persisted on the next `set()`.
     settings.migrate_signatures();
     settings.migrate_themes();
     Ok(settings)
+}
+
+/// True when a stored settings blob predates the `sendSoundEnabled` field.
+fn lacks_send_sound(json: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Probe {
+        #[serde(rename = "sendSoundEnabled")]
+        send_sound_enabled: Option<serde::de::IgnoredAny>,
+    }
+    serde_json::from_str::<Probe>(json).is_ok_and(|p| p.send_sound_enabled.is_none())
 }
 
 pub fn set(conn: &Connection, settings: &Settings) -> Result<()> {
@@ -150,6 +166,42 @@ mod tests {
             Some("carbon")
         );
         assert_eq!(s.accent_color, "violet");
+    }
+
+    /// The send sound used to follow `soundEnabled`; older blobs keep that
+    /// choice, newer blobs keep the two switches independent.
+    #[test]
+    fn send_sound_inherits_the_old_combined_switch() {
+        let c = testutil::conn();
+        let put = |blob: &str| {
+            c.execute(
+                "INSERT INTO app_settings (key, value) VALUES ('settings', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![blob],
+            )
+            .unwrap();
+        };
+        put(
+            r#"{"theme":"snow","undoSendSeconds":5,"loadRemoteImages":false,"soundEnabled":false}"#,
+        );
+        let s = get(&c).unwrap();
+        assert!(!s.sound_enabled);
+        assert!(!s.send_sound_enabled);
+        assert!(!s.notification_body_excerpt);
+
+        put(r#"{"theme":"snow","undoSendSeconds":5,"loadRemoteImages":false}"#);
+        let s = get(&c).unwrap();
+        assert!(s.sound_enabled && s.send_sound_enabled);
+
+        let mut s = get(&c).unwrap();
+        s.sound_enabled = false;
+        s.send_sound_enabled = true;
+        s.notification_body_excerpt = true;
+        set(&c, &s).unwrap();
+        let back = get(&c).unwrap();
+        assert!(!back.sound_enabled);
+        assert!(back.send_sound_enabled);
+        assert!(back.notification_body_excerpt);
     }
 
     /// Blobs written before new fields existed must deserialize with defaults.

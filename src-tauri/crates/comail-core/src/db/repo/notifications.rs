@@ -127,6 +127,138 @@ fn heuristic_bucket(conn: &Connection, thread_id: i64) -> Result<&'static str> {
     })
 }
 
+/// Longest body excerpt a notification shows, in characters (before the "…").
+pub const EXCERPT_MAX_CHARS: usize = 120;
+
+/// What a new-mail notification may show of a message's body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BodyExcerpt {
+    /// The opening of what the sender wrote, cleaned and capped.
+    Text(String),
+    /// The body has not downloaded yet; it usually does within seconds.
+    Pending,
+    /// Nothing to show: no readable text, the message is gone, or it is spam.
+    Unavailable,
+}
+
+/// The body excerpt for one message's notification. Mail in a spam folder
+/// never gets one: its content is untrusted and shouldn't pop up on screen.
+pub fn body_excerpt(conn: &Connection, message_id: i64) -> Result<BodyExcerpt> {
+    type Row = (String, Option<String>, Option<String>, Option<String>);
+    let row: Option<Row> = conn
+        .query_row(
+            "SELECT m.body_state, f.role, b.text_body, b.html_body
+             FROM visible_messages m
+             LEFT JOIN folders f ON f.id = m.folder_id
+             LEFT JOIN message_bodies b ON b.message_id = m.id
+             WHERE m.id = ?1",
+            params![message_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?;
+    let Some((body_state, role, text, html)) = row else {
+        return Ok(BodyExcerpt::Unavailable);
+    };
+    if role.as_deref() == Some(crate::models::roles::SPAM) {
+        return Ok(BodyExcerpt::Unavailable);
+    }
+    if body_state != "cached" {
+        return Ok(BodyExcerpt::Pending);
+    }
+    Ok(excerpt_text(text.as_deref(), html.as_deref())
+        .map(BodyExcerpt::Text)
+        .unwrap_or(BodyExcerpt::Unavailable))
+}
+
+/// Plain-text opening of a body for a notification: the text part (else the
+/// HTML as text), without quoted reply history or signature, whitespace
+/// collapsed and cut to [`EXCERPT_MAX_CHARS`] at a word boundary.
+pub fn excerpt_text(text: Option<&str>, html: Option<&str>) -> Option<String> {
+    let raw = match (text, html) {
+        (Some(text), _) if !text.trim().is_empty() => text.to_owned(),
+        (_, Some(html)) => {
+            // Quoted history in HTML mail sits in a blockquote or a client's
+            // quote container; nothing after it is the sender's new text.
+            let lower = html.to_ascii_lowercase();
+            let cut = [
+                "<blockquote",
+                "class=\"gmail_quote",
+                "id=\"divrplyfwdmsg",
+                "id=\"appendonsend",
+                "class=\"moz-cite-prefix",
+            ]
+            .iter()
+            .filter_map(|marker| {
+                let at = lower.find(marker)?;
+                // An attribute marker cuts at the start of the tag holding it.
+                Some(if marker.starts_with('<') {
+                    at
+                } else {
+                    lower[..at].rfind('<').unwrap_or(at)
+                })
+            })
+            .min()
+            .unwrap_or(html.len());
+            mail_parser::decoders::html::html_to_text(&html[..cut])
+        }
+        _ => return None,
+    };
+    let raw = crate::ai::clean_untrusted(&raw);
+    let flat = strip_quoted(&raw)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if flat.is_empty() {
+        return None;
+    }
+    if flat.chars().count() <= EXCERPT_MAX_CHARS {
+        return Some(flat);
+    }
+    let head: String = flat.chars().take(EXCERPT_MAX_CHARS).collect();
+    // Prefer ending on a whole word unless that throws most of it away.
+    let head = match head.rfind(' ') {
+        Some(at) if at >= head.len() / 2 => &head[..at],
+        _ => head.as_str(),
+    };
+    Some(format!(
+        "{}…",
+        head.trim_end_matches([' ', ',', ';', ':', '-'])
+    ))
+}
+
+/// The lines of a plain-text body before any quoted history or signature.
+fn strip_quoted(body: &str) -> String {
+    // Lead-ins that introduce a fully quoted tail, in the app's languages.
+    const WROTE: [&str; 7] = [
+        "wrote:",
+        "a écrit :",
+        "a écrit:",
+        "escribió:",
+        "đã viết:",
+        "写道：",
+        "写道:",
+    ];
+    let mut out: Vec<&str> = Vec::new();
+    for line in body.lines() {
+        let t = line.trim();
+        if t.starts_with('>') {
+            continue;
+        }
+        let lower = t.to_lowercase();
+        let divider = t.len() >= 10 && t.chars().all(|c| c == '_' || c == '-');
+        if line == "-- "
+            || t == "--"
+            || divider
+            || lower.starts_with("-----original message")
+            || WROTE.iter().any(|w| lower.ends_with(w))
+        {
+            break;
+        }
+        out.push(line);
+    }
+    out.join("\n")
+}
+
 /// Push a pending item's next dispatch out without consuming a delivery attempt.
 /// Used to wait for a thread's tab to resolve before applying scope filtering.
 pub fn defer(conn: &Connection, id: i64, not_before: i64) -> Result<bool> {
@@ -349,5 +481,95 @@ mod tests {
         c.execute("DELETE FROM messages WHERE id = ?1", params![message_id])
             .unwrap();
         assert!(get(&c, id).unwrap().is_none());
+    }
+
+    #[test]
+    fn excerpt_drops_quotes_and_signature_and_caps_length() {
+        let text = "Hi Dean,\n\nThe build is green again.\n\n-- \nAlice\n";
+        assert_eq!(
+            excerpt_text(Some(text), None).as_deref(),
+            Some("Hi Dean, The build is green again.")
+        );
+
+        let reply =
+            "Sounds good.\n\nOn Mon, 1 Dec 2026, Bob <bob@test.dev> wrote:\n> secret plan\n";
+        assert_eq!(
+            excerpt_text(Some(reply), None).as_deref(),
+            Some("Sounds good.")
+        );
+        let inline = "> quoted line\nMy answer\n";
+        assert_eq!(
+            excerpt_text(Some(inline), None).as_deref(),
+            Some("My answer")
+        );
+        let outlook = "Thanks!\n-----Original Message-----\nFrom: Bob\n";
+        assert_eq!(
+            excerpt_text(Some(outlook), None).as_deref(),
+            Some("Thanks!")
+        );
+
+        let long = "word ".repeat(100);
+        let cut = excerpt_text(Some(&long), None).unwrap();
+        assert!(cut.ends_with("word…"), "{cut}");
+        assert!(cut.chars().count() <= EXCERPT_MAX_CHARS + 1);
+
+        assert_eq!(excerpt_text(Some(" \n "), None), None);
+        assert_eq!(excerpt_text(None, None), None);
+    }
+
+    #[test]
+    fn excerpt_reads_html_without_tags_or_quoted_history() {
+        let html = "<html><head><style>p{color:red}</style></head><body>\
+                    <p>Lunch at <b>noon</b>?</p>\
+                    <div class=\"gmail_quote\"><p>On Monday Bob wrote:</p>\
+                    <blockquote>old stuff</blockquote></div></body></html>";
+        assert_eq!(
+            excerpt_text(None, Some(html)).as_deref(),
+            Some("Lunch at noon?")
+        );
+        // A whitespace-only text part falls back to the HTML.
+        assert_eq!(
+            excerpt_text(Some("  "), Some("<p>Hello</p>")).as_deref(),
+            Some("Hello")
+        );
+    }
+
+    #[test]
+    fn body_excerpt_waits_for_the_body_and_never_shows_spam() {
+        let c = testutil::conn();
+        testutil::seed_account(&c);
+        let (_, message_id) = testutil::seed_message(&c, "a@test.dev", "Hi", false);
+        assert_eq!(body_excerpt(&c, message_id).unwrap(), BodyExcerpt::Pending);
+
+        c.execute(
+            "INSERT INTO message_bodies (message_id, text_body) VALUES (?1, 'See you at 5.')",
+            params![message_id],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE messages SET body_state = 'cached' WHERE id = ?1",
+            params![message_id],
+        )
+        .unwrap();
+        assert_eq!(
+            body_excerpt(&c, message_id).unwrap(),
+            BodyExcerpt::Text("See you at 5.".into())
+        );
+
+        c.execute(
+            "INSERT INTO folders (id, account_id, imap_name, role) VALUES (2, 1, 'Junk', 'spam')",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE messages SET folder_id = 2 WHERE id = ?1",
+            params![message_id],
+        )
+        .unwrap();
+        assert_eq!(
+            body_excerpt(&c, message_id).unwrap(),
+            BodyExcerpt::Unavailable
+        );
+        assert_eq!(body_excerpt(&c, 9_999).unwrap(), BodyExcerpt::Unavailable);
     }
 }

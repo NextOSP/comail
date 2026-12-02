@@ -1931,6 +1931,8 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   notificationScope: "important",
   notificationTabs: [],
   soundEnabled: true,
+  sendSoundEnabled: true,
+  notificationBodyExcerpt: false,
   copyVerificationCodes: true,
   autoAdvance: true,
   selectAdvance: true,

@@ -331,7 +331,7 @@
     "colorLabel": "Color",
     "themeLabel": "Theme",
     "dangerTitle": "Remove account",
-    "dangerHint": "Stops syncing and deletes this account's mail from this Mac. Mail on the server is not affected.",
+    "dangerHint": "Stops syncing and deletes this account's mail from this computer. Mail on the server is not affected.",
     "save": "Save",
     "saved": "Account updated",
     "cancel": "Cancel",
@@ -545,13 +545,22 @@
     "tabs": "Specific tabs",
     "noTabs": "No inbox tabs configured yet."
   },
+  "notificationExcerpt": {
+    "label": "Show message preview",
+    "hint": "Add the first lines of the message to new-mail notifications. Anyone who can see your screen can read them. Spam never shows a preview."
+  },
   "sound": {
-    "label": "Sound",
-    "hint": "Play a sound on new mail and when sending."
+    "label": "New mail sound",
+    "hint": "Play a sound when new mail arrives."
+  },
+  "sendSound": {
+    "label": "Send sound",
+    "hint": "Play a sound when you send an email."
   },
   "verificationCodes": {
     "label": "Copy verification codes",
-    "hint": "When a one-time code arrives, copy it to the clipboard and show it in the notification. On a Mac, Universal Clipboard makes it pasteable on your iPhone and iPad too."
+    "hint": "When a one-time code arrives, copy it to the clipboard and show it in the notification.",
+    "hintMac": "Universal Clipboard makes it pasteable on your iPhone and iPad too."
   },
   "dockBadge": {
     "label": "Dock badge",
@@ -612,7 +621,7 @@
   },
   "showSenderPhotos": {
     "label": "Show sender photos and logos",
-    "hint": "Show a photo or company logo next to each sender. Looks each sender up once (Gravatar, the company's official logo, then its site icon) and keeps it on this Mac. Initials are shown otherwise."
+    "hint": "Show a photo or company logo next to each sender. Looks each sender up once (Gravatar, the company's official logo, then its site icon) and keeps it on this computer. Initials are shown otherwise."
   },
   "showBundles": {
     "label": "Show other tabs at the top",
@@ -803,7 +812,7 @@
     "labels": "Organize threads with colored labels.",
     "ai": "Your writing voice, the model behind AI features, and usage.",
     "ai_automation": "Sort incoming mail and act on it with rules.",
-    "rag": "Find mail by meaning with a model that runs on your Mac.",
+    "rag": "Find mail by meaning with a model that runs on your computer.",
     "accounts": "Mail accounts and sign-in apps.",
     "appearance": "Choose what your inbox shows. Expand Theme for fonts, zoom, and colors.",
     "notifications": "Desktop alerts, sounds and the dock badge.",
@@ -832,7 +841,7 @@
     "historyHint": "Search learns from the results you open, so the mail and people you look for rank higher. Stored only on this device.",
     "historyClear": "Clear history",
     "historyCleared": "Search history cleared",
-    "cpuWarning": "Indexing runs the model on this Mac. The first index, a Rebuild, or a model change can use a lot of CPU (and battery) until it finishes; larger models take longer."
+    "cpuWarning": "Indexing runs the model on this computer. The first index, a Rebuild, or a model change can use a lot of CPU (and battery) until it finishes; larger models take longer."
   },
   "voice": {
     "section": "Writing voice",

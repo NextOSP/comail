@@ -406,7 +406,7 @@
     "loadingDetail": "Đang tải mô hình tìm kiếm ngữ nghĩa",
     "detail_one": "Còn {{n}} thư cần lập chỉ mục",
     "detail_other": "Còn {{n}} thư cần lập chỉ mục",
-    "cpu": "Việc lập chỉ mục chạy trên máy Mac này và có thể dùng nhiều CPU cho đến khi xong."
+    "cpu": "Việc lập chỉ mục chạy trên máy tính này và có thể dùng nhiều CPU cho đến khi xong."
   },
   "betaInvite": {
     "title": "Dùng thử giao diện mới",

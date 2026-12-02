@@ -543,13 +543,22 @@
     "tabs": "Onglets spécifiques",
     "noTabs": "Aucun onglet de boîte de réception configuré pour l’instant."
   },
+  "notificationExcerpt": {
+    "label": "Afficher un aperçu du message",
+    "hint": "Ajoute les premières lignes du message aux notifications de nouvel e-mail. Toute personne qui voit votre écran peut les lire. Le spam n’affiche jamais d’aperçu."
+  },
   "sound": {
-    "label": "Son",
-    "hint": "Jouer un son à la réception d’un nouvel e-mail et à l’envoi."
+    "label": "Son des nouveaux e-mails",
+    "hint": "Jouer un son à la réception d’un nouvel e-mail."
+  },
+  "sendSound": {
+    "label": "Son d’envoi",
+    "hint": "Jouer un son lorsque vous envoyez un e-mail."
   },
   "verificationCodes": {
     "label": "Copier les codes de vérification",
-    "hint": "Quand un code à usage unique arrive, le copier dans le presse-papiers et l’afficher dans la notification. Sur Mac, le presse-papiers universel permet aussi de le coller sur votre iPhone et votre iPad."
+    "hint": "Quand un code à usage unique arrive, le copier dans le presse-papiers et l’afficher dans la notification.",
+    "hintMac": "Le presse-papiers universel permet aussi de le coller sur votre iPhone et votre iPad."
   },
   "dockBadge": {
     "label": "Badge du Dock",
@@ -801,7 +810,7 @@
     "labels": "Organisez les conversations avec des libellés de couleur.",
     "ai": "Votre style d'écriture, le modèle derrière les fonctions d'IA et l'utilisation.",
     "ai_automation": "Triez le courrier entrant et agissez dessus avec des règles.",
-    "rag": "Trouvez des e-mails par leur sens grâce à un modèle exécuté sur votre Mac.",
+    "rag": "Trouvez des e-mails par leur sens grâce à un modèle exécuté sur votre ordinateur.",
     "accounts": "Comptes de messagerie et applications de connexion.",
     "appearance": "Choisissez ce que votre boîte de réception affiche. Développez Thème pour la police, le zoom et les couleurs.",
     "notifications": "Alertes de bureau, sons et pastille du Dock.",
@@ -830,7 +839,7 @@
     "historyHint": "La recherche apprend des résultats que vous ouvrez pour mieux classer les messages et les personnes que vous cherchez. Stocké uniquement sur cet appareil.",
     "historyClear": "Effacer l'historique",
     "historyCleared": "Historique de recherche effacé",
-    "cpuWarning": "L'indexation exécute le modèle sur ce Mac. Le premier index, une reconstruction ou un changement de modèle peuvent utiliser beaucoup de processeur (et de batterie) jusqu'à la fin ; les modèles plus grands prennent plus de temps."
+    "cpuWarning": "L'indexation exécute le modèle sur cet ordinateur. Le premier index, une reconstruction ou un changement de modèle peuvent utiliser beaucoup de processeur (et de batterie) jusqu'à la fin ; les modèles plus grands prennent plus de temps."
   },
   "voice": {
     "section": "Style d'écriture",
