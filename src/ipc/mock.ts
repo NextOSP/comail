@@ -1587,12 +1587,14 @@ function mockAutomationMatches(
   t: MockThread,
   name: string,
   instruction: string,
+  readBody = false,
 ): boolean {
-  const haystack = [
-    t.subject,
-    threadSender(t).email,
-    ...t.messages.filter((m) => !m.isOutgoing).map((m) => m.textBody),
-  ]
+  // What comail-core shows the model: the newest incoming message's preview
+  // (its first 140 characters), or up to 4,000 characters of its text for a
+  // rule that reads the full email.
+  const newest = [...t.messages].reverse().find((m) => !m.isOutgoing && !m.isDraft);
+  const text = (newest?.textBody ?? "").split(/\s+/).join(" ");
+  const haystack = [t.subject, threadSender(t).email, text.slice(0, readBody ? 4000 : 140)]
     .join(" ")
     .toLowerCase();
   const terms =
@@ -1620,7 +1622,7 @@ function applyMockAutomations() {
       if (!rule.condition && !rule.instruction.trim()) continue;
       if (
         rule.instruction.trim() &&
-        !mockAutomationMatches(t, rule.name, rule.instruction)
+        !mockAutomationMatches(t, rule.name, rule.instruction, rule.readBody === true)
       )
         continue;
       for (const action of rule.actions) {
@@ -4622,9 +4624,17 @@ export async function mockInvoke(
       // "down" is unreachable, anything else answers 200.
       const url = String(a.url ?? "");
       if (!isWebhookUrl(url)) throw new Error("enter the full webhook URL, starting with https://");
+      // As comail-core: the saved token goes only where the saved rule posts.
+      const ruleId = String(a.ruleId ?? "");
+      const savedHook = settings.aiAutomationRules
+        .find((r) => r.id === ruleId)
+        ?.actions.find((x) => x.kind === "webhook");
       const sentToken =
         String(a.token ?? "").trim() !== "" ||
-        (a.useSavedToken === true && mockWebhookTokens.has(String(a.ruleId ?? "")));
+        (a.useSavedToken === true &&
+          mockWebhookTokens.has(ruleId) &&
+          savedHook != null &&
+          webhookOrigin(savedHook.value) === webhookOrigin(url));
       const result: WebhookTestResult = url.includes("down")
         ? { ok: false, status: null, latencyMs: 0, failure: "connect", detail: "tcp connect error: Connection refused", sentToken }
         : url.includes("fail")

@@ -277,7 +277,7 @@ export function RuleForm({
   // the token field and Test belong to the first one, and no other action
   // can become a webhook.
   const firstHook = rule.actions.findIndex((a) => a.kind === "webhook");
-  const { data: storedToken } = useQuery({
+  const { data: storedToken, isLoading: tokenLoading } = useQuery({
     queryKey: ["ruleWebhookToken", rule.id],
     queryFn: () => call("has_rule_webhook_token", { ruleId: rule.id }),
     enabled: hooks.length > 0,
@@ -298,10 +298,15 @@ export function RuleForm({
   const tokenLeftBehind = storedToken === true && !forgetToken && moved;
   const newToken = normalizeWebhookToken(token);
   const hookUrl = hooks[0]?.value.trim() ?? "";
-  const testKey = `${hookUrl}\n${newToken}\n${hasToken}`;
+  // Everything the test POST carries: a result for anything else is stale.
+  const testKey = [hookUrl, newToken, hasToken, rule.name.trim()].join("\n");
   const testShown = test?.key === testKey ? test.result : null;
+  // Not before the saved-token lookup answers: until then an empty field
+  // would test without the token real deliveries send.
   const canTest =
-    isWebhookUrl(hookUrl) && (newToken === "" || isWebhookToken(newToken));
+    !tokenLoading &&
+    isWebhookUrl(hookUrl) &&
+    (newToken === "" || isWebhookToken(newToken));
 
   const condition: RuleCondition | null = useCondition ? simplify(tree) : null;
   const problems = condition ? conditionProblems(condition) : [];

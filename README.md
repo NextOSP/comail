@@ -232,9 +232,9 @@ Describe a workflow the way you'd say it and let it run on every new email:
   invoice or receipt from a vendor"). Conditions are checked locally and
   instantly. The AI is only asked about mail that passes them. By default it
   sees the sender, subject and a short preview. Turn on **Read the full email**
-  for a rule whose answer is in the body; it then reads up to 4,000 characters
-  of text, which costs more tokens and waits for the body to download. Split
-  inbox tabs can use the same AI checks.
+  for a rule whose answer is in the body; that rule's check then reads up to
+  4,000 characters of text, which costs more tokens and waits for the body to
+  download. Split inbox tabs can use the same AI checks.
 - **Real actions on a match.** Route to any tab, add or remove your labels, star,
   mark read, archive, or trash. Re-run automations across mail you already have
   whenever you tweak a rule.

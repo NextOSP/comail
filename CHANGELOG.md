@@ -14,8 +14,10 @@ Installers for every release are on the
 - **AI checks can read the full email.** A rule's AI check sees the sender,
   subject and a short preview by default. Turn on **Read the full email** and
   it reads up to 4,000 characters of the text instead, for rules whose answer
-  is in the body. It costs up to about 1,000 more tokens per check, and new
-  mail waits up to 20 seconds for its body to download before the rule runs.
+  is in the body. Other rules on the same email keep reading the preview. It
+  costs about 1,000 more tokens per check for an English email (several times
+  that for Chinese, Japanese or Korean), and new mail waits up to 20 seconds
+  for its body to download before the rule runs.
 - **Test a webhook before saving.** **Test** next to the token sends one
   made-up email (`"event": "rule.test"`) to the URL and shows what the receiver
   answered, with a hint for a wrong token, a wrong URL or a redirect. See

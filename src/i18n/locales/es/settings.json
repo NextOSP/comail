@@ -1014,7 +1014,7 @@
     "webhookTestNetwork": "La solicitud falló: {{detail}}",
     "webhookTestNoToken": "No se envió ningún token.",
     "readBody": "Leer el correo completo",
-    "readBodyHint": "La IA lee el texto del correo (hasta 4000 caracteres) en lugar de solo el remitente, el asunto y una vista previa de 140 caracteres. Es más precisa, pero cada comprobación usa hasta unos 1000 tokens más, y el correo nuevo espera hasta 20 segundos a que se descargue su texto antes de que se aplique la regla.",
+    "readBodyHint": "La IA lee el texto del correo (hasta 4000 caracteres) en lugar de solo el remitente, el asunto y una vista previa de 140 caracteres. Es más precisa, pero cada comprobación cuesta más: unos 1000 tokens adicionales para un correo en inglés, y hasta varias veces más en chino, japonés o coreano. Además, el correo nuevo espera hasta 20 segundos a que se descargue su texto antes de que se aplique la regla.",
     "aiCheckSummaryBody": "IA, correo completo: {{text}}"
   },
   "decision": {

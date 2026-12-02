@@ -24,6 +24,8 @@ pub use decide::{Decision, RouteExplanation, RuleSubject, decide, explain};
 /// Everything the heuristic / AI classifier needs about a thread, taken from its
 /// newest incoming (non-draft, non-outgoing) message.
 pub struct ThreadFacts {
+    /// The message these facts describe, so its body can be read with them.
+    pub message_id: i64,
     pub from_addr: String,
     pub subject: String,
     pub is_automated: bool,
@@ -82,7 +84,7 @@ pub fn thread_facts(conn: &Connection, thread_id: i64) -> Result<Option<ThreadFa
     let row = conn
         .query_row(
             "SELECT COALESCE(m.from_addr,''), COALESCE(m.subject,''), m.is_automated,
-                    m.list_unsubscribe, COALESCE(m.snippet,'')
+                    m.list_unsubscribe, COALESCE(m.snippet,''), m.id
              FROM messages m
              WHERE m.thread_id = ?1 AND m.is_outgoing = 0 AND m.is_draft = 0
              ORDER BY m.date DESC, m.id DESC LIMIT 1",
@@ -94,22 +96,26 @@ pub fn thread_facts(conn: &Connection, thread_id: i64) -> Result<Option<ThreadFa
                     r.get::<_, bool>(2)?,
                     r.get::<_, Option<String>>(3)?,
                     r.get::<_, String>(4)?,
+                    r.get::<_, i64>(5)?,
                 ))
             },
         )
         .optional()?;
-    Ok(row.map(|(from, subject, is_automated, unsub, snippet)| {
-        let from = from.to_lowercase();
-        let sender_known = autolabel::sender_known(conn, &from);
-        ThreadFacts {
-            from_addr: from,
-            subject,
-            is_automated,
-            has_list_headers: unsub.is_some(),
-            sender_known,
-            snippet,
-        }
-    }))
+    Ok(row.map(
+        |(from, subject, is_automated, unsub, snippet, message_id)| {
+            let from = from.to_lowercase();
+            let sender_known = autolabel::sender_known(conn, &from);
+            ThreadFacts {
+                message_id,
+                from_addr: from,
+                subject,
+                is_automated,
+                has_list_headers: unsub.is_some(),
+                sender_known,
+                snippet,
+            }
+        },
+    ))
 }
 
 /// Write a thread's resolved tab and keep the auto-category chip consistent with
@@ -567,8 +573,8 @@ pub fn check_state(facts: &ThreadFacts, body: Option<&str>) -> String {
     }
 }
 
-/// The readable text of a message for an AI check, or `None` while its body
-/// is not downloaded.
+/// The readable text of a message for an AI check, cut at
+/// [`CHECK_BODY_CHARS`], or `None` while its body is not downloaded.
 pub fn check_body(conn: &Connection, message_id: i64) -> Result<Option<String>> {
     let row = conn
         .query_row(
@@ -588,7 +594,10 @@ pub fn check_body(conn: &Connection, message_id: i64) -> Result<Option<String>> 
         .optional()?;
     Ok(row
         .filter(|(state, _, _)| state == "cached")
-        .map(|(_, text, html)| crate::ai::readable_body(text.as_deref(), html.as_deref())))
+        .map(|(_, text, html)| {
+            let body = crate::ai::readable_body(text.as_deref(), html.as_deref());
+            body.trim().chars().take(CHECK_BODY_CHARS).collect()
+        }))
 }
 
 /// One AI category: an auto label plus the guidance the model sees.

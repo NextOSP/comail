@@ -1017,7 +1017,8 @@ async fn store_bodies(db: &Db, bodies: Vec<(i64, &'static str)>) {
 }
 
 /// A rule that reads the full email sends the downloaded text to the decision
-/// model in place of the preview; a rule that doesn't keeps to the preview.
+/// model in place of the preview; a rule that doesn't keeps to the preview,
+/// even on an email another rule reads in full.
 #[tokio::test(flavor = "multi_thread")]
 async fn ai_check_reads_the_body_only_when_its_rule_asks() {
     if !support::in_test_process(ai_check_reads_the_body_only_when_its_rule_asks, false) {
@@ -1040,12 +1041,19 @@ async fn ai_check_reads_the_body_only_when_its_rule_asks() {
         "[R] ",
     );
     reader.read_body = true;
+    // Same email as `reader`, preview only.
+    let skimmer = rule(
+        "skimmer",
+        "It is a reminder",
+        Some(vendor_condition()),
+        "[S] ",
+    );
     let friends = RuleCondition::Sender {
         op: TextOp::EndsWith,
         value: "@pals.test".into(),
     };
     let preview = rule("preview", "It is an invitation", Some(friends), "[P] ");
-    settings.ai_automation_rules = vec![reader, preview];
+    settings.ai_automation_rules = vec![reader, skimmer, preview];
     let threads = seed(&db, settings).await;
     skip_backfill(&db).await;
     store_bodies(
@@ -1061,26 +1069,41 @@ async fn ai_check_reads_the_body_only_when_its_rule_asks() {
     while core.run_automations(50).await.unwrap() > 0 {}
 
     let s = state(&db, &threads).await;
-    assert_eq!(s[0].0, "[R] ");
+    assert_eq!(s[0].0, "[R] [S] ");
     assert_eq!(s[1].0, "[P] ");
-    let requests = seen.lock().unwrap().clone();
-    assert_eq!(requests.len(), 2, "one decision call per gated thread");
-    let state_of = |subject: &str| -> String {
-        let request = requests
-            .iter()
-            .map(|body| serde_json::from_str::<serde_json::Value>(body).unwrap())
-            .find(|body| body["state"].as_str().unwrap().contains(subject))
-            .unwrap();
-        request["state"].as_str().unwrap().to_string()
-    };
+    // (state, question ids) of every decision call, in no particular order.
+    let mut calls: Vec<(String, Vec<String>)> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|body| {
+            let request: serde_json::Value = serde_json::from_str(body).unwrap();
+            let questions = request["questions"].as_object().unwrap();
+            (
+                request["state"].as_str().unwrap().to_string(),
+                questions.keys().cloned().collect(),
+            )
+        })
+        .collect();
+    calls.sort();
     assert_eq!(
-        state_of("Invoice 1042"),
-        "From: billing@vendor.test\nSubject: Invoice 1042\n\nAmount due: $40.\nPay by Friday."
-    );
-    assert_eq!(
-        state_of("Dinner?"),
-        "From: friend@pals.test\nSubject: Dinner?\n\namount due",
-        "the preview only: its body stays out of the prompt"
+        calls,
+        vec![
+            (
+                "From: billing@vendor.test\nSubject: Invoice 1042\n\nAmount due: $40.\nPay by Friday."
+                    .to_string(),
+                vec!["reader".to_string()],
+            ),
+            (
+                "From: billing@vendor.test\nSubject: Invoice 1042\n\namount due".to_string(),
+                vec!["skimmer".to_string()],
+            ),
+            (
+                "From: friend@pals.test\nSubject: Dinner?\n\namount due".to_string(),
+                vec!["preview".to_string()],
+            ),
+        ],
+        "each check sees what its own rule asked for; bodies stay out of preview-only checks"
     );
 }
 
@@ -1138,7 +1161,8 @@ async fn webhook_test_sends_a_sample_and_keeps_the_token_to_its_origin() {
         sent["rule"],
         serde_json::json!({ "id": id, "name": "Vendor mail" })
     );
-    assert_eq!(sent["message"]["account"], "me@example.com");
+    // Made up down to the account: no real address leaves the device.
+    assert_eq!(sent["message"]["account"], "you@example.invalid");
     assert_eq!(sent["message"]["subject"], "Comail webhook test");
 
     // Another origin never gets the saved token, even when asked to use it.

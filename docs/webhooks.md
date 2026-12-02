@@ -42,8 +42,9 @@ query on the same host keeps it.
 A rule sends to one webhook, so its token can never reach a second host. Once
 a rule has a **Send to webhook** action, its other actions cannot become one.
 To notify two endpoints, make two rules with the same condition and AI check.
-The AI checks for one email are asked in a single call, so a second rule adds
-a question to that call, not a second call.
+The AI checks for one email are asked together, so a second rule with the same
+**Read the full email** setting adds a question to the same call, not a
+second call.
 
 ## Testing a webhook
 

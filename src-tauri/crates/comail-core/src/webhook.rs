@@ -340,14 +340,15 @@ pub async fn deliver(delivery: &Delivery) -> Result<()> {
 /// The `event` of the sample a rule editor's Test button sends.
 pub const TEST_EVENT: &str = "rule.test";
 
-/// The message a test POST carries: made up, so no mail leaves the device,
-/// and in the shape of a real one, so a receiver can be tried on it.
-pub fn sample_message(account: String) -> Message {
+/// The message a test POST carries: made up, down to the account, so nothing
+/// about the user's mail leaves the device, and in the shape of a real one, so
+/// a receiver can be tried on it.
+pub fn sample_message() -> Message {
     let text = "This is a test from a Comail rule. No email was received.";
     Message {
         id: 0,
         thread_id: 0,
-        account,
+        account: "you@example.invalid".into(),
         message_id: None,
         from: Some(Address {
             name: Some("Comail".into()),

@@ -1014,7 +1014,7 @@
     "webhookTestNetwork": "Yêu cầu thất bại: {{detail}}",
     "webhookTestNoToken": "Không gửi kèm token.",
     "readBody": "Đọc toàn bộ email",
-    "readBodyHint": "AI đọc nội dung văn bản của email (tối đa 4.000 ký tự) thay vì chỉ người gửi, chủ đề và đoạn xem trước 140 ký tự. Chính xác hơn, nhưng mỗi lần kiểm tra dùng thêm tối đa khoảng 1.000 token, và thư mới phải chờ tối đa 20 giây để tải nội dung trước khi quy tắc chạy.",
+    "readBodyHint": "AI đọc nội dung văn bản của email (tối đa 4.000 ký tự) thay vì chỉ người gửi, chủ đề và đoạn xem trước 140 ký tự. Chính xác hơn, nhưng mỗi lần kiểm tra tốn hơn: khoảng 1.000 token thêm cho email tiếng Anh, và có thể gấp nhiều lần với tiếng Trung, Nhật hoặc Hàn. Thư mới cũng phải chờ tối đa 20 giây để tải nội dung trước khi quy tắc chạy.",
     "aiCheckSummaryBody": "AI, toàn bộ email: {{text}}"
   },
   "decision": {

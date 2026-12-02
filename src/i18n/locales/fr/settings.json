@@ -1014,7 +1014,7 @@
     "webhookTestNetwork": "La requête a échoué : {{detail}}",
     "webhookTestNoToken": "Aucun jeton n’a été envoyé.",
     "readBody": "Lire le message entier",
-    "readBodyHint": "L’IA lit le texte du message (jusqu’à 4 000 caractères) au lieu de seulement l’expéditeur, l’objet et un aperçu de 140 caractères. Plus précis, mais chaque vérification utilise jusqu’à environ 1 000 jetons de plus, et le nouveau courrier attend jusqu’à 20 secondes que son texte soit téléchargé avant que la règle s’applique.",
+    "readBodyHint": "L’IA lit le texte du message (jusqu’à 4 000 caractères) au lieu de seulement l’expéditeur, l’objet et un aperçu de 140 caractères. Plus précis, mais chaque vérification coûte plus : environ 1 000 jetons de plus pour un message en anglais, et jusqu’à plusieurs fois plus en chinois, japonais ou coréen. Le nouveau courrier attend aussi jusqu’à 20 secondes que son texte soit téléchargé avant que la règle s’applique.",
     "aiCheckSummaryBody": "IA, message entier : {{text}}"
   },
   "decision": {

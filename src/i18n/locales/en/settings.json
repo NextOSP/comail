@@ -1016,7 +1016,7 @@
     "webhookTestNetwork": "The request failed: {{detail}}",
     "webhookTestNoToken": "No token was sent.",
     "readBody": "Read the full email",
-    "readBodyHint": "The AI reads the email's text (up to 4,000 characters) instead of only the sender, subject and a 140-character preview. More accurate, but each check uses up to about 1,000 more tokens, and new mail waits up to 20 seconds for its text to download before the rule runs.",
+    "readBodyHint": "The AI reads the email's text (up to 4,000 characters) instead of only the sender, subject and a 140-character preview. More accurate, but each check costs more: about 1,000 extra tokens for an English email, and up to several times that for Chinese, Japanese or Korean. New mail also waits up to 20 seconds for its text to download before the rule runs.",
     "aiCheckSummaryBody": "AI, full email: {{text}}"
   },
   "decision": {
