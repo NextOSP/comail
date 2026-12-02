@@ -60,8 +60,10 @@ export function CommandBar({ screen }: { screen: Screen }) {
   const hasSearchRows = useUi((st) => st.searchMode === "search" && st.searchQuery.trim() !== "" && st.visibleThreadIds.length > 0);
   const set = useUi((st) => st.set);
   const clearSelection = useUi((st) => st.clearSelection);
+  // An inline reply brings its own Send/Attach row; the bar would cover it.
+  const replying = useUi((st) => st.composer?.replyTo != null);
 
-  if (screen === "compose") return null;
+  if (screen === "compose" || (screen === "conversation" && replying)) return null;
   let context = "list";
   if (screen === "calendar") context = "calendar";
   else if (screen === "conversation") context = "reader";

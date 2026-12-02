@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { CircleAlert, Info, X } from "lucide-react";
 import { useBetaUi } from "../../lib/betaUi";
@@ -24,17 +25,21 @@ export function Toasts() {
   }, [hasCountdown]);
 
   // Stays mounted while empty so the last toast has somewhere to animate out.
+  // Toasts render on <body>: the app root is its own stacking context, so a
+  // toast inside it would sit under Settings and other overlays that portal
+  // to <body> (behind their blurred backdrop).
   if (beta) {
-    return (
+    return createPortal(
       <div className={s.toastRegion}>
         {toasts.map((t) => (
           <BetaToast key={t.id} toast={t} dismissLabel={tr("common:action.dismiss")} onDismiss={() => dismiss(t.id)} />
         ))}
-      </div>
+      </div>,
+      document.body,
     );
   }
 
-  return (
+  return createPortal(
     <div className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex flex-col items-center gap-2">
       {toasts.map((t) => {
         const msLeft = Math.max(0, t.expiresAt - Date.now());
@@ -131,7 +136,8 @@ export function Toasts() {
           </div>
         );
       })}
-    </div>
+    </div>,
+    document.body,
   );
 }
 

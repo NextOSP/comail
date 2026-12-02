@@ -413,7 +413,10 @@
   border-top: 1px solid var(--border-subtle);
   padding-top: var(--space-3);
 }
+/* Every footer button shares one height; the shortcut hint takes the
+   leftover room and truncates, so it never pushes buttons onto a new row. */
 .footHint {
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   color: var(--text-muted);

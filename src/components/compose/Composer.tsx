@@ -1357,7 +1357,6 @@ function ComposerSession({ state, inline }: ComposerProps) {
             </Button>
             <Button
               variant="ai"
-              size="sm"
               onClick={() => void runProofread()}
               busy={proofPending}
               disabled={bodyEmpty}
@@ -1383,7 +1382,6 @@ function ComposerSession({ state, inline }: ComposerProps) {
             <div className={c.grow} />
             <Button
               variant="ghost"
-              size="sm"
               icon="trash"
               onClick={() => set({ composerConfirmOpen: true })}
               title={withShortcut(t("compose:discardDraft"), hint("discard-draft"))}
@@ -1393,7 +1391,6 @@ function ComposerSession({ state, inline }: ComposerProps) {
             {!state.initial && accountSigs.length > 0 && (
               <Button
                 variant="ghost"
-                size="sm"
                 aria-haspopup="menu"
                 aria-expanded={signatureMenu != null}
                 title={t("compose:signature.label")}
