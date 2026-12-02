@@ -18,6 +18,7 @@ import { ThreadContextMenu } from "./components/inbox/ThreadContextMenu";
 import { AddAccountCard } from "./components/onboarding/Onboarding";
 import { OnboardingFlow } from "./components/onboarding/OnboardingFlow";
 import { SearchScreen } from "./components/search/SearchScreen";
+import { SubscriptionsScreen } from "./components/subscriptions/SubscriptionsScreen";
 import { useSidebarDocked } from "./lib/sidebar";
 import { useBetaUi } from "./lib/betaUi";
 import { overlayExit } from "./lib/exitAnimation";
@@ -150,6 +151,8 @@ export default function App() {
               />
             ) : screen === "calendar" ? (
               <CalendarScreen />
+            ) : screen === "subscriptions" ? (
+              <SubscriptionsScreen />
             ) : screen === "conversation" ? (
               <ConversationScreen threadId={openThreadId!} />
             ) : screen === "search" ? (

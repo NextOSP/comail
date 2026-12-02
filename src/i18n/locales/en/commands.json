@@ -42,6 +42,7 @@
     "goTrash": "Go to Trash",
     "goSpam": "Go to Spam",
     "goAll": "Go to All Mail",
+    "goSubscriptions": "Go to Subscriptions",
     "compose": "Compose new message",
     "reply": "Reply",
     "replyAll": "Reply all",

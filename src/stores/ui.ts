@@ -48,7 +48,8 @@ function saveCalendarPref(key: string, value: unknown) {
   }
 }
 
-export type Screen = "onboarding" | "inbox" | "conversation" | "search" | "compose" | "calendar";
+export type Screen =
+  | "onboarding" | "inbox" | "conversation" | "search" | "compose" | "calendar" | "subscriptions";
 
 /** Management panels opened from the command palette. */
 export type PanelKind = "settings" | "snippets" | "splits" | "labels";
@@ -221,6 +222,8 @@ interface UiState {
   calendarDrawer: "day" | "week" | null;
   /** full-screen week calendar (the `2` view) */
   calendarScreen: boolean;
+  /** full-screen list of bulk senders to unsubscribe from */
+  subscriptionsScreen: boolean;
   /** layout of the full-screen calendar (`d` / `w` / `m`) */
   calendarView: CalendarView;
   focusCalendarControls: { previous(): void; next(): void; today(): void; setView(view: "day" | "week"): void } | null;
@@ -290,6 +293,7 @@ interface UiState {
   upsertSyncStatus: (status: SyncStatus) => void;
   setView: (view: View, splitId?: number | null) => void;
   openSearch: (options?: { mode?: "search" | "ask"; query?: string; focusList?: boolean }) => void;
+  openSubscriptions: () => void;
   /** Filter the list by a label (null clears back to the current view). */
   selectLabel: (labelId: number | null) => void;
   /** Show one IMAP user folder's contents (null clears back to the current view). */
@@ -342,6 +346,7 @@ export function workspaceScreen(ui: UiState): Screen {
   if (ui.onboardingOpen) return "onboarding";
   if (ui.composer != null && ui.composer.replyTo == null) return "compose";
   if (ui.calendarScreen) return "calendar";
+  if (ui.subscriptionsScreen) return "subscriptions";
   if (ui.openThreadId != null) return "conversation";
   return ui.searchOpen ? "search" : "inbox";
 }
@@ -353,6 +358,14 @@ export function activeMailView(ui: UiState): View | null {
   return !ui.searchOpen && (screen === "inbox" || screen === "conversation") ? ui.view : null;
 }
 
+/** Every navigation that sets calendarScreen (to show it or to go back to
+ * mail) also leaves Subscriptions, unless it names that screen itself. */
+function leaveSubscriptions(change: Partial<UiState>): Partial<UiState> {
+  return "calendarScreen" in change && !("subscriptionsScreen" in change)
+    ? { ...change, subscriptionsScreen: false }
+    : change;
+}
+
 /** Keep the editor mounted until the writer decides what to do with unsaved changes. */
 function preserveComposer(state: UiState, change: Partial<UiState>): Partial<UiState> {
   if (!state.composer) return change;
@@ -360,7 +373,8 @@ function preserveComposer(state: UiState, change: Partial<UiState>): Partial<UiS
   const replacing = change.composer !== undefined && change.composer !== state.composer;
   const leavingReader = parent && (
     (change.openThreadId !== undefined && change.openThreadId !== parent.threadId)
-    || change.calendarScreen === true || change.onboardingOpen === true
+    || change.calendarScreen === true || change.subscriptionsScreen === true
+    || change.onboardingOpen === true
   );
   if (!replacing && !leavingReader) {
     return change.composerConfirmOpen === false ? { ...change, composerDestination: null } : change;
@@ -416,6 +430,7 @@ export const useUi = create<UiState>((set, get) => ({
   contextMenu: null,
   calendarDrawer: null,
   calendarScreen: false,
+  subscriptionsScreen: false,
   calendarView: "week",
   focusCalendarControls: null,
   pendingCalendarDeletes: [],
@@ -440,7 +455,7 @@ export const useUi = create<UiState>((set, get) => ({
   syncStatuses: {},
   lastUndo: null,
 
-  set: (partial) => set((state) => preserveComposer(state, partial)),
+  set: (partial) => set((state) => preserveComposer(state, leaveSubscriptions(partial))),
   replaceSyncStatuses: (statuses) => set({ syncStatuses: syncStatusMap(statuses) }),
   upsertSyncStatus: (status) =>
     set((state) => ({ syncStatuses: { ...state.syncStatuses, [status.accountId]: status } })),
@@ -464,6 +479,7 @@ export const useUi = create<UiState>((set, get) => ({
   openSearch: ({ mode = "search", query, focusList = false } = {}) =>
     set((state) => preserveComposer(state, {
       calendarScreen: false,
+      subscriptionsScreen: false,
       calendarDrawer: null,
       paletteOpen: false,
       searchOpen: true,
@@ -478,6 +494,20 @@ export const useUi = create<UiState>((set, get) => ({
       selectedThreadId: null,
       selectedIndex: 0,
     })),
+
+  openSubscriptions: () =>
+    get().set({
+      subscriptionsScreen: true,
+      calendarScreen: false,
+      calendarDrawer: null,
+      calendarFocusDay: null,
+      openThreadId: null,
+      focusedMessageId: null,
+      searchOpen: false,
+      paletteOpen: false,
+      selection: [],
+      selectAnchorId: null,
+    }),
 
   selectLabel: (labelId) =>
     get().set({

@@ -51,5 +51,20 @@
     "dismiss": "隐藏提示",
     "splits": "切换收件箱分栏。可在 设置 › 分栏收件箱 中自定义。",
     "splitsOpen": "设置分栏"
+  },
+  "subscriptions": {
+    "title": "订阅",
+    "senders_one": "{{count}} 个发件人",
+    "senders_other": "{{count}} 个发件人",
+    "emailsThisMonth_one": "本月 {{count}} 封邮件",
+    "emailsThisMonth_other": "本月 {{count}} 封邮件",
+    "mostThisMonth": "本月邮件最多",
+    "unsubscribed": "已退订",
+    "unsubscribe": "退订",
+    "stillSending": "仍在发送",
+    "finishedInBrowser": "已在浏览器中完成？",
+    "monthCount_one": "过去 30 天 {{count}} 封邮件",
+    "monthCount_other": "过去 30 天 {{count}} 封邮件",
+    "empty": "还没有新闻通讯或邮件列表。"
   }
 }

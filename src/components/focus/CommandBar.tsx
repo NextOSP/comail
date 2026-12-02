@@ -36,6 +36,7 @@ const HINTS: Record<string, Hint[]> = {
     { id: "calendar-back-inbox", labelKey: "common:focus.backToMail" },
   ],
   searchEmpty: [{ id: "compose", labelKey: "common:focus.compose" }],
+  subscriptions: [{ id: "compose", labelKey: "common:focus.compose" }],
 };
 
 function runCommand(id: string) {
@@ -66,6 +67,7 @@ export function CommandBar({ screen }: { screen: Screen }) {
   if (screen === "compose" || (screen === "conversation" && replying)) return null;
   let context = "list";
   if (screen === "calendar") context = "calendar";
+  else if (screen === "subscriptions") context = "subscriptions";
   else if (screen === "conversation") context = "reader";
   else if (screen === "search" && !hasSearchRows) context = "searchEmpty";
   else if (selectedCount > 0) context = "selection";

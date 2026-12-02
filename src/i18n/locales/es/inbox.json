@@ -51,5 +51,20 @@
     "dismiss": "Ocultar consejos",
     "splits": "para cambiar de pestaña. Crea las tuyas en Ajustes › Bandeja dividida.",
     "splitsOpen": "Configurar pestañas"
+  },
+  "subscriptions": {
+    "title": "Suscripciones",
+    "senders_one": "{{count}} remitente",
+    "senders_other": "{{count}} remitentes",
+    "emailsThisMonth_one": "{{count}} correo este mes",
+    "emailsThisMonth_other": "{{count}} correos este mes",
+    "mostThisMonth": "Más correos este mes",
+    "unsubscribed": "Suscripción cancelada",
+    "unsubscribe": "Cancelar suscripción",
+    "stillSending": "Sigue enviando",
+    "finishedInBrowser": "¿Terminado en el navegador?",
+    "monthCount_one": "{{count}} correo en los últimos 30 días",
+    "monthCount_other": "{{count}} correos en los últimos 30 días",
+    "empty": "Aún no hay boletines ni listas de correo."
   }
 }

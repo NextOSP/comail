@@ -17,6 +17,7 @@ export function TopBar() {
   const view = useUi((s) => s.view);
   const folderFilter = useUi((s) => s.folderFilter);
   const calendarScreen = useUi((s) => s.calendarScreen);
+  const subscriptionsScreen = useUi((s) => s.subscriptionsScreen);
   const searchOpen = useUi((s) => s.searchOpen);
   const offline = useUi((s) => s.offline);
   const syncStatuses = useUi((s) => s.syncStatuses);
@@ -51,11 +52,13 @@ export function TopBar() {
   const settingsKey = hint("open-settings");
 
   const activeFolder = folders?.find((f) => f.id === folderFilter);
-  const title = searchOpen
-    ? t("common:topbar.search")
-    : activeFolder
-      ? folderLeafName(activeFolder)
-      : t(`common:view.${view}`);
+  const title = subscriptionsScreen
+    ? t("inbox:subscriptions.title")
+    : searchOpen
+      ? t("common:topbar.search")
+      : activeFolder
+        ? folderLeafName(activeFolder)
+        : t(`common:view.${view}`);
 
   return (
     <header

@@ -51,5 +51,20 @@
     "dismiss": "Hide tips",
     "splits": "to switch inbox tabs. Add your own in Settings › Split inbox.",
     "splitsOpen": "Set up tabs"
+  },
+  "subscriptions": {
+    "title": "Subscriptions",
+    "senders_one": "{{count}} sender",
+    "senders_other": "{{count}} senders",
+    "emailsThisMonth_one": "{{count}} email this month",
+    "emailsThisMonth_other": "{{count}} emails this month",
+    "mostThisMonth": "Most emails this month",
+    "unsubscribed": "Unsubscribed",
+    "unsubscribe": "Unsubscribe",
+    "stillSending": "Still sending",
+    "finishedInBrowser": "Finished in browser?",
+    "monthCount_one": "{{count}} email in the last 30 days",
+    "monthCount_other": "{{count}} emails in the last 30 days",
+    "empty": "No newsletters or mailing lists yet."
   }
 }
