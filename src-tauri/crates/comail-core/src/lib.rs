@@ -53,7 +53,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
-pub use crate::db::repo::notifications::{NotificationOutboxItem, RoutedTab};
+pub use crate::db::repo::notifications::{BodyExcerpt, NotificationOutboxItem, RoutedTab};
 
 /// An AI feature, each routed to a configurable model tier.
 
@@ -5842,6 +5842,15 @@ impl Core {
     pub async fn notification_thread_tab(&self, thread_id: i64) -> Result<Option<RoutedTab>> {
         self.db
             .read(move |conn| repo::notifications::resolve_tab(conn, thread_id))
+            .await
+    }
+
+    /// A short, cleaned excerpt of a message's body for its new-mail
+    /// notification (opt-in via `notification_body_excerpt`). Never returns
+    /// text for mail in a spam folder.
+    pub async fn notification_body_excerpt(&self, message_id: i64) -> Result<BodyExcerpt> {
+        self.db
+            .read(move |conn| repo::notifications::body_excerpt(conn, message_id))
             .await
     }
 

@@ -141,6 +141,8 @@ const DEFAULT_SETTINGS: Settings = {
   notificationScope: "important",
   notificationTabs: [],
   soundEnabled: true,
+  sendSoundEnabled: true,
+  notificationBodyExcerpt: false,
   copyVerificationCodes: true,
   autoAdvance: true,
   selectAdvance: true,
@@ -485,7 +487,17 @@ export function SettingsPanel() {
     {
       tab: "notifications",
       label: t("settings:sound.label"),
-      keywords: "sound chime audio new mail",
+      keywords: "sound chime audio new mail incoming",
+    },
+    {
+      tab: "notifications",
+      label: t("settings:sendSound.label"),
+      keywords: "sound audio send sent whoosh outgoing",
+    },
+    {
+      tab: "notifications",
+      label: t("settings:notificationExcerpt.label"),
+      keywords: "notification preview body excerpt snippet content privacy banner",
     },
     {
       tab: "notifications",
@@ -1080,6 +1092,20 @@ export function SettingsPanel() {
                 </div>
               </SettingRow>
             )}
+            {s.notificationsEnabled && (
+              <SettingRow
+                label={t("settings:notificationExcerpt.label")}
+                hint={t("settings:notificationExcerpt.hint")}
+              >
+                <Toggle
+                  label={t("settings:notificationExcerpt.label")}
+                  checked={s.notificationBodyExcerpt}
+                  onChange={(notificationBodyExcerpt) =>
+                    void updateSettings({ notificationBodyExcerpt })
+                  }
+                />
+              </SettingRow>
+            )}
             <SettingRow
               label={t("settings:sound.label")}
               hint={t("settings:sound.hint")}
@@ -1089,6 +1115,18 @@ export function SettingsPanel() {
                 checked={s.soundEnabled}
                 onChange={(soundEnabled) =>
                   void updateSettings({ soundEnabled })
+                }
+              />
+            </SettingRow>
+            <SettingRow
+              label={t("settings:sendSound.label")}
+              hint={t("settings:sendSound.hint")}
+            >
+              <Toggle
+                label={t("settings:sendSound.label")}
+                checked={s.sendSoundEnabled}
+                onChange={(sendSoundEnabled) =>
+                  void updateSettings({ sendSoundEnabled })
                 }
               />
             </SettingRow>

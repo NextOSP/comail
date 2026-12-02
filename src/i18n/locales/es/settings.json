@@ -543,9 +543,17 @@
     "tabs": "Pestañas específicas",
     "noTabs": "Aún no hay pestañas de bandeja configuradas."
   },
+  "notificationExcerpt": {
+    "label": "Mostrar vista previa del mensaje",
+    "hint": "Añade las primeras líneas del mensaje a las notificaciones de correo nuevo. Cualquiera que vea tu pantalla podrá leerlas. El spam nunca muestra vista previa."
+  },
   "sound": {
-    "label": "Sonido",
-    "hint": "Reproducir un sonido al recibir correo nuevo y al enviar."
+    "label": "Sonido de correo nuevo",
+    "hint": "Reproducir un sonido al recibir correo nuevo."
+  },
+  "sendSound": {
+    "label": "Sonido al enviar",
+    "hint": "Reproducir un sonido al enviar un correo."
   },
   "verificationCodes": {
     "label": "Copiar códigos de verificación",

@@ -545,9 +545,17 @@
     "tabs": "Specific tabs",
     "noTabs": "No inbox tabs configured yet."
   },
+  "notificationExcerpt": {
+    "label": "Show message preview",
+    "hint": "Add the first lines of the message to new-mail notifications. Anyone who can see your screen can read them. Spam never shows a preview."
+  },
   "sound": {
-    "label": "Sound",
-    "hint": "Play a sound on new mail and when sending."
+    "label": "New mail sound",
+    "hint": "Play a sound when new mail arrives."
+  },
+  "sendSound": {
+    "label": "Send sound",
+    "hint": "Play a sound when you send an email."
   },
   "verificationCodes": {
     "label": "Copy verification codes",

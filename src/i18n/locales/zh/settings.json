@@ -543,9 +543,17 @@
     "tabs": "指定标签页",
     "noTabs": "尚未配置收件箱标签页。"
   },
+  "notificationExcerpt": {
+    "label": "显示邮件预览",
+    "hint": "在新邮件通知中显示邮件的开头几行。能看到你屏幕的人都能读到这些内容。垃圾邮件从不显示预览。"
+  },
   "sound": {
-    "label": "声音",
-    "hint": "收到新邮件和发送时播放声音。"
+    "label": "新邮件提示音",
+    "hint": "收到新邮件时播放声音。"
+  },
+  "sendSound": {
+    "label": "发送提示音",
+    "hint": "发送邮件时播放声音。"
   },
   "verificationCodes": {
     "label": "复制验证码",

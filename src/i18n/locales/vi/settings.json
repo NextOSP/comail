@@ -543,9 +543,17 @@
     "tabs": "Tab cụ thể",
     "noTabs": "Chưa có tab hộp thư nào được thiết lập."
   },
+  "notificationExcerpt": {
+    "label": "Hiện xem trước nội dung thư",
+    "hint": "Thêm vài dòng đầu của thư vào thông báo thư mới. Bất kỳ ai nhìn thấy màn hình của bạn đều có thể đọc được. Thư rác không bao giờ hiện xem trước."
+  },
   "sound": {
-    "label": "Âm thanh",
-    "hint": "Phát âm thanh khi có thư mới và khi gửi."
+    "label": "Âm thanh thư mới",
+    "hint": "Phát âm thanh khi có thư mới."
+  },
+  "sendSound": {
+    "label": "Âm thanh khi gửi",
+    "hint": "Phát âm thanh khi bạn gửi thư."
   },
   "verificationCodes": {
     "label": "Sao chép mã xác minh",

@@ -16,7 +16,7 @@ import { MOCK_MODE } from "../ipc/mock";
 import type { Settings } from "../ipc/types";
 import { queryClient } from "../queries/client";
 
-type SoundName = "new-email" | "send";
+export type SoundName = "new-email" | "send";
 
 const FILES: Record<SoundName, string> = {
   "new-email": "/sounds/new-email.wav",
@@ -51,10 +51,11 @@ const GAINS: Record<SoundName, number> = {
 const lastPlayedAt = new Map<SoundName, number>();
 const chimeTimes: number[] = [];
 
-function soundsEnabled(): boolean {
-  // Dedicated sound toggle; default on when settings haven't loaded yet.
-  const settings = queryClient.getQueryData<Settings>(["settings"]);
-  return !settings || settings.soundEnabled;
+/** Whether the user's settings allow this sound. Each has its own toggle (new
+ * mail vs. send); both default on when settings haven't loaded yet. */
+export function soundAllowed(name: SoundName, settings: Settings | undefined): boolean {
+  if (!settings) return true;
+  return name === "send" ? settings.sendSoundEnabled !== false : settings.soundEnabled;
 }
 
 /**
@@ -139,7 +140,7 @@ export function extendStartupQuiet(): void {
 export function playSound(name: SoundName): void {
   if (MOCK_MODE) return;
   try {
-    if (!soundsEnabled()) return;
+    if (!soundAllowed(name, queryClient.getQueryData<Settings>(["settings"]))) return;
     // Skip the new-mail chime for the post-launch catch-up sync (backlog), so
     // reopening the app doesn't chime for old mail. The user-initiated send
     // whoosh is never suppressed.

@@ -540,7 +540,12 @@ export interface Settings {
   /** Route keys whose mail notifies when `notificationScope` is "tabs":
    * "important", "other", "split:<id>", or "label:<id>". */
   notificationTabs: string[];
+  /** Play a sound when new mail arrives. */
   soundEnabled: boolean;
+  /** Play a sound when sending. */
+  sendSoundEnabled: boolean;
+  /** Show the opening of the body in new-mail notifications (never for spam). */
+  notificationBodyExcerpt: boolean;
   /** Copy verification codes from new mail to the clipboard. */
   copyVerificationCodes: boolean;
   /** After archiving from a conversation, open the next thread (vs. back to list). */
