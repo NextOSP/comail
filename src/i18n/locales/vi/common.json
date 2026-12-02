@@ -43,7 +43,8 @@
   "unit": {
     "bytes": "B",
     "kilobytes": "KB",
-    "megabytes": "MB"
+    "megabytes": "MB",
+    "gigabytes": "GB"
   },
   "action": {
     "done": "Hoàn tất",

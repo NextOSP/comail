@@ -41,5 +41,12 @@
     "reload": "Recargar app",
     "retry": "Reintentar"
   },
-  "blocked_file_type": "Este tipo de archivo puede ejecutar código, así que Comail no lo abre desde un correo. Guárdalo y ábrelo tú si confías en el remitente."
+  "blocked_file_type": "Este tipo de archivo puede ejecutar código, así que Comail no lo abre desde un correo. Guárdalo y ábrelo tú si confías en el remitente.",
+  "data_location_missing": "No se encuentra esa carpeta. Elige otra.",
+  "data_location_same": "comail ya guarda sus datos en esa carpeta.",
+  "data_location_nested": "Elige una carpeta fuera de la carpeta de datos actual.",
+  "data_location_not_empty": "Elige una carpeta vacía o una que contenga datos de comail.",
+  "data_location_not_writable": "comail no puede escribir en esa carpeta. Elige otra.",
+  "data_location_unreadable": "comail no puede leer esa carpeta.",
+  "data_location_unavailable": "La carpeta de datos no está disponible. Reinicia o sigue primero con la carpeta predeterminada."
 }

@@ -9,6 +9,19 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+### Added
+
+- **Move the data folder.** Settings > Storage shows where Comail keeps your
+  mail database, downloaded messages, attachments and search index, and can
+  move them to another folder, for example on a larger drive. Comail restarts,
+  copies the data before it opens, checks every file, and only then switches
+  over and (if you choose) removes the old copy. If anything fails, nothing
+  changes. Passwords and API keys stay in the system keychain, and logs stay in
+  the default folder. If the chosen folder is missing at startup (an unplugged
+  drive), Comail says so and uses the default folder instead of starting an
+  empty mailbox there. "Reset to default location" moves the data back.
+  ([#134](https://github.com/NextOSP/comail/issues/134))
+
 ## [0.2.49] - 2026-12-01
 
 Version 0.2.48 was tagged but its installers failed to build; its changes ship

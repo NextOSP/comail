@@ -41,5 +41,12 @@
     "reload": "重新加载应用",
     "retry": "重试"
   },
-  "blocked_file_type": "此类文件可以运行代码，因此 Comail 不会直接从邮件中打开它。如果你信任发件人，请先保存再自行打开。"
+  "blocked_file_type": "此类文件可以运行代码，因此 Comail 不会直接从邮件中打开它。如果你信任发件人，请先保存再自行打开。",
+  "data_location_missing": "找不到该文件夹。请选择其他文件夹。",
+  "data_location_same": "comail 已经把数据保存在该文件夹中。",
+  "data_location_nested": "请选择当前数据文件夹之外的文件夹。",
+  "data_location_not_empty": "请选择一个空文件夹，或包含 comail 数据的文件夹。",
+  "data_location_not_writable": "comail 无法写入该文件夹。请选择其他文件夹。",
+  "data_location_unreadable": "comail 无法读取该文件夹。",
+  "data_location_unavailable": "数据文件夹不可用。请重启，或先继续使用默认文件夹。"
 }

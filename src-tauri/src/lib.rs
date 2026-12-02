@@ -244,8 +244,16 @@ pub fn run() {
     #[cfg(target_os = "linux")]
     configure_linux_renderer();
 
+    // Find the data folder (a custom one named by the pointer in the default
+    // folder) and carry out a move scheduled in Settings, before anything opens
+    // the database. A large move blocks here until it's copied and verified.
+    let (data_paths, data_location) =
+        comail_core::data_location::resolve_at_startup(&Paths::default_dirs().data_dir);
+    tracing::info!(data_dir = %data_paths.data_dir.display(), "data folder");
+
     tauri::Builder::default()
         .manage(PendingMailtos::default())
+        .manage(commands::DataLocationState::new(data_location))
         .plugin(tauri_plugin_opener::init())
         // Backstop for links the in-webview JS interception didn't catch
         // (email-body links in the sandboxed iframe, AI-answer links): open
@@ -302,7 +310,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_deep_link::init())
-        .setup(|app| {
+        .setup(move |app| {
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 // Register as a mailto handler at runtime (needed for dev and for
@@ -335,7 +343,7 @@ pub fn run() {
                 std::env::set_var("COMAIL_RESOURCE_DIR", res);
             }
             let lang = tauri::async_runtime::block_on(async move {
-                let core = Core::start(Paths::default_dirs())
+                let core = Core::start(data_paths)
                     .await
                     .expect("failed to start comail core");
                 events::spawn_forwarder(handle.clone(), core.bus.subscribe());
@@ -435,6 +443,13 @@ pub fn run() {
             commands::open_attachment,
             commands::save_attachment,
             commands::open_logs_dir,
+            commands::data_location_status,
+            commands::data_location_usage,
+            commands::data_location_check,
+            commands::data_location_schedule,
+            commands::data_location_cancel,
+            commands::data_location_forget,
+            commands::open_data_dir,
             commands::focus_main_window,
             take_pending_mailtos,
             commands::preview_attachment,

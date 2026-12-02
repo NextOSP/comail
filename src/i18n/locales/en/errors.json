@@ -41,5 +41,12 @@
     "reload": "Reload app",
     "retry": "Try again"
   },
-  "blocked_file_type": "This file type can run code, so Comail won't open it from an email. Save it and open it yourself if you trust the sender."
+  "blocked_file_type": "This file type can run code, so Comail won't open it from an email. Save it and open it yourself if you trust the sender.",
+  "data_location_missing": "That folder can't be found. Choose another folder.",
+  "data_location_same": "comail already keeps its data in that folder.",
+  "data_location_nested": "Choose a folder outside the current data folder.",
+  "data_location_not_empty": "Choose an empty folder, or one that holds comail data.",
+  "data_location_not_writable": "comail can't write to that folder. Choose another one.",
+  "data_location_unreadable": "comail can't read that folder.",
+  "data_location_unavailable": "The data folder is unavailable. Restart, or keep using the default folder first."
 }

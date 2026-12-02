@@ -71,6 +71,7 @@ export type SettingsTab =
   | "mcp"
   | "accounts"
   | "sync"
+  | "storage"
   | "about";
 
 export interface ToastItem {

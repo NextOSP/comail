@@ -10,6 +10,7 @@ pub mod caldav;
 pub mod calendar;
 pub mod carddav;
 pub mod config;
+pub mod data_location;
 pub mod db;
 pub mod embed;
 pub mod error;
@@ -253,6 +254,18 @@ impl Core {
     pub async fn start(paths: Paths) -> Result<Core> {
         paths.ensure()?;
         let db = Db::open(&paths.db_file())?;
+        // Cached-file paths in the DB are absolute: point them at this folder
+        // if the data was moved since they were written.
+        let data_dir = paths.data_dir.clone();
+        let rebased = db
+            .write(move |conn| data_location::rebase_stored_paths(conn, &data_dir))
+            .await?;
+        if rebased > 0 {
+            tracing::info!(
+                rows = rebased,
+                "pointed cached file paths at the moved data folder"
+            );
+        }
         // Consume migration/discovery repair evidence before actors can GC action history.
         let repaired = db.write(trash::repair_legacy_trash_intent).await?;
         if repaired > 0 {
