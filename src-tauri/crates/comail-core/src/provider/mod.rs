@@ -13,6 +13,8 @@ pub struct ServerCaps {
     pub gmail_ext: bool,
     pub objectid: bool,
     pub idle: bool,
+    /// RFC 2971 ID: the server accepts the client's name and version.
+    pub id: bool,
 }
 
 impl ServerCaps {
@@ -28,6 +30,7 @@ impl ServerCaps {
                 gmail_ext: caps.has_str("X-GM-EXT-1"),
                 objectid: caps.has_str("OBJECTID"),
                 idle: caps.has_str("IDLE"),
+                id: caps.has_str("ID"),
             })
         })
         .await
