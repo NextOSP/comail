@@ -366,12 +366,17 @@ fn section_entity(mime_header: &[u8], encoded_body: &[u8]) -> Vec<u8> {
 
 /// Does the decoded output still read as raw quoted-printable? Counts
 /// `=XX` escapes (uppercase hex, as QP mandates); legitimate prose rarely
-/// has more than a couple.
+/// has more than a couple. Links are skipped: their query strings are full
+/// of pairs like `refId=1A2B` or `date=2026` in correctly decoded mail.
 fn qp_artifact_count(content: &str) -> usize {
     let bytes = content.as_bytes();
     let mut count = 0;
     let mut i = 0;
     while i + 2 < bytes.len() {
+        if let Some(end) = link_end(bytes, i) {
+            i = end;
+            continue;
+        }
         let is_hex = |b: u8| b.is_ascii_digit() || (b'A'..=b'F').contains(&b);
         if bytes[i] == b'=' && is_hex(bytes[i + 1]) && is_hex(bytes[i + 2]) {
             count += 1;
@@ -381,6 +386,38 @@ fn qp_artifact_count(content: &str) -> usize {
         }
     }
     count
+}
+
+/// When a link starts at `i`, the index just past it: an `http://` or
+/// `https://` URL up to whitespace, a quote or an angle bracket, or the
+/// quoted value of an `href=` or `src=` attribute. Undecoded HTML still
+/// counts, because its attributes read `href=3D"...`.
+fn link_end(bytes: &[u8], i: usize) -> Option<usize> {
+    let rest = &bytes[i..];
+    let starts = |prefix: &[u8]| {
+        rest.len() >= prefix.len() && rest[..prefix.len()].eq_ignore_ascii_case(prefix)
+    };
+    if starts(b"http://") || starts(b"https://") {
+        let len = rest
+            .iter()
+            .position(|b| b.is_ascii_whitespace() || matches!(b, b'"' | b'\'' | b'<' | b'>'))
+            .unwrap_or(rest.len());
+        return Some(i + len);
+    }
+    for attribute in [&b"href="[..], &b"src="[..]] {
+        if starts(attribute) {
+            let quote = *rest.get(attribute.len())?;
+            if quote == b'"' || quote == b'\'' {
+                let value = &rest[attribute.len() + 1..];
+                let len = value
+                    .iter()
+                    .position(|b| *b == quote)
+                    .map_or(value.len(), |p| p + 1);
+                return Some(i + attribute.len() + 1 + len);
+            }
+        }
+    }
+    None
 }
 
 /// Conservatively identify cached text that still contains a transfer-encoded
@@ -1167,6 +1204,36 @@ mod selective_section_tests {
             "<html><body>Already decoded</body></html>"
         ));
         assert!(!looks_like_base64_encoded_html("PGh0bWw+"));
+    }
+
+    #[test]
+    fn link_query_strings_are_not_undecoded_quoted_printable() {
+        // Correctly decoded job-alert HTML: every `=XX` pair is in a link.
+        // Before links were skipped, each of 3,536 such messages on one
+        // install was requeued and downloaded again at every launch.
+        let link = r#"<a href="https://www.example.com/comm/jobs/view/4012?refId=1A2B&trackingId=AB12&date=2026">Role</a>"#;
+        let bare = "Track it: https://t.example.com/c?u=3D4F&s=AB12&e=2026 today.\n";
+        let html = format!("<html><body>{}</body></html>", link.repeat(4));
+        let text = bare.repeat(4);
+        // The same pairs outside any link would count: 3 per link.
+        let unlinked = html.replace("https://", "").replace("href=", "data-x=");
+        assert_eq!(qp_artifact_count(&unlinked), 12);
+        assert!(!looks_like_undecoded_quoted_printable(&html));
+        assert!(!looks_like_undecoded_quoted_printable(&text));
+        // A relative link is skipped as an href/src value.
+        let relative = html.replace("https://www.example.com", "");
+        assert!(!looks_like_undecoded_quoted_printable(&relative));
+        assert!(!looks_like_undecoded_quoted_printable(
+            &relative.replace("href=\"", "src='").replace("\">", "'>")
+        ));
+    }
+
+    #[test]
+    fn undecoded_html_is_still_recognised_around_links() {
+        // Raw QP HTML: the attribute escapes sit outside the link values.
+        let raw = r#"<a href=3D"https://example.com/?a=3D1">x</a><p class=3D"c" style=3D"color:red">caf=C3=A9</p>"#
+            .repeat(2);
+        assert!(looks_like_undecoded_quoted_printable(&raw));
     }
 
     #[test]

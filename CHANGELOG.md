@@ -9,6 +9,14 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+### Fixed
+
+- **Startup no longer re-downloads link-heavy mail.** Comail checks cached
+  messages for text that was never decoded, but it mistook the `=12`-style
+  pairs in ordinary links (job alerts, newsletters) for undecoded text. Those
+  messages were downloaded and indexed again at every launch, which kept the
+  indexing progress from finishing. Links are now ignored by that check.
+
 ## [0.2.51] - 2026-12-02
 
 The macOS installer for 0.2.50 couldn't be built (GitHub had no Apple silicon
