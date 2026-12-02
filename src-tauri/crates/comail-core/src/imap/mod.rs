@@ -415,6 +415,33 @@ async fn select_inner(session: &mut Session, folder: &str) -> Result<SelectedFol
     })
 }
 
+/// The lowest and highest UID in the selected folder, or `None` when it holds
+/// no messages. One `FETCH 1,* (UID)`: message 1 always has the lowest UID
+/// and `*` the highest (RFC 3501, 2.3.1.2).
+pub async fn uid_bounds<T>(
+    session: &mut async_imap::Session<T>,
+    exists: u32,
+) -> Result<Option<(u32, u32)>>
+where
+    T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
+{
+    if exists == 0 {
+        return Ok(None);
+    }
+    with_deadline("FETCH UID bounds", METADATA_TIMEOUT, async {
+        let mut bounds: Option<(u32, u32)> = None;
+        let mut stream = session.fetch("1,*", "(UID)").await.map_err(imap_error)?;
+        while let Some(item) = stream.next().await {
+            if let Some(uid) = item.map_err(imap_error)?.uid {
+                bounds =
+                    Some(bounds.map_or((uid, uid), |(low, high)| (low.min(uid), high.max(uid))));
+            }
+        }
+        Ok(bounds)
+    })
+    .await
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct FetchedFlags {
     pub seen: bool,
@@ -1764,5 +1791,38 @@ mod tests {
                 .unwrap();
             assert_eq!(caps.id, id, "{capabilities}");
         }
+    }
+
+    #[tokio::test]
+    async fn uid_bounds_reads_the_first_and_last_uid() {
+        // imap.163.com on 2026-12-03, whose SELECT reply has no UIDNEXT.
+        let (mut session, server) = scripted(vec![
+            "$TAG OK logged in\r\n".into(),
+            "* 1 FETCH (UID 1694641843)\r\n* 176 FETCH (UID 1694642958)\r\n\
+             $TAG OK Fetch completed\r\n"
+                .into(),
+        ])
+        .await;
+        assert_eq!(
+            super::uid_bounds(&mut session, 176).await.unwrap(),
+            Some((1_694_641_843, 1_694_642_958))
+        );
+        assert_eq!(server.await.unwrap()[1..], ["FETCH 1,* (UID)"]);
+    }
+
+    #[tokio::test]
+    async fn uid_bounds_of_one_message_and_of_an_empty_folder() {
+        let (mut session, server) = scripted(vec![
+            "$TAG OK logged in\r\n".into(),
+            "* 1 FETCH (UID 7)\r\n$TAG OK Fetch completed\r\n".into(),
+        ])
+        .await;
+        assert_eq!(
+            super::uid_bounds(&mut session, 1).await.unwrap(),
+            Some((7, 7))
+        );
+        // `FETCH 1,*` is an error in an empty folder, so nothing is sent.
+        assert_eq!(super::uid_bounds(&mut session, 0).await.unwrap(), None);
+        assert_eq!(server.await.unwrap()[1..], ["FETCH 1,* (UID)"]);
     }
 }

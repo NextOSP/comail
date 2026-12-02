@@ -9,6 +9,14 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+### Fixed
+
+- **NetEase mail (163.com, 126.com) downloads its messages.** These servers
+  don't say where a folder's message numbers end, and they start numbering
+  near 1.7 billion, so Comail counted up from 1 and would have taken months to
+  reach the first message. It now asks the server for the folder's first and
+  last message instead. An account already added catches up on its own.
+
 ## [0.2.51] - 2026-12-02
 
 The macOS installer for 0.2.50 couldn't be built (GitHub had no Apple silicon
