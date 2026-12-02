@@ -327,6 +327,8 @@
   "splitTabs": {
     "tabToSwitch": "Tab para cambiar",
     "label": "Pestañas de la bandeja",
+    "scrollLeft": "Desplazar las pestañas de la bandeja a la izquierda",
+    "scrollRight": "Desplazar las pestañas de la bandeja a la derecha",
     "newMail": "correo nuevo",
     "unread_one": "{{count}} sin leer",
     "unread_other": "{{count}} sin leer",
@@ -396,6 +398,7 @@
     "sync": {
       "idle": "Al día",
       "syncing": "Sincronizando",
+      "issue": "La sincronización del correo necesita atención",
       "offline": "Sin conexión"
     },
     "fullWidth": "Ancho completo",

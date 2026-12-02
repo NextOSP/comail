@@ -327,6 +327,8 @@
   "splitTabs": {
     "tabToSwitch": "按 Tab 切换",
     "label": "收件箱分栏",
+    "scrollLeft": "向左滚动收件箱分栏",
+    "scrollRight": "向右滚动收件箱分栏",
     "newMail": "有新邮件",
     "unread_one": "{{count}} 封未读",
     "unread_other": "{{count}} 封未读",
@@ -396,6 +398,7 @@
     "sync": {
       "idle": "已是最新",
       "syncing": "正在同步",
+      "issue": "邮件同步需要处理",
       "offline": "离线"
     },
     "fullWidth": "全宽",

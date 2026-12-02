@@ -327,6 +327,8 @@
   "splitTabs": {
     "tabToSwitch": "Tab để chuyển",
     "label": "Các tab hộp thư",
+    "scrollLeft": "Cuộn các tab hộp thư sang trái",
+    "scrollRight": "Cuộn các tab hộp thư sang phải",
     "newMail": "có thư mới",
     "unread_one": "{{count}} chưa đọc",
     "unread_other": "{{count}} chưa đọc",
@@ -396,6 +398,7 @@
     "sync": {
       "idle": "Đã cập nhật",
       "syncing": "Đang đồng bộ",
+      "issue": "Đồng bộ thư cần bạn chú ý",
       "offline": "Ngoại tuyến"
     },
     "fullWidth": "Toàn chiều rộng",

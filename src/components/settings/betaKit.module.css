@@ -189,6 +189,16 @@
 .settingLabel { color: var(--foreground); font-size: var(--text-sm); font-weight: 500; }
 .settingHint { margin-top: 2px; color: var(--text-muted); font-size: var(--text-xs); line-height: var(--leading-body); }
 
+/* Keep the switch column aligned while showing which options depend on Focus. */
+.focusSubsettings {
+  margin-block-start: var(--space-3);
+  margin-inline-start: var(--space-2);
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: var(--space-4);
+}
+.focusSubsettings > * { padding-block: var(--space-3); }
+.focusSubsettings > * + * { border-block-start: 1px solid var(--border-subtle); }
+
 /* ---- Hand-rolled controls ----------------------------------------------- */
 /* A clickable list row (search results, list items). */
 .row {
