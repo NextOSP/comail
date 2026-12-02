@@ -406,7 +406,7 @@
     "loadingDetail": "Chargement du modèle de recherche sémantique",
     "detail_one": "{{n}} message reste à indexer",
     "detail_other": "{{n}} messages restent à indexer",
-    "cpu": "L'indexation s'exécute sur ce Mac et peut utiliser beaucoup de processeur jusqu'à la fin."
+    "cpu": "L'indexation s'exécute sur cet ordinateur et peut utiliser beaucoup de processeur jusqu'à la fin."
   },
   "betaInvite": {
     "title": "Essayez la nouvelle interface",

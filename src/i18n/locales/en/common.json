@@ -406,7 +406,7 @@
     "loadingDetail": "Loading the semantic search model",
     "detail_one": "{{n}} message left to index",
     "detail_other": "{{n}} messages left to index",
-    "cpu": "Indexing runs on this Mac and can use a lot of CPU until it finishes."
+    "cpu": "Indexing runs on this computer and can use a lot of CPU until it finishes."
   },
   "betaInvite": {
     "title": "Try the new look",

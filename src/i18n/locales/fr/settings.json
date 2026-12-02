@@ -557,7 +557,8 @@
   },
   "verificationCodes": {
     "label": "Copier les codes de vérification",
-    "hint": "Quand un code à usage unique arrive, le copier dans le presse-papiers et l’afficher dans la notification. Sur Mac, le presse-papiers universel permet aussi de le coller sur votre iPhone et votre iPad."
+    "hint": "Quand un code à usage unique arrive, le copier dans le presse-papiers et l’afficher dans la notification.",
+    "hintMac": "Le presse-papiers universel permet aussi de le coller sur votre iPhone et votre iPad."
   },
   "dockBadge": {
     "label": "Badge du Dock",
@@ -809,7 +810,7 @@
     "labels": "Organisez les conversations avec des libellés de couleur.",
     "ai": "Votre style d'écriture, le modèle derrière les fonctions d'IA et l'utilisation.",
     "ai_automation": "Triez le courrier entrant et agissez dessus avec des règles.",
-    "rag": "Trouvez des e-mails par leur sens grâce à un modèle exécuté sur votre Mac.",
+    "rag": "Trouvez des e-mails par leur sens grâce à un modèle exécuté sur votre ordinateur.",
     "accounts": "Comptes de messagerie et applications de connexion.",
     "appearance": "Choisissez ce que votre boîte de réception affiche. Développez Thème pour la police, le zoom et les couleurs.",
     "notifications": "Alertes de bureau, sons et pastille du Dock.",
@@ -838,7 +839,7 @@
     "historyHint": "La recherche apprend des résultats que vous ouvrez pour mieux classer les messages et les personnes que vous cherchez. Stocké uniquement sur cet appareil.",
     "historyClear": "Effacer l'historique",
     "historyCleared": "Historique de recherche effacé",
-    "cpuWarning": "L'indexation exécute le modèle sur ce Mac. Le premier index, une reconstruction ou un changement de modèle peuvent utiliser beaucoup de processeur (et de batterie) jusqu'à la fin ; les modèles plus grands prennent plus de temps."
+    "cpuWarning": "L'indexation exécute le modèle sur cet ordinateur. Le premier index, une reconstruction ou un changement de modèle peuvent utiliser beaucoup de processeur (et de batterie) jusqu'à la fin ; les modèles plus grands prennent plus de temps."
   },
   "voice": {
     "section": "Style d'écriture",

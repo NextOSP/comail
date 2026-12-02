@@ -69,6 +69,7 @@ import { FONT_PRESETS, normalizeFontFamily } from "../../lib/font";
 import { DEFAULT_ZOOM_PERCENT, ZOOM_LEVELS, zoomPercent } from "../../lib/zoom";
 import { splitModelTags, tagsFor, toggleModelTag } from "../../lib/modelTags";
 import { usesOpenRouter } from "../../lib/openrouter";
+import { IS_MAC } from "../../lib/format";
 import { ShortcutsSection } from "./ShortcutsSettings";
 import { SnippetsSection } from "./SnippetsPanel";
 import { SplitInboxSection } from "./SplitsPanel";
@@ -1132,7 +1133,11 @@ export function SettingsPanel() {
             </SettingRow>
             <SettingRow
               label={t("settings:verificationCodes.label")}
-              hint={t("settings:verificationCodes.hint")}
+              hint={
+                IS_MAC
+                  ? `${t("settings:verificationCodes.hint")} ${t("settings:verificationCodes.hintMac")}`
+                  : t("settings:verificationCodes.hint")
+              }
             >
               <Toggle
                 label={t("settings:verificationCodes.label")}

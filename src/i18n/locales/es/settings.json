@@ -557,7 +557,8 @@
   },
   "verificationCodes": {
     "label": "Copiar códigos de verificación",
-    "hint": "Cuando llega un código de un solo uso, cópialo al portapapeles y muéstralo en la notificación. En un Mac, el Portapapeles universal también permite pegarlo en tu iPhone y iPad."
+    "hint": "Cuando llega un código de un solo uso, cópialo al portapapeles y muéstralo en la notificación.",
+    "hintMac": "El Portapapeles universal también permite pegarlo en tu iPhone y iPad."
   },
   "dockBadge": {
     "label": "Insignia del Dock",
@@ -809,7 +810,7 @@
     "labels": "Organiza las conversaciones con etiquetas de colores.",
     "ai": "Tu estilo de escritura, el modelo detrás de las funciones de IA y el uso.",
     "ai_automation": "Ordena el correo entrante y actúa sobre él con reglas.",
-    "rag": "Encuentra correo por su significado con un modelo que se ejecuta en tu Mac.",
+    "rag": "Encuentra correo por su significado con un modelo que se ejecuta en tu equipo.",
     "accounts": "Cuentas de correo y apps de inicio de sesión.",
     "appearance": "Elige qué muestra tu bandeja de entrada. Abre Tema para cambiar la fuente, el zoom y los colores.",
     "notifications": "Alertas de escritorio, sonidos e indicador del Dock.",
@@ -838,7 +839,7 @@
     "historyHint": "La búsqueda aprende de los resultados que abres para que el correo y las personas que buscas aparezcan antes. Solo se guarda en este dispositivo.",
     "historyClear": "Borrar historial",
     "historyCleared": "Historial de búsqueda borrado",
-    "cpuWarning": "La indexación ejecuta el modelo en este Mac. El primer índice, una reconstrucción o un cambio de modelo pueden usar mucha CPU (y batería) hasta terminar; los modelos más grandes tardan más."
+    "cpuWarning": "La indexación ejecuta el modelo en este equipo. El primer índice, una reconstrucción o un cambio de modelo pueden usar mucha CPU (y batería) hasta terminar; los modelos más grandes tardan más."
   },
   "voice": {
     "section": "Estilo de escritura",

@@ -406,7 +406,7 @@
     "loadingDetail": "正在加载语义搜索模型",
     "detail_one": "还有 {{n}} 封邮件待索引",
     "detail_other": "还有 {{n}} 封邮件待索引",
-    "cpu": "索引在这台 Mac 上运行，完成前可能占用大量 CPU。"
+    "cpu": "索引在这台电脑上运行，完成前可能占用大量 CPU。"
   },
   "betaInvite": {
     "title": "试试新界面",
