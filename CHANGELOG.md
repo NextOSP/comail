@@ -9,6 +9,14 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+### Fixed
+
+- **NetEase mail (163.com, 126.com) opens its folders.** These servers accept
+  the login, then refuse every folder with "Unsafe Login" unless the app has
+  said which mail program it is. Comail now sends its name and version (the
+  IMAP ID command) to any server that offers it, as Thunderbird does. Nothing
+  about you, your account or your computer is sent.
+
 ## [0.2.49] - 2026-12-01
 
 Version 0.2.48 was tagged but its installers failed to build; its changes ship
