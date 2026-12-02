@@ -9,6 +9,27 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+### Added
+
+- **AI checks can read the full email.** A rule's AI check sees the sender,
+  subject and a short preview by default. Turn on **Read the full email** and
+  it reads up to 4,000 characters of the text instead, for rules whose answer
+  is in the body. It costs up to about 1,000 more tokens per check, and new
+  mail waits up to 20 seconds for its body to download before the rule runs.
+- **Test a webhook before saving.** **Test** next to the token sends one
+  made-up email (`"event": "rule.test"`) to the URL and shows what the receiver
+  answered, with a hint for a wrong token, a wrong URL or a redirect. See
+  [docs/webhooks.md](docs/webhooks.md#testing-a-webhook).
+
+### Fixed
+
+- **A second webhook in a rule claimed to have a saved token.** A rule sends to
+  one webhook, but the editor let a second action become one, and its token
+  field showed the first webhook's token as saved. The token field now belongs
+  to the first webhook, and the other actions cannot become one.
+- **Pasting `Bearer <token>`** into a webhook's token field no longer fails for
+  the space: the `Bearer ` prefix is removed. The field shows an example token.
+
 ## [0.2.49] - 2026-12-01
 
 Version 0.2.48 was tagged but its installers failed to build; its changes ship

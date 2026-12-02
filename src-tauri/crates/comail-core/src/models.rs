@@ -994,6 +994,30 @@ pub struct AiAutomationRule {
     /// Overrides `Settings::decision_min_confidence` for the AI check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_confidence: Option<f64>,
+    /// The AI check reads the email's text (up to
+    /// [`crate::route::CHECK_BODY_CHARS`]) instead of only its sender, subject
+    /// and preview. New mail then waits for its body to download, and the
+    /// check costs more tokens.
+    #[serde(default)]
+    pub read_body: bool,
+}
+
+/// What a webhook answered to a test POST from the rule editor.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WebhookTestResult {
+    /// The receiver answered 2xx.
+    pub ok: bool,
+    /// HTTP status, or `None` when no answer came.
+    pub status: Option<u16>,
+    /// From sending the request to the answer.
+    pub latency_ms: u64,
+    /// Why no answer came: "timeout", "connect" or "network".
+    pub failure: Option<String>,
+    /// The transport error, without the URL.
+    pub detail: Option<String>,
+    /// An `Authorization: Bearer` token went with the request.
+    pub sent_token: bool,
 }
 
 /// One decision model endpoint in the provider chain.

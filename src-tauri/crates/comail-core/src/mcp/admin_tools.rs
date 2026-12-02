@@ -492,6 +492,7 @@ pub(super) async fn call(core: &Core, name: &str, args: &Value) -> Option<ToolRe
                 actions: plan.actions.clone(),
                 condition: None,
                 min_confidence: None,
+                read_body: false,
             };
             settings.ai_automation_rules.push(rule.clone());
             core.store_settings(settings).await?;

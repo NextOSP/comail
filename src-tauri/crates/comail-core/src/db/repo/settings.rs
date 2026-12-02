@@ -82,6 +82,7 @@ mod tests {
             enabled: true,
             condition: None,
             min_confidence: None,
+            read_body: false,
             actions: vec![crate::models::AiAutomationAction {
                 kind: "route_to".into(),
                 value: "important".into(),

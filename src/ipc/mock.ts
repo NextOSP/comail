@@ -5,7 +5,7 @@ import { replaceEqualDeep } from "@tanstack/react-query";
 import { calendarEditSnapshot } from "../lib/calendarEdit";
 import { moveDestination } from "../lib/moveFolders";
 import { parseQuickAdd } from "../lib/quickadd";
-import { webhookOrigin } from "../lib/webhook";
+import { isWebhookUrl, webhookOrigin } from "../lib/webhook";
 import { DEFAULT_ZOOM_PERCENT } from "../lib/zoom";
 import { exportMockSettings, importMockSettings, inspectMockSettings } from "./mockTransfer";
 import { emitMockEvent } from "./mockEvents";
@@ -60,6 +60,7 @@ import type {
   ThreadSummary,
   VerificationCode,
   View,
+  WebhookTestResult,
 } from "./types";
 import {
   type ConditionSubject,
@@ -4615,6 +4616,22 @@ export async function mockInvoke(
 
     case "has_rule_webhook_token":
       return delay(mockWebhookTokens.has(String(a.ruleId ?? "")), 40);
+
+    case "test_rule_webhook": {
+      // The demo posts nowhere: a URL with "fail" in it is refused, one with
+      // "down" is unreachable, anything else answers 200.
+      const url = String(a.url ?? "");
+      if (!isWebhookUrl(url)) throw new Error("enter the full webhook URL, starting with https://");
+      const sentToken =
+        String(a.token ?? "").trim() !== "" ||
+        (a.useSavedToken === true && mockWebhookTokens.has(String(a.ruleId ?? "")));
+      const result: WebhookTestResult = url.includes("down")
+        ? { ok: false, status: null, latencyMs: 0, failure: "connect", detail: "tcp connect error: Connection refused", sentToken }
+        : url.includes("fail")
+          ? { ok: false, status: 401, latencyMs: 85, failure: null, detail: null, sentToken }
+          : { ok: true, status: 200, latencyMs: 140, failure: null, detail: null, sentToken };
+      return delay(result, 400);
+    }
 
     case "ai_search_filter": {
       // Resolve sender names against this mailbox and ask only if ambiguous.

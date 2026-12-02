@@ -230,8 +230,11 @@ Describe a workflow the way you'd say it and let it run on every new email:
   recipient, subject, label, automated mail, or attachments, combined with
   AND / OR / NOT, and optionally add a yes/no question for the AI ("It is an
   invoice or receipt from a vendor"). Conditions are checked locally and
-  instantly. The AI is only asked about mail that passes them. Split inbox tabs
-  can use the same AI checks.
+  instantly. The AI is only asked about mail that passes them. By default it
+  sees the sender, subject and a short preview. Turn on **Read the full email**
+  for a rule whose answer is in the body; it then reads up to 4,000 characters
+  of text, which costs more tokens and waits for the body to download. Split
+  inbox tabs can use the same AI checks.
 - **Real actions on a match.** Route to any tab, add or remove your labels, star,
   mark read, archive, or trash. Re-run automations across mail you already have
   whenever you tweak a rule.
@@ -241,7 +244,8 @@ Describe a workflow the way you'd say it and let it run on every new email:
 - **Webhooks.** A rule can POST the sender, subject and text of each new
   matching email to a URL you enter, as JSON, to start a script, a bot or an
   automation service. You type the URL yourself, attachments are never sent,
-  and mail already in your inbox is never replayed. See
+  and mail already in your inbox is never replayed. **Test** sends a made-up
+  email first, so you can check the URL and token before saving. See
   [docs/webhooks.md](docs/webhooks.md).
 - **Sort the rest into categories.** Mail that no deterministic rule catches can
   be read once by the model and filed into Marketing, News, Social, Pitch, or

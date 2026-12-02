@@ -718,6 +718,22 @@ pub async fn set_rule_webhook_token(
 }
 
 #[tauri::command]
+pub async fn test_rule_webhook(
+    state: State<'_, AppState>,
+    rule_id: String,
+    rule_name: String,
+    url: String,
+    token: String,
+    use_saved_token: bool,
+) -> CmdResult<WebhookTestResult> {
+    state
+        .core
+        .test_rule_webhook(rule_id, rule_name, url, token, use_saved_token)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
 pub async fn has_rule_webhook_token(
     state: State<'_, AppState>,
     rule_id: String,

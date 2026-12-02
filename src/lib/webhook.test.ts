@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { isWebhookToken, isWebhookUrl, webhookHost, webhookOrigin } from "./webhook";
+import type { WebhookTestResult } from "../ipc/types";
+import {
+  isWebhookToken,
+  isWebhookUrl,
+  normalizeWebhookToken,
+  webhookHost,
+  webhookOrigin,
+  webhookTestOutcome,
+} from "./webhook";
 
 describe("webhook rule action", () => {
   it("accepts https URLs, and http to this computer only", () => {
@@ -59,5 +67,55 @@ describe("webhook rule action", () => {
     for (const bad of ["", "two words", "line\nbreak", "tab\t", "clé", "a".repeat(4097)]) {
       expect(isWebhookToken(bad), bad).toBe(false);
     }
+  });
+
+  it("drops a pasted Bearer prefix, which Comail adds itself", () => {
+    expect(normalizeWebhookToken("  a1B2c3D4e5f6 ")).toBe("a1B2c3D4e5f6");
+    expect(normalizeWebhookToken("Bearer a1B2c3D4e5f6")).toBe("a1B2c3D4e5f6");
+    expect(normalizeWebhookToken("bearer   a1B2c3D4e5f6")).toBe("a1B2c3D4e5f6");
+    // Only a prefix followed by the token: a token that starts with the word
+    // stays whole.
+    expect(normalizeWebhookToken("BearerToken123")).toBe("BearerToken123");
+    expect(normalizeWebhookToken("")).toBe("");
+    expect(isWebhookToken(normalizeWebhookToken("Bearer a1B2c3D4e5f6"))).toBe(true);
+  });
+
+  it("explains what a test POST got back", () => {
+    const answer = (status: number | null, extra: Partial<WebhookTestResult> = {}) =>
+      webhookTestOutcome({
+        ok: status != null && status >= 200 && status < 300,
+        status,
+        latencyMs: 120,
+        failure: null,
+        detail: null,
+        sentToken: true,
+        ...extra,
+      });
+    expect(answer(204)).toEqual({
+      ok: true,
+      key: "webhookTestOk",
+      values: { status: 204, ms: 120 },
+      withoutToken: false,
+    });
+    expect(answer(200, { sentToken: false }).withoutToken).toBe(true);
+    expect(answer(401).key).toBe("webhookTestAuth");
+    expect(answer(403, { sentToken: false }).withoutToken).toBe(true);
+    expect(answer(404).key).toBe("webhookTestUrl");
+    expect(answer(405).key).toBe("webhookTestUrl");
+    expect(answer(302).key).toBe("webhookTestRedirect");
+    expect(answer(500)).toEqual({
+      ok: false,
+      key: "webhookTestStatus",
+      values: { status: 500 },
+      withoutToken: false,
+    });
+    expect(answer(null, { failure: "timeout" }).key).toBe("webhookTestTimeout");
+    expect(answer(null, { failure: "connect", detail: "tcp connect error" })).toEqual({
+      ok: false,
+      key: "webhookTestConnect",
+      values: { detail: "tcp connect error" },
+      withoutToken: false,
+    });
+    expect(answer(null, { failure: "network" }).key).toBe("webhookTestNetwork");
   });
 });

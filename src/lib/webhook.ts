@@ -1,6 +1,8 @@
 // The `webhook` rule action as the editor sees it. These checks mirror
 // comail-core's webhook.rs, which has the final say when a rule runs.
 
+import type { WebhookTestResult } from "../ipc/types";
+
 const MAX_URL_LENGTH = 2048;
 const MAX_TOKEN_LENGTH = 4096;
 
@@ -48,4 +50,53 @@ export function webhookOrigin(value: string): string {
 /** A bearer token that can be sent as a header value: visible ASCII only. */
 export function isWebhookToken(value: string): boolean {
   return value.length <= MAX_TOKEN_LENGTH && /^[\x21-\x7e]+$/.test(value);
+}
+
+/** The token as typed or pasted, ready to store: without surrounding spaces
+ *  or a leading "Bearer " copied along from a header, which Comail adds
+ *  itself. */
+export function normalizeWebhookToken(value: string): string {
+  return value.trim().replace(/^bearer\s+/i, "").trim();
+}
+
+/** What a test POST's answer means, as a `settings:rules` key and its values. */
+export interface WebhookTestOutcome {
+  ok: boolean;
+  key: string;
+  values: Record<string, string | number>;
+  /** No token went with the request: worth saying when the answer is a
+   *  refusal, and when it worked without one. */
+  withoutToken: boolean;
+}
+
+export function webhookTestOutcome(result: WebhookTestResult): WebhookTestOutcome {
+  const withoutToken = !result.sentToken;
+  const status = result.status;
+  if (status == null) {
+    const detail = result.detail ?? "";
+    const key =
+      result.failure === "timeout"
+        ? "webhookTestTimeout"
+        : result.failure === "connect"
+          ? "webhookTestConnect"
+          : "webhookTestNetwork";
+    return { ok: false, key, values: { detail }, withoutToken: false };
+  }
+  if (result.ok) {
+    return {
+      ok: true,
+      key: "webhookTestOk",
+      values: { status, ms: result.latencyMs },
+      withoutToken,
+    };
+  }
+  const key =
+    status === 401 || status === 403
+      ? "webhookTestAuth"
+      : status === 404 || status === 405 || status === 410
+        ? "webhookTestUrl"
+        : status >= 300 && status < 400
+          ? "webhookTestRedirect"
+          : "webhookTestStatus";
+  return { ok: false, key, values: { status }, withoutToken: key === "webhookTestAuth" && withoutToken };
 }
