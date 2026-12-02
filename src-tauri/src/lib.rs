@@ -1,6 +1,7 @@
 mod apple_intents;
 mod commands;
 mod events;
+mod main_window;
 mod notifications;
 
 use comail_core::config::Paths;
@@ -9,13 +10,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager};
 
-pub(crate) fn show_main(app: &tauri::AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
-        let _ = w.unminimize();
-        let _ = w.set_focus();
-    }
-}
+pub(crate) use main_window::show_main;
 
 /// True for a `mailto:` deep link (case-insensitive, tolerant of leading space).
 fn is_mailto(s: &str) -> bool {
@@ -246,6 +241,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(PendingMailtos::default())
+        .manage(main_window::Visibility::default())
         .plugin(tauri_plugin_opener::init())
         // Backstop for links the in-webview JS interception didn't catch
         // (email-body links in the sandboxed iframe, AI-answer links): open
@@ -294,15 +290,15 @@ pub fn run() {
         // while the app runs focuses the existing window instead of spawning a
         // second copy; the forwarded argv carries the link on Linux/Windows.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if let Some(win) = app.get_webview_window("main") {
-                let _ = win.set_focus();
-            }
+            show_main(app);
             if let Some(url) = mailto_from_args(args) {
                 forward_mailto(app, &url);
             }
         }))
         .plugin(tauri_plugin_deep_link::init())
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            main_window::observe_fullscreen(app)?;
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 // Register as a mailto handler at runtime (needed for dev and for
@@ -355,13 +351,7 @@ pub fn run() {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     tokio::time::sleep(std::time::Duration::from_secs(10)).await;
-                    if let Some(main) = handle.get_webview_window("main") {
-                        if !main.is_visible().unwrap_or(true) {
-                            tracing::warn!("main window still hidden after 10s; forcing show");
-                            let _ = main.show();
-                            let _ = main.set_focus();
-                        }
-                    }
+                    main_window::recover_startup(&handle);
                     tokio::time::sleep(std::time::Duration::from_secs(80)).await;
                     if let Some(backdrop) = handle.get_webview_window("cinema-backdrop") {
                         tracing::warn!("cinema backdrop still open after 90s; forcing close");
@@ -410,8 +400,10 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                let _ = window.hide();
-                api.prevent_close();
+                if window.label() == "main" {
+                    api.prevent_close();
+                    main_window::hide_on_close(window);
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
