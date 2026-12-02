@@ -112,6 +112,8 @@
     "unsubscribeRequestSent": "退订请求已发送",
     "unsubscribeOpenedBrowser": "已在浏览器中打开退订页面",
     "unsubscribeFailed": "无法退订：{{detail}}",
+    "archiveSenderMail_one": "归档其 {{count}} 封旧邮件",
+    "archiveSenderMail_other": "归档其 {{count}} 封旧邮件",
     "couldNotOpenLink": "无法打开链接：{{detail}}",
     "meetingLink": "会议链接：{{url}}",
     "noMeetingToJoin": "没有带会议链接的近期会议"

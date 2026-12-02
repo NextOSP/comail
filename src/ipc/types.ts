@@ -1278,6 +1278,9 @@ export interface Commands {
   /** Unsubscribe from the list this message came from (RFC 8058 one-click
    *  POST, mailto: send, or hand back a URL for the browser). */
   unsubscribe_message(args: { messageId: number }): Promise<UnsubscribeOutcome>;
+  /** Unstarred inbox threads in the message's account that hold mail from
+   *  its sender, offered for archiving after an unsubscribe. */
+  sender_inbox_threads(args: { messageId: number }): Promise<number[]>;
   /** Extracts the attachment to disk and returns the file path. */
   get_attachment(args: { attachmentId: number }): Promise<string>;
   open_attachment(args: { attachmentId: number }): Promise<void>;

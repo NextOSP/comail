@@ -3583,6 +3583,18 @@ export async function mockInvoke(
       throw new Error(`Message ${a.messageId} has no unsubscribe link`);
     }
 
+    case "sender_inbox_threads": {
+      const source = threads.flatMap((t) => t.messages).find((m) => m.id === a.messageId);
+      if (!source) return delay<number[]>([]);
+      const sender = source.from.email.toLowerCase();
+      return delay(
+        threads
+          .filter((t) => t.accountId === source.accountId && inView(t, "inbox") && !t.isStarred)
+          .filter((t) => t.messages.some((m) => m.from.email.toLowerCase() === sender))
+          .map((t) => t.id),
+      );
+    }
+
     case "get_attachment":
       return delay(`/tmp/comail-mock/attachment-${a.attachmentId}`);
 
