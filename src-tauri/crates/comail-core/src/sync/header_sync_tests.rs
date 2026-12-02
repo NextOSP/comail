@@ -36,6 +36,7 @@ fn header(uid: u32, subject: &str) -> FetchedHeader {
         flags: Default::default(),
         internal_date_ms: Some(1000),
         gm_msgid: None,
+        gm_thrid: None,
         size: Some(100),
         has_attachments: false,
         mime_plan: None,

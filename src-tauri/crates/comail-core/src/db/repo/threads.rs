@@ -102,26 +102,114 @@ pub fn by_references(conn: &Connection, account_id: i64, refs: &[String]) -> Res
     Ok(None)
 }
 
-/// Subject fallback: same normalized subject, activity within the window.
+/// Thread of a stored message that names `message_id` in its References or
+/// In-Reply-To: a reply that synced before the message it answers.
+pub fn by_reply_to(conn: &Connection, account_id: i64, message_id: &str) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "SELECT m.thread_id FROM message_refs mr
+             JOIN messages m ON m.id = mr.message_id
+             WHERE m.account_id = ?1 AND mr.ref_message_id = ?2 AND m.thread_id IS NOT NULL
+             LIMIT 1",
+            params![account_id, message_id],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// Subject fallback candidates: threads with the same normalized subject whose
+/// span (first to last visible message) comes within `window_ms` of `date_ms`
+/// on either side. Closest first, then most recent. Bounding both ends keeps
+/// a history backfill (newest first) from attaching an old reply to a recent
+/// thread that merely shares a generic subject.
 pub fn by_subject(
     conn: &Connection,
     account_id: i64,
     subject_norm: &str,
-    since_ms: i64,
-    until_ms: i64,
-) -> Result<Option<i64>> {
+    date_ms: i64,
+    window_ms: i64,
+) -> Result<Vec<i64>> {
     if subject_norm.is_empty() {
-        return Ok(None);
+        return Ok(Vec::new());
     }
+    let since = date_ms.saturating_sub(window_ms);
+    let until = date_ms.saturating_add(window_ms);
+    let mut stmt = conn.prepare_cached(
+        "SELECT t.id FROM threads t
+         JOIN visible_messages m ON m.thread_id = t.id
+         WHERE t.account_id = ?1 AND t.subject_norm = ?2 AND t.last_message_at >= ?3
+         GROUP BY t.id
+         HAVING MIN(m.date) <= ?4 AND MAX(m.date) >= ?3
+         ORDER BY MAX(0, MIN(m.date) - ?5, ?5 - MAX(m.date)), MAX(m.date) DESC
+         LIMIT 20",
+    )?;
+    let ids = stmt
+        .query_map(
+            params![account_id, subject_norm, since, until, date_ms],
+            |r| r.get(0),
+        )?
+        .collect::<rusqlite::Result<Vec<i64>>>()?;
+    Ok(ids)
+}
+
+pub fn gm_thrid(conn: &Connection, thread_id: i64) -> Result<Option<String>> {
     Ok(conn
         .query_row(
-            "SELECT id FROM threads
-             WHERE account_id = ?1 AND subject_norm = ?2 AND last_message_at BETWEEN ?3 AND ?4
-             ORDER BY last_message_at DESC LIMIT 1",
-            params![account_id, subject_norm, since_ms, until_ms],
+            "SELECT gm_thrid FROM threads WHERE id = ?1",
+            params![thread_id],
             |r| r.get(0),
         )
-        .optional()?)
+        .optional()?
+        .flatten())
+}
+
+/// Record Gmail's thread id on a thread that has none yet.
+pub fn adopt_gm_thrid(conn: &Connection, thread_id: i64, gm_thrid: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE threads SET gm_thrid = ?2 WHERE id = ?1 AND gm_thrid IS NULL",
+        params![thread_id, gm_thrid],
+    )?;
+    Ok(())
+}
+
+/// Lowercased addresses on a thread's visible messages: every sender and
+/// recipient, and separately the senders of its outgoing messages (the
+/// account's own addresses, aliases included).
+pub fn addresses(
+    conn: &Connection,
+    thread_id: i64,
+) -> Result<(
+    std::collections::HashSet<String>,
+    std::collections::HashSet<String>,
+)> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT from_addr, to_json, cc_json, is_outgoing FROM visible_messages
+         WHERE thread_id = ?1",
+    )?;
+    let mut rows = stmt.query(params![thread_id])?;
+    let mut all = std::collections::HashSet::new();
+    let mut own = std::collections::HashSet::new();
+    while let Some(row) = rows.next()? {
+        let from: Option<String> = row.get(0)?;
+        if let Some(from) = from
+            .map(|f| f.trim().to_lowercase())
+            .filter(|f| !f.is_empty())
+        {
+            if row.get::<_, i64>(3)? != 0 {
+                own.insert(from.clone());
+            }
+            all.insert(from);
+        }
+        for col in [1, 2] {
+            for a in parse_addrs(&row.get::<_, String>(col)?) {
+                let email = a.email.trim().to_lowercase();
+                if !email.is_empty() {
+                    all.insert(email);
+                }
+            }
+        }
+    }
+    Ok((all, own))
 }
 
 /// Recompute a thread's denormalized aggregates from its visible messages.

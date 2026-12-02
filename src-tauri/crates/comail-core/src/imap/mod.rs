@@ -410,6 +410,8 @@ pub struct FetchedHeader {
     pub uid: u32,
     pub flags: FetchedFlags,
     pub gm_msgid: Option<String>,
+    /// Gmail's X-GM-THRID, when the server supports X-GM-EXT-1.
+    pub gm_thrid: Option<String>,
     pub internal_date_ms: Option<i64>,
     pub size: Option<u32>,
     pub header_bytes: Vec<u8>,
@@ -508,6 +510,7 @@ async fn fetch_headers_inner(
                 uid,
                 flags: flags_of(&fetch),
                 gm_msgid: crate::provider::gmail_id(&fetch).map(|id| id.to_string()),
+                gm_thrid: None,
                 internal_date_ms: fetch.internal_date().map(|d| d.timestamp_millis()),
                 size: fetch.size,
                 header_bytes: fetch.header().map(|h| h.to_vec()).unwrap_or_default(),
@@ -516,6 +519,14 @@ async fn fetch_headers_inner(
                     .is_some_and(MimePlan::has_file_attachments),
                 mime_plan,
             });
+        }
+    }
+    // A second, numbers-only FETCH: async-imap cannot hand X-GM-THRID back
+    // from the header FETCH above.
+    if behavior.fetches_gmail_thread_ids() && !out.is_empty() {
+        let thread_ids = identity::fetch_gmail_thread_ids(&mut session.inner, uid_set).await?;
+        for header in &mut out {
+            header.gm_thrid = thread_ids.get(&header.uid).map(|id| id.to_string());
         }
     }
     Ok(out)

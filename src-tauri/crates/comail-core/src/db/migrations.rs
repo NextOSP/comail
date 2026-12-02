@@ -65,6 +65,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/058_guard_unresolved_mail_mutations.sql"),
     include_str!("migrations/059_private_sent_snapshots.sql"),
     include_str!("migrations/060_split_color.sql"),
+    include_str!("migrations/061_split_subject_merges.sql"),
 ];
 
 pub fn run(conn: &mut Connection) -> Result<()> {
@@ -93,6 +94,12 @@ fn apply(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
             if target == 43 {
                 legacy_calendar_edits::recover(&tx)?;
             }
+            if target == 61 {
+                let split = crate::sync::threading::split_subject_merges(&tx)?;
+                if split > 0 {
+                    tracing::info!(split, "split threads merged by subject");
+                }
+            }
             tx.pragma_update(None, "user_version", target)?;
             tx.commit()?;
             tracing::info!("applied db migration {target}");
@@ -110,6 +117,41 @@ pub(crate) fn run_through(conn: &mut Connection, version: usize) {
 mod tests {
     use super::*;
     use rusqlite::params;
+
+    #[test]
+    fn migration_061_splits_threads_merged_by_subject_years_apart() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_through(&mut conn, 60);
+        crate::db::testutil::seed_account(&conn);
+        let (thread, recent) =
+            crate::db::testutil::seed_message(&conn, "new@x.test", "Following up", false);
+        let (_, old) =
+            crate::db::testutil::seed_message(&conn, "old@y.test", "Re: Following up", false);
+        let day = 86_400_000_i64;
+        conn.execute(
+            "UPDATE messages SET date = ?1 WHERE id = ?2",
+            params![20_000 * day, recent],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE messages SET thread_id = ?1, date = ?2 WHERE id = ?3",
+            params![thread, 18_000 * day, old],
+        )
+        .unwrap();
+        run(&mut conn).unwrap();
+        let thread_of = |id: i64| -> i64 {
+            conn.query_row("SELECT thread_id FROM messages WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        };
+        assert_eq!(thread_of(recent), thread);
+        assert_ne!(thread_of(old), thread);
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM messages", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 2);
+    }
 
     #[test]
     fn migration_053_restores_legacy_sent_files_without_duplicating_filed_parts() {
