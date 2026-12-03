@@ -555,7 +555,9 @@ pub fn list(conn: &Connection, args: &ListArgs) -> Result<ThreadPage> {
 }
 
 /// Unstarred inbox threads (as the inbox list defines them) in this message's
-/// account that hold mail from the same sender.
+/// account that hold list mail (a List-Unsubscribe header) from the same
+/// sender. Mailing lists send from the poster's own address, so a person's
+/// one-to-one mail must not count as that list's.
 pub fn sender_inbox_threads(conn: &Connection, message_id: i64) -> Result<Vec<i64>> {
     let sql = format!(
         "SELECT t.id FROM threads t
@@ -564,7 +566,8 @@ pub fn sender_inbox_threads(conn: &Connection, message_id: i64) -> Result<Vec<i6
                         WHERE f.role = 'inbox' AND m.thread_id IS NOT NULL)
            AND NOT EXISTS (SELECT 1 FROM snoozes s WHERE s.thread_id = t.id)
            AND EXISTS (SELECT 1 FROM visible_messages m
-                       WHERE m.thread_id = t.id AND LOWER(m.from_addr) = LOWER(src.from_addr))
+                       WHERE m.thread_id = t.id AND LOWER(m.from_addr) = LOWER(src.from_addr)
+                         AND m.list_unsubscribe IS NOT NULL)
            AND NOT {HAS_VISIBLE_STAR}
          ORDER BY t.last_message_at DESC, t.id DESC"
     );
@@ -712,6 +715,14 @@ mod tests {
             testutil::seed_message(&c, "news@list.example", "e", false);
         testutil::seed_message(&c, "someone@else.example", "f", false);
         c.execute(
+            "UPDATE messages SET list_unsubscribe='<mailto:u@list.example>'
+             WHERE LOWER(from_addr) = 'news@list.example'",
+            [],
+        )
+        .unwrap();
+        // The same address writing one-to-one, without the list header.
+        let (personal_tid, _) = testutil::seed_message(&c, "news@list.example", "g", false);
+        c.execute(
             "UPDATE messages SET is_starred=1 WHERE id=?1",
             [starred_mid],
         )
@@ -743,7 +754,7 @@ mod tests {
         let mut found = sender_inbox_threads(&c, unsub_mid).unwrap();
         found.sort();
         assert_eq!(found, vec![unsub_tid, upper_tid]);
-        for excluded in [starred_tid, archived_tid, other_acct_tid] {
+        for excluded in [starred_tid, archived_tid, other_acct_tid, personal_tid] {
             assert!(!found.contains(&excluded));
         }
     }

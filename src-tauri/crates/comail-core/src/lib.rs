@@ -6845,6 +6845,10 @@ mod bulk_undo_tests {
                         testutil::seed_message(&tx, "news@list.example", &format!("#{i}"), true)
                     })
                     .collect();
+                tx.execute(
+                    "UPDATE messages SET list_unsubscribe='<mailto:u@list.example>'",
+                    [],
+                )?;
                 tx.commit()?;
                 Ok((seeded[0].1, seeded.iter().map(|s| s.0).collect::<Vec<_>>()))
             })
