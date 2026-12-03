@@ -9,8 +9,43 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.53] - 2026-12-03
+
 ### Added
 
+- **Ask AI is a chat assistant that can act for you.** Chats are saved on
+  this device and can be reopened, renamed and deleted. Searches and reads
+  run on their own; drafts, replies, sending, archiving, labels, moves,
+  events and RSVPs wait for your approval, and you can send a step back with
+  a note instead. Answers cite their sources, and permanent delete is never
+  offered.
+- **Reply with AI.** Under a reply, pick a quick reply (or just Draft reply)
+  and a full email streams in. Change its tone and length, edit it, and
+  Insert (⌘↵) moves it into your reply. Your last tone and length are
+  remembered.
+- **Tone tuner.** Voice chips and sliders for formality and detail rewrite
+  the reply you have, and only the sentences that change fade to their new
+  words.
+- **Translate an email.** Mail in another language gets a Translate offer.
+  On a Mac with macOS 26 it translates on the device; otherwise your AI model
+  does it, paragraph by paragraph, with Original / Translation and a language
+  picker.
+- **Find in conversation (⌘F).** Highlights matches in the open email,
+  including every message body. Enter and ⌘G go to the next match, Shift+Enter
+  and ⇧⌘G to the previous one.
+- **AI usage dashboard** in Settings: tokens for the last 30 days, 90 days or
+  12 months, compared with the period before, with a chart per day or week.
+- **Google and Microsoft app setup in Settings**, one panel per provider
+  with its status, client ID fields and steps. Adding an account opens the
+  setup panel when the app isn't registered yet.
+- **Attachment thumbnails** show the file itself: the first page of a PDF,
+  the top of a sheet, the first slide, the start of a document or image.
+- **Open email animation settings.** In Settings > Appearance (Focus layout),
+  set how long an opened email takes to grow in (Off to 600 ms) and a delay
+  before it starts.
+- **Show shortcut hints** in Settings > Appearance. Turn it off to hide key
+  badges like ⌘1 on tabs and Esc next to Close. Shortcuts still work, and
+  tooltips and the shortcuts list still show them.
 - **Folders as a tree in Focus.** In the view menu, subfolders sit under their
   parent and open or close with the arrow (or the Left and Right keys). The
   folder you're in opens its branch by itself. It can be turned off in
@@ -23,6 +58,21 @@ Installers for every release are on the
 
 ### Changed
 
+- **Opening an email is smoother.** It grows out of the row you clicked once
+  its content is ready, instead of swapping "Loading…" for the email partway
+  through, and the page color change no longer repaints the whole window on
+  every frame.
+- **Menus and popovers open faster.** They settle in under 200 ms, and every
+  row arrives with the menu instead of one after another.
+- **Archiving, snoozing or deleting from the Focus list animates in two
+  steps:** the row slides out, then the rows below move up into its place.
+- **The pop-out compose window is the composer itself:** no card inside the
+  window, the header and Send row stay put, and only the fields and body
+  scroll. Cc / Bcc sits inside the To field, so To and Subject line up, and
+  the Pop out button is icon-only.
+- **AI settings are reorganized** into the chat model, models by task, and
+  usage. Theme is chosen from picture cards, and zoom is one row of steps.
+- **The settings screens have a lighter, more consistent look.**
 - **The Focus top bar pills are evenly spaced**, and the view menu's ⌘\ hint
   looks like the ⌘1 hints on the inbox tabs.
 - **The search bar lines up with the top bar.** Its field, help button and
@@ -33,6 +83,11 @@ Installers for every release are on the
 
 ### Fixed
 
+- **Arrow keys, letters and Enter in an open menu no longer also move or act
+  on the mail list behind it**, and closing a menu hands the keyboard back to
+  the list (#163, thanks @nicolasdmolina).
+- **The composer's shortcut hint no longer shows as a cut-off "⌘…"** when the
+  footer is narrow.
 - **Opening an email scrolls to it and stays there**, also with every message
   expanded. The emails above it load and resize (and wide ones shrink to fit)
   for a while after opening; the reader now holds the email in place until
@@ -1022,7 +1077,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.52...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.53...HEAD
+[0.2.53]: https://github.com/NextOSP/comail/compare/v0.2.52...v0.2.53
 [0.2.52]: https://github.com/NextOSP/comail/compare/v0.2.51...v0.2.52
 [0.2.51]: https://github.com/NextOSP/comail/releases/tag/v0.2.51
 [0.2.50]: https://github.com/NextOSP/comail/releases/tag/v0.2.50
