@@ -22,10 +22,11 @@ import { Avatar as KitAvatar } from "../kit/avatar/avatar";
 import { Badge } from "../kit/badge/badge";
 import { Button as KitButton } from "../kit/button/button";
 import { Kbd } from "../kit/kbd/kbd";
+import SegmentedControl from "../kit/segmented-control/segmented-control";
 import { Popover, PopoverContent, PopoverTrigger } from "../kit/popover/popover";
 import { ThreadList } from "../inbox/ThreadList";
 import { Markdown } from "../common/Markdown";
-import { AiBadge, AiSurface } from "../ui/Ai";
+import { AiBadge, AiSparkle, AiSurface } from "../ui/Ai";
 import { SectionLabel, Segmented } from "../ui/Field";
 import { Spinner } from "../ui/Spinner";
 import { SearchResults } from "./SearchResults";
@@ -560,15 +561,18 @@ export function SearchScreen() {
                 </PopoverContent>
               </Popover>
             )}
-            <div title={t("common:search.toggleHint")}>
-              <Segmented
+            {/* Same 36px pill as the top bar's controls and inbox tabs. */}
+            <div className={css.mode} title={t("common:search.toggleHint")}>
+              <SegmentedControl
+                className={css.modeTabs}
+                label={t("common:search.toggleHint")}
                 value={mode}
                 options={[
-                  { value: "search" as const, label: t("common:search.modeSearch") },
-                  { value: "ask" as const, label: <AiBadge label={t("common:search.modeAsk")} /> },
+                  { value: "search", label: t("common:search.modeSearch") },
+                  { value: "ask", label: t("common:search.modeAsk"), icon: <AiSparkle size={12} className={css.modeAi} /> },
                 ]}
-                onChange={(m) => {
-                  set({ searchMode: m });
+                onValueChange={(m) => {
+                  set({ searchMode: m === "ask" ? "ask" : "search" });
                   focusInput();
                 }}
               />

@@ -25,6 +25,9 @@ Installers for every release are on the
 
 - **The Focus top bar pills are evenly spaced**, and the view menu's ⌘\ hint
   looks like the ⌘1 hints on the inbox tabs.
+- **The search bar lines up with the top bar.** Its field, help button and
+  Search / Ask AI switch are the same 36px pills as the top bar, and both rows
+  share the same left and right edges.
 - **Mailbox buttons in the Focus top bar are off by default.** Turn them on in
   Settings > Appearance; the mailboxes are always in the view menu.
 

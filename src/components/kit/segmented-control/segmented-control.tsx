@@ -6,7 +6,7 @@ import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { motionTokens } from "../lib/motion-tokens";
 import styles from "./segmented-control.module.css";
 
-export interface Segment { value: string; label: string; /** Optional content after the label, such as a badge. */ accessory?: ReactNode; }
+export interface Segment { value: string; label: string; /** Optional content after the label, such as a badge. */ accessory?: ReactNode; /** Optional icon before the label. */ icon?: ReactNode; }
 export interface SegmentedControlProps {
   options: Segment[];
   value: string;
@@ -151,7 +151,7 @@ export default function SegmentedControl({
     <LayoutGroup id={id}><motion.div id={trackId} ref={track} layoutScroll className={styles.track}>
       {options.map((option, index) => <button key={option.value} id={`${id}-${option.value}`} className={styles.button} type="button" data-value={option.value} aria-pressed={value === option.value} tabIndex={index === selectedIndex ? 0 : -1} onClick={() => onValueChange(option.value)} onKeyDown={onKeyDown} onPointerEnter={onOptionIntent ? () => onOptionIntent(option.value) : undefined} onFocus={onOptionIntent ? () => onOptionIntent(option.value) : undefined}>
         {value === option.value && <motion.span className={styles.selection} layoutId="selection" layoutDependency={value} transition={reduced ? { duration: 0 } : motionTokens.spring.morph} aria-hidden="true" />}
-        <span className={styles.label}>{option.label}{option.accessory}</span>
+        <span className={styles.label}>{option.icon}{option.label}{option.accessory}</span>
       </button>)}
     </motion.div></LayoutGroup>
     {scrollArrow("right")}

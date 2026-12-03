@@ -13,14 +13,19 @@
 
 /* ---- query bar -------------------------------------------------------- */
 
+/* The query bar lines up with the Focus top bar above it: the same 36px
+   controls, the same pill shape and hairline, the same 8px between them, and
+   no extra side inset of its own (the column supplies it). */
 .head {
+  --bar-control: 36px;
+  --bar-border: color-mix(in oklab, var(--foreground) 10%, var(--background));
   flex: none;
-  padding: 8px 12px 12px;
+  padding: 8px 0 12px;
 }
 .bar {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: 8px;
 }
 
 /* kit SearchField shell, with room for comail's in-field extras (AI filter,
@@ -28,13 +33,13 @@
 .field {
   display: flex;
   min-width: 0;
-  min-height: 40px;
+  height: var(--bar-control);
   flex: 1;
   align-items: center;
   gap: var(--space-2);
-  padding: 0 var(--space-2) 0 var(--space-3);
+  padding: 0 6px 0 14px;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-pill);
   background: var(--surface);
   transition: border-color var(--duration-fast) var(--ease-standard);
 }
@@ -85,12 +90,12 @@
 /* "?" syntax sheet trigger */
 .helpTrigger {
   display: grid;
-  width: 32px;
-  height: 32px;
+  width: var(--bar-control);
+  height: var(--bar-control);
   flex: none;
   place-items: center;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-muted);
   transition:
@@ -852,4 +857,31 @@ button.chip:hover {
   .faceCheck {
     transition: none;
   }
+}
+
+/* Search / Ask AI: the inbox tabs' pill (36px, accent-tinted selection). */
+.mode {
+  display: flex;
+  flex: none;
+}
+.modeTabs {
+  --segmented-selection-surface: color-mix(in oklab, var(--accent) 24%, var(--surface));
+  --segmented-selection-border: color-mix(in oklab, var(--accent) 58%, var(--border));
+  height: var(--bar-control);
+  border-color: var(--bar-border);
+  border-radius: var(--radius-pill);
+}
+.modeTabs button[data-value] {
+  min-height: calc(var(--bar-control) - 8px);
+  border-radius: var(--radius-pill);
+  padding: 0 12px;
+  font-size: 14px;
+}
+.modeTabs button[data-value] > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.modeAi {
+  flex: none;
 }

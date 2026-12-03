@@ -44,7 +44,9 @@
   align-items: center;
   /* The same 8px between every pill, inside a zone or across zones. */
   gap: 8px;
-  padding: 0 16px;
+  /* The column's 24px inset, so the top bar's edges line up with the search
+     bar and the list below in full width. */
+  padding: 0 24px;
 }
 .topLeft,
 .topRight {
