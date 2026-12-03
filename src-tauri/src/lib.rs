@@ -4,6 +4,7 @@ mod compose_window;
 mod events;
 mod main_window;
 mod notifications;
+mod tray_badge;
 
 use comail_core::config::Paths;
 use comail_core::Core;
@@ -251,6 +252,7 @@ pub fn run() {
         .manage(PendingMailtos::default())
         .manage(main_window::Visibility::default())
         .manage(compose_window::ComposeHandoff::default())
+        .manage(tray_badge::TrayBadge::default())
         .manage(commands::DataLocationState::new(data_location))
         .plugin(tauri_plugin_opener::init())
         // Backstop for links the in-webview JS interception didn't catch
@@ -279,6 +281,14 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        // "Start comail when I sign in": a login item (Windows Run key, macOS
+        // LaunchAgent, Linux XDG autostart entry) that passes AUTOSTART_ARG so
+        // the launch can honor "Start minimized". Driven from Rust commands.
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg(main_window::AUTOSTART_ARG)
+                .build(),
+        )
         // Remember the main window's geometry across restarts. VISIBLE is
         // deliberately left out of the flags: the window launches hidden
         // (tauri.conf `visible: false`) and the frontend reveals it, so a
@@ -343,17 +353,26 @@ pub fn run() {
             if let Ok(res) = handle.path().resource_dir() {
                 std::env::set_var("COMAIL_RESOURCE_DIR", res);
             }
-            let lang = tauri::async_runtime::block_on(async move {
+            let (lang, start_minimized) = tauri::async_runtime::block_on(async move {
                 let core = Core::start(data_paths)
                     .await
                     .expect("failed to start comail core");
                 events::spawn_forwarder(handle.clone(), core.bus.subscribe());
-                let lang = resolve_lang(&core.get_settings().await.unwrap_or_default().language);
+                let settings = core.get_settings().await.unwrap_or_default();
+                let lang = resolve_lang(&settings.language);
                 handle.manage(AppState { core: core.clone() });
                 apple_intents::install(&handle);
                 notifications::spawn_dispatcher(handle.clone(), core);
-                lang
+                (lang, settings.start_minimized)
             });
+
+            // Launched at sign-in with "Start minimized": stay in the tray
+            // (the Dock on macOS) until the user opens the window.
+            let args: Vec<String> = std::env::args().collect();
+            if main_window::launch_hidden(&args, start_minimized) {
+                tracing::info!("launched at sign-in; starting minimized");
+                main_window::start_hidden(app.handle());
+            }
 
             // Startup-show failsafes. The main window launches hidden
             // (tauri.conf `visible: false`, no white flash) and the frontend
@@ -385,7 +404,10 @@ pub fn run() {
                 tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png"))?;
             #[cfg(not(target_os = "macos"))]
             let tray_icon = app.default_window_icon().expect("window icon").clone();
-            TrayIconBuilder::with_id("comail-tray")
+            // The plain icon the unread badge is drawn onto.
+            app.state::<tray_badge::TrayBadge>()
+                .set_base(tray_icon.clone().to_owned());
+            TrayIconBuilder::with_id(tray_badge::TRAY_ID)
                 .icon(tray_icon)
                 .icon_as_template(cfg!(target_os = "macos"))
                 .tooltip("Comail")
@@ -452,6 +474,10 @@ pub fn run() {
             commands::data_location_forget,
             commands::open_data_dir,
             commands::focus_main_window,
+            commands::main_window_stays_hidden,
+            commands::autostart_enabled,
+            commands::set_autostart,
+            commands::set_tray_unread,
             take_pending_mailtos,
             commands::preview_attachment,
             commands::list_folders,

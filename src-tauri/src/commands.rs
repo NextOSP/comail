@@ -437,6 +437,49 @@ pub fn focus_main_window(app: tauri::AppHandle) {
     crate::show_main(&app);
 }
 
+/// Whether the frontend should leave the main window hidden instead of
+/// revealing it once the UI is up: it was closed to the tray, or comail
+/// launched minimized at sign-in.
+#[tauri::command]
+pub fn main_window_stays_hidden(app: tauri::AppHandle) -> bool {
+    crate::main_window::stays_hidden(&app)
+}
+
+/// Whether comail is registered to start when the user signs in.
+#[tauri::command]
+pub fn autostart_enabled(app: tauri::AppHandle) -> CmdResult<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+/// Register or remove the sign-in login item. Returns the resulting state.
+#[tauri::command]
+pub fn set_autostart(app: tauri::AppHandle, enabled: bool) -> CmdResult<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    let manager = app.autolaunch();
+    let result = if enabled {
+        manager.enable()
+    } else {
+        manager.disable()
+    };
+    if let Err(e) = result {
+        tracing::warn!(
+            "autostart: could not turn it {}: {e}",
+            if enabled { "on" } else { "off" }
+        );
+        return Err(e.to_string());
+    }
+    manager.is_enabled().map_err(|e| e.to_string())
+}
+
+/// Show the unread count on the tray icon (drawn on Windows and Linux) and in
+/// its tooltip; 0 restores the plain icon. The tooltip comes localized from
+/// the frontend.
+#[tauri::command]
+pub fn set_tray_unread(app: tauri::AppHandle, count: u32, tooltip: String) {
+    crate::tray_badge::update(&app, count, tooltip);
+}
+
 /// Save (download) an attachment to a caller-chosen destination path.
 #[tauri::command]
 pub async fn save_attachment(

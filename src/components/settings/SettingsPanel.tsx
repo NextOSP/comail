@@ -23,6 +23,7 @@ import { automationRisk, automationRiskMessage } from "../../lib/automationRisk"
 import { syncNowAndRefresh, useManualSyncBusy } from "../../lib/syncNow";
 import { normalizeSyncStatus } from "../../lib/syncStatus";
 import { inboxTabOrder } from "../../lib/splitOrder";
+import { EMBEDDING_MODELS, modelDownloadNeeded, modelPhase } from "../../lib/embeddingModels";
 import { queryClient } from "../../queries/client";
 import { updateSettings } from "../../queries/settings";
 import {
@@ -45,6 +46,7 @@ import { CalendarSettings } from "./CalendarSettings";
 import { ContactsSettings } from "./ContactsSettings";
 import { SignaturesSection } from "./SignaturesSettings";
 import { InboxUiPicker } from "./InboxUiPicker";
+import { StartupSection } from "./StartupSettings";
 import { ThemeColorEditor } from "./ThemeColorEditor";
 import { TransferSettings } from "./TransferSettings";
 import { DataLocationSettings } from "./DataLocationSettings";
@@ -74,7 +76,7 @@ import { FONT_PRESETS, normalizeFontFamily } from "../../lib/font";
 import { DEFAULT_ZOOM_PERCENT, ZOOM_LEVELS, zoomPercent } from "../../lib/zoom";
 import { splitModelTags, tagsFor, toggleModelTag } from "../../lib/modelTags";
 import { usesOpenRouter } from "../../lib/openrouter";
-import { IS_MAC } from "../../lib/format";
+import { formatSize, IS_MAC } from "../../lib/format";
 import { ShortcutsSection } from "./ShortcutsSettings";
 import { SnippetsSection } from "./SnippetsPanel";
 import { SplitInboxSection } from "./SplitsPanel";
@@ -188,11 +190,13 @@ const DEFAULT_SETTINGS: Settings = {
   contactSuggestAllAccounts: false,
   dockBadgeEnabled: true,
   dockBadgeSource: "inbox",
+  trayBadgeEnabled: true,
   signatures: {},
   signatureList: [],
   signatureDefaults: {},
   accountThemes: {},
   showAccountBadges: true,
+  startMinimized: false,
   showMessagePreviews: true,
   accountColors: {},
   accountShortNames: {},
@@ -575,6 +579,16 @@ export function SettingsPanel() {
       keywords: "locale translation",
     },
     {
+      tab: "appearance",
+      label: t("settings:startup.autostartLabel"),
+      keywords: "startup start launch login sign in boot autostart open automatically",
+    },
+    {
+      tab: "appearance",
+      label: t("settings:startup.minimizedLabel"),
+      keywords: "startup minimized minimised hidden background tray launch",
+    },
+    {
       tab: "calendar",
       label: t("settings:calendarWeekStart.label"),
       keywords: "calendar week start first day sunday monday",
@@ -604,6 +618,11 @@ export function SettingsPanel() {
       tab: "notifications",
       label: t("settings:dockBadge.label"),
       keywords: "dock badge unread count icon red important",
+    },
+    {
+      tab: "notifications",
+      label: t("settings:trayBadge.label"),
+      keywords: "tray system tray notification area taskbar badge unread count icon tooltip",
     },
     {
       tab: "shortcuts",
@@ -1093,6 +1112,7 @@ export function SettingsPanel() {
               </Select>
             </SettingRow>
             </SettingsGroup>
+            <StartupSection settings={s} />
           </>
         )}
 
@@ -1212,7 +1232,7 @@ export function SettingsPanel() {
               />
             </SettingRow>
             </SettingsGroup>
-            <SettingsGroup title={t("settings:groups.dockBadge")}>
+            <SettingsGroup title={t("settings:groups.unreadBadges")}>
             <SettingRow
               label={t("settings:dockBadge.label")}
               hint={t("settings:dockBadge.hint")}
@@ -1225,7 +1245,19 @@ export function SettingsPanel() {
                 }
               />
             </SettingRow>
-            {s.dockBadgeEnabled && (
+            <SettingRow
+              label={t("settings:trayBadge.label")}
+              hint={IS_MAC ? t("settings:trayBadge.hintMac") : t("settings:trayBadge.hint")}
+            >
+              <Toggle
+                label={t("settings:trayBadge.label")}
+                checked={s.trayBadgeEnabled}
+                onChange={(trayBadgeEnabled) =>
+                  void updateSettings({ trayBadgeEnabled })
+                }
+              />
+            </SettingRow>
+            {(s.dockBadgeEnabled || s.trayBadgeEnabled) && (
               <SettingRow
                 label={t("settings:dockBadgeSource.label")}
                 hint={t("settings:dockBadgeSource.hint")}
@@ -2850,17 +2882,6 @@ function AiSection({
   );
 }
 
-/** Local embedding models mirrored from the Rust `embed::registry`. */
-const EMBEDDING_MODELS: { id: string; label: string }[] = [
-  { id: "bge-small-en-v1.5", label: "BGE Small (384d · fast · bundled)" },
-  { id: "all-MiniLM-L6-v2", label: "MiniLM L6 (384d · fast)" },
-  { id: "bge-base-en-v1.5", label: "BGE Base (768d · higher quality)" },
-  {
-    id: "paraphrase-multilingual-MiniLM-L12-v2",
-    label: "Multilingual MiniLM (384d · 50+ languages)",
-  },
-];
-
 /** Semantic search: local embedding backend, model picker, index progress. */
 /** "Run automations": runs straight away when the rules only file and tag
  *  mail, and asks first when one would archive, trash or otherwise change
@@ -2932,6 +2953,8 @@ function SemanticSearchSection({ settings }: { settings: Settings }) {
   const [clearingHistory, setClearingHistory] = useState(false);
 
   const on = settings.embeddingBackend === "local";
+  const download = modelDownloadNeeded(settings.embeddingModel, status);
+  const phase = status ? modelPhase(status) : null;
 
   // Search learns from the results you open; this forgets all of it.
   const clearHistory = async () => {
@@ -2990,9 +3013,11 @@ function SemanticSearchSection({ settings }: { settings: Settings }) {
           >
             <Select
               value={settings.embeddingModel}
-              onChange={(e) =>
-                void updateSettings({ embeddingModel: e.target.value })
-              }
+              onChange={(e) => {
+                void updateSettings({ embeddingModel: e.target.value }).then(() =>
+                  queryClient.invalidateQueries({ queryKey: ["embeddingStatus"] }),
+                );
+              }}
               className="!w-[280px]"
             >
               {EMBEDDING_MODELS.map((m) => (
@@ -3002,23 +3027,50 @@ function SemanticSearchSection({ settings }: { settings: Settings }) {
               ))}
             </Select>
           </SettingRow>
+          {/* Only BGE Small ships with comail; any other model is fetched
+              from Hugging Face on first use. */}
+          {download && (
+            <div
+              role="note"
+              className="mx-4 my-3 flex items-start gap-2 rounded-control border border-hairline bg-bg2 px-3 py-2 text-xs leading-relaxed text-ink-muted"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-px shrink-0" aria-hidden>
+                <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />
+              </svg>
+              <span>
+                {download.bytes != null
+                  ? t("settings:rag.downloadNotice", {
+                      // Whole megabytes, as Hugging Face lists the files.
+                      size: `${new Intl.NumberFormat(i18n.language).format(Math.round(download.bytes / 1e6))} ${t("common:unit.megabytes")}`,
+                    })
+                  : t("settings:rag.downloadNoticeNoSize")}
+              </span>
+            </div>
+          )}
           <SettingRow
             label={t("settings:rag.indexLabel")}
             hint={
               status
-                ? status.ready
-                  ? `${t("settings:rag.indexStatus", {
-                      embedded: status.embedded.toLocaleString(i18n.language),
-                      total: status.total.toLocaleString(i18n.language),
-                    })}${
-                      status.pending
-                        ? ` · ${t("settings:rag.indexQueued", {
-                            count: status.pending,
-                            n: status.pending.toLocaleString(i18n.language),
-                          })}`
-                        : ""
-                    }`
-                  : t("settings:rag.loadingModel")
+                ? phase?.kind === "downloading"
+                  ? phase.total > 0
+                    ? t("settings:rag.downloadingModelProgress", {
+                        received: formatSize(phase.received),
+                        total: formatSize(phase.total),
+                      })
+                    : t("settings:rag.downloadingModel")
+                  : phase?.kind === "loading"
+                    ? t("settings:rag.loadingModel")
+                    : `${t("settings:rag.indexStatus", {
+                        embedded: status.embedded.toLocaleString(i18n.language),
+                        total: status.total.toLocaleString(i18n.language),
+                      })}${
+                        status.pending
+                          ? ` · ${t("settings:rag.indexQueued", {
+                              count: status.pending,
+                              n: status.pending.toLocaleString(i18n.language),
+                            })}`
+                          : ""
+                      }`
                 : "…"
             }
           >
@@ -3026,11 +3078,12 @@ function SemanticSearchSection({ settings }: { settings: Settings }) {
               <div className="h-1.5 w-[160px] overflow-hidden rounded-full bg-[var(--bg4)]">
                 <div
                   className={`co-progress-fill h-full rounded-full bg-[var(--accent)]${
-                    pct < 100 || (status?.pending ?? 0) > 0 || reindexing
+                    phase || pct < 100 || (status?.pending ?? 0) > 0 || reindexing
                       ? " is-loading"
                       : ""
                   }`}
-                  style={{ width: `${pct}%` }}
+                  // While downloading, the bar tracks the download.
+                  style={{ width: `${phase?.kind === "downloading" ? (phase.percent ?? 0) : pct}%` }}
                 />
               </div>
               <Button size="sm" busy={reindexing} onClick={() => void reindex()}>

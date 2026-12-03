@@ -1,4 +1,17 @@
 {
+  "trayBadge": {
+    "label": "Nombre sur l'icône de notification",
+    "hint": "Affiche le nombre de non lus sur l'icône de la zone de notification et dans son info-bulle.",
+    "hintMac": "Affiche le nombre de non lus dans l'info-bulle de l'icône de la barre des menus."
+  },
+  "startup": {
+    "autostartLabel": "Lancer comail à l'ouverture de session",
+    "autostartHint": "Ouvre comail automatiquement quand vous ouvrez votre session sur cet ordinateur.",
+    "minimizedLabel": "Démarrer réduit",
+    "minimizedHint": "Quand comail se lance à l'ouverture de session, il reste dans la zone de notification au lieu d'ouvrir la fenêtre. Le courrier continue de se synchroniser en arrière-plan.",
+    "minimizedHintMac": "Quand comail se lance à l'ouverture de session, la fenêtre reste fermée ; ouvrez-la depuis le Dock ou la barre des menus. Le courrier continue de se synchroniser en arrière-plan.",
+    "autostartFailed": "Impossible de modifier le lancement à l'ouverture de session : {{detail}}"
+  },
   "saved": "Enregistré",
   "title": "Paramètres",
   "section": {
@@ -812,6 +825,8 @@
     "minutes_other": "{{count}} minutes avant"
   },
   "groups": {
+    "unreadBadges": "Nombre de non lus",
+    "startup": "Démarrage",
     "appearance": "Apparence",
     "notifications": "Notifications",
     "mail": "Lecture et envoi",
@@ -885,6 +900,10 @@
     "indexQueued_one": "{{n}} en attente",
     "indexQueued_other": "{{n}} en attente",
     "loadingModel": "Chargement du modèle…",
+    "downloadNotice": "Seul BGE Small est fourni avec comail. Ce modèle est téléchargé depuis Hugging Face (environ {{size}}) à sa première utilisation, puis fonctionne hors ligne.",
+    "downloadNoticeNoSize": "Seul BGE Small est fourni avec comail. Ce modèle est téléchargé depuis Hugging Face à sa première utilisation, puis fonctionne hors ligne.",
+    "downloadingModel": "Téléchargement du modèle…",
+    "downloadingModelProgress": "Téléchargement du modèle… {{received}} sur {{total}}",
     "rebuild": "Reconstruire",
     "rebuilding": "Reconstruction…",
     "reindexToast_one": "Réindexation de {{count}} message…",

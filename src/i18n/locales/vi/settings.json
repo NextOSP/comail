@@ -1,4 +1,17 @@
 {
+  "trayBadge": {
+    "label": "Số trên biểu tượng khay",
+    "hint": "Hiện số thư chưa đọc trên biểu tượng ở khay hệ thống và trong chú thích của nó.",
+    "hintMac": "Hiện số thư chưa đọc trong chú thích của biểu tượng trên thanh menu."
+  },
+  "startup": {
+    "autostartLabel": "Mở comail khi tôi đăng nhập",
+    "autostartHint": "Tự động mở comail khi bạn đăng nhập vào máy tính này.",
+    "minimizedLabel": "Khởi động thu nhỏ",
+    "minimizedHint": "Khi comail tự mở lúc đăng nhập, ứng dụng nằm ở khay hệ thống thay vì mở cửa sổ. Thư vẫn tiếp tục đồng bộ ở chế độ nền.",
+    "minimizedHintMac": "Khi comail tự mở lúc đăng nhập, cửa sổ vẫn đóng; mở nó từ Dock hoặc thanh menu. Thư vẫn tiếp tục đồng bộ ở chế độ nền.",
+    "autostartFailed": "Không thể thay đổi cài đặt mở khi đăng nhập: {{detail}}"
+  },
   "saved": "Đã lưu",
   "title": "Cài đặt",
   "section": {
@@ -812,6 +825,8 @@
     "minutes_other": "{{count}} phút trước"
   },
   "groups": {
+    "unreadBadges": "Số thư chưa đọc",
+    "startup": "Khởi động",
     "appearance": "Giao diện",
     "notifications": "Thông báo",
     "mail": "Đọc và gửi",
@@ -885,6 +900,10 @@
     "indexQueued_one": "{{n}} đang chờ",
     "indexQueued_other": "{{n}} đang chờ",
     "loadingModel": "Đang tải mô hình…",
+    "downloadNotice": "Chỉ BGE Small đi kèm comail. Mô hình này được tải xuống từ Hugging Face (khoảng {{size}}) ở lần dùng đầu tiên, sau đó chạy ngoại tuyến.",
+    "downloadNoticeNoSize": "Chỉ BGE Small đi kèm comail. Mô hình này được tải xuống từ Hugging Face ở lần dùng đầu tiên, sau đó chạy ngoại tuyến.",
+    "downloadingModel": "Đang tải xuống mô hình…",
+    "downloadingModelProgress": "Đang tải xuống mô hình… {{received}} / {{total}}",
     "rebuild": "Xây dựng lại",
     "rebuilding": "Đang xây dựng lại…",
     "reindexToast_one": "Đang lập lại chỉ mục {{count}} thư…",

@@ -1363,6 +1363,10 @@ pub struct Settings {
     /// Which count the badge shows: "inbox" (all unread) | "important".
     #[serde(default = "default_badge_source")]
     pub dock_badge_source: String,
+    /// Show the unread count on the tray icon (drawn on Windows and Linux)
+    /// and in its tooltip. Counts what `dock_badge_source` picks.
+    #[serde(default = "default_true")]
+    pub tray_badge_enabled: bool,
     /// Which incoming mail raises a desktop notification: "important" (mail that
     /// lands in the Important tab, the default and historical behavior), "all"
     /// (every incoming inbox message), or "tabs" (only the tabs named in
@@ -1394,6 +1398,11 @@ pub struct Settings {
     /// Show which account each unified-inbox row belongs to (dot + short name).
     #[serde(default = "default_true")]
     pub show_account_badges: bool,
+    /// When comail starts at sign-in, keep the window hidden (tray / Dock)
+    /// instead of opening it. Whether it starts at sign-in at all is an OS
+    /// login item, not a setting.
+    #[serde(default)]
+    pub start_minimized: bool,
     /// Show the first line of message text beside the subject in mail lists.
     #[serde(default = "default_true")]
     pub show_message_previews: bool,
@@ -1648,6 +1657,7 @@ impl Default for Settings {
             contact_suggest_all_accounts: false,
             dock_badge_enabled: true,
             dock_badge_source: default_badge_source(),
+            tray_badge_enabled: true,
             notification_scope: default_notification_scope(),
             notification_tabs: Vec::new(),
             signatures: std::collections::HashMap::new(),
@@ -1655,6 +1665,7 @@ impl Default for Settings {
             signature_defaults: std::collections::HashMap::new(),
             account_themes: std::collections::HashMap::new(),
             show_account_badges: true,
+            start_minimized: false,
             show_message_previews: true,
             account_colors: std::collections::HashMap::new(),
             account_short_names: std::collections::HashMap::new(),
@@ -1678,6 +1689,15 @@ pub struct EmbeddingStatus {
     pub pending: i64,
     /// Whether the model is loaded and the index is serving.
     pub ready: bool,
+    /// Whether the active model's files are on this computer (bundled and
+    /// copied, or downloaded before). When not, first use downloads them.
+    pub model_on_disk: bool,
+    /// Whether the model is being downloaded right now.
+    pub downloading: bool,
+    /// Bytes received so far while `downloading`.
+    pub download_bytes: u64,
+    /// Expected size of the download in bytes; 0 while unknown.
+    pub download_total: u64,
 }
 
 /// One retrieved source behind a RAG answer.

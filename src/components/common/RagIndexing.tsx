@@ -1,5 +1,7 @@
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
+import { modelPhase } from "../../lib/embeddingModels";
+import { formatSize } from "../../lib/format";
 import { useEmbeddingStatus } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
 
@@ -11,7 +13,23 @@ export function useRagIndexing(): { label: string; detail: string; cpu: string; 
   const { t } = useTranslation();
   const { data: status } = useEmbeddingStatus();
   if (!status?.enabled) return null;
-  const loading = !status.ready;
+  const phase = modelPhase(status);
+  const cpu = t("common:ragIndexing.cpu");
+  if (phase?.kind === "downloading") {
+    return {
+      percent: phase.percent,
+      label: t("common:ragIndexing.downloading"),
+      detail:
+        phase.total > 0
+          ? t("common:ragIndexing.downloadingProgress", {
+              received: formatSize(phase.received),
+              total: formatSize(phase.total),
+            })
+          : t("common:ragIndexing.downloadingDetail"),
+      cpu,
+    };
+  }
+  const loading = phase != null;
   if (!loading && status.pending <= 0) return null;
 
   const pct = !loading && status.total > 0 ? Math.max(0, Math.min(99, Math.floor((status.embedded / status.total) * 100))) : null;
@@ -24,7 +42,7 @@ export function useRagIndexing(): { label: string; detail: string; cpu: string; 
           count: status.pending,
           n: status.pending.toLocaleString(i18n.language),
         }),
-    cpu: t("common:ragIndexing.cpu"),
+    cpu,
   };
 }
 

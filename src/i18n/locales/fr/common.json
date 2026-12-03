@@ -1,4 +1,8 @@
 {
+  "tray": {
+    "unread_one": "Comail - {{n}} non lu",
+    "unread_other": "Comail - {{n}} non lus"
+  },
   "permanentDelete": {
     "title": "Supprimer définitivement",
     "confirm_one": "Supprimer définitivement les messages de la Corbeille de {{count}} conversation sélectionnée ? Les messages hors de la Corbeille seront conservés. Cette action est irréversible.",
@@ -409,6 +413,9 @@
     "label": "Indexation {{pct}} %",
     "loading": "Préparation de la recherche",
     "loadingDetail": "Chargement du modèle de recherche sémantique",
+    "downloading": "Téléchargement du modèle",
+    "downloadingDetail": "Téléchargement du modèle de recherche sémantique",
+    "downloadingProgress": "Téléchargement du modèle de recherche sémantique : {{received}} sur {{total}}",
     "detail_one": "{{n}} message reste à indexer",
     "detail_other": "{{n}} messages restent à indexer",
     "cpu": "L'indexation s'exécute sur cet ordinateur et peut utiliser beaucoup de processeur jusqu'à la fin."

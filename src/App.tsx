@@ -16,13 +16,12 @@ import { MovePopover } from "./components/common/MovePopover";
 import { PermanentDeleteDialog } from "./components/common/PermanentDeleteDialog";
 import { LabelPopover } from "./components/common/LabelPopover";
 import { ThreadContextMenu } from "./components/inbox/ThreadContextMenu";
-import { AddAccountCard } from "./components/onboarding/Onboarding";
+import { AddAccountModal } from "./components/onboarding/Onboarding";
 import { OnboardingFlow } from "./components/onboarding/OnboardingFlow";
 import { SearchScreen } from "./components/search/SearchScreen";
 import { SubscriptionsScreen } from "./components/subscriptions/SubscriptionsScreen";
 import { useSidebarDocked } from "./lib/sidebar";
 import { useBetaUi } from "./lib/betaUi";
-import { overlayExit } from "./lib/exitAnimation";
 import { FocusShell } from "./components/focus/FocusShell";
 import { installHoverTarget } from "./keyboard/hoverTarget";
 import { BetaInvite } from "./components/common/BetaInvite";
@@ -104,12 +103,15 @@ export default function App() {
   // Tell the backend the UI is up: it holds back the account sync - whose
   // OAuth token loads are the first OS keyring access - until the window has
   // something to show behind a keychain prompt. The window also launches
-  // hidden (no white flash of unstyled webview) and is revealed here.
+  // hidden (no white flash of unstyled webview) and is revealed here, unless
+  // it should stay in the tray: launched minimized at sign-in, or closed to
+  // the tray before this webview reloaded.
   useEffect(() => {
     void call("ui_ready", {});
     void (async () => {
       if (!("__TAURI_INTERNALS__" in window)) return;
       try {
+        if (await call("main_window_stays_hidden", {})) return;
         const { getCurrentWindow } = await import("@tauri-apps/api/window");
         const win = getCurrentWindow();
         if (!(await win.isVisible())) {
@@ -308,11 +310,7 @@ function AddAccountOverlay() {
   const open = useUi((s) => s.addAccountOpen);
   const set = useUi((s) => s.set);
   if (!open) return null;
-  return (
-    <div ref={overlayExit} className="co-overlay flex">
-      <AddAccountCard onClose={() => set({ addAccountOpen: false })} />
-    </div>
-  );
+  return <AddAccountModal onClose={() => set({ addAccountOpen: false })} />;
 }
 
 /**

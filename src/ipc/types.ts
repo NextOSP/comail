@@ -668,6 +668,9 @@ export interface Settings {
   dockBadgeEnabled: boolean;
   /** Which count the badge shows: "inbox" (all unread) | "important". */
   dockBadgeSource: "inbox" | "important";
+  /** Show the unread count on the tray icon (drawn on Windows and Linux) and
+   *  in its tooltip. Counts what `dockBadgeSource` picks. */
+  trayBadgeEnabled: boolean;
   /** Legacy plain-text signature map; superseded by signatureList/Defaults and
    *  folded in by the backend on read. Kept for type/serde compatibility. */
   signatures: Record<string, string>;
@@ -679,6 +682,9 @@ export interface Settings {
   accountThemes: Record<string, "snow" | "carbon" | "system">;
   /** Show which account each unified-inbox row belongs to (dot + short name). */
   showAccountBadges: boolean;
+  /** When comail starts at sign-in, keep the window hidden in the tray (the
+   *  Dock on macOS). Starting at sign-in itself is an OS login item. */
+  startMinimized: boolean;
   showMessagePreviews: boolean;
   /** Per-account marker color (hex), keyed by stringified account id. Missing =
    * a stable hue derived from the address. */
@@ -1049,6 +1055,15 @@ export interface EmbeddingStatus {
   pending: number;
   /** Whether the model is loaded and the index is serving. */
   ready: boolean;
+  /** Whether the active model's files are on this computer. When not, first
+   *  use downloads them. */
+  modelOnDisk: boolean;
+  /** Whether the model is being downloaded right now. */
+  downloading: boolean;
+  /** Bytes received so far while `downloading`. */
+  downloadBytes: number;
+  /** Expected download size in bytes; 0 while unknown. */
+  downloadTotal: number;
 }
 
 export interface AskCitation {
@@ -1380,6 +1395,16 @@ export interface Commands {
   open_data_dir(args: Record<string, never>): Promise<void>;
   /** Brings the (possibly tray-hidden) main window forward and focuses it. */
   focus_main_window(args: Record<string, never>): Promise<void>;
+  /** Whether to leave the main window hidden instead of revealing it once
+   *  the UI is up (closed to the tray, or launched minimized at sign-in). */
+  main_window_stays_hidden(args: Record<string, never>): Promise<boolean>;
+  /** Whether comail starts when the user signs in (an OS login item). */
+  autostart_enabled(args: Record<string, never>): Promise<boolean>;
+  /** Turn starting at sign-in on or off; resolves to the resulting state. */
+  set_autostart(args: { enabled: boolean }): Promise<boolean>;
+  /** Unread count on the tray icon (drawn on Windows and Linux) and in its
+   *  tooltip; 0 restores the plain icon. */
+  set_tray_unread(args: { count: number; tooltip: string }): Promise<void>;
   /** Converts the attachment to a safe in-app preview payload. */
   preview_attachment(args: {
     attachmentId: number;

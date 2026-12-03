@@ -1,4 +1,17 @@
 {
+  "trayBadge": {
+    "label": "Contador en el icono de la bandeja",
+    "hint": "Muestra el número de no leídos en el icono de la bandeja del sistema y en su descripción emergente.",
+    "hintMac": "Muestra el número de no leídos en la descripción emergente del icono de la barra de menús."
+  },
+  "startup": {
+    "autostartLabel": "Abrir comail al iniciar sesión",
+    "autostartHint": "Abre comail automáticamente cuando inicias sesión en este equipo.",
+    "minimizedLabel": "Iniciar minimizado",
+    "minimizedHint": "Cuando comail se abre al iniciar sesión, se queda en la bandeja del sistema en lugar de abrir la ventana. El correo se sigue sincronizando en segundo plano.",
+    "minimizedHintMac": "Cuando comail se abre al iniciar sesión, la ventana se queda cerrada; ábrela desde el Dock o la barra de menús. El correo se sigue sincronizando en segundo plano.",
+    "autostartFailed": "No se pudo cambiar el inicio con la sesión: {{detail}}"
+  },
   "saved": "Guardado",
   "title": "Ajustes",
   "section": {
@@ -812,6 +825,8 @@
     "minutes_other": "{{count}} minutos antes"
   },
   "groups": {
+    "unreadBadges": "Contador de no leídos",
+    "startup": "Inicio",
     "appearance": "Apariencia",
     "notifications": "Notificaciones",
     "mail": "Lectura y envío",
@@ -885,6 +900,10 @@
     "indexQueued_one": "{{n}} en cola",
     "indexQueued_other": "{{n}} en cola",
     "loadingModel": "Cargando modelo…",
+    "downloadNotice": "Solo BGE Small viene con comail. Este modelo se descarga de Hugging Face (unos {{size}}) la primera vez que se usa y después funciona sin conexión.",
+    "downloadNoticeNoSize": "Solo BGE Small viene con comail. Este modelo se descarga de Hugging Face la primera vez que se usa y después funciona sin conexión.",
+    "downloadingModel": "Descargando modelo…",
+    "downloadingModelProgress": "Descargando modelo… {{received}} de {{total}}",
     "rebuild": "Reconstruir",
     "rebuilding": "Reconstruyendo…",
     "reindexToast_one": "Reindexando {{count}} mensaje…",

@@ -2028,11 +2028,13 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   contactSuggestAllAccounts: false,
   dockBadgeEnabled: true,
   dockBadgeSource: "inbox",
+  trayBadgeEnabled: true,
   signatures: {},
   signatureList: [],
   signatureDefaults: {},
   accountThemes: {},
   showAccountBadges: true,
+  startMinimized: false,
   showMessagePreviews: true,
   accountColors: {},
   accountShortNames: {},
@@ -4183,6 +4185,19 @@ export async function mockInvoke(
     case "focus_main_window":
       return delay(undefined);
 
+    case "main_window_stays_hidden":
+      return delay(false);
+
+    case "set_tray_unread":
+      return delay(undefined);
+
+    case "autostart_enabled":
+      return delay(mockAutostart);
+
+    case "set_autostart":
+      mockAutostart = (args as { enabled: boolean }).enabled;
+      return delay(mockAutostart);
+
     case "sync_now":
       return delay(undefined, 300);
 
@@ -5028,14 +5043,20 @@ export async function mockInvoke(
       const total = threads.length;
       const elapsed = mockReindexStartedAt ? Date.now() - mockReindexStartedAt : Infinity;
       const done = Math.min(total, Math.floor((elapsed / MOCK_REINDEX_MS) * total));
+      const enabled = settings.embeddingBackend === "local";
+      const model = settings.embeddingModel || "bge-small-en-v1.5";
+      const download = enabled
+        ? mockModelDownload(model)
+        : { modelOnDisk: model === "bge-small-en-v1.5", downloading: false, downloadBytes: 0, downloadTotal: 0 };
       return delay(
         {
-          enabled: settings.embeddingBackend === "local",
-          model: settings.embeddingModel || "bge-small-en-v1.5",
+          enabled,
+          model,
           total,
           embedded: done,
           pending: total - done,
-          ready: settings.embeddingBackend === "local",
+          ready: enabled && !download.downloading,
+          ...download,
         },
         30,
       );
@@ -5064,9 +5085,30 @@ export async function mockInvoke(
   }
 }
 
+/** Mock "Start comail when I sign in" login item. */
+let mockAutostart = false;
+
 /** Mock semantic index rebuild: when it started, and how long it takes. */
 let mockReindexStartedAt = 0;
 const MOCK_REINDEX_MS = 12_000;
+
+/** Mock model downloads: picking a non-bundled model "downloads" it over
+ *  ~10s the first time, so the Settings notice and progress can be seen. */
+const mockModelDownloads = new Map<string, number>();
+const MOCK_DOWNLOAD_MS = 10_000;
+const MOCK_DOWNLOAD_BYTES = 91_000_000;
+function mockModelDownload(model: string) {
+  if (model === "bge-small-en-v1.5") return { modelOnDisk: true, downloading: false, downloadBytes: 0, downloadTotal: 0 };
+  if (!mockModelDownloads.has(model)) mockModelDownloads.set(model, Date.now());
+  const elapsed = Date.now() - mockModelDownloads.get(model)!;
+  if (elapsed >= MOCK_DOWNLOAD_MS) return { modelOnDisk: true, downloading: false, downloadBytes: 0, downloadTotal: 0 };
+  return {
+    modelOnDisk: false,
+    downloading: true,
+    downloadBytes: Math.floor((elapsed / MOCK_DOWNLOAD_MS) * MOCK_DOWNLOAD_BYTES),
+    downloadTotal: MOCK_DOWNLOAD_BYTES,
+  };
+}
 
 // Tiny embedded fixtures so the preview modal demos every payload kind in a
 // plain browser: a valid six-page PDF (page 1 has a web link, a link to

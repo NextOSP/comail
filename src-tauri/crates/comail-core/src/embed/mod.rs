@@ -7,6 +7,7 @@
 
 use crate::error::{CoreError, Result};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub mod store;
@@ -22,6 +23,9 @@ pub struct EmbedState {
     pub index: RwLock<VectorIndex>,
     pub local: RwLock<Option<Arc<LocalCandle>>>,
     pub active_model: RwLock<String>,
+    /// Progress of a model download in flight (a non-bundled model fetched on
+    /// first use), so Settings can say "Downloading" rather than "Loading".
+    pub download: Arc<DownloadProgress>,
     /// Recent query-text -> embedding cache. Typing, backspacing, and re-runs
     /// repeat the same strings; a hit skips a full model forward pass.
     query_cache: RwLock<std::collections::HashMap<String, Vec<f32>>>,
@@ -38,6 +42,7 @@ impl EmbedState {
             index: RwLock::new(VectorIndex::new(0, "")),
             local: RwLock::new(None),
             active_model: RwLock::new(String::new()),
+            download: Arc::new(DownloadProgress::default()),
             query_cache: RwLock::new(std::collections::HashMap::new()),
         }
     }
@@ -392,25 +397,128 @@ pub fn model_present(models_dir: &Path, key: &str) -> bool {
 /// already present. Async (hf-hub over reqwest/rustls). Used for models the
 /// user picks that aren't bundled; the default model ships in the installer.
 pub async fn ensure_model(models_dir: &Path, spec: &ModelSpec) -> Result<PathBuf> {
+    ensure_model_with_progress(models_dir, spec, None).await
+}
+
+/// [`ensure_model`], reporting the bytes received to `progress` while it
+/// downloads.
+pub async fn ensure_model_with_progress(
+    models_dir: &Path,
+    spec: &ModelSpec,
+    progress: Option<&Arc<DownloadProgress>>,
+) -> Result<PathBuf> {
     let dir = model_dir(models_dir, spec.key);
     if model_present(models_dir, spec.key) {
         return Ok(dir);
     }
     std::fs::create_dir_all(&dir).map_err(|e| CoreError::Other(format!("model dir: {e}")))?;
 
+    let _running = progress.map(|p| p.begin());
     let (owner, name) = hf_hub::split_id(spec.hf_repo);
     let client =
         hf_hub::HFClient::new().map_err(|e| CoreError::Other(format!("hf-hub init: {e}")))?;
     let repo = client.model(owner, name);
-    for file in MODEL_FILES {
+    // Weights first: they are nearly all of the bytes, so the reported total
+    // is close to final from the start instead of jumping when they begin.
+    let mut files = MODEL_FILES.to_vec();
+    files.sort_by_key(|f| *f != "model.safetensors");
+    for file in files {
+        let sink = progress.map(|p| hf_hub::progress::Progress::new(FileSink::new(p.clone())));
         repo.download_file()
-            .filename(*file)
+            .filename(file)
             .local_dir(dir.clone())
+            .maybe_progress(sink)
             .send()
             .await
             .map_err(|e| CoreError::Other(format!("download {file}: {e}")))?;
     }
     Ok(dir)
+}
+
+/// Bytes received by a model download in flight, polled by the status
+/// command. `total` grows as each file reports its size.
+#[derive(Debug, Default)]
+pub struct DownloadProgress {
+    running: AtomicBool,
+    /// Bytes of the files that finished.
+    done: AtomicU64,
+    /// Bytes received for the file in flight.
+    current: AtomicU64,
+    /// Sum of the sizes of the files started so far (0 while unknown).
+    total: AtomicU64,
+}
+
+impl DownloadProgress {
+    /// `(received, total)` while a download runs; `total` is 0 while unknown.
+    pub fn snapshot(&self) -> Option<(u64, u64)> {
+        if !self.running.load(Ordering::Relaxed) {
+            return None;
+        }
+        let received = self.done.load(Ordering::Relaxed) + self.current.load(Ordering::Relaxed);
+        Some((received, self.total.load(Ordering::Relaxed)))
+    }
+
+    /// Mark a download as running until the returned guard drops.
+    fn begin(self: &Arc<Self>) -> DownloadRunning {
+        self.done.store(0, Ordering::Relaxed);
+        self.current.store(0, Ordering::Relaxed);
+        self.total.store(0, Ordering::Relaxed);
+        self.running.store(true, Ordering::Relaxed);
+        DownloadRunning(self.clone())
+    }
+}
+
+struct DownloadRunning(Arc<DownloadProgress>);
+
+impl Drop for DownloadRunning {
+    fn drop(&mut self) {
+        self.0.running.store(false, Ordering::Relaxed);
+    }
+}
+
+/// Feeds one file's hf-hub download events into the shared [`DownloadProgress`].
+struct FileSink {
+    shared: Arc<DownloadProgress>,
+    size: AtomicU64,
+}
+
+impl FileSink {
+    fn new(shared: Arc<DownloadProgress>) -> Self {
+        FileSink {
+            shared,
+            size: AtomicU64::new(0),
+        }
+    }
+}
+
+impl hf_hub::progress::ProgressHandler for FileSink {
+    fn on_progress(&self, event: &hf_hub::progress::ProgressEvent) {
+        use hf_hub::progress::{DownloadEvent, ProgressEvent};
+        let ProgressEvent::Download(event) = event else {
+            return;
+        };
+        let shared = &self.shared;
+        match event {
+            DownloadEvent::Start { total_bytes, .. } => {
+                self.size.store(*total_bytes, Ordering::Relaxed);
+                shared.total.fetch_add(*total_bytes, Ordering::Relaxed);
+                shared.current.store(0, Ordering::Relaxed);
+            }
+            DownloadEvent::Progress { files } => {
+                if let Some(bytes) = files.iter().map(|f| f.bytes_completed).max() {
+                    shared.current.store(bytes, Ordering::Relaxed);
+                }
+            }
+            DownloadEvent::AggregateProgress {
+                bytes_completed, ..
+            } => shared.current.store(*bytes_completed, Ordering::Relaxed),
+            DownloadEvent::Complete => {
+                let got = shared.current.swap(0, Ordering::Relaxed);
+                let size = self.size.load(Ordering::Relaxed);
+                shared.done.fetch_add(size.max(got), Ordering::Relaxed);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -427,6 +535,53 @@ mod tests {
         assert!(c.contains("please review"));
         assert!(!c.contains("old quoted line"));
         assert!(!c.contains("My Signature"));
+    }
+
+    #[test]
+    fn download_progress_sums_files() {
+        use hf_hub::progress::{
+            DownloadEvent, FileProgress, FileStatus, ProgressEvent, ProgressHandler,
+        };
+        let shared = Arc::new(DownloadProgress::default());
+        assert_eq!(shared.snapshot(), None);
+        let running = shared.begin();
+        assert_eq!(shared.snapshot(), Some((0, 0)));
+
+        let file = |name: &str, done: u64, total: u64| {
+            ProgressEvent::Download(DownloadEvent::Progress {
+                files: vec![FileProgress {
+                    filename: name.into(),
+                    bytes_completed: done,
+                    total_bytes: total,
+                    status: FileStatus::InProgress,
+                }],
+            })
+        };
+        let weights = FileSink::new(shared.clone());
+        weights.on_progress(&ProgressEvent::Download(DownloadEvent::Start {
+            total_files: 1,
+            total_bytes: 1000,
+        }));
+        weights.on_progress(&file("model.safetensors", 400, 1000));
+        assert_eq!(shared.snapshot(), Some((400, 1000)));
+        weights.on_progress(&file("model.safetensors", 1000, 1000));
+        weights.on_progress(&ProgressEvent::Download(DownloadEvent::Complete));
+        assert_eq!(shared.snapshot(), Some((1000, 1000)));
+
+        let tokenizer = FileSink::new(shared.clone());
+        tokenizer.on_progress(&ProgressEvent::Download(DownloadEvent::Start {
+            total_files: 1,
+            total_bytes: 50,
+        }));
+        tokenizer.on_progress(&ProgressEvent::Download(DownloadEvent::AggregateProgress {
+            bytes_completed: 20,
+            total_bytes: 50,
+            bytes_per_sec: None,
+        }));
+        assert_eq!(shared.snapshot(), Some((1020, 1050)));
+
+        drop(running);
+        assert_eq!(shared.snapshot(), None);
     }
 
     #[test]

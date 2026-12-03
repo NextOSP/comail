@@ -4025,6 +4025,8 @@ impl Core {
             .await?;
         let ready = self.embed.embedder().await.is_some()
             && *self.embed.active_model.read().await == model_id;
+        let model_on_disk = embed::model_present(&self.paths.models_dir(), &model_id);
+        let download = self.embed.download.snapshot();
         Ok(EmbeddingStatus {
             enabled,
             model: model_id,
@@ -4032,6 +4034,10 @@ impl Core {
             embedded,
             pending,
             ready,
+            model_on_disk,
+            downloading: download.is_some(),
+            download_bytes: download.map_or(0, |(received, _)| received),
+            download_total: download.map_or(0, |(_, total)| total),
         })
     }
 

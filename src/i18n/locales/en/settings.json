@@ -1,4 +1,17 @@
 {
+  "trayBadge": {
+    "label": "Tray icon count",
+    "hint": "Show the unread count on the system tray icon and in its tooltip.",
+    "hintMac": "Show the unread count in the menu bar icon's tooltip."
+  },
+  "startup": {
+    "autostartLabel": "Start comail when I sign in",
+    "autostartHint": "Opens comail automatically when you sign in to this computer.",
+    "minimizedLabel": "Start minimized",
+    "minimizedHint": "When comail starts at sign-in, keep it in the system tray instead of opening the window. Mail keeps syncing in the background.",
+    "minimizedHintMac": "When comail starts at sign-in, keep the window closed; open it from the Dock or the menu bar. Mail keeps syncing in the background.",
+    "autostartFailed": "Couldn't change the sign-in setting: {{detail}}"
+  },
   "saved": "Saved",
   "title": "Settings",
   "section": {
@@ -812,6 +825,8 @@
     "minutes_other": "{{count}} minutes before"
   },
   "groups": {
+    "unreadBadges": "Unread count",
+    "startup": "Startup",
     "appearance": "Appearance",
     "notifications": "Notifications",
     "mail": "Reading & sending",
@@ -885,6 +900,10 @@
     "indexQueued_one": "{{n}} queued",
     "indexQueued_other": "{{n}} queued",
     "loadingModel": "Loading model…",
+    "downloadNotice": "Only BGE Small comes with comail. This model is downloaded from Hugging Face (about {{size}}) the first time it's used, then runs offline.",
+    "downloadNoticeNoSize": "Only BGE Small comes with comail. This model is downloaded from Hugging Face the first time it's used, then runs offline.",
+    "downloadingModel": "Downloading model…",
+    "downloadingModelProgress": "Downloading model… {{received}} of {{total}}",
     "rebuild": "Rebuild",
     "rebuilding": "Rebuilding…",
     "reindexToast_one": "Re-indexing {{count}} message…",

@@ -1,4 +1,8 @@
 {
+  "tray": {
+    "unread_one": "Comail - {{n}} unread",
+    "unread_other": "Comail - {{n}} unread"
+  },
   "permanentDelete": {
     "title": "Delete permanently",
     "confirm_one": "Permanently delete the messages in Trash from {{count}} selected conversation? Messages outside Trash will be kept. This cannot be undone.",
@@ -409,6 +413,9 @@
     "label": "Indexing {{pct}}%",
     "loading": "Preparing search",
     "loadingDetail": "Loading the semantic search model",
+    "downloading": "Downloading model",
+    "downloadingDetail": "Downloading the semantic search model",
+    "downloadingProgress": "Downloading the semantic search model: {{received}} of {{total}}",
     "detail_one": "{{n}} message left to index",
     "detail_other": "{{n}} messages left to index",
     "cpu": "Indexing runs on this computer and can use a lot of CPU until it finishes."
