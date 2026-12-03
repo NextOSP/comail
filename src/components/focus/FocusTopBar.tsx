@@ -15,6 +15,7 @@ import { folderLeafName, isUserFolder } from "../../lib/folders";
 import { accountColor, accountLabel, accountShortName } from "../../lib/format";
 import { activeInboxTabKey, inboxNavTab, inboxTabOrder } from "../../lib/splitOrder";
 import { aggregateSyncStatuses } from "../../lib/syncStatus";
+import { useBundles } from "../../lib/useBundles";
 import {
   formatTabCount,
   tabCount,
@@ -209,7 +210,10 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
     const n = tabCount(countMode, tab, counts, totals);
     return n ? <span className={s.tabCount}>{formatTabCount(n)}</span> : undefined;
   };
-  const showTabs = view === "inbox" && screen === "inbox" && !searchOpen && tabs.length > 1;
+  // "Mix bundles into the list" puts every other tab inside Important, so the
+  // tab bar steps aside there, as in the classic layout.
+  const { inline: inlineBundles } = useBundles();
+  const showTabs = view === "inbox" && screen === "inbox" && !searchOpen && tabs.length > 1 && !inlineBundles;
 
   const sync = aggregateSyncStatuses(syncStatuses, accountFilter);
   const selectedStatuses = Object.values(syncStatuses).filter((status) => accountFilter == null || status.accountId === accountFilter);

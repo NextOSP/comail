@@ -458,6 +458,10 @@ button.sync:hover {
 .row[data-active] .subject {
   color: var(--foreground);
 }
+/* Unread reads at a glance: sender and subject both in medium weight. */
+.row[data-unread] .subject {
+  font-weight: 500;
+}
 .preview {
   min-width: 0;
   overflow: hidden;
@@ -750,6 +754,100 @@ button.sync:hover {
 }
 .group[data-compact] {
   padding-left: 42px;
+}
+
+/* Avatar rows: an unread dot in front of the avatar (the classic list's
+   gutter dot). The row's left padding makes room for it, clear of the
+   cursor row's 3px bar. */
+.row:not([data-compact]) {
+  padding-left: 18px;
+}
+.group:not([data-compact]) {
+  padding-left: 58px;
+}
+.unreadMark {
+  position: absolute;
+  top: 50%;
+  left: 6px;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0;
+}
+.row[data-unread] .unreadMark {
+  opacity: 1;
+}
+
+/* ---- bundles (Settings > Show other tabs at the top) ------------------ */
+
+button.row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+}
+button.row:hover {
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+}
+.bundleIcon {
+  color: var(--text-secondary);
+}
+.bundleSwatch {
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+.bundleChevron {
+  flex: none;
+  align-self: center;
+  color: var(--text-muted);
+}
+.bundlePart {
+  display: inline-flex;
+  min-width: 0;
+  flex-shrink: 1;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+}
+.bundlePart[data-unread] {
+  color: var(--foreground);
+  font-weight: 500;
+}
+.bundleText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bundleSep {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+/* An inline bundle's threads sit indented under its row. */
+.nested {
+  padding-left: 32px;
+}
+.bundleMore {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  padding: 0 12px 0 58px;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-xs);
+  text-align: start;
+}
+.bundleMore:hover {
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+  color: var(--foreground);
 }
 
 /* A label's color in the view menu, sized to sit where the icons sit. */
