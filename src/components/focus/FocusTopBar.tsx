@@ -367,7 +367,7 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
             {!iconOnly && hint("compose") && <Kbd size="sm">{hint("compose")}</Kbd>}
           </Button>
         )}
-        <div className={s.account}>
+        <div className={s.account} data-avatar={triggerAccount ? "" : undefined}>
           <DropdownMenu label={accountName} items={accountItems} iconOnly={iconOnly} icon={triggerAccount ? accountAvatar(triggerAccount) : menuIcon(Layers3)} />
         </div>
       </div>

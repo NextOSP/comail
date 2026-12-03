@@ -76,8 +76,9 @@
   height: 15px;
 }
 /* The account pill: the 28px avatar sits flush in the rounded end, 3px from
-   the edge all round, so the circle and the pill share one center. */
-.account button[aria-haspopup="menu"] {
+   the edge all round, so the circle and the pill share one center. "All
+   accounts" shows a line icon instead, which keeps the regular pill padding. */
+.account[data-avatar] button[aria-haspopup="menu"] {
   padding-left: 3px;
   padding-right: 12px;
   gap: 8px;
