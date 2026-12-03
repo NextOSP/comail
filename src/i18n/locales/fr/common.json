@@ -1,4 +1,8 @@
 {
+  "tray": {
+    "unread_one": "Comail - {{n}} non lu",
+    "unread_other": "Comail - {{n}} non lus"
+  },
   "permanentDelete": {
     "title": "Supprimer définitivement",
     "confirm_one": "Supprimer définitivement les messages de la Corbeille de {{count}} conversation sélectionnée ? Les messages hors de la Corbeille seront conservés. Cette action est irréversible.",

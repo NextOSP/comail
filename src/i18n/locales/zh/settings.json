@@ -1,4 +1,9 @@
 {
+  "trayBadge": {
+    "label": "托盘图标计数",
+    "hint": "在系统托盘图标及其提示中显示未读数。",
+    "hintMac": "在菜单栏图标的提示中显示未读数。"
+  },
   "startup": {
     "autostartLabel": "登录时启动 comail",
     "autostartHint": "登录这台电脑时自动打开 comail。",
@@ -816,6 +821,7 @@
     "minutes_other": "提前 {{count}} 分钟"
   },
   "groups": {
+    "unreadBadges": "未读数",
     "startup": "启动",
     "appearance": "外观",
     "notifications": "通知",

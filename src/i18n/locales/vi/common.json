@@ -1,4 +1,8 @@
 {
+  "tray": {
+    "unread_one": "Comail - {{n}} thư chưa đọc",
+    "unread_other": "Comail - {{n}} thư chưa đọc"
+  },
   "permanentDelete": {
     "title": "Xóa vĩnh viễn",
     "confirm_one": "Xóa vĩnh viễn các thư trong Thùng rác thuộc {{count}} cuộc hội thoại đã chọn? Thư ở thư mục khác vẫn được giữ lại. Không thể hoàn tác thao tác này.",

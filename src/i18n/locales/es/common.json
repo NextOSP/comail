@@ -1,4 +1,8 @@
 {
+  "tray": {
+    "unread_one": "Comail - {{n}} sin leer",
+    "unread_other": "Comail - {{n}} sin leer"
+  },
   "permanentDelete": {
     "title": "Eliminar permanentemente",
     "confirm_one": "¿Eliminar permanentemente los mensajes de la Papelera de {{count}} conversación seleccionada? Los mensajes fuera de la Papelera se conservarán. No se puede deshacer.",

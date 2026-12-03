@@ -1969,6 +1969,7 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   contactSuggestAllAccounts: false,
   dockBadgeEnabled: true,
   dockBadgeSource: "inbox",
+  trayBadgeEnabled: true,
   signatures: {},
   signatureList: [],
   signatureDefaults: {},
@@ -4066,6 +4067,9 @@ export async function mockInvoke(
 
     case "main_window_stays_hidden":
       return delay(false);
+
+    case "set_tray_unread":
+      return delay(undefined);
 
     case "autostart_enabled":
       return delay(mockAutostart);

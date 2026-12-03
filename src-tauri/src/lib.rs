@@ -3,6 +3,7 @@ mod commands;
 mod events;
 mod main_window;
 mod notifications;
+mod tray_badge;
 
 use comail_core::config::Paths;
 use comail_core::Core;
@@ -249,6 +250,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(PendingMailtos::default())
         .manage(main_window::Visibility::default())
+        .manage(tray_badge::TrayBadge::default())
         .manage(commands::DataLocationState::new(data_location))
         .plugin(tauri_plugin_opener::init())
         // Backstop for links the in-webview JS interception didn't catch
@@ -397,7 +399,10 @@ pub fn run() {
                 tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png"))?;
             #[cfg(not(target_os = "macos"))]
             let tray_icon = app.default_window_icon().expect("window icon").clone();
-            TrayIconBuilder::with_id("comail-tray")
+            // The plain icon the unread badge is drawn onto.
+            app.state::<tray_badge::TrayBadge>()
+                .set_base(tray_icon.clone().to_owned());
+            TrayIconBuilder::with_id(tray_badge::TRAY_ID)
                 .icon(tray_icon)
                 .icon_as_template(cfg!(target_os = "macos"))
                 .tooltip("Comail")
@@ -463,6 +468,7 @@ pub fn run() {
             commands::main_window_stays_hidden,
             commands::autostart_enabled,
             commands::set_autostart,
+            commands::set_tray_unread,
             take_pending_mailtos,
             commands::preview_attachment,
             commands::list_folders,

@@ -183,6 +183,7 @@ const DEFAULT_SETTINGS: Settings = {
   contactSuggestAllAccounts: false,
   dockBadgeEnabled: true,
   dockBadgeSource: "inbox",
+  trayBadgeEnabled: true,
   signatures: {},
   signatureList: [],
   signatureDefaults: {},
@@ -585,6 +586,11 @@ export function SettingsPanel() {
       tab: "notifications",
       label: t("settings:dockBadge.label"),
       keywords: "dock badge unread count icon red important",
+    },
+    {
+      tab: "notifications",
+      label: t("settings:trayBadge.label"),
+      keywords: "tray system tray notification area taskbar badge unread count icon tooltip",
     },
     {
       tab: "shortcuts",
@@ -1190,7 +1196,7 @@ export function SettingsPanel() {
               />
             </SettingRow>
             </SettingsGroup>
-            <SettingsGroup title={t("settings:groups.dockBadge")}>
+            <SettingsGroup title={t("settings:groups.unreadBadges")}>
             <SettingRow
               label={t("settings:dockBadge.label")}
               hint={t("settings:dockBadge.hint")}
@@ -1203,7 +1209,19 @@ export function SettingsPanel() {
                 }
               />
             </SettingRow>
-            {s.dockBadgeEnabled && (
+            <SettingRow
+              label={t("settings:trayBadge.label")}
+              hint={IS_MAC ? t("settings:trayBadge.hintMac") : t("settings:trayBadge.hint")}
+            >
+              <Toggle
+                label={t("settings:trayBadge.label")}
+                checked={s.trayBadgeEnabled}
+                onChange={(trayBadgeEnabled) =>
+                  void updateSettings({ trayBadgeEnabled })
+                }
+              />
+            </SettingRow>
+            {(s.dockBadgeEnabled || s.trayBadgeEnabled) && (
               <SettingRow
                 label={t("settings:dockBadgeSource.label")}
                 hint={t("settings:dockBadgeSource.hint")}

@@ -1,4 +1,9 @@
 {
+  "trayBadge": {
+    "label": "Nombre sur l'icône de notification",
+    "hint": "Affiche le nombre de non lus sur l'icône de la zone de notification et dans son info-bulle.",
+    "hintMac": "Affiche le nombre de non lus dans l'info-bulle de l'icône de la barre des menus."
+  },
   "startup": {
     "autostartLabel": "Lancer comail à l'ouverture de session",
     "autostartHint": "Ouvre comail automatiquement quand vous ouvrez votre session sur cet ordinateur.",
@@ -816,6 +821,7 @@
     "minutes_other": "{{count}} minutes avant"
   },
   "groups": {
+    "unreadBadges": "Nombre de non lus",
     "startup": "Démarrage",
     "appearance": "Apparence",
     "notifications": "Notifications",

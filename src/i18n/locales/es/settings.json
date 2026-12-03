@@ -1,4 +1,9 @@
 {
+  "trayBadge": {
+    "label": "Contador en el icono de la bandeja",
+    "hint": "Muestra el número de no leídos en el icono de la bandeja del sistema y en su descripción emergente.",
+    "hintMac": "Muestra el número de no leídos en la descripción emergente del icono de la barra de menús."
+  },
   "startup": {
     "autostartLabel": "Abrir comail al iniciar sesión",
     "autostartHint": "Abre comail automáticamente cuando inicias sesión en este equipo.",
@@ -816,6 +821,7 @@
     "minutes_other": "{{count}} minutos antes"
   },
   "groups": {
+    "unreadBadges": "Contador de no leídos",
     "startup": "Inicio",
     "appearance": "Apariencia",
     "notifications": "Notificaciones",

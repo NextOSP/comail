@@ -1,4 +1,9 @@
 {
+  "trayBadge": {
+    "label": "Số trên biểu tượng khay",
+    "hint": "Hiện số thư chưa đọc trên biểu tượng ở khay hệ thống và trong chú thích của nó.",
+    "hintMac": "Hiện số thư chưa đọc trong chú thích của biểu tượng trên thanh menu."
+  },
   "startup": {
     "autostartLabel": "Mở comail khi tôi đăng nhập",
     "autostartHint": "Tự động mở comail khi bạn đăng nhập vào máy tính này.",
@@ -816,6 +821,7 @@
     "minutes_other": "{{count}} phút trước"
   },
   "groups": {
+    "unreadBadges": "Số thư chưa đọc",
     "startup": "Khởi động",
     "appearance": "Giao diện",
     "notifications": "Thông báo",

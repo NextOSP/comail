@@ -1267,6 +1267,10 @@ pub struct Settings {
     /// Which count the badge shows: "inbox" (all unread) | "important".
     #[serde(default = "default_badge_source")]
     pub dock_badge_source: String,
+    /// Show the unread count on the tray icon (drawn on Windows and Linux)
+    /// and in its tooltip. Counts what `dock_badge_source` picks.
+    #[serde(default = "default_true")]
+    pub tray_badge_enabled: bool,
     /// Which incoming mail raises a desktop notification: "important" (mail that
     /// lands in the Important tab, the default and historical behavior), "all"
     /// (every incoming inbox message), or "tabs" (only the tabs named in
@@ -1552,6 +1556,7 @@ impl Default for Settings {
             contact_suggest_all_accounts: false,
             dock_badge_enabled: true,
             dock_badge_source: default_badge_source(),
+            tray_badge_enabled: true,
             notification_scope: default_notification_scope(),
             notification_tabs: Vec::new(),
             signatures: std::collections::HashMap::new(),

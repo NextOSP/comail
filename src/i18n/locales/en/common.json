@@ -1,4 +1,8 @@
 {
+  "tray": {
+    "unread_one": "Comail - {{n}} unread",
+    "unread_other": "Comail - {{n}} unread"
+  },
   "permanentDelete": {
     "title": "Delete permanently",
     "confirm_one": "Permanently delete the messages in Trash from {{count}} selected conversation? Messages outside Trash will be kept. This cannot be undone.",

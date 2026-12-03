@@ -616,6 +616,9 @@ export interface Settings {
   dockBadgeEnabled: boolean;
   /** Which count the badge shows: "inbox" (all unread) | "important". */
   dockBadgeSource: "inbox" | "important";
+  /** Show the unread count on the tray icon (drawn on Windows and Linux) and
+   *  in its tooltip. Counts what `dockBadgeSource` picks. */
+  trayBadgeEnabled: boolean;
   /** Legacy plain-text signature map; superseded by signatureList/Defaults and
    *  folded in by the backend on read. Kept for type/serde compatibility. */
   signatures: Record<string, string>;
@@ -1322,6 +1325,9 @@ export interface Commands {
   autostart_enabled(args: Record<string, never>): Promise<boolean>;
   /** Turn starting at sign-in on or off; resolves to the resulting state. */
   set_autostart(args: { enabled: boolean }): Promise<boolean>;
+  /** Unread count on the tray icon (drawn on Windows and Linux) and in its
+   *  tooltip; 0 restores the plain icon. */
+  set_tray_unread(args: { count: number; tooltip: string }): Promise<void>;
   /** Converts the attachment to a safe in-app preview payload. */
   preview_attachment(args: {
     attachmentId: number;

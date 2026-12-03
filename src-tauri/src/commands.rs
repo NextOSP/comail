@@ -452,6 +452,14 @@ pub fn set_autostart(app: tauri::AppHandle, enabled: bool) -> CmdResult<bool> {
     manager.is_enabled().map_err(|e| e.to_string())
 }
 
+/// Show the unread count on the tray icon (drawn on Windows and Linux) and in
+/// its tooltip; 0 restores the plain icon. The tooltip comes localized from
+/// the frontend.
+#[tauri::command]
+pub fn set_tray_unread(app: tauri::AppHandle, count: u32, tooltip: String) {
+    crate::tray_badge::update(&app, count, tooltip);
+}
+
 /// Save (download) an attachment to a caller-chosen destination path.
 #[tauri::command]
 pub async fn save_attachment(

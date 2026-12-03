@@ -1,4 +1,8 @@
 {
+  "tray": {
+    "unread_one": "Comail - {{n}} 封未读",
+    "unread_other": "Comail - {{n}} 封未读"
+  },
   "permanentDelete": {
     "title": "永久删除",
     "confirm_one": "要永久删除所选 {{count}} 个会话中位于废纸篓的邮件吗？废纸篓以外的邮件将保留。此操作无法撤销。",

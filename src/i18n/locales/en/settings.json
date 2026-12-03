@@ -1,4 +1,9 @@
 {
+  "trayBadge": {
+    "label": "Tray icon count",
+    "hint": "Show the unread count on the system tray icon and in its tooltip.",
+    "hintMac": "Show the unread count in the menu bar icon's tooltip."
+  },
   "startup": {
     "autostartLabel": "Start comail when I sign in",
     "autostartHint": "Opens comail automatically when you sign in to this computer.",
@@ -818,6 +823,7 @@
     "minutes_other": "{{count}} minutes before"
   },
   "groups": {
+    "unreadBadges": "Unread count",
     "startup": "Startup",
     "appearance": "Appearance",
     "notifications": "Notifications",
