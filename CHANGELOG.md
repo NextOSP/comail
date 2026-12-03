@@ -9,6 +9,16 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+### Fixed
+
+- **Semantic search keeps indexing while an action waits to retry.** Indexing
+  pauses while you act on mail, but it also paused for actions that were only
+  waiting for their next try. A move or delete that the server couldn't confirm
+  (for example, a message already deleted on your phone) retries for about six
+  hours, and indexing stopped for every account the whole time, one message
+  short of 100%. A scheduled send did the same until it went out. Indexing now
+  pauses only for actions that are running or due to run.
+
 ## [0.2.51] - 2026-12-02
 
 The macOS installer for 0.2.50 couldn't be built (GitHub had no Apple silicon

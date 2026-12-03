@@ -61,42 +61,10 @@ async fn tick(db: &Db, state: &Arc<EmbedState>, paths: &Arc<Paths>) -> Result<bo
         return Ok(false);
     }
 
-    // Live mail, user actions, and an opened message always outrank semantic
-    // indexing. Candle can otherwise consume several CPU cores while the IMAP
-    // actor is trying to make the Inbox usable.
-    let foreground_busy = db
-        .read(|conn| {
-            Ok(conn.query_row(
-                "SELECT EXISTS(
-                    SELECT 1 FROM accounts WHERE sync_state = 'syncing'
-                    UNION ALL
-                    SELECT 1 FROM pending_actions
-                     WHERE state IN ('pending','inflight')
-                       AND kind NOT LIKE 'cal!_%' ESCAPE '!'
-                    UNION ALL
-                    SELECT 1
-                      FROM messages m
-                      JOIN accounts a ON a.id = m.account_id
-                      JOIN folders f ON f.id = m.folder_id
-                     WHERE m.uid IS NOT NULL
-                       AND (a.provider = 'gmail' OR COALESCE(f.role, '') <> 'all')
-                       AND (
-                         m.body_state = 'fetching'
-                         OR (
-                           m.body_state = 'none'
-                           AND NOT EXISTS (
-                             SELECT 1 FROM sync_failures sf
-                              WHERE sf.stage = 'content' AND sf.message_id = m.id
-                           )
-                         )
-                       )
-                 )",
-                [],
-                |row| row.get::<_, i64>(0),
-            )? != 0)
-        })
-        .await?;
-    if foreground_busy {
+    if db
+        .read(|conn| foreground_busy(conn, crate::models::now_ms()))
+        .await?
+    {
         return Ok(false);
     }
 
@@ -151,6 +119,47 @@ async fn tick(db: &Db, state: &Arc<EmbedState>, paths: &Arc<Paths>) -> Result<bo
         }
     }
     Ok(true)
+}
+
+/// Live mail, user actions, and an opened message always outrank semantic
+/// indexing. Candle can otherwise consume several CPU cores while the IMAP
+/// actor is trying to make the Inbox usable.
+///
+/// Only actions that can run now count. An action waiting for its retry time
+/// (a move waiting for the server, which can retry for hours) or a scheduled
+/// send uses no CPU until then, and must not pause indexing for every account.
+fn foreground_busy(conn: &rusqlite::Connection, now: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM accounts WHERE sync_state = 'syncing'
+            UNION ALL
+            SELECT 1 FROM pending_actions
+             WHERE (
+                   state = 'inflight'
+                   OR (state = 'pending' AND (not_before IS NULL OR not_before <= ?1))
+                 )
+               AND kind NOT LIKE 'cal!_%' ESCAPE '!'
+            UNION ALL
+            SELECT 1
+              FROM messages m
+              JOIN accounts a ON a.id = m.account_id
+              JOIN folders f ON f.id = m.folder_id
+             WHERE m.uid IS NOT NULL
+               AND (a.provider = 'gmail' OR COALESCE(f.role, '') <> 'all')
+               AND (
+                 m.body_state = 'fetching'
+                 OR (
+                   m.body_state = 'none'
+                   AND NOT EXISTS (
+                     SELECT 1 FROM sync_failures sf
+                      WHERE sf.stage = 'content' AND sf.message_id = m.id
+                   )
+                 )
+               )
+         )",
+        [now],
+        |row| row.get::<_, i64>(0),
+    )? != 0)
 }
 
 /// Load the model + build the index if not already scoped to `model_key`.
@@ -210,4 +219,120 @@ async fn ensure_ready(
     }
     tracing::info!("embed ready: model={model_id}");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::foreground_busy;
+    use crate::db::{repo, testutil};
+    use serde_json::json;
+
+    const NOW: i64 = 1_000_000;
+
+    /// One account with one cached message: nothing for the foreground to do.
+    fn idle_mailbox() -> (rusqlite::Connection, i64) {
+        let conn = testutil::conn();
+        testutil::seed_account(&conn);
+        let (_, message) = testutil::seed_message(&conn, "a@example.test", "hello", false);
+        conn.execute(
+            "UPDATE messages SET body_state = 'cached' WHERE id = ?1",
+            [message],
+        )
+        .unwrap();
+        assert!(!foreground_busy(&conn, NOW).unwrap());
+        (conn, message)
+    }
+
+    #[test]
+    fn a_due_action_pauses_indexing() {
+        let (conn, message) = idle_mailbox();
+        repo::actions::enqueue(&conn, 1, "trash", Some(message), None, &json!({}), None).unwrap();
+        assert!(foreground_busy(&conn, NOW).unwrap());
+    }
+
+    #[test]
+    fn an_action_waiting_to_retry_does_not_pause_indexing_until_due() {
+        let (conn, message) = idle_mailbox();
+        let retry_at = NOW + 15 * 60 * 1000;
+        repo::actions::enqueue(
+            &conn,
+            1,
+            "trash",
+            Some(message),
+            None,
+            &json!({ "deferrals": 9 }),
+            Some(retry_at),
+        )
+        .unwrap();
+        assert!(!foreground_busy(&conn, NOW).unwrap());
+        assert!(foreground_busy(&conn, retry_at).unwrap());
+    }
+
+    #[test]
+    fn a_scheduled_send_does_not_pause_indexing() {
+        let (conn, message) = idle_mailbox();
+        let tomorrow = NOW + 24 * 60 * 60 * 1000;
+        repo::actions::enqueue(
+            &conn,
+            1,
+            "send",
+            Some(message),
+            None,
+            &json!({}),
+            Some(tomorrow),
+        )
+        .unwrap();
+        assert!(!foreground_busy(&conn, NOW).unwrap());
+    }
+
+    #[test]
+    fn a_claimed_action_pauses_indexing_whatever_its_retry_time() {
+        let (conn, message) = idle_mailbox();
+        let id = repo::actions::enqueue(
+            &conn,
+            1,
+            "trash",
+            Some(message),
+            None,
+            &json!({}),
+            Some(NOW + 60_000),
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE pending_actions SET state = 'inflight' WHERE id = ?1",
+            [id],
+        )
+        .unwrap();
+        assert!(foreground_busy(&conn, NOW).unwrap());
+    }
+
+    #[test]
+    fn calendar_and_finished_actions_do_not_pause_indexing() {
+        let (conn, message) = idle_mailbox();
+        repo::actions::enqueue(&conn, 1, "cal_update", None, None, &json!({}), None).unwrap();
+        let done = repo::actions::enqueue(&conn, 1, "trash", Some(message), None, &json!({}), None)
+            .unwrap();
+        conn.execute(
+            "UPDATE pending_actions SET state = 'failed' WHERE id = ?1",
+            [done],
+        )
+        .unwrap();
+        assert!(!foreground_busy(&conn, NOW).unwrap());
+    }
+
+    #[test]
+    fn foreground_sync_and_uncached_bodies_still_pause_indexing() {
+        let (conn, message) = idle_mailbox();
+        conn.execute("UPDATE accounts SET sync_state = 'syncing'", [])
+            .unwrap();
+        assert!(foreground_busy(&conn, NOW).unwrap());
+        conn.execute("UPDATE accounts SET sync_state = 'idle'", [])
+            .unwrap();
+        conn.execute(
+            "UPDATE messages SET body_state = 'none' WHERE id = ?1",
+            [message],
+        )
+        .unwrap();
+        assert!(foreground_busy(&conn, NOW).unwrap());
+    }
 }
