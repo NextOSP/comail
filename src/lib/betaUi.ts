@@ -330,3 +330,51 @@ export function useFocusMenuSections(): Readonly<Record<string, boolean>> {
     () => NO_SECTIONS,
   );
 }
+
+/* ---- Focus: open-email animation timing (per device) -------------------- */
+// How long an opened email takes to grow in, and how long it waits first,
+// in milliseconds. A duration of 0 turns the animation off.
+export const FOCUS_OPEN_DURATIONS = [0, 200, 300, 450, 600] as const;
+export const FOCUS_OPEN_DELAYS = [0, 50, 100, 200] as const;
+export interface FocusOpenMotion {
+  duration: number;
+  delay: number;
+}
+const OPEN_MOTION_KEY = "comail:focusOpenMotion";
+const DEFAULT_OPEN_MOTION: FocusOpenMotion = { duration: 300, delay: 0 };
+const openMotionListeners = new Set<() => void>();
+let openMotion: FocusOpenMotion = (() => {
+  try {
+    const raw = typeof window === "undefined" ? null : localStorage.getItem(OPEN_MOTION_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Partial<FocusOpenMotion>) : {};
+    const ms = (v: unknown, fallback: number) =>
+      typeof v === "number" && Number.isFinite(v) ? Math.min(Math.max(v, 0), 2000) : fallback;
+    return {
+      duration: ms(parsed.duration, DEFAULT_OPEN_MOTION.duration),
+      delay: ms(parsed.delay, DEFAULT_OPEN_MOTION.delay),
+    };
+  } catch {
+    return DEFAULT_OPEN_MOTION;
+  }
+})();
+export function setFocusOpenMotion(patch: Partial<FocusOpenMotion>) {
+  const next = { ...openMotion, ...patch };
+  if (next.duration === openMotion.duration && next.delay === openMotion.delay) return;
+  openMotion = next;
+  try {
+    localStorage.setItem(OPEN_MOTION_KEY, JSON.stringify(next));
+  } catch {
+    /* storage blocked: lasts for this session */
+  }
+  openMotionListeners.forEach((l) => l());
+}
+export function useFocusOpenMotion(): FocusOpenMotion {
+  return useSyncExternalStore(
+    (n) => {
+      openMotionListeners.add(n);
+      return () => openMotionListeners.delete(n);
+    },
+    () => openMotion,
+    () => DEFAULT_OPEN_MOTION,
+  );
+}

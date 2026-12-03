@@ -623,7 +623,13 @@
     "fullWidthLabel": "Liste pleine largeur",
     "fullWidthHint": "Utiliser toute la fenêtre pour la liste des e-mails au lieu d'une colonne centrée.",
     "readerFullWidthLabel": "E-mail ouvert pleine largeur",
-    "readerFullWidthHint": "Laisser l'e-mail ouvert utiliser toute la fenêtre. Désactivé, il garde une largeur de lecture confortable."
+    "readerFullWidthHint": "Laisser l'e-mail ouvert utiliser toute la fenêtre. Désactivé, il garde une largeur de lecture confortable.",
+    "openDurationLabel": "Animation d'ouverture",
+    "openDurationHint": "Durée pendant laquelle un e-mail s'ouvre depuis sa ligne.",
+    "openDelayLabel": "Délai de l'animation d'ouverture",
+    "openDelayHint": "Une courte pause avant que l'e-mail ne commence à s'ouvrir.",
+    "off": "Désactivée",
+    "ms": "{{n}} ms"
   },
   "inboxUi": {
     "label": "Interface de la boîte",

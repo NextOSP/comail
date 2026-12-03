@@ -623,7 +623,13 @@
     "fullWidthLabel": "Full-width mail list",
     "fullWidthHint": "Use the whole window for the mail list instead of a centered column.",
     "readerFullWidthLabel": "Full-width open email",
-    "readerFullWidthHint": "Let an open email use the whole window too. Off keeps it at a comfortable reading width."
+    "readerFullWidthHint": "Let an open email use the whole window too. Off keeps it at a comfortable reading width.",
+    "openDurationLabel": "Open email animation",
+    "openDurationHint": "How long an email takes to grow out of its row when you open it.",
+    "openDelayLabel": "Open animation delay",
+    "openDelayHint": "A short pause before the email starts to grow in.",
+    "off": "Off",
+    "ms": "{{n}} ms"
   },
   "inboxUi": {
     "label": "Inbox UI",

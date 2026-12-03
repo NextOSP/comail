@@ -623,7 +623,13 @@
     "fullWidthLabel": "Lista de correo a ancho completo",
     "fullWidthHint": "Usa toda la ventana para la lista de correo en lugar de una columna centrada.",
     "readerFullWidthLabel": "Correo abierto a ancho completo",
-    "readerFullWidthHint": "Deja que el correo abierto use toda la ventana. Desactivado, se mantiene a un ancho cómodo de lectura."
+    "readerFullWidthHint": "Deja que el correo abierto use toda la ventana. Desactivado, se mantiene a un ancho cómodo de lectura.",
+    "openDurationLabel": "Animación al abrir",
+    "openDurationHint": "Cuánto tarda un correo en abrirse desde su fila.",
+    "openDelayLabel": "Retraso de la animación al abrir",
+    "openDelayHint": "Una breve pausa antes de que el correo empiece a abrirse.",
+    "off": "Desactivada",
+    "ms": "{{n}} ms"
   },
   "inboxUi": {
     "label": "Interfaz de la bandeja",

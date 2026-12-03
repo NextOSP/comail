@@ -53,12 +53,16 @@ import { DataLocationSettings } from "./DataLocationSettings";
 import {
   setBetaFullWidth,
   setBetaReaderFullWidth,
+  setFocusOpenMotion,
+  FOCUS_OPEN_DELAYS,
+  FOCUS_OPEN_DURATIONS,
   setBetaUi,
   setFocusFolderTree,
   setFocusMailboxBar,
   setFocusToolbarIcons,
   useBetaFullWidth,
   useBetaReaderFullWidth,
+  useFocusOpenMotion,
   useBetaUi,
   useFocusFolderTree,
   useFocusMailboxBar,
@@ -3594,6 +3598,7 @@ function BetaUiRow() {
   const toolbarIcons = useFocusToolbarIcons();
   const mailboxBar = useFocusMailboxBar();
   const folderTree = useFocusFolderTree();
+  const openMotion = useFocusOpenMotion();
   const focusLabelId = useId();
   return (
     <div>
@@ -3630,6 +3635,25 @@ function BetaUiRow() {
               onChange={setBetaReaderFullWidth}
             />
           </SettingRow>
+          <SettingRow label={t("settings:betaUi.openDurationLabel")} hint={t("settings:betaUi.openDurationHint")}>
+            <Segmented
+              value={openMotion.duration}
+              options={FOCUS_OPEN_DURATIONS.map((n) => ({
+                value: n as number,
+                label: n === 0 ? t("settings:betaUi.off") : t("settings:betaUi.ms", { n }),
+              }))}
+              onChange={(duration) => setFocusOpenMotion({ duration })}
+            />
+          </SettingRow>
+          {openMotion.duration > 0 && (
+            <SettingRow label={t("settings:betaUi.openDelayLabel")} hint={t("settings:betaUi.openDelayHint")}>
+              <Segmented
+                value={openMotion.delay}
+                options={FOCUS_OPEN_DELAYS.map((n) => ({ value: n as number, label: t("settings:betaUi.ms", { n }) }))}
+                onChange={(delay) => setFocusOpenMotion({ delay })}
+              />
+            </SettingRow>
+          )}
         </div>
       )}
     </div>

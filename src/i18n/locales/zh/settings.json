@@ -623,7 +623,13 @@
     "fullWidthLabel": "全宽邮件列表",
     "fullWidthHint": "邮件列表使用整个窗口，而不是居中的一列。",
     "readerFullWidthLabel": "全宽打开的邮件",
-    "readerFullWidthHint": "打开的邮件也使用整个窗口。关闭时保持舒适的阅读宽度。"
+    "readerFullWidthHint": "打开的邮件也使用整个窗口。关闭时保持舒适的阅读宽度。",
+    "openDurationLabel": "打开邮件动画",
+    "openDurationHint": "打开邮件时，邮件从所在行展开所需的时间。",
+    "openDelayLabel": "打开动画延迟",
+    "openDelayHint": "邮件开始展开前的短暂停顿。",
+    "off": "关闭",
+    "ms": "{{n}} 毫秒"
   },
   "inboxUi": {
     "label": "收件箱界面",

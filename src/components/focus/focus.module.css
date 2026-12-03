@@ -22,9 +22,21 @@
 .shell {
   --fx-reading-bg: #f5f6f8;
 }
-.shell[data-reading] {
+/* The grey comes in on its own layer as an opacity fade: transitioning the
+   shell's background-color repainted the whole window on every frame of the
+   open animation, which is what made opening an email stutter. */
+.shell::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
   background: var(--fx-reading-bg);
-  transition: background-color var(--duration-fast) var(--ease-standard);
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity calc(var(--fx-open, 300ms) * 0.6) var(--ease-standard);
+}
+.shell[data-reading]::before {
+  opacity: 1;
 }
 /* Dark: the reading page is the canvas itself. Set on the shell (not only
    while reading), so the reader's bottom fade keeps a dark end while it
@@ -337,9 +349,11 @@ button.sync:hover {
   inset: 0 16px;
   display: flex;
   flex-direction: column;
+  /* Coming back from an email: --fx-open is the Settings open-animation
+     duration, set on the shell. */
   transition:
-    opacity var(--duration-fast) var(--ease-standard),
-    transform var(--duration-standard) var(--ease-standard);
+    opacity calc(var(--fx-open, 300ms) * 0.6) var(--ease-standard),
+    transform var(--fx-open, 300ms) var(--ease-standard);
 }
 /* Rows fade out under the floating command bar: a static gradient painted
    once and composited over the scrolling list, so scrolling stays a pure
@@ -360,10 +374,11 @@ button.sync:hover {
   transform: scale(0.985);
   pointer-events: none;
   visibility: hidden;
+  /* Leaves quickly, so the email grows into a clear page. */
   transition:
-    opacity var(--duration-fast) var(--ease-standard),
-    transform var(--duration-standard) var(--ease-standard),
-    visibility 0s linear var(--duration-standard);
+    opacity calc(var(--fx-open, 300ms) * 0.5) var(--ease-standard),
+    transform calc(var(--fx-open, 300ms) * 0.5) var(--ease-standard),
+    visibility 0s linear calc(var(--fx-open, 300ms) * 0.5);
 }
 
 .listHead {
@@ -681,14 +696,6 @@ button.sync:hover {
 .reader[data-closing]::after {
   display: none;
 }
-.readerSurface {
-  /* Only carries the open/close morph; no panel of its own (no box in box). */
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius-surface);
-  background: transparent;
-  transform-origin: top center;
-}
 .readerContent {
   position: relative;
   display: flex;
@@ -809,6 +816,9 @@ button.sync:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .shell::before {
+    transition: none;
+  }
   .listLayer,
   .listLayer[data-hidden] {
     transform: none;

@@ -623,7 +623,13 @@
     "fullWidthLabel": "Danh sách thư toàn chiều rộng",
     "fullWidthHint": "Dùng toàn bộ cửa sổ cho danh sách thư thay vì một cột ở giữa.",
     "readerFullWidthLabel": "Thư đang mở toàn chiều rộng",
-    "readerFullWidthHint": "Cho thư đang mở dùng toàn bộ cửa sổ. Tắt thì thư giữ độ rộng dễ đọc."
+    "readerFullWidthHint": "Cho thư đang mở dùng toàn bộ cửa sổ. Tắt thì thư giữ độ rộng dễ đọc.",
+    "openDurationLabel": "Hiệu ứng mở thư",
+    "openDurationHint": "Thời gian thư mở ra từ dòng của nó khi bạn mở.",
+    "openDelayLabel": "Độ trễ hiệu ứng mở",
+    "openDelayHint": "Khoảng dừng ngắn trước khi thư bắt đầu mở ra.",
+    "off": "Tắt",
+    "ms": "{{n}} ms"
   },
   "inboxUi": {
     "label": "Giao diện hộp thư",
