@@ -376,6 +376,10 @@
   },
   "focus": {
     "mailboxes": "Hộp thư",
+    "labels": "Nhãn",
+    "folders": "Thư mục",
+    "menuFilter": "Đến hộp thư, nhãn hoặc thư mục",
+    "menuFilterEmpty": "Không có kết quả phù hợp",
     "unread_one": "{{count}} chưa đọc",
     "unread_other": "{{count}} chưa đọc",
     "emptyHint": "Thư mới sẽ hiện ở đây.",

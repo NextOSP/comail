@@ -295,3 +295,38 @@ export function useFocusFolderOpen(): ReadonlySet<string> {
     () => NO_OPEN,
   );
 }
+
+// Focus view menu: which sections (Mailboxes, Labels, Folders) the user has
+// opened or closed. A section not in here uses its default.
+const MENU_SECTIONS_KEY = "comail:focusMenuSections";
+const menuSectionListeners = new Set<() => void>();
+let menuSections: Readonly<Record<string, boolean>> = (() => {
+  try {
+    const raw = typeof window === "undefined" ? null : localStorage.getItem(MENU_SECTIONS_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+})();
+const NO_SECTIONS: Readonly<Record<string, boolean>> = {};
+export function setFocusMenuSection(key: string, open: boolean) {
+  if (menuSections[key] === open) return;
+  menuSections = { ...menuSections, [key]: open };
+  try {
+    localStorage.setItem(MENU_SECTIONS_KEY, JSON.stringify(menuSections));
+  } catch {
+    /* storage blocked: lasts for this session */
+  }
+  menuSectionListeners.forEach((l) => l());
+}
+export function useFocusMenuSections(): Readonly<Record<string, boolean>> {
+  return useSyncExternalStore(
+    (n) => {
+      menuSectionListeners.add(n);
+      return () => menuSectionListeners.delete(n);
+    },
+    () => menuSections,
+    () => NO_SECTIONS,
+  );
+}

@@ -376,6 +376,10 @@
   },
   "focus": {
     "mailboxes": "邮箱",
+    "labels": "标签",
+    "folders": "文件夹",
+    "menuFilter": "前往邮箱、标签或文件夹",
+    "menuFilterEmpty": "没有匹配项",
     "unread_one": "{{count}} 封未读",
     "unread_other": "{{count}} 封未读",
     "emptyHint": "新邮件会显示在这里。",

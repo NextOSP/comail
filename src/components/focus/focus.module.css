@@ -42,7 +42,8 @@
   /* Tabs get the room they need; the side zones shrink first. */
   grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   align-items: center;
-  gap: 16px;
+  /* The same 8px between every pill, inside a zone or across zones. */
+  gap: 8px;
   padding: 0 16px;
 }
 .topLeft,
@@ -90,6 +91,19 @@
   padding-left: 3px;
   padding-right: 12px;
   gap: 8px;
+}
+/* The view menu's ⌘\ reads like the ⌘1 hints on the inbox tabs: plain muted
+   text, no keycap box. */
+.topbar button[aria-haspopup="menu"] kbd {
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
 }
 /* Shortcut keys in a pill read as a quiet suffix, not a second button. */
 .control kbd {

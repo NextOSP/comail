@@ -8,15 +8,18 @@ import { useTranslation } from "react-i18next";
 import type { View } from "../../ipc/types";
 import { buildCommandContext } from "../../keyboard/context";
 import { displayShortcut, getCommands, useShortcutHint } from "../../keyboard/registry";
+import { useMediaQuery } from "../../lib/useMediaQuery";
 import { useModHeld } from "../../lib/useModHeld";
 import { useTabNewMail } from "../../lib/useTabNewMail";
 import {
   FOCUS_VIEW_MENU_EVENT,
   setBetaUi,
   setFocusFolderOpen,
+  setFocusMenuSection,
   toggleFocusFolderOpen,
   useFocusFolderOpen,
   useFocusFolderTree,
+  useFocusMenuSections,
   useFocusMailboxBar,
   useFocusToolbarIcons,
 } from "../../lib/betaUi";
@@ -171,10 +174,12 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
       });
     if (find(folderTree) && path.length) setFocusFolderOpen(path, true);
   }, [folderTreeOn, folderFilter, folderTree]);
+  // Every folder is in the list, folded ones hidden, so opening a branch can
+  // animate and the menu filter finds subfolders inside closed branches.
   const folderItems: DropdownItem[] = folderTreeOn
     ? (() => {
         const out: DropdownItem[] = [];
-        const walk = (nodes: FolderNode[], depth: number) => {
+        const walk = (nodes: FolderNode[], depth: number, folded: boolean) => {
           for (const n of nodes) {
             const branch = n.children.length > 0;
             const open = branch && folderOpen.has(n.key);
@@ -182,8 +187,10 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
             out.push({
               id: `folder-node-${n.key}`,
               label: n.name,
+              path: f?.displayName,
               icon: menuIcon(Folder),
               depth,
+              hidden: folded,
               expanded: branch ? open : undefined,
               onToggle: branch ? () => toggleFocusFolderOpen(n.key) : undefined,
               current: f ? folderItemCurrent(f.id) : false,
@@ -195,21 +202,21 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
                     toggleFocusFolderOpen(n.key);
                   },
             });
-            if (open) walk(n.children, depth + 1);
+            walk(n.children, depth + 1, folded || !open);
           }
         };
-        walk(folderTree, 0);
+        walk(folderTree, 0, false);
         return out;
       })()
     : userFolders.map((f) => ({
         id: `folder-${f.id}`,
         label: folderLeafName(f),
         detail: f.displayName !== folderLeafName(f) ? f.displayName : undefined,
+        path: f.displayName,
         icon: menuIcon(Folder),
         current: folderItemCurrent(f.id),
         onSelect: () => pickFolder(f.id),
       }));
-  if (folderItems[0]) folderItems[0] = { ...folderItems[0], separatorBefore: true };
   const where = onCalendar
     ? t("common:focus.calendar")
     : onSubscriptions
@@ -229,9 +236,24 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
     current: !onCalendar && !searchOpen && screen === "inbox" && folderFilter == null && !activeLabel && view === v,
     onSelect: () => go(v),
   });
+  // The menu in folding sections. Mailboxes start closed while the mailbox
+  // buttons are on screen (they'd be listed twice); Labels and Folders open.
+  // Whatever the user opens or closes is remembered.
+  const sections = useFocusMenuSections();
+  const wideBar = useMediaQuery("(min-width: 1281px)");
+  const sectionOpen = (key: string, byDefault: boolean) => sections[key] ?? byDefault;
+  const section = (key: string, label: string, rows: DropdownItem[], byDefault: boolean, separatorBefore: boolean): DropdownItem[] => {
+    if (rows.length === 0) return [];
+    const open = sectionOpen(key, byDefault);
+    // A closed section still shows where you are: the current row stays out.
+    return [
+      { id: `section-${key}`, label, section: true, expanded: open, count: rows.filter((r) => r.depth === undefined || r.depth === 0).length, separatorBefore, onToggle: () => setFocusMenuSection(key, !open) },
+      ...rows.map((r) => ({ ...r, hidden: r.hidden || (!open && !r.current) })),
+    ];
+  };
   // Subscriptions sits above Spam and Trash so Trash stays last, as in Gmail.
   const binStart = VIEWS.indexOf("spam");
-  const viewItems: DropdownItem[] = [
+  const mailboxRows: DropdownItem[] = [
     ...VIEWS.slice(0, binStart).map(viewItem),
     {
       label: t("inbox:subscriptions.title"),
@@ -240,16 +262,18 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
       onSelect: showSubscriptions,
     },
     ...VIEWS.slice(binStart).map(viewItem),
-    // Labels (categories included), then the account's own folders.
-    ...(labels ?? []).map((l, i) => ({
-      id: `label-${l.id}`,
-      label: l.name,
-      icon: <span className={s.labelDot} style={{ background: l.color }} aria-hidden="true" />,
-      current: !onCalendar && !searchOpen && screen === "inbox" && activeLabel?.id === l.id,
-      separatorBefore: i === 0,
-      onSelect: () => pickLabel(l.id),
-    })),
-    ...folderItems,
+  ];
+  const labelRows: DropdownItem[] = (labels ?? []).map((l) => ({
+    id: `label-${l.id}`,
+    label: l.name,
+    icon: <span className={s.labelDot} style={{ background: l.color }} aria-hidden="true" />,
+    current: !onCalendar && !searchOpen && screen === "inbox" && activeLabel?.id === l.id,
+    onSelect: () => pickLabel(l.id),
+  }));
+  const viewItems: DropdownItem[] = [
+    ...section("mailboxes", t("common:focus.mailboxes"), mailboxRows, !(mailboxBar && wideBar), false),
+    ...section("labels", t("common:focus.labels"), labelRows, true, true),
+    ...section("folders", t("common:focus.folders"), folderItems, true, true),
     {
       label: t("common:focus.calendar"),
       icon: menuIcon(CalendarDays),
@@ -370,6 +394,8 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
           align="start"
           open={viewMenuOpen}
           onOpenChange={setViewMenuOpen}
+          dense
+          filter={{ placeholder: t("common:focus.menuFilter"), empty: t("common:focus.menuFilterEmpty") }}
           // Like the tab jump keys: the keycap shows while ⌘ is held (or the
           // menu is open), not all the time.
           accessory={menuKey && (modHeld || viewMenuOpen) ? <Kbd size="sm">{menuKey}</Kbd> : null}

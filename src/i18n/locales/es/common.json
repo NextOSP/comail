@@ -376,6 +376,10 @@
   },
   "focus": {
     "mailboxes": "Buzones",
+    "labels": "Etiquetas",
+    "folders": "Carpetas",
+    "menuFilter": "Ir a un buzón, etiqueta o carpeta",
+    "menuFilterEmpty": "No hay coincidencias",
     "unread_one": "{{count}} sin leer",
     "unread_other": "{{count}} sin leer",
     "emptyHint": "El correo nuevo aparecerá aquí.",

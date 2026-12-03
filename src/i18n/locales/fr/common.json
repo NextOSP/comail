@@ -376,6 +376,10 @@
   },
   "focus": {
     "mailboxes": "Boîtes aux lettres",
+    "labels": "Libellés",
+    "folders": "Dossiers",
+    "menuFilter": "Aller à une boîte, un libellé ou un dossier",
+    "menuFilterEmpty": "Aucun résultat",
     "unread_one": "{{count}} non lu",
     "unread_other": "{{count}} non lus",
     "emptyHint": "Les nouveaux e-mails apparaîtront ici.",

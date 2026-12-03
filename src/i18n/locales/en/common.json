@@ -376,6 +376,10 @@
   },
   "focus": {
     "mailboxes": "Mailboxes",
+    "labels": "Labels",
+    "folders": "Folders",
+    "menuFilter": "Go to a mailbox, label or folder",
+    "menuFilterEmpty": "Nothing matches",
     "unread_one": "{{count}} unread",
     "unread_other": "{{count}} unread",
     "emptyHint": "New mail will show up here.",

@@ -15,9 +15,16 @@ Installers for every release are on the
   parent and open or close with the arrow (or the Left and Right keys). The
   folder you're in opens its branch by itself. It can be turned off in
   Settings > Appearance to get the flat list back.
+- **A tidier Focus view menu.** Mailboxes, Labels and Folders are sections that
+  fold open and closed with a short animation, and the menu remembers which
+  ones you closed. Mailboxes start closed while the mailbox buttons are on
+  screen. Type to filter: it finds any mailbox, label or folder, even inside a
+  closed branch, and Enter opens the first match. Rows are shorter.
 
 ### Changed
 
+- **The Focus top bar pills are evenly spaced**, and the view menu's ⌘\ hint
+  looks like the ⌘1 hints on the inbox tabs.
 - **Mailbox buttons in the Focus top bar are off by default.** Turn them on in
   Settings > Appearance; the mailboxes are always in the view menu.
 
