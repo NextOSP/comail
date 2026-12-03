@@ -1,0 +1,20 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "compose",
+  "description": "Capability for pop-out compose windows (compose-<n>)",
+  "windows": [
+    "compose-*"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-show",
+    "core:window:allow-hide",
+    "core:window:allow-set-focus",
+    "core:window:allow-close",
+    "core:window:allow-destroy",
+    "core:window:allow-set-title",
+    "core:webview:allow-set-webview-zoom",
+    "opener:default",
+    "dialog:default"
+  ]
+}

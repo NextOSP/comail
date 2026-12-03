@@ -2,6 +2,8 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import App from "./App";
+import { ComposeWindow } from "./components/compose/ComposeWindow";
+import { IS_COMPOSE_WINDOW } from "./lib/composeWindow";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { queryClient } from "./queries/client";
 import "./i18n";
@@ -16,7 +18,8 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <ErrorBoundary fullScreen>
-        <App />
+        {/* A pop-out compose window loads the same bundle but shows only the composer. */}
+        {IS_COMPOSE_WINDOW ? <ComposeWindow /> : <App />}
       </ErrorBoundary>
     </QueryClientProvider>
   </React.StrictMode>,

@@ -111,5 +111,9 @@
   "teamsMeetingJoin": "Tham gia cuộc họp ngay",
   "teamsMeetingAdded": "Đã thêm liên kết cuộc họp Teams",
   "teamsMeetingError": "Không thể tạo cuộc họp Teams: {{error}}",
-  "discardDraft": "Hủy bản nháp"
+  "discardDraft": "Hủy bản nháp",
+  "popOut": "Mở cửa sổ riêng",
+  "popOutTip": "Chuyển bản nháp này sang cửa sổ riêng",
+  "windowFailed": "Không thể mở cửa sổ riêng: {{detail}}",
+  "windowEmpty": "Bản nháp này không còn mở ở đây. Bạn có thể tìm nó trong Thư nháp."
 }

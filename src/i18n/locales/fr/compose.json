@@ -113,5 +113,9 @@
   "teamsMeetingJoin": "Rejoindre la réunion maintenant",
   "teamsMeetingAdded": "Lien de la réunion Teams ajouté",
   "teamsMeetingError": "Impossible de créer la réunion Teams : {{error}}",
-  "discardDraft": "Supprimer le brouillon"
+  "discardDraft": "Supprimer le brouillon",
+  "popOut": "Détacher",
+  "popOutTip": "Déplacer ce brouillon dans sa propre fenêtre",
+  "windowFailed": "Impossible d’ouvrir une fenêtre séparée : {{detail}}",
+  "windowEmpty": "Ce brouillon n’est plus ouvert ici. Vous le retrouverez dans Brouillons."
 }

@@ -7,6 +7,7 @@ import { EventCreate } from "./components/calendar/EventCreate";
 import { EventDetailPopover } from "./components/calendar/EventDetailPopover";
 import { CommandPalette } from "./components/palette/CommandPalette";
 import { Composer } from "./components/compose/Composer";
+import { useComposeWindows } from "./components/compose/composeBridge";
 import { AttachmentPreviewModal } from "./components/thread/AttachmentPreviewModal";
 import { ConversationScreen } from "./components/thread/ConversationScreen";
 import { FpsMeter } from "./components/common/FpsMeter";
@@ -70,6 +71,7 @@ export default function App() {
   useKeyOverridesSync();
   useStartupUpdateCheck();
   useDataLocationNotice();
+  useComposeWindows();
 
   useEffect(() => installKeyboard(), []);
   useEffect(() => installMouseNav(), []);
@@ -366,14 +368,14 @@ function ThreadOrderSync() {
 }
 
 /** Feeds the user's rebound shortcuts (Settings > Shortcuts) to the keymap. */
-function useKeyOverridesSync() {
+export function useKeyOverridesSync() {
   const { data: settings } = useSettings();
   const overrides = settings?.keyboardShortcuts;
   useEffect(() => setKeyOverrides(overrides), [overrides]);
 }
 
 /** Applies appearance settings and follows the OS in system theme mode. */
-function useThemeSync() {
+export function useThemeSync() {
   const { data: settings } = useSettings();
   const theme = useUi((s) => s.theme);
   const accountFilter = useUi((s) => s.accountFilter);

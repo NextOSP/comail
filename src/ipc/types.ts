@@ -597,6 +597,8 @@ export interface Settings {
   selectAdvance: boolean;
   /** Opening a conversation expands every message (not just unread + latest). */
   expandAllMessages: boolean;
+  /** Open new messages and replies in their own window. */
+  composeInWindow: boolean;
   /** Automatic Marketing/News/Social/Pitch categorization at sync time. */
   autoLabelsEnabled: boolean;
   showGmailLabelTabs: boolean;
@@ -1191,7 +1193,26 @@ export interface EventMap {
   "intent:search": string;
   /** An AI client called a tool on the local MCP server. */
   "mcp:activity": McpCall;
+  /** A pop-out compose window finished (sent, saved or discarded); sent to
+   *  the main window so it can refresh and offer Undo Send. */
+  "compose:window": ComposeWindowEvent;
 }
+
+/** A send queued from a composer: what the window that shows the result
+ *  needs for its toasts, Undo Send and Send & done. */
+export interface QueuedSend {
+  result: QueueSendResult;
+  draftId: number;
+  replyTo?: MessageDetail;
+  sendAt?: number;
+  instant?: boolean;
+  markDone?: boolean;
+}
+
+export type ComposeWindowEvent =
+  | { kind: "sent"; send: QueuedSend }
+  | { kind: "saved" }
+  | { kind: "discarded" };
 
 // ---------- MCP (AI clients) ----------
 
@@ -1551,6 +1572,11 @@ export interface Commands {
    *  account sync (and with it the first OS keyring access). */
   take_pending_mailtos(args: Record<string, never>): Promise<string[]>;
   ui_ready(args: Record<string, never>): Promise<void>;
+  /** Open a compose-only window seeded with `composer` (a ComposerState);
+   *  resolves to the new window's label. */
+  open_compose_window(args: { composer: unknown; title: string }): Promise<string>;
+  /** The ComposerState handed to the calling compose window (once). */
+  take_compose_payload(args: Record<string, never>): Promise<unknown>;
   /** Fade (fadeMs, eval'd into the backdrop by Rust) and close (after
    *  delayMs) the intro's cinema backdrop window. Rust-side teardown: no
    *  webview capability or global-API wiring can break it. */

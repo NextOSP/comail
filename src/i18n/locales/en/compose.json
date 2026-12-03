@@ -112,5 +112,9 @@
   "teamsMeetingJoin": "Join the meeting now",
   "teamsMeetingAdded": "Teams meeting link added",
   "teamsMeetingError": "Couldn't create Teams meeting: {{error}}",
-  "discardDraft": "Discard draft"
+  "discardDraft": "Discard draft",
+  "popOut": "Pop out",
+  "popOutTip": "Move this draft to its own window",
+  "windowFailed": "Couldn't open a separate window: {{detail}}",
+  "windowEmpty": "This draft isn't open here anymore. You'll find it in Drafts."
 }

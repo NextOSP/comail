@@ -1210,5 +1210,9 @@
   "expandAllMessages": {
     "label": "Expandir todos los mensajes",
     "hint": "Abre una conversación con todos los mensajes expandidos, en lugar de solo los no leídos y el más reciente."
+  },
+  "composeInWindow": {
+    "label": "Abrir mensajes nuevos y respuestas en una ventana aparte",
+    "hint": "Sigue leyendo otros correos mientras escribes. Cualquier borrador también se puede sacar con Abrir aparte."
   }
 }

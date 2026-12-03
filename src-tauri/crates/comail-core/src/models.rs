@@ -1245,6 +1245,10 @@ pub struct Settings {
     /// the unread ones and the latest.
     #[serde(default)]
     pub expand_all_messages: bool,
+    /// Open new messages and replies in their own window instead of inside
+    /// the main window.
+    #[serde(default)]
+    pub compose_in_window: bool,
     /// Automatic Marketing/News/Social/Pitch categorization at sync time.
     #[serde(default = "default_true")]
     pub auto_labels_enabled: bool,
@@ -1596,6 +1600,7 @@ impl Default for Settings {
             auto_advance: true,
             select_advance: true,
             expand_all_messages: false,
+            compose_in_window: false,
             auto_labels_enabled: true,
             show_gmail_label_tabs: false,
             ai_categorize: false,

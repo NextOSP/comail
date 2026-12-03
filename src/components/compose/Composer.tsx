@@ -7,7 +7,9 @@ import { errorMessage } from "../../ipc/errors";
 import { call } from "../../ipc/commands";
 import { MOCK_MODE } from "../../ipc/mock";
 import { subscribeEvent } from "../../ipc/events";
-import type { Address, AiDraftAction, DraftAttachment, MessageDetail, QueueSendResult, Snippet } from "../../ipc/types";
+import type {
+  Account, Address, AiDraftAction, DraftAttachment, MessageDetail, QueuedSend, QueueSendResult, Snippet,
+} from "../../ipc/types";
 import { RecipientField } from "./RecipientField";
 import { Checkbox } from "../ui/Field";
 import { onComposerAction } from "../../keyboard/commands";
@@ -15,7 +17,7 @@ import { advanceAfter, buildCommandContext } from "../../keyboard/context";
 import { shortcutHint, useShortcutHint, withShortcut } from "../../keyboard/registry";
 import { DraftSaves } from "../../lib/draftSaves";
 import { calendarPrefill } from "../../lib/calendarSuggestion";
-import { addressName, longTime, MOD_LABEL } from "../../lib/format";
+import { accountColor, accountShortName, addressName, longTime, MOD_LABEL } from "../../lib/format";
 import { forwardBlock, forwardHtml, replyRecipients } from "../../lib/composeSource";
 import { restoreDraftBody, stripQuoteMarkers } from "../../lib/quotes";
 import { decodeEntities, escapeHtml, htmlToText, isHtmlEmpty, textToHtml } from "../../lib/richtext";
@@ -40,7 +42,9 @@ import { Icon } from "../ui/Icon";
 import { MenuDivider, MenuItem, Popover } from "../ui/Menu";
 import { Spinner } from "../ui/Spinner";
 import { useBetaUi } from "../../lib/betaUi";
+import { canPopOut, IS_COMPOSE_WINDOW, notifyMainWindow, openComposeWindow } from "../../lib/composeWindow";
 import { overlayExit } from "../../lib/exitAnimation";
+import { Avatar } from "../kit/avatar/avatar";
 import { Input as KitInput } from "../kit/input/input";
 import { Kbd } from "../kit/kbd/kbd";
 import { SearchField } from "../kit/search-field/search-field";
@@ -119,6 +123,45 @@ export function showSendUndo({
     onAction: undo,
   });
   ui.set({ lastUndo: { type: "send", actionId, reopen, undo } });
+}
+
+/** What follows a queued send in the window the user is looking at (the
+ *  main window, also for sends from a pop-out composer): refresh the lists,
+ *  the Undo Send or "scheduled" toast, and Send & done's archive. */
+export function afterQueued({ result, draftId, replyTo, sendAt, instant, markDone }: QueuedSend) {
+  const ui = useUi.getState();
+  // Show the queued reply (with its body) in the thread right away.
+  void queryClient.invalidateQueries({ queryKey: ["threads"] });
+  if (replyTo) void queryClient.invalidateQueries({ queryKey: ["thread", replyTo.threadId] });
+
+  if (instant) {
+    ui.pushToast({ kind: "info", message: i18n.t("compose:queued"), durationMs: 2500 });
+  } else if (sendAt) {
+    ui.pushToast({
+      kind: "info",
+      message: i18n.t("compose:scheduled", {
+        date: new Date(result.dispatchAt).toLocaleString(undefined, {
+          weekday: "short",
+          hour: "numeric",
+          minute: "2-digit",
+        }),
+      }),
+    });
+  } else {
+    showSendUndo({ ...result, reopen: { draftId, replyTo } });
+  }
+
+  if (markDone && replyTo) {
+    const tid = replyTo.threadId;
+    advanceAfter([tid]);
+    void performThreadAction("archive", [tid]);
+  }
+
+  // sent/drafts lists changed
+  setTimeout(() => {
+    void queryClient.invalidateQueries({ queryKey: ["threads"] });
+    if (replyTo) void queryClient.invalidateQueries({ queryKey: ["thread", replyTo.threadId] });
+  }, (sendAt || instant ? 0 : result.dispatchAt - Date.now()) + 500);
 }
 
 function quote(m: MessageDetail): string {
@@ -555,45 +598,22 @@ function ComposerSession({ state, inline }: ComposerProps) {
         const id = await saveDraft();
         const sendAt = opts.instant ? Date.now() : opts.sendAt;
         const res = await call("queue_send", { args: { draftId: id, sendAt } });
-        const reopen = { draftId: id, replyTo: state.replyTo };
+        const sent: QueuedSend = {
+          result: res,
+          draftId: id,
+          replyTo: state.replyTo,
+          sendAt: opts.sendAt,
+          instant: opts.instant,
+          markDone: opts.markDone,
+        };
+        if (IS_COMPOSE_WINDOW) {
+          // The main window shows Undo Send and does Send & done; this one closes.
+          await notifyMainWindow({ kind: "sent", send: sent });
+          closeComposer();
+          return;
+        }
         closeComposer();
-
-        // Show the queued reply (with its body) in the thread right away.
-        void queryClient.invalidateQueries({ queryKey: ["threads"] });
-        if (state.replyTo) {
-          void queryClient.invalidateQueries({ queryKey: ["thread", state.replyTo.threadId] });
-        }
-
-        if (opts.instant) {
-          pushToast({ kind: "info", message: t("compose:queued"), durationMs: 2500 });
-        } else if (opts.sendAt) {
-          pushToast({
-            kind: "info",
-            message: t("compose:scheduled", {
-              date: new Date(res.dispatchAt).toLocaleString(undefined, {
-                weekday: "short",
-                hour: "numeric",
-                minute: "2-digit",
-              }),
-            }),
-          });
-        } else {
-          showSendUndo({ ...res, reopen });
-        }
-
-        if (opts.markDone && state.replyTo) {
-          const tid = state.replyTo.threadId;
-          advanceAfter([tid]);
-          void performThreadAction("archive", [tid]);
-        }
-
-        // sent/drafts lists changed
-        setTimeout(() => {
-          void queryClient.invalidateQueries({ queryKey: ["threads"] });
-          if (state.replyTo) {
-            void queryClient.invalidateQueries({ queryKey: ["thread", state.replyTo.threadId] });
-          }
-        }, (opts.sendAt || opts.instant ? 0 : res.dispatchAt - Date.now()) + 500);
+        afterQueued(sent);
       } catch (err) {
         pushToast({
           kind: "error",
@@ -603,7 +623,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
         setBusy(false);
       }
     },
-    [saveDraft, state.mode, state.replyTo, closeComposer, pushToast, t],
+    [saveDraft, state.replyTo, closeComposer, pushToast, t],
   );
 
   // Merge picked/dropped paths into the attachment list, skipping dupes.
@@ -938,6 +958,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
       // The first autosave may still be assigning the draft its ID.
       await saves.pending?.catch(() => {});
       if (saves.id != null) await deleteDrafts([saves.id]);
+      if (IS_COMPOSE_WINDOW) await notifyMainWindow({ kind: "discarded" });
       closeComposer(composerDestination);
     } catch (err) {
       finishing.current = false;
@@ -956,6 +977,12 @@ function ComposerSession({ state, inline }: ComposerProps) {
     setBusy(true);
     try {
       await saveDraft();
+      if (IS_COMPOSE_WINDOW) {
+        // The window closes; the main window confirms and refreshes.
+        await notifyMainWindow({ kind: "saved" });
+        closeComposer(composerDestination);
+        return;
+      }
       void queryClient.invalidateQueries({ queryKey: ["threads"] });
       void queryClient.invalidateQueries({ queryKey: ["thread"] });
       closeComposer(composerDestination);
@@ -967,21 +994,92 @@ function ComposerSession({ state, inline }: ComposerProps) {
     }
   };
 
-  const accountSelect = (
-    <select
-      value={accountId}
-      onChange={(e) => {
-        setAccountId(Number(e.target.value));
-        markDirty();
-      }}
-      className="shrink-0 cursor-pointer bg-transparent text-right text-sm text-ink-faint outline-none hover:text-ink-muted"
+  // Pop out: save, hand the saved draft to a window of its own, and close
+  // this composer. The draft keeps its id, so nothing is duplicated.
+  const popOut = async () => {
+    if (finishing.current) return;
+    finishing.current = true;
+    setBusy(true);
+    try {
+      const id = await saveDraft();
+      const draft = await call("get_draft", { draftId: id });
+      await openComposeWindow(savedComposer(draft, state.replyTo));
+      closeComposer();
+      void queryClient.invalidateQueries({ queryKey: ["threads"] });
+      if (state.replyTo) void queryClient.invalidateQueries({ queryKey: ["thread", state.replyTo.threadId] });
+    } catch (err) {
+      finishing.current = false;
+      setBusy(false);
+      pushToast({ kind: "error", message: t("compose:windowFailed", { detail: errorMessage(err) }) });
+    }
+  };
+  const showPopOut = canPopOut();
+  const popOutButton = showPopOut && (
+    <button
+      type="button"
+      onClick={() => void popOut()}
+      title={t("compose:popOutTip")}
+      data-testid="compose-pop-out"
+      className="flex shrink-0 items-center gap-1 text-sm whitespace-nowrap text-ink-faint hover:text-ink-muted"
     >
-      {(accounts ?? []).map((a) => (
-        <option key={a.id} value={a.id}>
-          {a.email}
-        </option>
-      ))}
-    </select>
+      <Icon name="popOut" size={13} />
+      {t("compose:popOut")}
+    </button>
+  );
+  const betaPopOutButton = showPopOut && (
+    <Button
+      variant="ghost"
+      size="sm"
+      icon="popOut"
+      onClick={() => void popOut()}
+      title={t("compose:popOutTip")}
+      data-testid="compose-pop-out"
+    >
+      {t("compose:popOut")}
+    </Button>
+  );
+
+  // From: the account's name and color (as in the account switcher), with the
+  // address in the tooltip and the list.
+  const fromName = (a: Account) => accountShortName(a, aiSettings?.accountShortNames);
+  const fromColor = (a: Account) => accountColor(a, aiSettings?.accountColors);
+  const fromAccount = accounts?.find((a) => a.id === accountId);
+  const fromTitle = fromAccount
+    ? `${t("compose:fromAccount")}: ${fromName(fromAccount)} <${fromAccount.email}>`
+    : t("compose:fromAccount");
+
+  // The native select stays (keyboard, a11y, OS list) but sits invisibly over
+  // the name + color dot it would otherwise render as a bare address.
+  const accountSelect = (
+    <label
+      title={fromTitle}
+      data-testid="from-account"
+      className="relative flex min-w-0 shrink cursor-pointer items-center gap-1.5 rounded-control px-1 text-sm text-ink-faint hover:text-ink-muted has-[select:focus-visible]:text-ink has-[select:focus-visible]:ring-2 has-[select:focus-visible]:ring-accent/40"
+    >
+      {fromAccount && (
+        <span className="size-2 shrink-0 rounded-full" style={{ background: fromColor(fromAccount) }} aria-hidden />
+      )}
+      <span className="min-w-0 truncate">{fromAccount ? fromName(fromAccount) : ""}</span>
+      <Icon name="chevronDown" size={12} className="shrink-0" />
+      <select
+        aria-label={t("compose:fromAccount")}
+        value={accountId}
+        onChange={(e) => {
+          setAccountId(Number(e.target.value));
+          markDirty();
+        }}
+        className="absolute inset-0 size-full cursor-pointer opacity-0"
+      >
+        {(accounts ?? []).map((a) => {
+          const name = fromName(a);
+          return (
+            <option key={a.id} value={a.id}>
+              {name === a.email ? a.email : `${name} (${a.email})`}
+            </option>
+          );
+        })}
+      </select>
+    </label>
   );
 
   if (beta) {
@@ -999,7 +1097,27 @@ function ComposerSession({ state, inline }: ComposerProps) {
         <KitSelect
           label={t("compose:fromAccount")}
           value={String(accountId)}
-          options={(accounts ?? []).map((a) => ({ value: String(a.id), label: a.email }))}
+          triggerTitle={fromTitle}
+          options={(accounts ?? []).map((a) => {
+            const name = fromName(a);
+            const color = fromColor(a);
+            return {
+              value: String(a.id),
+              label: name,
+              detail: name === a.email ? undefined : a.email,
+              icon: (
+                <Avatar
+                  size="sm"
+                  name={name}
+                  className={c.fromAvatar}
+                  style={{
+                    background: `color-mix(in oklab, ${color} 18%, var(--surface-muted))`,
+                    borderColor: `color-mix(in oklab, ${color} 32%, var(--border))`,
+                  }}
+                />
+              ),
+            };
+          })}
           onOpenChange={(open) => {
             // Radix reports the Esc close from a capture listener, before the
             // key bubbles to the wrapper above, so the "open" flag lingers a tick.
@@ -1028,6 +1146,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
                 {t("compose:close")}
                 <Kbd size="sm">Esc</Kbd>
               </Button>
+              <div className={c.grow} />
+              {betaPopOutButton}
               {betaAccountSelect}
             </header>
           )}
@@ -1040,6 +1160,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
                   <span className={c.draftTo}>{t("compose:draftTo", { names: to.map(addressName).join(", ") })}</span>
                 )}
                 <div className={c.grow} />
+                {betaPopOutButton}
                 {betaAccountSelect}
               </div>
             )}
@@ -1432,9 +1553,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
                 />
               </Popover>
             )}
-            <span className={c.saved}>
-              {saves.dirty ? t("compose:unsaved") : savedAt ? t("compose:draftSaved") : ""}
-            </span>
+            <SaveStatus dirty={saves.dirty} saved={savedAt != null} className={c.saved} />
           </div>
 
           {confirmOpen && (
@@ -1518,7 +1637,10 @@ function ComposerSession({ state, inline }: ComposerProps) {
               ← {t("compose:close")}
               <kbd className="co-kbd !text-2xs">Esc</kbd>
             </button>
-            {accountSelect}
+            <div className="flex min-w-0 items-center gap-3">
+              {popOutButton}
+              {accountSelect}
+            </div>
           </header>
         )}
 
@@ -1534,6 +1656,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
                 </span>
               )}
               <div className="grow" />
+              {popOutButton}
               {accountSelect}
             </div>
           )}
@@ -1949,9 +2072,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
               />
             </Popover>
           )}
-          <span className="shrink-0 whitespace-nowrap text-xs text-ink-faint">
-            {saves.dirty ? t("compose:unsaved") : savedAt ? t("compose:draftSaved") : ""}
-          </span>
+          <SaveStatus dirty={saves.dirty} saved={savedAt != null} className="text-xs text-ink-faint" />
         </div>
 
         {/* discard / save confirm */}
@@ -2039,6 +2160,21 @@ function RecipientRow(props: {
         </>
       )}
     </>
+  );
+}
+
+/** The draft's save state ("Unsaved" / "Draft saved"). Both labels share one
+ *  grid cell and only the current one is visible, so the slot is always as
+ *  wide as the longer label in the active language: the Discard and signature
+ *  buttons beside it stay put while autosave flips the text. */
+function SaveStatus({ dirty, saved, className }: { dirty: boolean; saved: boolean; className: string }) {
+  const { t } = useTranslation();
+  const current = dirty ? "unsaved" : saved ? "saved" : null;
+  return (
+    <span className={`${c.saveSlot} ${className}`} data-testid="save-status">
+      <span data-on={current === "unsaved" || undefined}>{t("compose:unsaved")}</span>
+      <span data-on={current === "saved" || undefined}>{t("compose:draftSaved")}</span>
+    </span>
   );
 }
 

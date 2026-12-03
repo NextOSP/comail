@@ -13,6 +13,8 @@ const PATHS = {
   plus: <path d="M12 5v14M5 12h14" />,
   close: <path d="M18 6L6 18M6 6l12 12" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  /** Open in a separate window (pop out). */
+  popOut: <path d="M15 3h6v6M10 14L21 3M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6" />,
   search: (
     <>
       <circle cx="11" cy="11" r="7" />
