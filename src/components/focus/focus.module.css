@@ -133,6 +133,63 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The unified mailboxes as one pill of icon buttons, beside the view menu:
+   the same 36px pill and hairline as every other bar control, with the
+   current mailbox filled like the selected inbox tab. */
+.mailboxes {
+  display: inline-flex;
+  flex: none;
+  height: var(--bar-control);
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--bar-border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  padding: 0 3px;
+}
+.mailbox {
+  display: grid;
+  width: 30px;
+  height: calc(var(--bar-control) - 8px);
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+.mailbox:hover {
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+  color: var(--foreground);
+}
+.mailbox[aria-current] {
+  border-color: color-mix(in oklab, var(--accent) 58%, var(--border));
+  background: color-mix(in oklab, var(--accent) 24%, var(--surface));
+  color: var(--foreground);
+}
+.mailbox:focus-visible {
+  --focus-outline: var(--accent);
+  --focus-outline-offset: -2px;
+}
+.mailboxTip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.mailboxTipKey {
+  opacity: 0.65;
+  font-size: var(--text-xs);
+}
+/* Narrow windows keep the inbox tabs; the mailboxes stay in the view menu. */
+@media (max-width: 1280px) {
+  .mailboxes {
+    display: none;
+  }
+}
+
 /* New mail since the tab was last opened. */
 .tabNew {
   display: inline-block;

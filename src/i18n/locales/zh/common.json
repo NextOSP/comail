@@ -371,6 +371,7 @@
     "newMessages": "{{count}} 封新邮件"
   },
   "focus": {
+    "mailboxes": "邮箱",
     "unread_one": "{{count}} 封未读",
     "unread_other": "{{count}} 封未读",
     "emptyHint": "新邮件会显示在这里。",

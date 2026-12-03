@@ -34,6 +34,7 @@ import { Button } from "../kit/button/button";
 import { DropdownMenu, type DropdownItem } from "../kit/dropdown-menu/dropdown-menu";
 import { Kbd } from "../kit/kbd/kbd";
 import SegmentedControl from "../kit/segmented-control/segmented-control";
+import { Tooltip } from "../kit/tooltip/tooltip";
 import { openRagSettings, useRagIndexing } from "../common/RagIndexing";
 import s from "./focus.module.css";
 
@@ -295,6 +296,39 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
           // menu is open), not all the time.
           accessory={menuKey && (modHeld || viewMenuOpen) ? <Kbd size="sm">{menuKey}</Kbd> : null}
         />
+        {/* The unified mailboxes, one click away (no sidebar in Focus): the
+            same jumps as G then I, G then D... Labels and folders stay in
+            the menu above. */}
+        <nav className={s.mailboxes} aria-label={t("common:focus.mailboxes")}>
+          {VIEWS.map((v) => {
+            const Icon = VIEW_ICONS[v];
+            const label = t(`common:view.${v}`);
+            const key = hint(`go-${v}`);
+            const here = !onCalendar && !searchOpen && screen !== "compose" && folderFilter == null && !activeLabel && view === v;
+            return (
+              <Tooltip
+                key={v}
+                side="bottom"
+                content={
+                  <span className={s.mailboxTip}>
+                    {label}
+                    {key && <span className={s.mailboxTipKey}>{key}</span>}
+                  </span>
+                }
+              >
+                <button
+                  type="button"
+                  className={s.mailbox}
+                  aria-label={label}
+                  aria-current={here ? "page" : undefined}
+                  onClick={() => go(v)}
+                >
+                  <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            );
+          })}
+        </nav>
       </div>
 
       <div className={s.topCenter}>

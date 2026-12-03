@@ -371,6 +371,7 @@
     "newMessages": "{{count}} new messages"
   },
   "focus": {
+    "mailboxes": "Mailboxes",
     "unread_one": "{{count}} unread",
     "unread_other": "{{count}} unread",
     "emptyHint": "New mail will show up here.",
