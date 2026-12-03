@@ -24,6 +24,12 @@ const LIST_SQL: &str =
    WHERE list_unsubscribe IS NOT NULL AND from_addr IS NOT NULL
      AND is_draft = 0 AND is_outgoing = 0
      AND (?1 IS NULL OR account_id = ?1)
+     -- Only the active window, so a large mailbox isn't scanned in full on
+     -- every refresh; unsubscribed senders keep all their mail so the
+     -- still-sending check sees their newest message.
+     AND (date >= ?3 OR EXISTS (SELECT 1 FROM unsubscribes us
+                                WHERE us.account_id = visible_messages.account_id
+                                  AND us.sender = LOWER(visible_messages.from_addr)))
    GROUP BY account_id, LOWER(from_addr)
  ) g
  LEFT JOIN unsubscribes u ON u.account_id = g.account_id AND u.sender = g.sender
