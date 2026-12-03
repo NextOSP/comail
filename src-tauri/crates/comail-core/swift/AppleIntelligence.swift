@@ -142,6 +142,9 @@ public func comail_nl_detect(
     _ out: UnsafeMutablePointer<CChar>,
     _ cap: Int32
 ) -> Int32 {
+    // NaturalLanguage's recognizer is macOS 10.14+; the app's minimum is
+    // lower (Tauri's 10.13), and swiftc rejects the unguarded call there.
+    guard #available(macOS 10.14, *) else { return -1 }
     let recognizer = NLLanguageRecognizer()
     recognizer.processString(String(cString: text))
     guard let lang = recognizer.dominantLanguage, lang != .undetermined else { return -1 }
