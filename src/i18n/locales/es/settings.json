@@ -420,6 +420,8 @@
     },
     "automatedHint": "Automatizado es correo masivo: boletines, notificaciones, remitentes no-reply (detectado por List-Unsubscribe / cabeceras masivas). \"De una persona\" lo escribe un humano. \"Cualquiera\" lo ignora.",
     "hasAttachmentLabel": "Solo correo con adjunto",
+    "tabColor": "Color de la pestaña {{name}}",
+    "resetTabColor": "Restablecer el color de la pestaña {{name}}",
     "targetLabel": "Enviar coincidencias a",
     "targetHint": "Su propia pestaña crea una nueva pestaña para esta regla. Elige Importante, Otros o una categoría para enviar el correo a una pestaña existente.",
     "target": {

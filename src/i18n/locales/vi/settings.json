@@ -420,6 +420,8 @@
     },
     "automatedHint": "Tự động là thư hàng loạt: bản tin, thông báo, người gửi no-reply (nhận diện qua List-Unsubscribe / tiêu đề thư hàng loạt). \"Từ một người\" là thư do người viết. \"Bất kỳ\" bỏ qua tiêu chí này.",
     "hasAttachmentLabel": "Chỉ thư có tệp đính kèm",
+    "tabColor": "Màu thẻ {{name}}",
+    "resetTabColor": "Đặt lại màu thẻ {{name}}",
     "targetLabel": "Chuyển thư khớp tới",
     "targetHint": "Tab riêng tạo một tab hộp thư mới cho quy tắc này. Chọn Quan trọng, Khác hoặc một danh mục để đưa thư khớp vào tab có sẵn.",
     "target": {

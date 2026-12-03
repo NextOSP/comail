@@ -420,6 +420,8 @@
     },
     "automatedHint": "Automatisé désigne le courrier de masse : newsletters, notifications, expéditeurs no-reply (détecté via List-Unsubscribe / en-têtes de masse). « D'une personne » est écrit par un humain. « Tous » ignore ce critère.",
     "hasAttachmentLabel": "Uniquement les e-mails avec pièce jointe",
+    "tabColor": "Couleur de l’onglet {{name}}",
+    "resetTabColor": "Réinitialiser la couleur de l’onglet {{name}}",
     "targetLabel": "Envoyer les correspondances vers",
     "targetHint": "Son propre onglet crée un nouvel onglet pour cette règle. Choisissez Important, Autres ou une catégorie pour envoyer les e-mails dans un onglet existant.",
     "target": {

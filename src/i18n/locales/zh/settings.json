@@ -420,6 +420,8 @@
     },
     "automatedHint": "自动邮件指群发邮件：新闻简报、通知、no-reply 发件人（通过 List-Unsubscribe / 群发邮件头识别）。“来自真人”指由人撰写的邮件。“任意”表示忽略此项。",
     "hasAttachmentLabel": "仅含附件的邮件",
+    "tabColor": "{{name}} 的标签颜色",
+    "resetTabColor": "重置 {{name}} 的标签颜色",
     "targetLabel": "将匹配邮件发送到",
     "targetHint": "独立标签页会为此规则新建一个收件箱标签页。选择“重要”、“其他”或某个分类，可将匹配的邮件放入已有标签页。",
     "target": {
