@@ -616,6 +616,8 @@
     "toolbarIconsHint": "日历、写邮件和账户菜单只显示图标，不显示文字。",
     "mailboxBarLabel": "顶部栏中的邮箱按钮",
     "mailboxBarHint": "将收件箱、已加星标、已发送、草稿等邮箱显示为一键按钮。它们也始终在视图菜单中。",
+    "folderTreeLabel": "以树状显示文件夹",
+    "folderTreeHint": "在视图菜单中将子文件夹嵌套在父文件夹下，用箭头展开或收起。关闭时，每个文件夹都会连同完整路径列出。",
     "label": "Focus 布局",
     "hint": "一个简洁的列、邮件行直接展开为阅读视图，以及 ⌘K 命令栏。仅限本设备。",
     "fullWidthLabel": "全宽邮件列表",

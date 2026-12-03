@@ -4,11 +4,19 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, FocusEvent, ReactNode } from "react";
 import * as DropdownPrimitive from "@radix-ui/react-dropdown-menu";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import { motionTokens } from "../lib/motion-tokens";
 import styles from "./dropdown-menu.module.css";
 
-export interface DropdownItem { id?: string; label: string; detail?: string; current?: boolean; onSelect?: () => void; disabled?: boolean; icon?: ReactNode; destructive?: boolean; separatorBefore?: boolean; }
+export interface DropdownItem {
+  id?: string; label: string; detail?: string; current?: boolean; onSelect?: (event: Event) => void; disabled?: boolean; icon?: ReactNode; destructive?: boolean; separatorBefore?: boolean;
+  /** Tree rows: nesting level (0 = top). Rows with a depth get a disclosure slot so siblings line up. */
+  depth?: number;
+  /** Tree rows with children: open or closed. Leave undefined for a leaf. */
+  expanded?: boolean;
+  /** Tree rows with children: flip `expanded`. The menu stays open. */
+  onToggle?: () => void;
+}
 export interface DropdownMenuProps {
   label: string; items: DropdownItem[]; icon?: ReactNode; align?: "start" | "center" | "end";
   /** comail: controlled open state (e.g. opened by a keyboard shortcut). */
@@ -73,7 +81,20 @@ export function DropdownMenu({ label, items, icon, open, onOpenChange, accessory
     <DropdownPrimitive.Portal><DropdownPrimitive.Content className={styles.menu} sideOffset={6} align={align} collisionPadding={12} loop onFocus={onMenuFocus} onPointerMoveCapture={() => { pointer.current = true; }} onKeyDownCapture={() => { pointer.current = false; }}>
       {/* One highlight glides between items for the pointer and jumps instantly for the keyboard. */}
       <motion.span className={styles.highlight} data-tone={highlight?.danger ? "danger" : undefined} aria-hidden="true" initial={false} animate={highlight ? { y: highlight.top, height: highlight.height, opacity: 1 } : { opacity: 0 }} transition={{ default: highlight?.glide && !reduced ? motionTokens.spring.morph : { duration: 0 }, opacity: { duration: reduced ? 0 : motionTokens.duration.instant } }}/>
-      {items.map((item, index) => <Fragment key={item.id ?? item.label}>{item.separatorBefore && <DropdownPrimitive.Separator className={styles.separator}/>}<DropdownPrimitive.Item className={[styles.item, item.destructive ? styles.destructive : ""].filter(Boolean).join(" ")} data-tone={item.destructive ? "danger" : undefined} style={{ "--i": index } as CSSProperties} disabled={item.disabled} aria-current={item.current || undefined} textValue={item.label} onSelect={item.onSelect}>
+      {items.map((item, index) => <Fragment key={item.id ?? item.label}>{item.separatorBefore && <DropdownPrimitive.Separator className={styles.separator}/>}<DropdownPrimitive.Item className={[styles.item, item.destructive ? styles.destructive : ""].filter(Boolean).join(" ")} data-tone={item.destructive ? "danger" : undefined} data-tree={item.depth !== undefined || undefined} style={{ "--i": index, ...(item.depth !== undefined ? { "--depth": item.depth } : {}) } as CSSProperties} disabled={item.disabled} aria-current={item.current || undefined} aria-expanded={item.expanded} textValue={item.label} onSelect={item.onSelect}
+        onKeyDown={item.onToggle ? event => {
+          // Right opens a closed branch, Left closes an open one, as in any tree.
+          if ((event.key === "ArrowRight" && !item.expanded) || (event.key === "ArrowLeft" && item.expanded)) { event.preventDefault(); event.stopPropagation(); item.onToggle?.(); }
+        } : undefined}>
+        {item.depth !== undefined && (item.onToggle
+          ? <span className={styles.disclosure} role="button" aria-hidden="true" data-open={item.expanded || undefined}
+              // The chevron opens and closes the branch without picking the row.
+              onPointerDown={event => { event.stopPropagation(); event.preventDefault(); }}
+              onPointerUp={event => { event.stopPropagation(); event.preventDefault(); }}
+              onClick={event => { event.stopPropagation(); event.preventDefault(); item.onToggle?.(); }}>
+              <ChevronRight size={14} strokeWidth={1.8}/>
+            </span>
+          : <span className={styles.disclosure} aria-hidden="true"/>)}
         {item.icon && <span className={styles.icon} aria-hidden="true">{item.icon}</span>}
         <span className={styles.itemText}>
           <span className={styles.itemLabel}>{item.label}</span>

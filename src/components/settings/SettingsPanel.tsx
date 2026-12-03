@@ -54,11 +54,13 @@ import {
   setBetaFullWidth,
   setBetaReaderFullWidth,
   setBetaUi,
+  setFocusFolderTree,
   setFocusMailboxBar,
   setFocusToolbarIcons,
   useBetaFullWidth,
   useBetaReaderFullWidth,
   useBetaUi,
+  useFocusFolderTree,
   useFocusMailboxBar,
   useFocusToolbarIcons,
 } from "../../lib/betaUi";
@@ -652,6 +654,10 @@ export function SettingsPanel() {
       tab: "appearance" as const,
       label: t("settings:betaUi.mailboxBarLabel"),
       keywords: "focus mailboxes folders sent drafts starred top bar buttons",
+    }, {
+      tab: "appearance" as const,
+      label: t("settings:betaUi.folderTreeLabel"),
+      keywords: "focus folders subfolders tree nested expand collapse view menu",
     }] : []),
     ...(!beta ? [{
       tab: "appearance" as const,
@@ -3587,6 +3593,7 @@ function BetaUiRow() {
   const readerFullWidth = useBetaReaderFullWidth();
   const toolbarIcons = useFocusToolbarIcons();
   const mailboxBar = useFocusMailboxBar();
+  const folderTree = useFocusFolderTree();
   const focusLabelId = useId();
   return (
     <div>
@@ -3609,6 +3616,9 @@ function BetaUiRow() {
           </SettingRow>
           <SettingRow label={t("settings:betaUi.mailboxBarLabel")} hint={t("settings:betaUi.mailboxBarHint")}>
             <Toggle label={t("settings:betaUi.mailboxBarLabel")} checked={mailboxBar} onChange={setFocusMailboxBar} />
+          </SettingRow>
+          <SettingRow label={t("settings:betaUi.folderTreeLabel")} hint={t("settings:betaUi.folderTreeHint")}>
+            <Toggle label={t("settings:betaUi.folderTreeLabel")} checked={folderTree} onChange={setFocusFolderTree} />
           </SettingRow>
           <SettingRow label={t("settings:betaUi.fullWidthLabel")} hint={t("settings:betaUi.fullWidthHint")}>
             <Toggle label={t("settings:betaUi.fullWidthLabel")} checked={fullWidth} onChange={setBetaFullWidth} />

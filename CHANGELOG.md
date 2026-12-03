@@ -9,6 +9,18 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+### Added
+
+- **Folders as a tree in Focus.** In the view menu, subfolders sit under their
+  parent and open or close with the arrow (or the Left and Right keys). The
+  folder you're in opens its branch by itself. It can be turned off in
+  Settings > Appearance to get the flat list back.
+
+### Changed
+
+- **Mailbox buttons in the Focus top bar are off by default.** Turn them on in
+  Settings > Appearance; the mailboxes are always in the view menu.
+
 ## [0.2.52] - 2026-12-03
 
 ### Added

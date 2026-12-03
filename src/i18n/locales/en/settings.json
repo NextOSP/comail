@@ -616,6 +616,8 @@
     "toolbarIconsHint": "Show icons instead of labels for Calendar, Compose, and the account menu.",
     "mailboxBarLabel": "Mailbox buttons in the top bar",
     "mailboxBarHint": "Show Inbox, Starred, Sent, Drafts and the other mailboxes as one-click buttons. They're always in the view menu too.",
+    "folderTreeLabel": "Folders as a tree",
+    "folderTreeHint": "Nest subfolders under their parent in the view menu, opened and closed with the arrow. Off, every folder is listed with its full path.",
     "label": "Focus layout",
     "hint": "One calm column, rows that open into the reader, and a ⌘K command bar. Only on this device.",
     "fullWidthLabel": "Full-width mail list",

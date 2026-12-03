@@ -616,6 +616,8 @@
     "toolbarIconsHint": "Muestra iconos en lugar de etiquetas para Calendario, Redactar y el menú de la cuenta.",
     "mailboxBarLabel": "Botones de buzones en la barra superior",
     "mailboxBarHint": "Muestra Recibidos, Destacados, Enviados, Borradores y los demás buzones como botones de un clic. También están siempre en el menú de vista.",
+    "folderTreeLabel": "Carpetas en árbol",
+    "folderTreeHint": "Agrupa las subcarpetas bajo su carpeta principal en el menú de vista; se abren y cierran con la flecha. Desactivado, cada carpeta aparece con su ruta completa.",
     "label": "Diseño Focus",
     "hint": "Una sola columna tranquila, filas que se abren en el lector y una barra de comandos ⌘K. Solo en este dispositivo.",
     "fullWidthLabel": "Lista de correo a ancho completo",

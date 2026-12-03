@@ -25,6 +25,11 @@
 .highlight { position: absolute; top: 0; right: 5px; left: 5px; border-radius: calc(var(--radius-panel) - 6px); background: var(--surface-muted); opacity: 0; pointer-events: none; transition: background-color var(--duration-fast) var(--ease-standard); }
 .highlight[data-tone="danger"] { background: color-mix(in oklab, var(--danger) 8%, var(--surface)); }
 .item { position: relative; display: flex; min-height: 36px; align-items: center; gap: 10px; padding: 0 11px; border-radius: calc(var(--radius-panel) - 6px); color: var(--foreground); font-size: var(--text-sm); cursor: pointer; outline: none; transition: color var(--duration-fast) var(--ease-standard), opacity var(--duration-standard) var(--ease-enter) calc(min(var(--i, 0), 4) * 35ms), transform var(--duration-standard) var(--ease-enter) calc(min(var(--i, 0), 4) * 35ms); }
+.item[data-tree] { padding-inline-start: calc(2px + var(--depth, 0) * 18px); }
+.disclosure { display: inline-grid; width: 20px; height: 24px; flex: 0 0 auto; margin-inline-end: -6px; place-items: center; border-radius: 6px; color: var(--text-secondary); transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard); }
+.disclosure[role="button"]:hover { background: var(--surface-hover, color-mix(in oklab, var(--foreground) 8%, transparent)); color: var(--foreground); }
+.disclosure[data-open] svg { transform: rotate(90deg); }
+.disclosure svg { transition: transform var(--duration-fast) var(--ease-standard); }
 .icon { display: inline-grid; width: 28px; flex: 0 0 auto; place-items: center; color: var(--text-secondary); }
 .itemText { flex: 1; min-width: 0; display: flex; flex-direction: column; padding-block: 4px; }
 .itemLabel, .itemDetail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -37,6 +42,6 @@
 @keyframes menu-exit { to { --menu-exit: 1; } }
 @media (prefers-reduced-transparency: reduce) { .menu { background: var(--surface-raised); backdrop-filter: none; -webkit-backdrop-filter: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .trigger, .chevron, .item, .highlight { transition: none; }
+  .trigger, .chevron, .item, .highlight, .disclosure svg { transition: none; }
   .menu, .menu[data-state="closed"] { transform: none; transition: opacity var(--duration-instant) linear; }
 }

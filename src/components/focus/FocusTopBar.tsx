@@ -10,8 +10,17 @@ import { buildCommandContext } from "../../keyboard/context";
 import { displayShortcut, getCommands, useShortcutHint } from "../../keyboard/registry";
 import { useModHeld } from "../../lib/useModHeld";
 import { useTabNewMail } from "../../lib/useTabNewMail";
-import { FOCUS_VIEW_MENU_EVENT, setBetaUi, useFocusMailboxBar, useFocusToolbarIcons } from "../../lib/betaUi";
-import { folderLeafName, isUserFolder } from "../../lib/folders";
+import {
+  FOCUS_VIEW_MENU_EVENT,
+  setBetaUi,
+  setFocusFolderOpen,
+  toggleFocusFolderOpen,
+  useFocusFolderOpen,
+  useFocusFolderTree,
+  useFocusMailboxBar,
+  useFocusToolbarIcons,
+} from "../../lib/betaUi";
+import { buildFolderTree, folderLeafName, isUserFolder, type FolderNode } from "../../lib/folders";
 import { accountColor, accountLabel, accountShortName } from "../../lib/format";
 import { activeInboxTabKey, inboxNavTab, inboxTabOrder } from "../../lib/splitOrder";
 import { aggregateSyncStatuses } from "../../lib/syncStatus";
@@ -142,6 +151,65 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
     selectFolder(id);
   };
   const userFolders = (folders ?? []).filter(isUserFolder);
+  const folderItemCurrent = (id: number) => !onCalendar && !searchOpen && screen === "inbox" && folderFilter === id;
+  // Folders as a tree: subfolders sit under their parent and a chevron opens
+  // or closes the branch. Off, it's the flat list with the path under each.
+  const folderTreeOn = useFocusFolderTree();
+  const folderOpen = useFocusFolderOpen();
+  const folderTree = useMemo(() => (folderTreeOn ? buildFolderTree(folders ?? []) : []), [folderTreeOn, folders]);
+  // Opening a nested folder (from ⌘K, a link...) opens the branches above it.
+  useEffect(() => {
+    if (!folderTreeOn || folderFilter == null) return;
+    const path: string[] = [];
+    const find = (nodes: FolderNode[]): boolean =>
+      nodes.some((n) => {
+        if (n.folder?.id === folderFilter) return true;
+        path.push(n.key);
+        if (find(n.children)) return true;
+        path.pop();
+        return false;
+      });
+    if (find(folderTree) && path.length) setFocusFolderOpen(path, true);
+  }, [folderTreeOn, folderFilter, folderTree]);
+  const folderItems: DropdownItem[] = folderTreeOn
+    ? (() => {
+        const out: DropdownItem[] = [];
+        const walk = (nodes: FolderNode[], depth: number) => {
+          for (const n of nodes) {
+            const branch = n.children.length > 0;
+            const open = branch && folderOpen.has(n.key);
+            const f = n.folder;
+            out.push({
+              id: `folder-node-${n.key}`,
+              label: n.name,
+              icon: menuIcon(Folder),
+              depth,
+              expanded: branch ? open : undefined,
+              onToggle: branch ? () => toggleFocusFolderOpen(n.key) : undefined,
+              current: f ? folderItemCurrent(f.id) : false,
+              // A path-only parent (no folder of its own) just opens or closes.
+              onSelect: f
+                ? () => pickFolder(f.id)
+                : (e) => {
+                    e.preventDefault();
+                    toggleFocusFolderOpen(n.key);
+                  },
+            });
+            if (open) walk(n.children, depth + 1);
+          }
+        };
+        walk(folderTree, 0);
+        return out;
+      })()
+    : userFolders.map((f) => ({
+        id: `folder-${f.id}`,
+        label: folderLeafName(f),
+        detail: f.displayName !== folderLeafName(f) ? f.displayName : undefined,
+        icon: menuIcon(Folder),
+        current: folderItemCurrent(f.id),
+        onSelect: () => pickFolder(f.id),
+      }));
+  if (folderItems[0]) folderItems[0] = { ...folderItems[0], separatorBefore: true };
   const where = onCalendar
     ? t("common:focus.calendar")
     : onSubscriptions
@@ -181,15 +249,7 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
       separatorBefore: i === 0,
       onSelect: () => pickLabel(l.id),
     })),
-    ...userFolders.map((f, i) => ({
-      id: `folder-${f.id}`,
-      label: folderLeafName(f),
-      detail: f.displayName !== folderLeafName(f) ? f.displayName : undefined,
-      icon: menuIcon(Folder),
-      current: !onCalendar && !searchOpen && screen === "inbox" && folderFilter === f.id,
-      separatorBefore: i === 0,
-      onSelect: () => pickFolder(f.id),
-    })),
+    ...folderItems,
     {
       label: t("common:focus.calendar"),
       icon: menuIcon(CalendarDays),

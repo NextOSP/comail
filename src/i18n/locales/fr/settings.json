@@ -616,6 +616,8 @@
     "toolbarIconsHint": "Afficher des icônes au lieu des libellés pour Calendrier, Écrire et le menu du compte.",
     "mailboxBarLabel": "Boutons des boîtes dans la barre du haut",
     "mailboxBarHint": "Affiche Réception, Suivis, Envoyés, Brouillons et les autres boîtes en boutons à un clic. Ils restent aussi dans le menu d’affichage.",
+    "folderTreeLabel": "Dossiers en arborescence",
+    "folderTreeHint": "Range les sous-dossiers sous leur dossier parent dans le menu d’affichage, ouverts et fermés avec la flèche. Désactivé, chaque dossier est listé avec son chemin complet.",
     "label": "Mise en page Focus",
     "hint": "Une seule colonne calme, des lignes qui s'ouvrent dans le lecteur et une barre de commandes ⌘K. Sur cet appareil uniquement.",
     "fullWidthLabel": "Liste pleine largeur",

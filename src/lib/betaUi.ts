@@ -188,14 +188,14 @@ export function useFocusToolbarIcons(): boolean {
 }
 
 // Focus: the row of unified mailbox buttons (Inbox, Starred, Sent...) in the
-// top bar. On by default; folders are always in the view menu too.
+// top bar. Off by default; folders are always in the view menu too.
 const MAILBOX_BAR_KEY = "comail:focusMailboxBar";
 const mailboxBarListeners = new Set<() => void>();
 let mailboxBar = (() => {
   try {
-    return typeof window === "undefined" || localStorage.getItem(MAILBOX_BAR_KEY) !== "0";
+    return typeof window !== "undefined" && localStorage.getItem(MAILBOX_BAR_KEY) === "1";
   } catch {
-    return true;
+    return false;
   }
 })();
 export function setFocusMailboxBar(next: boolean) {
@@ -215,6 +215,83 @@ export function useFocusMailboxBar(): boolean {
       return () => mailboxBarListeners.delete(n);
     },
     () => mailboxBar,
+    () => false,
+  );
+}
+
+// Focus: folders in the view menu as a tree (subfolders nested under their
+// parent, opened and closed with a chevron) instead of a flat list with the
+// full path under each name. On by default.
+const FOLDER_TREE_KEY = "comail:focusFolderTree";
+const folderTreeListeners = new Set<() => void>();
+let folderTree = (() => {
+  try {
+    return typeof window === "undefined" || localStorage.getItem(FOLDER_TREE_KEY) !== "0";
+  } catch {
+    return true;
+  }
+})();
+export function setFocusFolderTree(next: boolean) {
+  if (next === folderTree) return;
+  folderTree = next;
+  try {
+    localStorage.setItem(FOLDER_TREE_KEY, next ? "1" : "0");
+  } catch {
+    /* storage blocked: lasts for this session */
+  }
+  folderTreeListeners.forEach((l) => l());
+}
+export function useFocusFolderTree(): boolean {
+  return useSyncExternalStore(
+    (n) => {
+      folderTreeListeners.add(n);
+      return () => folderTreeListeners.delete(n);
+    },
+    () => folderTree,
     () => true,
+  );
+}
+
+// Which folder branches are open in the Focus view menu, by tree node key.
+// Branches start closed; the one holding the open folder opens by itself.
+const FOLDER_OPEN_KEY = "comail:focusFolderOpen";
+const folderOpenListeners = new Set<() => void>();
+let folderOpen: ReadonlySet<string> = (() => {
+  try {
+    const raw = typeof window === "undefined" ? null : localStorage.getItem(FOLDER_OPEN_KEY);
+    const list: unknown = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(list) ? list.filter((k): k is string => typeof k === "string") : []);
+  } catch {
+    return new Set<string>();
+  }
+})();
+const NO_OPEN: ReadonlySet<string> = new Set();
+export function toggleFocusFolderOpen(key: string) {
+  setFocusFolderOpen([key], !folderOpen.has(key));
+}
+/** Open (or close) several branches at once, e.g. the path to the open folder. */
+export function setFocusFolderOpen(keys: string[], open: boolean) {
+  if (keys.every((k) => folderOpen.has(k) === open)) return;
+  const next = new Set(folderOpen);
+  for (const k of keys) {
+    if (open) next.add(k);
+    else next.delete(k);
+  }
+  folderOpen = next;
+  try {
+    localStorage.setItem(FOLDER_OPEN_KEY, JSON.stringify([...next]));
+  } catch {
+    /* storage blocked: lasts for this session */
+  }
+  folderOpenListeners.forEach((l) => l());
+}
+export function useFocusFolderOpen(): ReadonlySet<string> {
+  return useSyncExternalStore(
+    (n) => {
+      folderOpenListeners.add(n);
+      return () => folderOpenListeners.delete(n);
+    },
+    () => folderOpen,
+    () => NO_OPEN,
   );
 }
