@@ -601,6 +601,8 @@
   "betaUi": {
     "toolbarIconsLabel": "Barre d'outils en icônes seules",
     "toolbarIconsHint": "Afficher des icônes au lieu des libellés pour Calendrier, Écrire et le menu du compte.",
+    "mailboxBarLabel": "Boutons des boîtes dans la barre du haut",
+    "mailboxBarHint": "Affiche Réception, Suivis, Envoyés, Brouillons et les autres boîtes en boutons à un clic. Ils restent aussi dans le menu d’affichage.",
     "label": "Mise en page Focus",
     "hint": "Une seule colonne calme, des lignes qui s'ouvrent dans le lecteur et une barre de commandes ⌘K. Sur cet appareil uniquement.",
     "fullWidthLabel": "Liste pleine largeur",
@@ -1214,5 +1216,21 @@
   "composeInWindow": {
     "label": "Ouvrir les nouveaux messages et les réponses dans une fenêtre séparée",
     "hint": "Continuez à lire vos autres e-mails pendant que vous écrivez. Tout brouillon peut aussi être sorti avec Détacher."
+  },
+  "hoverActions": {
+    "label": "Les raccourcis agissent sur l’e-mail sous la souris",
+    "hint": "Quand rien n’est sélectionné, les touches comme E, S ou # agissent sur la ligne sous la souris plutôt que sur celle du curseur clavier."
+  },
+  "dragSelect": {
+    "label": "Glisser pour sélectionner",
+    "hint": "Appuyez sur un e-mail et glissez vers le haut ou le bas pour en sélectionner plusieurs."
+  },
+  "escToPrimaryTab": {
+    "label": "Échap revient à Important",
+    "hint": "Sur un autre onglet de la boîte de réception, Échap revient à Important quand rien d’autre n’est ouvert."
+  },
+  "unsubscribeArchiveOffer": {
+    "label": "Proposer d’archiver les anciens e-mails après un désabonnement",
+    "hint": "Après un désabonnement, propose d’archiver les anciens e-mails de cet expéditeur dans votre boîte de réception."
   }
 }

@@ -1249,6 +1249,19 @@ pub struct Settings {
     /// the main window.
     #[serde(default)]
     pub compose_in_window: bool,
+    /// Action shortcuts act on the list row under the mouse (when nothing is
+    /// selected), not only on the keyboard cursor's row.
+    #[serde(default = "default_true")]
+    pub hover_actions: bool,
+    /// Esc on another inbox tab (with nothing else open) returns to Important.
+    #[serde(default = "default_true")]
+    pub esc_to_primary_tab: bool,
+    /// Press on a list row and drag to select a range of conversations.
+    #[serde(default = "default_true")]
+    pub drag_select: bool,
+    /// After an unsubscribe, offer to archive that sender's older inbox mail.
+    #[serde(default = "default_true")]
+    pub unsubscribe_archive_offer: bool,
     /// Automatic Marketing/News/Social/Pitch categorization at sync time.
     #[serde(default = "default_true")]
     pub auto_labels_enabled: bool,
@@ -1601,6 +1614,10 @@ impl Default for Settings {
             select_advance: true,
             expand_all_messages: false,
             compose_in_window: false,
+            hover_actions: true,
+            esc_to_primary_tab: true,
+            drag_select: true,
+            unsubscribe_archive_offer: true,
             auto_labels_enabled: true,
             show_gmail_label_tabs: false,
             ai_categorize: false,

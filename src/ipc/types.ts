@@ -599,6 +599,14 @@ export interface Settings {
   expandAllMessages: boolean;
   /** Open new messages and replies in their own window. */
   composeInWindow: boolean;
+  /** Action shortcuts act on the row under the mouse when nothing is selected. */
+  hoverActions: boolean;
+  /** Esc on another inbox tab returns to Important. */
+  escToPrimaryTab: boolean;
+  /** Press and drag across list rows to select them. */
+  dragSelect: boolean;
+  /** After unsubscribing, offer to archive the sender's older inbox mail. */
+  unsubscribeArchiveOffer: boolean;
   /** Automatic Marketing/News/Social/Pitch categorization at sync time. */
   autoLabelsEnabled: boolean;
   showGmailLabelTabs: boolean;

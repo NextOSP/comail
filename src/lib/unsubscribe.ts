@@ -10,7 +10,7 @@ import { call } from "../ipc/commands";
 import { errorMessage } from "../ipc/errors";
 import { MOCK_MODE } from "../ipc/mock";
 import { leaveThreads, performUndoableAction } from "../keyboard/context";
-import type { MessageDetail } from "../ipc/types";
+import type { MessageDetail, Settings } from "../ipc/types";
 import { queryClient } from "../queries/client";
 import { useUi } from "../stores/ui";
 
@@ -88,6 +88,10 @@ export async function unsubscribeMessageId(messageId: number): Promise<void> {
 /** Toast a successful unsubscribe, offering to archive the sender's inbox mail. */
 async function offerArchiveSender(messageId: number, message: string): Promise<void> {
   const push = useUi.getState().pushToast;
+  if (queryClient.getQueryData<Settings>(["settings"])?.unsubscribeArchiveOffer === false) {
+    push({ kind: "info", message });
+    return;
+  }
   let threadIds: number[] = [];
   try {
     threadIds = await call("sender_inbox_threads", { messageId });

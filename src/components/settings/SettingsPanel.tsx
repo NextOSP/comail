@@ -52,10 +52,12 @@ import {
   setBetaFullWidth,
   setBetaReaderFullWidth,
   setBetaUi,
+  setFocusMailboxBar,
   setFocusToolbarIcons,
   useBetaFullWidth,
   useBetaReaderFullWidth,
   useBetaUi,
+  useFocusMailboxBar,
   useFocusToolbarIcons,
 } from "../../lib/betaUi";
 import { BetaBadge } from "../ui/BetaBadge";
@@ -152,6 +154,10 @@ const DEFAULT_SETTINGS: Settings = {
   selectAdvance: true,
   expandAllMessages: false,
   composeInWindow: false,
+  hoverActions: true,
+  escToPrimaryTab: true,
+  dragSelect: true,
+  unsubscribeArchiveOffer: true,
   autoLabelsEnabled: true,
   showGmailLabelTabs: false,
   aiCategorize: false,
@@ -525,6 +531,26 @@ export function SettingsPanel() {
     },
     {
       tab: "reading",
+      label: t("settings:hoverActions.label"),
+      keywords: "hover mouse pointer shortcut action target row",
+    },
+    {
+      tab: "reading",
+      label: t("settings:dragSelect.label"),
+      keywords: "drag select sweep range rows multi",
+    },
+    {
+      tab: "reading",
+      label: t("settings:escToPrimaryTab.label"),
+      keywords: "escape esc important tab inbox back",
+    },
+    {
+      tab: "reading",
+      label: t("settings:unsubscribeArchiveOffer.label"),
+      keywords: "unsubscribe archive old mail sender newsletter",
+    },
+    {
+      tab: "reading",
       label: t("settings:expandAllMessages.label"),
       keywords: "expand all messages collapse thread conversation open",
     },
@@ -603,6 +629,10 @@ export function SettingsPanel() {
       tab: "appearance" as const,
       label: t("settings:betaUi.toolbarIconsLabel"),
       keywords: "focus toolbar icons calendar compose account compact",
+    }, {
+      tab: "appearance" as const,
+      label: t("settings:betaUi.mailboxBarLabel"),
+      keywords: "focus mailboxes folders sent drafts starred top bar buttons",
     }] : []),
     ...(!beta ? [{
       tab: "appearance" as const,
@@ -1256,6 +1286,46 @@ export function SettingsPanel() {
                 onChange={(selectAdvance) =>
                   void updateSettings({ selectAdvance })
                 }
+              />
+            </SettingRow>
+            <SettingRow
+              label={t("settings:hoverActions.label")}
+              hint={t("settings:hoverActions.hint")}
+            >
+              <Toggle
+                label={t("settings:hoverActions.label")}
+                checked={s.hoverActions}
+                onChange={(hoverActions) => void updateSettings({ hoverActions })}
+              />
+            </SettingRow>
+            <SettingRow
+              label={t("settings:dragSelect.label")}
+              hint={t("settings:dragSelect.hint")}
+            >
+              <Toggle
+                label={t("settings:dragSelect.label")}
+                checked={s.dragSelect}
+                onChange={(dragSelect) => void updateSettings({ dragSelect })}
+              />
+            </SettingRow>
+            <SettingRow
+              label={t("settings:escToPrimaryTab.label")}
+              hint={t("settings:escToPrimaryTab.hint")}
+            >
+              <Toggle
+                label={t("settings:escToPrimaryTab.label")}
+                checked={s.escToPrimaryTab}
+                onChange={(escToPrimaryTab) => void updateSettings({ escToPrimaryTab })}
+              />
+            </SettingRow>
+            <SettingRow
+              label={t("settings:unsubscribeArchiveOffer.label")}
+              hint={t("settings:unsubscribeArchiveOffer.hint")}
+            >
+              <Toggle
+                label={t("settings:unsubscribeArchiveOffer.label")}
+                checked={s.unsubscribeArchiveOffer}
+                onChange={(unsubscribeArchiveOffer) => void updateSettings({ unsubscribeArchiveOffer })}
               />
             </SettingRow>
             <SettingRow
@@ -3463,6 +3533,7 @@ function BetaUiRow() {
   const fullWidth = useBetaFullWidth();
   const readerFullWidth = useBetaReaderFullWidth();
   const toolbarIcons = useFocusToolbarIcons();
+  const mailboxBar = useFocusMailboxBar();
   const focusLabelId = useId();
   return (
     <div>
@@ -3482,6 +3553,9 @@ function BetaUiRow() {
         <div className={fx.focusSubsettings} role="group" aria-labelledby={focusLabelId}>
           <SettingRow label={t("settings:betaUi.toolbarIconsLabel")} hint={t("settings:betaUi.toolbarIconsHint")}>
             <Toggle label={t("settings:betaUi.toolbarIconsLabel")} checked={toolbarIcons} onChange={setFocusToolbarIcons} />
+          </SettingRow>
+          <SettingRow label={t("settings:betaUi.mailboxBarLabel")} hint={t("settings:betaUi.mailboxBarHint")}>
+            <Toggle label={t("settings:betaUi.mailboxBarLabel")} checked={mailboxBar} onChange={setFocusMailboxBar} />
           </SettingRow>
           <SettingRow label={t("settings:betaUi.fullWidthLabel")} hint={t("settings:betaUi.fullWidthHint")}>
             <Toggle label={t("settings:betaUi.fullWidthLabel")} checked={fullWidth} onChange={setBetaFullWidth} />

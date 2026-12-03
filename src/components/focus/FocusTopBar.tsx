@@ -10,7 +10,7 @@ import { buildCommandContext } from "../../keyboard/context";
 import { displayShortcut, getCommands, useShortcutHint } from "../../keyboard/registry";
 import { useModHeld } from "../../lib/useModHeld";
 import { useTabNewMail } from "../../lib/useTabNewMail";
-import { FOCUS_VIEW_MENU_EVENT, setBetaUi, useFocusToolbarIcons } from "../../lib/betaUi";
+import { FOCUS_VIEW_MENU_EVENT, setBetaUi, useFocusMailboxBar, useFocusToolbarIcons } from "../../lib/betaUi";
 import { folderLeafName, isUserFolder } from "../../lib/folders";
 import { accountColor, accountLabel, accountShortName } from "../../lib/format";
 import { activeInboxTabKey, inboxNavTab, inboxTabOrder } from "../../lib/splitOrder";
@@ -67,6 +67,7 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
   // ⌘\ (the classic "toggle sidebar" key) opens this view menu in BETA.
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
   const iconOnly = useFocusToolbarIcons();
+  const mailboxBar = useFocusMailboxBar();
   useEffect(() => {
     const toggle = () => setViewMenuOpen((o) => !o);
     window.addEventListener(FOCUS_VIEW_MENU_EVENT, toggle);
@@ -316,7 +317,7 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
         {/* The unified mailboxes, one click away (no sidebar in Focus): the
             same jumps as G then I, G then D... Labels and folders stay in
             the menu above. */}
-        <nav className={s.mailboxes} aria-label={t("common:focus.mailboxes")}>
+        {mailboxBar && <nav className={s.mailboxes} aria-label={t("common:focus.mailboxes")}>
           {VIEWS.map((v) => {
             const Icon = VIEW_ICONS[v];
             const label = t(`common:view.${v}`);
@@ -345,7 +346,7 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
               </Tooltip>
             );
           })}
-        </nav>
+        </nav>}
       </div>
 
       <div className={s.topCenter}>

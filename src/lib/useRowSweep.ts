@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
+import type { Settings } from "../ipc/types";
+import { queryClient } from "../queries/client";
 import { useUi } from "../stores/ui";
 import type { ListItem } from "./listItems";
 
@@ -60,6 +62,8 @@ export function useRowSweep(
         const r = el.getBoundingClientRect();
         const y = ev.clientY - r.top + el.scrollTop;
         const cur = Math.max(0, Math.min(indexAtRef.current(y, list), list.length - 1));
+        // Drag to select is a setting: off, a press stays a click or a tap.
+        if (queryClient.getQueryData<Settings>(["settings"])?.dragSelect === false) return;
         if (cur !== startIdx) drag.moved = true;
         // Until the pointer leaves the start row this is still a click.
         if (!drag.moved) return;

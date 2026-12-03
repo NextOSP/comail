@@ -601,6 +601,8 @@
   "betaUi": {
     "toolbarIconsLabel": "Thanh công cụ chỉ có biểu tượng",
     "toolbarIconsHint": "Hiển thị biểu tượng thay cho nhãn của Lịch, Soạn thư và menu tài khoản.",
+    "mailboxBarLabel": "Nút hộp thư trên thanh trên cùng",
+    "mailboxBarHint": "Hiển thị Hộp thư đến, Gắn sao, Đã gửi, Thư nháp và các hộp thư khác thành nút một lần nhấp. Chúng vẫn luôn có trong menu chế độ xem.",
     "label": "Bố cục Focus",
     "hint": "Một cột gọn gàng, dòng thư mở rộng thành trình đọc và thanh lệnh ⌘K. Chỉ trên thiết bị này.",
     "fullWidthLabel": "Danh sách thư toàn chiều rộng",
@@ -1214,5 +1216,21 @@
   "composeInWindow": {
     "label": "Mở thư mới và thư trả lời trong cửa sổ riêng",
     "hint": "Vẫn đọc được thư khác khi đang soạn. Bản nháp nào cũng có thể chuyển ra ngoài bằng Mở cửa sổ riêng."
+  },
+  "hoverActions": {
+    "label": "Phím tắt áp dụng cho thư dưới con trỏ chuột",
+    "hint": "Khi không chọn gì, các phím như E, S hoặc # áp dụng cho dòng dưới con trỏ chuột thay vì dòng của con trỏ bàn phím."
+  },
+  "dragSelect": {
+    "label": "Kéo để chọn",
+    "hint": "Nhấn vào một thư rồi kéo lên hoặc xuống để chọn nhiều thư."
+  },
+  "escToPrimaryTab": {
+    "label": "Esc quay về Quan trọng",
+    "hint": "Ở một thẻ hộp thư khác, Esc quay về Quan trọng khi không còn gì đang mở."
+  },
+  "unsubscribeArchiveOffer": {
+    "label": "Đề nghị lưu trữ thư cũ sau khi hủy đăng ký",
+    "hint": "Sau khi hủy đăng ký, đề nghị lưu trữ các thư cũ của người gửi đó trong hộp thư đến."
   }
 }

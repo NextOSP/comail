@@ -601,6 +601,8 @@
   "betaUi": {
     "toolbarIconsLabel": "Barra de herramientas solo con iconos",
     "toolbarIconsHint": "Muestra iconos en lugar de etiquetas para Calendario, Redactar y el menú de la cuenta.",
+    "mailboxBarLabel": "Botones de buzones en la barra superior",
+    "mailboxBarHint": "Muestra Recibidos, Destacados, Enviados, Borradores y los demás buzones como botones de un clic. También están siempre en el menú de vista.",
     "label": "Diseño Focus",
     "hint": "Una sola columna tranquila, filas que se abren en el lector y una barra de comandos ⌘K. Solo en este dispositivo.",
     "fullWidthLabel": "Lista de correo a ancho completo",
@@ -1214,5 +1216,21 @@
   "composeInWindow": {
     "label": "Abrir mensajes nuevos y respuestas en una ventana aparte",
     "hint": "Sigue leyendo otros correos mientras escribes. Cualquier borrador también se puede sacar con Abrir aparte."
+  },
+  "hoverActions": {
+    "label": "Los atajos actúan sobre el correo bajo el ratón",
+    "hint": "Si no hay nada seleccionado, teclas como E, S o # actúan sobre la fila bajo el ratón en lugar de la fila del cursor del teclado."
+  },
+  "dragSelect": {
+    "label": "Arrastrar para seleccionar",
+    "hint": "Pulsa sobre un correo y arrastra hacia arriba o abajo para seleccionar varios."
+  },
+  "escToPrimaryTab": {
+    "label": "Esc vuelve a Importante",
+    "hint": "En otra pestaña de la bandeja, Esc vuelve a Importante cuando no hay nada más abierto."
+  },
+  "unsubscribeArchiveOffer": {
+    "label": "Ofrecer archivar el correo antiguo al darse de baja",
+    "hint": "Después de darte de baja, ofrece archivar los correos anteriores de ese remitente en tu bandeja."
   }
 }

@@ -96,7 +96,8 @@ function currentTargets(ui: ReturnType<typeof useUi.getState>): number[] {
   if (ui.openThreadId != null) return [ui.openThreadId];
   // The mouse resting on a list row makes that row the target (#143), until
   // the keyboard moves the cursor.
-  const hovered = hoveredThreadId();
+  const hovered =
+    queryClient.getQueryData<Settings>(["settings"])?.hoverActions === false ? null : hoveredThreadId();
   if (hovered != null && ui.visibleThreadIds.includes(hovered)) return [hovered];
   if (ui.selectedThreadId != null) return [ui.selectedThreadId];
   return [];
@@ -498,7 +499,11 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     if (state.folderFilter != null) return state.setView("inbox");
     // Likewise another inbox tab (Newsletters, Other...): Esc steps back to
     // Important, unless the key just closed a menu or popover.
-    if (state.view === "inbox" && !escapeWasConsumed()) {
+    if (
+      state.view === "inbox" &&
+      queryClient.getQueryData<Settings>(["settings"])?.escToPrimaryTab !== false &&
+      !escapeWasConsumed()
+    ) {
       const active = activeInboxTabKey(state.splitId, state.labelFilter, state.folderFilter);
       if (active != null && active !== "important") {
         const home = inboxTabs().find((tab) => tab.splitId === SPLIT_IMPORTANT);

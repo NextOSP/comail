@@ -601,6 +601,8 @@
   "betaUi": {
     "toolbarIconsLabel": "Icon-only toolbar",
     "toolbarIconsHint": "Show icons instead of labels for Calendar, Compose, and the account menu.",
+    "mailboxBarLabel": "Mailbox buttons in the top bar",
+    "mailboxBarHint": "Show Inbox, Starred, Sent, Drafts and the other mailboxes as one-click buttons. They're always in the view menu too.",
     "label": "Focus layout",
     "hint": "One calm column, rows that open into the reader, and a ⌘K command bar. Only on this device.",
     "fullWidthLabel": "Full-width mail list",
@@ -1214,5 +1216,21 @@
   "composeInWindow": {
     "label": "Open new messages and replies in a separate window",
     "hint": "Keep reading other mail while you write. Any draft can also be moved out with Pop out."
+  },
+  "hoverActions": {
+    "label": "Shortcuts act on the email under the mouse",
+    "hint": "When nothing is selected, keys like E, S or # act on the row the mouse is over instead of the keyboard cursor's row."
+  },
+  "dragSelect": {
+    "label": "Drag to select",
+    "hint": "Press on an email and drag up or down to select a range."
+  },
+  "escToPrimaryTab": {
+    "label": "Esc returns to Important",
+    "hint": "On another inbox tab, Esc goes back to Important once nothing else is open."
+  },
+  "unsubscribeArchiveOffer": {
+    "label": "Offer to archive old mail after unsubscribing",
+    "hint": "After you unsubscribe, offer to archive that sender's older emails in your inbox."
   }
 }

@@ -160,9 +160,10 @@ const TOOLBAR_ICONS_KEY = "comail:focusToolbarIcons";
 const toolbarIconsListeners = new Set<() => void>();
 let toolbarIcons = (() => {
   try {
-    return typeof window !== "undefined" && localStorage.getItem(TOOLBAR_ICONS_KEY) === "1";
+    // Icon-only is the default; only an explicit "0" brings the labels back.
+    return typeof window === "undefined" || localStorage.getItem(TOOLBAR_ICONS_KEY) !== "0";
   } catch {
-    return false;
+    return true;
   }
 })();
 export function setFocusToolbarIcons(next: boolean) {
@@ -182,6 +183,38 @@ export function useFocusToolbarIcons(): boolean {
       return () => toolbarIconsListeners.delete(n);
     },
     () => toolbarIcons,
-    () => false,
+    () => true,
+  );
+}
+
+// Focus: the row of unified mailbox buttons (Inbox, Starred, Sent...) in the
+// top bar. On by default; folders are always in the view menu too.
+const MAILBOX_BAR_KEY = "comail:focusMailboxBar";
+const mailboxBarListeners = new Set<() => void>();
+let mailboxBar = (() => {
+  try {
+    return typeof window === "undefined" || localStorage.getItem(MAILBOX_BAR_KEY) !== "0";
+  } catch {
+    return true;
+  }
+})();
+export function setFocusMailboxBar(next: boolean) {
+  if (next === mailboxBar) return;
+  mailboxBar = next;
+  try {
+    localStorage.setItem(MAILBOX_BAR_KEY, next ? "1" : "0");
+  } catch {
+    /* storage blocked: lasts for this session */
+  }
+  mailboxBarListeners.forEach((l) => l());
+}
+export function useFocusMailboxBar(): boolean {
+  return useSyncExternalStore(
+    (n) => {
+      mailboxBarListeners.add(n);
+      return () => mailboxBarListeners.delete(n);
+    },
+    () => mailboxBar,
+    () => true,
   );
 }
