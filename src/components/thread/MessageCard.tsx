@@ -17,6 +17,7 @@ import {
   stripQuoteMarkers,
   trimTrailingEmptyHtml,
 } from "../../lib/quotes";
+import { emailFrameHeight, FRAME_MAX_PX, pinViewportUnits } from "../../lib/emailFrame";
 import { InviteCard } from "../calendar/InviteCard";
 import {
   dispatchKeyboardEvent,
@@ -901,7 +902,12 @@ function HtmlBody({ html: fullHtml, messageId }: { html: string; messageId: numb
     // in onLoad), once getComputedStyle can resolve its <style>/class colors.
     // Trailing blank spacers are dropped so a short reply isn't rendered into a
     // tall iframe of empty space.
-    const body = trimTrailingEmptyHtml(html);
+    // Viewport units are pinned to the reading area: inside the frame they
+    // would track the frame's own height, which follows the content.
+    const body = pinViewportUnits(trimTrailingEmptyHtml(html), {
+      width: window.innerWidth,
+      height: window.innerHeight,
+    });
     // CSP inside the sandboxed iframe: remote http(s) images only when the
     // "load remote images" setting is on; inline/data images always allowed.
     // The app itself runs in a secure context, so plain http: images (still
@@ -923,7 +929,15 @@ function HtmlBody({ html: fullHtml, messageId }: { html: string; messageId: numb
      the iframe's short default height those collapse and scrollHeight can't
      measure the real content, leaving the body clipped with an inner scrollbar. */
   html, body { margin: 0; padding: 0; background: transparent; height: auto !important; min-height: 0 !important; }
+  /* The frame is sized to the whole email, so it never scrolls vertically;
+     this keeps a scrollbar from flashing while the height catches up (a late
+     image, the resize transition) or from a sub-pixel rounding. Wide content
+     still scrolls sideways (overflow-x stays auto). */
+  html { overflow-y: hidden !important; }
   body {
+    /* Absolutely positioned blocks resolve against the email, not the frame's
+       viewport, so one placed at bottom/top:100% can't grow the frame forever. */
+    position: relative;
     font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     color: var(--comail-text, ${text}); overflow-wrap: break-word;
     /* The app sets a global user-select:none; make email text explicitly
@@ -999,20 +1013,32 @@ function HtmlBody({ html: fullHtml, messageId }: { html: string; messageId: numb
 
   // Height only - safe to run repeatedly from the ResizeObserver because it
   // never touches zoom or width, so it can't feed back into a reflow loop.
-  // Measure from `body` only. documentElement.scrollHeight can never report
-  // less than the iframe's own viewport height, so folding it into the max
-  // ratchets the frame up: once it's tall (a quote was expanded, or the
-  // skeleton's height on first load) it keeps re-measuring tall even after the
-  // real content shrinks, leaving a dead gap below short emails. The forced
-  // `html,body { height:auto !important }` above makes body.scrollHeight the
-  // true content height in every case (verified against expanded quotes), so
-  // body alone both grows and shrinks correctly (reading it forces reflow, so
-  // it already reflects any applied zoom).
+  // The forced `html,body { height:auto !important }` above makes the root's
+  // laid-out box the true content height, so it both grows and shrinks; its
+  // bounding rect is in the frame's own pixels, so it already reflects any
+  // applied zoom. documentElement.scrollHeight never reports less than the
+  // frame's own height, so folding it in unconditionally would ratchet the
+  // frame up (a dead gap below an email after its quote collapses); it only
+  // counts while content actually spills past the frame (positioned or
+  // oversized blocks outside the body's box). No fixed ceiling: a long email
+  // gets a frame as tall as it is, rather than an inner scrollbar.
   const measure = () => {
-    const body = iframeRef.current?.contentDocument?.body;
-    if (!body) return;
-    const contentHeight = Math.max(body.scrollHeight, body.offsetHeight);
-    setHeight(Math.min(4000, contentHeight + 8));
+    const doc = iframeRef.current?.contentDocument;
+    const root = doc?.documentElement;
+    const body = doc?.body;
+    if (!root || !body) return;
+    const content = Math.max(root.getBoundingClientRect().height, body.getBoundingClientRect().height);
+    const overflow = root.scrollHeight > root.clientHeight + 1 ? root.scrollHeight : null;
+    // A horizontal scrollbar (wide email, classic scrollbars) takes height.
+    const hScrollbar = Math.max(0, (doc.defaultView?.innerHeight ?? 0) - root.clientHeight);
+    const next = emailFrameHeight({ content, overflow, hScrollbar });
+    if (next > FRAME_MAX_PX) {
+      // Something keeps growing with the frame: stop chasing it, let it scroll.
+      root.style.setProperty("overflow-y", "auto", "important");
+      setHeight(FRAME_MAX_PX);
+      return;
+    }
+    setHeight(next);
   };
 
   const onLoad = () => {
@@ -1046,7 +1072,11 @@ function HtmlBody({ html: fullHtml, messageId }: { html: string; messageId: numb
     observerRef.current?.disconnect();
     observerRef.current = new ResizeObserver(measure);
     observerRef.current.observe(doc.body);
+    observerRef.current.observe(doc.documentElement);
+    // Images that finish (or fail, swapping in a broken-image box) and fonts.
     doc.addEventListener("load", measure, true);
+    doc.addEventListener("error", measure, true);
+    void doc.fonts?.ready.then(measure).catch(() => {});
     // Clicking inside the email moves keyboard focus into this sandboxed
     // iframe. WKWebView (what the app ships on) then delivers keydowns to NO
     // listener at all - not this document, not the parent window - so every
@@ -1219,6 +1249,9 @@ function HtmlBody({ html: fullHtml, messageId }: { html: string; messageId: numb
         referrerPolicy="no-referrer"
         srcDoc={srcDoc}
         onLoad={onLoad}
+        // Re-check once the height transition settles: content spilling
+        // outside the body's box doesn't resize it, so nothing else would.
+        onTransitionEnd={measure}
         // Hidden with opacity (not visibility) while unmeasured: WebKit skips
         // rasterizing a visibility:hidden subframe and doesn't repaint it when
         // it's revealed, so the body showed blank until clicked. No fade-in
