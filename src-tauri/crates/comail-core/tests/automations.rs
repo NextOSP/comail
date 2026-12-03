@@ -1258,3 +1258,57 @@ async fn a_full_email_check_does_not_hold_up_the_pass() {
     assert_eq!(s[0], (String::new(), false), "waits for its body");
     assert_eq!(s[1], ("[P] ".to_string(), true));
 }
+
+/// A full-email check whose body never downloads still runs. The seeded
+/// account is offline, so the download fails, and a failed download announces
+/// nothing: once the wait is over, the thread has to be checked on its preview
+/// with no other mail change to start that pass.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "waits out the one-minute body wait"]
+async fn a_full_email_check_falls_back_to_the_preview_on_its_own() {
+    if !support::in_test_process(
+        a_full_email_check_falls_back_to_the_preview_on_its_own,
+        false,
+    ) {
+        return;
+    }
+    let (port, seen) = fake_decisions(0.9).await;
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = Paths::for_tests(tmp.path());
+    paths.ensure().unwrap();
+    let db = Db::open(&paths.db_file()).unwrap();
+
+    let mut reader = rule(
+        "reader",
+        "It asks to pay by a date",
+        Some(vendor_condition()),
+        "[R] ",
+    );
+    reader.read_body = true;
+    let settings = Settings {
+        decision_provider: "custom".into(),
+        decision_base_url: format!("http://127.0.0.1:{port}/api/alpha/decisions"),
+        decision_model: "typesafe/jev-1.14".into(),
+        ai_automation_rules: vec![reader],
+        ..Default::default()
+    };
+    let threads = seed(&db, settings).await;
+    skip_backfill(&db).await;
+
+    let core = Core::start(Paths::for_tests(tmp.path())).await.unwrap();
+    core.run_automations(50).await.unwrap();
+    assert_eq!(
+        state(&db, &threads).await[0],
+        (String::new(), false),
+        "waits for its body"
+    );
+    assert!(seen.lock().unwrap().is_empty(), "no check before the wait");
+
+    tokio::time::sleep(std::time::Duration::from_secs(70)).await;
+    assert_eq!(
+        state(&db, &threads).await[0],
+        ("[R] ".to_string(), true),
+        "checked on its preview once the wait is over"
+    );
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}

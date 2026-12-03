@@ -5101,7 +5101,8 @@ impl Core {
         let mut failures = 0usize;
         for ((tid, mid, _, facts), gated) in jobs.into_iter().zip(gated) {
             // Its body is still downloading: leave it unautomated; the
-            // MailUpdated sent when the body lands starts the next pass.
+            // MailUpdated sent when the body lands starts the next pass, and
+            // if it never lands, a pass runs when the wait is over.
             if facts
                 .as_ref()
                 .is_some_and(|f| deferred.contains(&f.message_id))
@@ -5381,7 +5382,7 @@ impl Core {
     /// mail, missing bodies are requested and their messages returned as
     /// deferred: the pass skips them instead of waiting, until the body lands
     /// or [`CHECK_BODY_WAIT`] has passed; after that they are checked on
-    /// their preview.
+    /// their preview, by a pass started for it when the wait is over.
     async fn check_bodies(
         &self,
         jobs: &[(i64, i64, route::RuleSubject, Option<route::ThreadFacts>)],
@@ -5429,29 +5430,39 @@ impl Core {
             .await?;
         let mut deferred = HashSet::new();
         if only_new && !missing.is_empty() {
-            let now = std::time::Instant::now();
-            let mut ask = Vec::new();
+            let ids: Vec<i64> = missing.iter().map(|&(mid, _)| mid).collect();
+            let first_seen;
             {
                 let mut waits = self
                     .check_body_waits
                     .lock()
                     .unwrap_or_else(|e| e.into_inner());
-                waits.retain(|_, since| now.duration_since(*since) < CHECK_BODY_WAIT * 4);
-                for (mid, account_id) in missing {
-                    let since = *waits.entry(mid).or_insert_with(|| {
-                        ask.push((mid, account_id));
-                        now
-                    });
-                    if now.duration_since(since) < CHECK_BODY_WAIT {
-                        deferred.insert(mid);
-                    }
+                (deferred, first_seen) =
+                    defer_missing_bodies(&mut waits, &ids, std::time::Instant::now());
+            }
+            for (mid, account_id) in missing {
+                if first_seen.contains(&mid) {
+                    self.request_uncached_body(account_id, mid).await;
                 }
             }
-            for (mid, account_id) in ask {
-                self.request_uncached_body(account_id, mid).await;
+            if !first_seen.is_empty() {
+                self.run_automations_after(CHECK_BODY_WAIT);
             }
         }
         Ok((bodies, deferred))
+    }
+
+    /// Start one more pass over new mail after `wait`. A download that fails
+    /// sends no `MailUpdated`, so without this a thread waiting for its body
+    /// would stay unautomated until some unrelated mail change came along.
+    fn run_automations_after(&self, wait: std::time::Duration) {
+        let core = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(wait).await;
+            if let Err(e) = core.run_automations(50).await {
+                tracing::warn!("automations after the body wait: {e}");
+            }
+        });
     }
 
     /// Store (or, when empty, forget) the bearer token a rule's webhook sends
@@ -7029,6 +7040,61 @@ mod trash_regression_tests {
             })
             .unwrap();
         assert_eq!(folder, 2);
+    }
+}
+
+/// Which of the new messages still missing a body sit out this pass, and which
+/// of them are missing for the first time (their bodies get requested). A
+/// message stays on record for as long as it keeps turning up without its
+/// body, so a pass that comes long after [`CHECK_BODY_WAIT`] checks it on its
+/// preview instead of starting the wait again.
+fn defer_missing_bodies(
+    waits: &mut HashMap<i64, std::time::Instant>,
+    missing: &[i64],
+    now: std::time::Instant,
+) -> (HashSet<i64>, HashSet<i64>) {
+    waits.retain(|mid, since| {
+        missing.contains(mid) || now.duration_since(*since) < CHECK_BODY_WAIT * 4
+    });
+    let mut deferred = HashSet::new();
+    let mut first_seen = HashSet::new();
+    for &mid in missing {
+        let since = *waits.entry(mid).or_insert_with(|| {
+            first_seen.insert(mid);
+            now
+        });
+        if now.duration_since(since) < CHECK_BODY_WAIT {
+            deferred.insert(mid);
+        }
+    }
+    (deferred, first_seen)
+}
+
+#[cfg(test)]
+mod check_body_wait_tests {
+    use super::*;
+
+    #[test]
+    fn a_late_pass_checks_the_preview_instead_of_waiting_again() {
+        let mut waits = HashMap::new();
+        let start = std::time::Instant::now();
+
+        let (deferred, first_seen) = defer_missing_bodies(&mut waits, &[7], start);
+        assert!(deferred.contains(&7) && first_seen.contains(&7));
+
+        // Inside the wait: still skipped, and not asked for a second time.
+        let (deferred, first_seen) =
+            defer_missing_bodies(&mut waits, &[7], start + CHECK_BODY_WAIT / 2);
+        assert!(deferred.contains(&7) && first_seen.is_empty());
+
+        // The next pass comes ten minutes later, on a quiet mailbox.
+        let (deferred, first_seen) =
+            defer_missing_bodies(&mut waits, &[7], start + CHECK_BODY_WAIT * 10);
+        assert!(deferred.is_empty() && first_seen.is_empty());
+
+        // Once the message is settled it stops turning up and is forgotten.
+        defer_missing_bodies(&mut waits, &[], start + CHECK_BODY_WAIT * 20);
+        assert!(waits.is_empty());
     }
 }
 
