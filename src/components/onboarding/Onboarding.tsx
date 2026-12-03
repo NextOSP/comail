@@ -51,12 +51,6 @@ export function AddAccountCard({ onClose, bare = false }: { onClose: () => void;
 
   const content = (
     <>
-      <IconButton
-        icon="close"
-        label={t("onboarding:closeAria")}
-        className="absolute top-3 right-3"
-        onClick={onClose}
-      />
       <h1 id={TITLE_ID} className={beta ? "co-onb-title text-xl" : "text-xl font-semibold tracking-tight text-ink"}>
         {t("onboarding:titleAddAccount")}
       </h1>
@@ -81,6 +75,12 @@ export function AddAccountCard({ onClose, bare = false }: { onClose: () => void;
           <OAuthButtons oauth={oauth} />
         </div>
       )}
+      {/* Last in the DOM, so opening focuses the first field instead of this
+          button (and doesn't pop its tooltip); the wrapper carries the
+          position, which the kit button's own styles would override. */}
+      <div className="absolute top-4 right-4">
+        <IconButton icon="close" label={t("onboarding:closeAria")} onClick={onClose} />
+      </div>
     </>
   );
 

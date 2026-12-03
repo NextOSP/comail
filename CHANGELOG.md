@@ -88,6 +88,11 @@ Installers for every release are on the
   the list (#163, thanks @nicolasdmolina).
 - **The composer's shortcut hint no longer shows as a cut-off "⌘…"** when the
   footer is narrow.
+- **Adding an IMAP account from Settings no longer opens a second dialog on
+  top of Settings.** The form opens right on the Accounts page, and Back
+  returns to the account choices. The Add account dialog (from the account
+  menu) has its close button in the corner again and no longer pops a
+  "Close" tooltip as it opens.
 - **Opening an email scrolls to it and stays there**, also with every message
   expanded. The emails above it load and resize (and wide ones shrink to fit)
   for a while after opening; the reader now holds the email in place until

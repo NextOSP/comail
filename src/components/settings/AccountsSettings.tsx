@@ -13,7 +13,8 @@ import { Modal } from "../ui/Modal";
 import { SWATCHES } from "./LabelsPanel";
 import { updateSettings } from "../../queries/settings";
 import { useBetaUi } from "../../lib/betaUi";
-import { GoogleLogo, MicrosoftLogo } from "../onboarding/connect";
+import { GoogleLogo, ImapForm, MicrosoftLogo } from "../onboarding/connect";
+import onb from "../onboarding/onboarding.module.css";
 import { OAuthApps, oauthReady, type OAuthAppId } from "./OAuthApps";
 import { fx, FxButton, FxFormField } from "./betaKit";
 import {
@@ -47,9 +48,18 @@ export function AccountsSection() {
   const { data: accounts } = useAccounts();
   const { data: settings } = useSettings();
   const pushToast = useUi((s) => s.pushToast);
-  const set = useUi((s) => s.set);
   const [oauthBusy, setOauthBusy] = useState<Provider | null>(null);
   const [editing, setEditing] = useState<Account | null>(null);
+  const [imapOpen, setImapOpen] = useState(false);
+  const imapRef = useRef<HTMLDivElement>(null);
+  const openImap = () => {
+    setImapOpen(true);
+    // Bring the form into view and put the cursor in its first field.
+    requestAnimationFrame(() => {
+      imapRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      imapRef.current?.querySelector<HTMLInputElement>("input[type=email], input")?.focus({ preventScroll: true });
+    });
+  };
   const [reauthId, setReauthId] = useState<number | null>(null);
 
   const oauth = async (provider: "gmail" | "microsoft") => {
@@ -152,7 +162,14 @@ export function AccountsSection() {
         )}
       </SettingsGroup>
 
-      <SettingsGroup title={t("settings:accounts.addTitle")} flush>
+      <SettingsGroup title={t("settings:accounts.addTitle")} flush={!imapOpen}>
+        {/* Other email opens its form right here, in place of the choices,
+            instead of a second dialog stacked on Settings. */}
+        {imapOpen ? (
+          <div ref={imapRef} className={`co-fade-in ${onb.scope} ${fx.scope}`}>
+            <ImapForm onDone={() => setImapOpen(false)} onBack={() => setImapOpen(false)} />
+          </div>
+        ) : (
         <div className="grid grid-cols-3 gap-2 p-2">
           {addOptions.map((o) => {
             const waiting = o.id !== "imap" && oauthBusy === o.id;
@@ -163,7 +180,7 @@ export function AccountsSection() {
                 key={o.id}
                 type="button"
                 disabled={oauthBusy != null && !waiting}
-                onClick={() => (o.id === "imap" ? set({ addAccountOpen: true }) : startOAuth(o.id))}
+                onClick={() => (o.id === "imap" ? openImap() : startOAuth(o.id))}
                 className={`group flex flex-col items-start gap-3 rounded-control border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                   waiting ? "border-accent bg-accent/5" : "border-transparent hover:border-hairline hover:bg-bg2"
                 }`}
@@ -192,6 +209,7 @@ export function AccountsSection() {
             );
           })}
         </div>
+        )}
       </SettingsGroup>
 
       {settings && <OAuthApps ref={oauthRef} settings={settings} expanded={oauthOpen} onExpand={setOauthOpen} />}
