@@ -412,7 +412,11 @@ export function useThemeSync() {
   const zoom = zoomPercent(settings?.zoomPercent) / 100;
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) {
-      document.documentElement.style.zoom = String(zoom);
+      // Browser preview: no CSS zoom. floating-ui (every Radix menu and
+      // popover) doesn't account for zoom on <html> and placed menus off by
+      // the zoom factor, pushing right-aligned ones off the window's edge.
+      // The browser's own zoom (Cmd +/-) scales everything correctly.
+      document.documentElement.style.zoom = "";
       return;
     }
     void getCurrentWebview().setZoom(zoom).catch((err) =>

@@ -13,15 +13,15 @@
   color: var(--foreground);
   box-shadow: var(--shadow-floating);
   transform-origin: var(--radix-popover-content-transform-origin);
-  transition: opacity var(--duration-fast) var(--ease-enter), transform var(--duration-spring) var(--ease-spring);
+  transition: opacity 120ms var(--ease-enter), transform 180ms var(--ease-enter);
 }
-/* The panel starts a few pixels toward its trigger and settles on a spring; it leaves faster than it arrives.
+/* The panel starts a few pixels toward its trigger and settles in under 200ms; it leaves faster than it arrives.
    Transitions instead of keyframes, so a close that interrupts the open, or a reopen during the close, reverses from where the panel is. */
 .content[data-side="top"] { --popover-y: 5px; }
 .content[data-side="left"] { --popover-x: 5px; --popover-y: 0px; }
 .content[data-side="right"] { --popover-x: -5px; --popover-y: 0px; }
 @starting-style {
-  .content[data-state="open"] { opacity: 0; transform: translate(var(--popover-x), var(--popover-y)) scale(.97); }
+  .content[data-state="open"] { opacity: 0; transform: translate(var(--popover-x), var(--popover-y)) scale(.98); }
 }
 /* Radix unmounts when the exit animation ends, so a no-op keyframe times the exit while the transition does the visual work. */
 .content[data-state="closed"] { opacity: 0; transform: translate(calc(var(--popover-x) * .5), calc(var(--popover-y) * .5)) scale(.98); transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard); animation: popover-exit var(--duration-fast) linear both; pointer-events: none; }
