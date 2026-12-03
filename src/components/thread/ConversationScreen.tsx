@@ -28,6 +28,12 @@ import st from "./thread.module.css";
 /** Any of these means the user took over scrolling, ending the on-open
  *  auto-align (wheel/trackpad, touch, keyboard nav, scrollbar drag). */
 const USER_SCROLL_EVENTS = ["wheel", "touchstart", "keydown", "mousedown"] as const;
+/** On open, keep the anchor message in place until no message has resized for
+ *  this long, or at most SETTLE_MAX_MS. */
+const SETTLE_QUIET_MS = 5000;
+const SETTLE_MAX_MS = 15000;
+/** Space above a message aligned to the top of the reader. */
+const ALIGN_TOP_GAP = 16;
 
 export function openConversationDraft({
   draftId, copy, messages,
@@ -115,6 +121,8 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
   // Whether the on-open anchor is the very first message (nothing read above
   // it). Set in render below; read by the auto-center effect.
   const anchorIsFirstRef = useRef(false);
+  // The anchor chosen when this thread opened (see below).
+  const anchorFor = useRef<{ threadId: number; id: number | undefined } | null>(null);
 
   // A freshly opened thread must start at the top. App keeps a single
   // ConversationScreen mounted (no key), so the scroll container is reused and
@@ -150,14 +158,17 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
     // A message that (nearly) fills the viewport aligns to its top so its body
     // occupies the screen; a short one centers so the surrounding thread stays
     // visible for context.
+    // Scrolls the reader's own scroller by arithmetic rather than
+    // scrollIntoView, which also nudges every scrollable ancestor.
     const align = () => {
       const el = anchorRef.current;
-      if (!el) return;
-      let scroller: HTMLElement | null = el.parentElement;
-      while (scroller && scroller.scrollHeight <= scroller.clientHeight + 1)
-        scroller = scroller.parentElement;
-      const viewH = scroller?.clientHeight ?? window.innerHeight;
-      el.scrollIntoView({ block: el.offsetHeight > viewH * 0.6 ? "start" : "center" });
+      const scroller = scrollerRef.current;
+      if (!el || !scroller) return;
+      const viewH = scroller.clientHeight;
+      const offset = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      const gap = el.offsetHeight > viewH * 0.6 ? ALIGN_TOP_GAP : Math.max(ALIGN_TOP_GAP, (viewH - el.offsetHeight) / 2);
+      const top = Math.max(0, Math.min(scroller.scrollTop + offset - gap, scroller.scrollHeight - viewH));
+      if (Math.abs(top - scroller.scrollTop) > 1) scroller.scrollTop = top;
     };
 
     // Message bodies render into sandboxed iframes that are measured and grow
@@ -166,21 +177,32 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
     // is a small skeleton at the very end of the content, the scroller clamps
     // at its bottom, and once the iframe grows the message header is left
     // pinned at the bottom edge with the whole body below the fold. Instead,
-    // re-align on every content resize during a settle window - and stop the
-    // moment the user scrolls on their own.
+    // re-align on every content resize until the layout settles - and stop
+    // the moment the user scrolls on their own. With every message expanded,
+    // the bodies above the anchor load one by one (and shrink when a wide
+    // one is zoomed to fit), and WebKit has no scroll anchoring to hold the
+    // place meanwhile, so "settled" means no resize for a while, not a fixed
+    // two seconds.
     let done = false;
-    const ro = new ResizeObserver(align);
+    let quiet = 0;
+    const onResize = () => {
+      align();
+      window.clearTimeout(quiet);
+      quiet = window.setTimeout(stop, SETTLE_QUIET_MS);
+    };
+    const ro = new ResizeObserver(onResize);
     const stop = () => {
       if (done) return;
       done = true;
       ro.disconnect();
       for (const ev of USER_SCROLL_EVENTS) window.removeEventListener(ev, stop, true);
       window.clearTimeout(settle);
+      window.clearTimeout(quiet);
     };
     const content = scrollerRef.current?.firstElementChild;
     if (content) ro.observe(content);
     for (const ev of USER_SCROLL_EVENTS) window.addEventListener(ev, stop, true);
-    const settle = window.setTimeout(stop, 2000);
+    const settle = window.setTimeout(stop, SETTLE_MAX_MS);
     const raf = requestAnimationFrame(align);
     return () => {
       cancelAnimationFrame(raf);
@@ -251,7 +273,12 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
   const lastId = messages[messages.length - 1]?.id;
   // Where the on-open auto-scroll lands: the first unread message (start of
   // what's new), falling back to the newest one.
-  const anchorId = messages.find((m) => !m.isRead && !m.isDraft)?.id ?? lastId;
+  // Picked once per thread: opening marks the thread read, and re-picking then
+  // would swap the anchor to the newest message halfway through settling.
+  if (anchorFor.current?.threadId !== threadId) {
+    anchorFor.current = { threadId, id: messages.find((m) => !m.isRead && !m.isDraft)?.id ?? lastId };
+  }
+  const anchorId = messages.some((m) => m.id === anchorFor.current?.id) ? anchorFor.current.id : lastId;
   anchorIsFirstRef.current = anchorId === messages[0]?.id;
   // The message a reply will target, mirrored as a highlight so it's always
   // clear which one is selected. Defaults (nothing hovered/navigated yet) to
@@ -435,6 +462,7 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
           {messages.map((m) => (
             <div
               key={m.id}
+              data-message-id={m.id}
               ref={(el) => {
                 if (m.id === lastId) lastMsgRef.current = el;
                 if (m.id === anchorId) anchorRef.current = el;

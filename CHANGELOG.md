@@ -28,6 +28,14 @@ Installers for every release are on the
 - **Mailbox buttons in the Focus top bar are off by default.** Turn them on in
   Settings > Appearance; the mailboxes are always in the view menu.
 
+### Fixed
+
+- **Opening an email scrolls to it and stays there**, also with every message
+  expanded. The emails above it load and resize (and wide ones shrink to fit)
+  for a while after opening; the reader now holds the email in place until
+  that settles or you scroll, and it no longer switches to the newest message
+  once the thread is marked read.
+
 ## [0.2.52] - 2026-12-03
 
 ### Added
