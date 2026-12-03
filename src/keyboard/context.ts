@@ -27,8 +27,8 @@ import {
 import { queryClient } from "../queries/client";
 import { updateSettings } from "../queries/settings";
 import type { ThreadDetail } from "../ipc/types";
-import { activeMailView, useUi, workspaceScreen } from "../stores/ui";
-import { withUndoHint } from "./registry";
+import { activeMailView, SPLIT_IMPORTANT, useUi, workspaceScreen } from "../stores/ui";
+import { escapeWasConsumed, withUndoHint } from "./registry";
 
 /** Maps an action kind to its i18n key for the undo-toast label. */
 const ACTION_LABEL_KEY: Partial<Record<ActionKind, string>> = {
@@ -428,7 +428,7 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
 
   const escape = () => {
     const state = useUi.getState();
-    // esc-stack: palette > attachment-preview > event-detail > day-list > snooze/move/help > event-create/availability > calendar > add-account > panel > composer > conversation > search > selection > folder
+    // esc-stack: palette > attachment-preview > event-detail > day-list > snooze/move/help > event-create/availability > calendar > add-account > panel > composer > conversation > search > selection > folder > inbox tab
     if (state.paletteOpen) return state.set({ paletteOpen: false });
     if (state.contextMenu) return state.set({ contextMenu: null });
     // Focus lives inside the preview's sandboxed iframe (bounced to the app by
@@ -465,6 +465,15 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     // A user folder is a detour off the inbox; once nothing else is open, Esc
     // returns home to the default inbox rather than sitting on the folder.
     if (state.folderFilter != null) return state.setView("inbox");
+    // Likewise another inbox tab (Newsletters, Other...): Esc steps back to
+    // Important, unless the key just closed a menu or popover.
+    if (state.view === "inbox" && !escapeWasConsumed()) {
+      const active = activeInboxTabKey(state.splitId, state.labelFilter, state.folderFilter);
+      if (active != null && active !== "important") {
+        const home = inboxTabs().find((tab) => tab.splitId === SPLIT_IMPORTANT);
+        if (home) return state.selectInboxTab(home);
+      }
+    }
   };
 
   const setTheme = (theme: "snow" | "carbon" | "system") => {
