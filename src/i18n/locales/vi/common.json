@@ -371,6 +371,7 @@
     "newMessages": "{{count}} thư mới"
   },
   "focus": {
+    "mailboxes": "Hộp thư",
     "unread_one": "{{count}} chưa đọc",
     "unread_other": "{{count}} chưa đọc",
     "emptyHint": "Thư mới sẽ hiện ở đây.",

@@ -1,12 +1,14 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Check, Clock, Paperclip, Star } from "lucide-react";
+import { Bell, Check, ChevronDown, ChevronRight, Clock, Newspaper, Paperclip, Star } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { Address, Label, ThreadSummary } from "../../ipc/types";
 import { buildCommandContext } from "../../keyboard/context";
 import { folderLeafName } from "../../lib/folders";
-import { participantSummary, primaryCorrespondent, relativeTime } from "../../lib/format";
-import { buildListItems } from "../../lib/listItems";
+import { addressName, participantSummary, primaryCorrespondent, relativeTime } from "../../lib/format";
+import { buildListItems, bundledThreadIds, inlineThreadOrder, type Bundle } from "../../lib/listItems";
+import { useBundles } from "../../lib/useBundles";
+import { indexAtOffset, useRowSweep } from "../../lib/useRowSweep";
 import {
   flattenThreads,
   prefetchThread,
@@ -14,12 +16,14 @@ import {
   useFolders,
   useLabels,
   useSenderAvatar,
+  formatTabCount,
   useSettings,
   useThreads,
 } from "../../queries/hooks";
 import { SPLIT_IMPORTANT, SPLIT_OTHER, useUi } from "../../stores/ui";
 import { Avatar } from "../kit/avatar/avatar";
 import { Skeleton } from "../kit/skeleton/skeleton";
+import { bundleSenders } from "../inbox/BundleRow";
 import s from "./focus.module.css";
 
 const ROW = 48;
@@ -62,7 +66,25 @@ export function FocusList({ hidden }: { hidden: boolean }) {
   const labelMap = useMemo(() => new Map((labels ?? []).map((l) => [l.id, l])), [labels]);
 
   const query = useThreads(view, view === "inbox" ? splitId : null, accountFilter, labelFilter, folderFilter);
-  const threads = useMemo(() => flattenThreads(query.data), [query.data]);
+  const loaded = useMemo(() => flattenThreads(query.data), [query.data]);
+
+  // Settings > Show other tabs at the top (Avatar inbox UI): the other inbox
+  // tabs collapse into bundle rows above Important, or sit among the threads
+  // by their newest mail when "Mix bundles into the list" is on. Expanded
+  // inline bundles add their threads in display order, like ThreadOrderSync.
+  const { bundles, show: showBundles, inline } = useBundles();
+  const expandedBundles = useUi((st) => st.expandedBundles);
+  const threads = useMemo(
+    () => (inline ? inlineThreadOrder(loaded, bundles, expandedBundles) : loaded),
+    [inline, loaded, bundles, expandedBundles],
+  );
+  const listBundles = showBundles ? bundles : NO_BUNDLES;
+  // Rows that open and close with an inline bundle are not removals.
+  const bundledRef = useRef<ReadonlySet<number>>(new Set());
+  bundledRef.current = useMemo(
+    () => (inline ? bundledThreadIds(bundles) : new Set<number>()),
+    [inline, bundles],
+  );
 
   // Title: the folder, label, or tab being looked at.
   const activeFolder = folders?.find((f) => f.id === folderFilter);
@@ -71,7 +93,7 @@ export function FocusList({ hidden }: { hidden: boolean }) {
     : labelFilter != null
       ? (labels?.find((l) => l.id === labelFilter)?.name ?? t(`common:view.${view}`))
       : t(`common:view.${view}`);
-  const unread = threads.reduce((n, th) => n + (th.unreadCount > 0 ? 1 : 0), 0);
+  const unread = loaded.reduce((n, th) => n + (th.unreadCount > 0 ? 1 : 0), 0);
 
   // Removals (done, snooze, trash) leave with a short slide; anything else
   // (tab switch, refetch, new mail) swaps in place.
@@ -83,8 +105,9 @@ export function FocusList({ hidden }: { hidden: boolean }) {
     const prev = rowsRef.current;
     const next = new Set(threads.map((th) => th.id));
     const prevIds = new Set(prev.map((th) => th.id));
-    const removed = prev.filter((th) => !next.has(th.id));
-    const gained = threads.some((th) => !prevIds.has(th.id));
+    const bundled = bundledRef.current;
+    const removed = prev.filter((th) => !next.has(th.id) && !bundled.has(th.id));
+    const gained = threads.some((th) => !prevIds.has(th.id) && !bundled.has(th.id));
     if (removed.length > 0 && removed.length <= 25 && !gained) {
       setLeaving(new Set(removed.map((r) => r.id)));
       const timer = setTimeout(() => {
@@ -97,7 +120,10 @@ export function FocusList({ hidden }: { hidden: boolean }) {
     setRows(threads);
   }, [threads]);
 
-  const items = useMemo(() => buildListItems(rows, true, [], Date.now()), [rows]);
+  const items = useMemo(
+    () => buildListItems(rows, true, listBundles, Date.now(), undefined, inline ? { expanded: expandedBundles } : undefined),
+    [rows, listBundles, inline, expandedBundles],
+  );
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
@@ -126,6 +152,20 @@ export function FocusList({ hidden }: { hidden: boolean }) {
     // React batch it into the next frame. Keeps scrolling at 120Hz.
     useFlushSync: false,
   });
+  // Press-and-drag over rows selects the range, like the classic list.
+  // Headers are shorter than rows, so the row under the pointer is found by
+  // walking the same sizes the virtualizer uses.
+  const rowHeightRef = useRef(rowHeight);
+  rowHeightRef.current = rowHeight;
+  const { onGutterDown, onRowDown } = useRowSweep(
+    scrollRef,
+    itemsRef,
+    useCallback(
+      (y: number, list: typeof items) =>
+        indexAtOffset(y, list, (it) => (it.kind === "header" ? GROUP : rowHeightRef.current)),
+      [],
+    ),
+  );
   // Group headers are shorter than rows, so sizes are per index: re-measure
   // whenever the items move.
   useEffect(() => virtualizer.measure(), [items, virtualizer, rowHeight]);
@@ -161,7 +201,6 @@ export function FocusList({ hidden }: { hidden: boolean }) {
     else if (e.metaKey || e.ctrlKey) st.toggleSelect(id);
     else st.openThread(id);
   }, []);
-  const onToggle = useCallback((id: number) => useUi.getState().toggleSelect(id), []);
   const onContextMenu = useCallback((id: number, e: MouseEvent) => {
     e.preventDefault();
     const st = useUi.getState();
@@ -194,7 +233,13 @@ export function FocusList({ hidden }: { hidden: boolean }) {
   }, []);
 
   const loading = query.isLoading;
-  const empty = !loading && rows.length === 0;
+  const empty = !loading && rows.length === 0 && listBundles.length === 0;
+  const onOpenBundle = useCallback((b: Bundle) => {
+    const st = useUi.getState();
+    if (inline) st.toggleBundle(b.key);
+    else st.selectInboxTab(b);
+  }, [inline]);
+  const onShowAllBundle = useCallback((b: Bundle) => useUi.getState().selectInboxTab(b), []);
   const selectionSet = useMemo(() => new Set(selection), [selection]);
 
   return (
@@ -228,10 +273,34 @@ export function FocusList({ hidden }: { hidden: boolean }) {
                   </div>
                 );
               }
-              if (item.kind !== "thread") return null;
+              if (item.kind === "bundle") {
+                return (
+                  <div key={`b-${item.bundle.key}`} style={style}>
+                    <FocusBundleRow
+                      bundle={item.bundle}
+                      expanded={inline ? (item.expanded ?? false) : undefined}
+                      selfEmails={selfEmails}
+                      onOpen={onOpenBundle}
+                    />
+                  </div>
+                );
+              }
+              if (item.kind === "bundleMore") {
+                return (
+                  <div key={`m-${item.bundle.key}`} style={style} className={s.nested}>
+                    <button
+                      type="button"
+                      className={s.bundleMore}
+                      onClick={() => onShowAllBundle(item.bundle)}
+                    >
+                      {t("inbox:bundle.showAll", { name: item.bundle.name })}
+                    </button>
+                  </div>
+                );
+              }
               const th = item.thread;
               return (
-                <div key={th.id} style={style}>
+                <div key={th.id} style={style} className={item.nested ? s.nested : undefined}>
                   <FocusRow
                     thread={th}
                     active={th.id === selectedThreadId}
@@ -243,7 +312,8 @@ export function FocusList({ hidden }: { hidden: boolean }) {
                     showPreview={settings?.showMessagePreviews !== false}
                     compact={compact}
                     onClick={onRowClick}
-                    onToggle={onToggle}
+                    onGutterDown={onGutterDown}
+                    onRowDown={onRowDown}
                     onHover={onHover}
                     onContextMenu={onContextMenu}
                     onQuick={onQuick}
@@ -259,6 +329,70 @@ export function FocusList({ hidden }: { hidden: boolean }) {
   );
 }
 
+const NO_BUNDLES: Bundle[] = [];
+
+/** Another inbox tab collapsed into one row (Settings > Show other tabs at
+ *  the top, Avatar inbox UI only): its newest senders, or with inline bundles
+ *  its newest subjects and a chevron that opens it in place. Same grid and
+ *  unread dot as a thread row. */
+const FocusBundleRow = memo(function FocusBundleRow({
+  bundle,
+  expanded,
+  selfEmails,
+  onOpen,
+}: {
+  bundle: Bundle;
+  /** Inline bundles: open in place or not. Undefined: the row opens the tab. */
+  expanded?: boolean;
+  selfEmails: Set<string>;
+  onOpen: (bundle: Bundle) => void;
+}) {
+  const { t } = useTranslation();
+  const inline = expanded !== undefined;
+  const count = bundle.count ?? 0;
+  const Chevron = expanded ? ChevronDown : ChevronRight;
+  const Glyph = /news/i.test(bundle.name) ? Newspaper : Bell;
+  return (
+    <button
+      type="button"
+      className={s.row}
+      data-bundle
+      data-unread={bundle.unread || undefined}
+      aria-expanded={inline ? expanded : undefined}
+      onClick={() => onOpen(bundle)}
+    >
+      <span className={s.unreadMark} aria-hidden="true" />
+      <span className={s.face}>
+        {bundle.color ? (
+          <span className={s.bundleSwatch} style={{ background: bundle.color }} aria-hidden="true" />
+        ) : (
+          <Glyph size={16} strokeWidth={1.75} className={s.bundleIcon} aria-hidden="true" />
+        )}
+      </span>
+      <span className={s.name}>
+        <span className={s.nameText}>{bundle.name}</span>
+        {count > 0 && <span className={s.count}>{formatTabCount(count)}</span>}
+        {inline && <Chevron size={13} strokeWidth={1.75} className={s.bundleChevron} aria-hidden="true" />}
+      </span>
+      <span className={s.line}>
+        {inline
+          ? bundle.threads.slice(0, 3).map((th, i) => (
+              <span key={th.id} className={s.bundlePart} data-unread={th.unreadCount > 0 || undefined}>
+                {i > 0 && <span className={s.bundleSep} aria-hidden="true">|</span>}
+                <span className={s.bundleText}>{th.subject || t("inbox:pane.noSubject")}</span>
+              </span>
+            ))
+          : bundleSenders(bundle.threads, selfEmails).map((p) => (
+              <span key={p.address.email} className={s.bundlePart} data-unread={p.unread || undefined}>
+                <span className={s.bundleText}>{addressName(p.address)}</span>
+              </span>
+            ))}
+      </span>
+      <span className={s.end} />
+    </button>
+  );
+});
+
 // Re-export the split ids the top bar needs, so it doesn't reach into the store module twice.
 export { SPLIT_IMPORTANT, SPLIT_OTHER };
 
@@ -273,7 +407,8 @@ const FocusRow = memo(function FocusRow({
   showPreview,
   compact,
   onClick,
-  onToggle,
+  onGutterDown,
+  onRowDown,
   onHover,
   onContextMenu,
   onQuick,
@@ -288,7 +423,10 @@ const FocusRow = memo(function FocusRow({
   showPreview: boolean;
   compact: boolean;
   onClick: (id: number, e: MouseEvent) => void;
-  onToggle: (id: number) => void;
+  /** Checkbox press: drag to sweep a range, or a tap toggles this row. */
+  onGutterDown: (id: number) => void;
+  /** Row press: drag to sweep a range; a press that never moves opens it. */
+  onRowDown: (id: number, e: MouseEvent) => void;
   onHover: (id: number | null) => void;
   onContextMenu: (id: number, e: MouseEvent) => void;
   onQuick: (id: number, action: "done" | "later" | "star") => void;
@@ -301,16 +439,23 @@ const FocusRow = memo(function FocusRow({
     <div
       className={s.row}
       data-fx-row={thread.id}
+      data-thread-row={thread.id}
       data-active={active || undefined}
       data-checked={checked || undefined}
       data-unread={unread || undefined}
       data-leaving={leaving || undefined}
       data-compact={compact || undefined}
+      onMouseDown={(e) => onRowDown(thread.id, e)}
+      // Avatars are images: never start a native drag in place of a sweep.
+      onDragStart={(e) => e.preventDefault()}
       onClick={(e) => onClick(thread.id, e)}
       onContextMenu={(e) => onContextMenu(thread.id, e)}
       onMouseEnter={() => onHover(thread.id)}
       onMouseLeave={() => onHover(null)}
     >
+      {/* Avatar rows: the unread dot sits in front of the avatar, like the
+          classic list's gutter. Compact rows keep it in the face column. */}
+      {!compact && <span className={s.unreadMark} aria-hidden="true" />}
       <span className={s.face}>
         <span className={s.faceAvatar}>
           {compact ? (
@@ -324,10 +469,14 @@ const FocusRow = memo(function FocusRow({
           className={s.faceCheck}
           tabIndex={-1}
           aria-label={checked ? t("common:threadRow.deselect") : t("common:threadRow.select")}
-          onClick={(e) => {
+          onMouseDown={(e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
             stop(e);
-            onToggle(thread.id);
+            onGutterDown(thread.id);
           }}
+          // The press already toggled (or swept) on mouse up.
+          onClick={stop}
         >
           <span className={s.check}>
             <Check size={12} strokeWidth={2.25} aria-hidden="true" />

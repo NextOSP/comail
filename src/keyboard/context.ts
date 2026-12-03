@@ -27,8 +27,9 @@ import {
 import { queryClient } from "../queries/client";
 import { updateSettings } from "../queries/settings";
 import type { ThreadDetail } from "../ipc/types";
-import { activeMailView, useUi, workspaceScreen } from "../stores/ui";
-import { withUndoHint } from "./registry";
+import { activeMailView, SPLIT_IMPORTANT, useUi, workspaceScreen } from "../stores/ui";
+import { hoveredThreadId, markPointerStale } from "./hoverTarget";
+import { escapeWasConsumed, withUndoHint } from "./registry";
 
 /** Maps an action kind to its i18n key for the undo-toast label. */
 const ACTION_LABEL_KEY: Partial<Record<ActionKind, string>> = {
@@ -62,7 +63,8 @@ export interface CommandCtx {
   /** a management panel (settings / snippets / splits) or the add-account modal is open */
   panelOpen: boolean;
   hasTargets: boolean;
-  /** threads an action applies to: multi-select > open thread > cursor */
+  /** threads an action applies to: multi-select > open thread > the row
+   *  under the mouse > cursor */
   targets: number[];
   act: (
     kind: ActionKind,
@@ -92,6 +94,10 @@ export interface CommandCtx {
 function currentTargets(ui: ReturnType<typeof useUi.getState>): number[] {
   if (ui.selection.length > 0 && ui.openThreadId == null) return ui.selection;
   if (ui.openThreadId != null) return [ui.openThreadId];
+  // The mouse resting on a list row makes that row the target (#143), until
+  // the keyboard moves the cursor.
+  const hovered = hoveredThreadId();
+  if (hovered != null && ui.visibleThreadIds.includes(hovered)) return [hovered];
   if (ui.selectedThreadId != null) return [ui.selectedThreadId];
   return [];
 }
@@ -103,6 +109,14 @@ export function advanceAfter(removed: number[]) {
   const order = ui.visibleThreadIds;
   const anchor = ui.openThreadId ?? ui.selectedThreadId;
   const anchorIdx = anchor != null ? order.indexOf(anchor) : ui.selectedIndex;
+
+  // Acting on another row (the one under the mouse) leaves the cursor where
+  // it is; only its index shifts with the rows that left.
+  if (ui.openThreadId == null && anchor != null && anchorIdx >= 0 && !removedSet.has(anchor)) {
+    const kept = order.filter((id) => !removedSet.has(id)).indexOf(anchor);
+    ui.set({ selectedIndex: Math.max(0, kept) });
+    return;
+  }
 
   let next: number | null = null;
   for (let i = Math.max(anchorIdx, 0) + 1; i < order.length; i++) {
@@ -306,6 +320,7 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
   };
 
   const moveCursor = (delta: number) => {
+    markPointerStale();
     const state = useUi.getState();
     const order = state.visibleThreadIds;
     if (order.length === 0) return;
@@ -443,7 +458,7 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
 
   const escape = () => {
     const state = useUi.getState();
-    // esc-stack: palette > attachment-preview > event-detail > day-list > snooze/move/help > event-create/availability > calendar > subscriptions > add-account > panel > composer > conversation > search > selection > folder
+    // esc-stack: palette > attachment-preview > event-detail > day-list > snooze/move/help > event-create/availability > calendar > subscriptions > add-account > panel > composer > conversation > search > selection > folder > inbox tab
     if (state.paletteOpen) return state.set({ paletteOpen: false });
     if (state.contextMenu) return state.set({ contextMenu: null });
     // Focus lives inside the preview's sandboxed iframe (bounced to the app by
@@ -481,6 +496,15 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     // A user folder is a detour off the inbox; once nothing else is open, Esc
     // returns home to the default inbox rather than sitting on the folder.
     if (state.folderFilter != null) return state.setView("inbox");
+    // Likewise another inbox tab (Newsletters, Other...): Esc steps back to
+    // Important, unless the key just closed a menu or popover.
+    if (state.view === "inbox" && !escapeWasConsumed()) {
+      const active = activeInboxTabKey(state.splitId, state.labelFilter, state.folderFilter);
+      if (active != null && active !== "important") {
+        const home = inboxTabs().find((tab) => tab.splitId === SPLIT_IMPORTANT);
+        if (home) return state.selectInboxTab(home);
+      }
+    }
   };
 
   const setTheme = (theme: "snow" | "carbon" | "system") => {

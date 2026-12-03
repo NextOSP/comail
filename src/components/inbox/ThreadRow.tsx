@@ -78,6 +78,7 @@ function ThreadRowImpl({
       className={`co-row flex h-full cursor-default items-center gap-3 pr-6 pl-6 ${leaving ? "co-row-leaving" : arriving ? "co-row-arrive" : ""}`}
       data-selected={selected}
       data-checked={checked}
+      data-thread-row={thread.id}
       onMouseDown={onRowDown ? (e) => onRowDown(thread.id, e) : undefined}
       onClick={(e) => onRowClick(thread.id, e)}
       onContextMenu={onRowContextMenu ? (e) => onRowContextMenu(thread.id, e) : undefined}

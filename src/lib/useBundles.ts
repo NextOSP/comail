@@ -12,7 +12,6 @@ import {
 } from "../queries/hooks";
 import { SPLIT_IMPORTANT, SPLIT_OTHER, useUi } from "../stores/ui";
 import type { Bundle, BundleTab } from "./listItems";
-import { useBetaUi } from "./betaUi";
 import { inboxTabOrder } from "./splitOrder";
 
 /**
@@ -33,10 +32,9 @@ export function useBundles(): { bundles: Bundle[]; show: boolean; inline: boolea
   const { data: splits } = useSplits();
   const { data: labels } = useLabels();
 
-  const beta = useBetaUi();
   const gmailFolders = useGmailLabelFolders(accountFilter);
+  // Both layouts: the classic list and the BETA Focus list render bundles.
   const show =
-    !beta &&
     gmailFolders.length === 0 &&
     settings?.inboxUi === "avatar" &&
     settings?.showBundles !== false &&

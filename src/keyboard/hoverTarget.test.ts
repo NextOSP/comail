@@ -1,0 +1,74 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useUi } from "../stores/ui";
+import { advanceAfter, buildCommandContext } from "./context";
+import { setPointerForTest } from "./hoverTarget";
+
+// The row "under the mouse": a stand-in for document.elementFromPoint.
+let hovered: number | null = null;
+
+beforeEach(() => {
+  hovered = null;
+  vi.stubGlobal("document", {
+    elementFromPoint: () => ({
+      closest: () => (hovered == null ? null : { getAttribute: () => String(hovered) }),
+    }),
+  });
+  useUi.setState(useUi.getInitialState(), true);
+  useUi.setState({
+    view: "inbox",
+    visibleThreadIds: [1, 2, 3, 4],
+    selectedThreadId: 1,
+    selectedIndex: 0,
+  });
+  setPointerForTest(10, 10);
+});
+
+afterEach(() => {
+  setPointerForTest(null);
+  vi.unstubAllGlobals();
+  useUi.setState(useUi.getInitialState(), true);
+});
+
+describe("hover target (#143)", () => {
+  it("acts on the keyboard cursor when the mouse is not over a row", () => {
+    expect(buildCommandContext().targets).toEqual([1]);
+    hovered = 3;
+    setPointerForTest(null);
+    expect(buildCommandContext().targets).toEqual([1]);
+  });
+
+  it("acts on the row under the mouse", () => {
+    hovered = 3;
+    expect(buildCommandContext().targets).toEqual([3]);
+  });
+
+  it("ignores a hovered row that is not in the list", () => {
+    hovered = 99;
+    expect(buildCommandContext().targets).toEqual([1]);
+  });
+
+  it("lets a multi-selection and an open email win", () => {
+    hovered = 3;
+    useUi.setState({ selection: [2, 4] });
+    expect(buildCommandContext().targets).toEqual([2, 4]);
+    useUi.setState({ selection: [], openThreadId: 2 });
+    expect(buildCommandContext().targets).toEqual([2]);
+  });
+
+  it("hands back to the cursor once the keyboard moves it", () => {
+    hovered = 3;
+    buildCommandContext().moveCursor(1);
+    expect(useUi.getState().selectedThreadId).toBe(2);
+    expect(buildCommandContext().targets).toEqual([2]);
+    setPointerForTest(12, 10);
+    expect(buildCommandContext().targets).toEqual([3]);
+  });
+
+  it("keeps the cursor in place after acting on another row", () => {
+    useUi.setState({ selectedThreadId: 3, selectedIndex: 2 });
+    advanceAfter([2]);
+    expect(useUi.getState()).toMatchObject({ selectedThreadId: 3, selectedIndex: 1 });
+    advanceAfter([3]);
+    expect(useUi.getState()).toMatchObject({ selectedThreadId: 4, selectedIndex: 2 });
+  });
+});

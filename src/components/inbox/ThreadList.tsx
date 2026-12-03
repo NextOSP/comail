@@ -14,6 +14,7 @@ import { useShortcutHint } from "../../keyboard/registry";
 import { overlayExit } from "../../lib/exitAnimation";
 import { primaryCorrespondent } from "../../lib/format";
 import { buildListItems, bundledThreadIds, type Bundle, type SectionHeader } from "../../lib/listItems";
+import { useRowSweep } from "../../lib/useRowSweep";
 import { prefetchThread } from "../../queries/hooks";
 import { activeMailView, useUi } from "../../stores/ui";
 import { Button } from "../ui/Button";
@@ -156,9 +157,6 @@ export function ThreadList({
       .slice(0, 5);
   }, [threads, selectedThread, selfEmails]);
 
-  // Active gutter-drag state (null when not dragging).
-  const dragRef = useRef<{ startId: number; base: number[]; moved: boolean } | null>(null);
-
   // Stable per-row handlers so memoized ThreadRows don't re-render on hover.
   const handleToggleCheck = useCallback((id: number) => toggleSelect(id), [toggleSelect]);
 
@@ -235,80 +233,6 @@ export function ThreadList({
     else ctx.toggleStar();
   }, []);
 
-  // Press-and-drag sweeps a contiguous range. The gutter and the row body both
-  // start one; they differ only in what a no-move press means (see the two
-  // callers below). Virtualization unmounts off-screen rows, so the hovered
-  // index is derived from pointer Y against the scroll container rather than
-  // per-row events.
-  const beginSweep = useCallback((id: number, toggleOnTap: boolean) => {
-    const el = scrollRef.current;
-    dragRef.current = { startId: id, base: useUi.getState().selection, moved: false };
-    useUi.getState().set({ selectAnchorId: id });
-    el?.classList.add("select-none");
-
-    // Uniform row height (headers and bundles included), so pointer Y maps straight to an
-    // item index; range selection then filters that slice down to thread ids.
-    const itemIndexFromY = (clientY: number): number => {
-      if (!el) return 0;
-      const r = el.getBoundingClientRect();
-      const y = clientY - r.top + el.scrollTop;
-      return Math.max(0, Math.min(Math.floor(y / rowHeightRef.current), itemsRef.current.length - 1));
-    };
-
-    const onMove = (ev: MouseEvent) => {
-      const drag = dragRef.current;
-      if (!drag) return;
-      const list = itemsRef.current;
-      const startIdx = list.findIndex((it) => it.kind === "thread" && it.thread.id === drag.startId);
-      if (startIdx < 0) return;
-      const cur = itemIndexFromY(ev.clientY);
-      if (cur !== startIdx) drag.moved = true;
-      const ids = list
-        .slice(Math.min(startIdx, cur), Math.max(startIdx, cur) + 1)
-        .flatMap((it) => (it.kind === "thread" ? [it.thread.id] : []));
-      useUi.getState().setSelection([...drag.base, ...ids]);
-    };
-
-    const onUp = () => {
-      const drag = dragRef.current;
-      dragRef.current = null;
-      el?.classList.remove("select-none");
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-      if (drag?.moved) {
-        // A real sweep happened: swallow the trailing click so releasing back on
-        // the start row doesn't also open it. Self-removes if no click follows.
-        const swallow = (ev: MouseEvent) => {
-          ev.stopPropagation();
-          ev.preventDefault();
-          window.removeEventListener("click", swallow, true);
-        };
-        window.addEventListener("click", swallow, true);
-        setTimeout(() => window.removeEventListener("click", swallow, true), 0);
-      } else if (toggleOnTap && drag) {
-        // A press with no movement in the gutter is a plain checkbox click.
-        useUi.getState().toggleSelect(drag.startId);
-      }
-    };
-
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
-  }, []);
-
-  // Gutter press: sweep, or toggle this one row on a no-move tap.
-  const onGutterDown = useCallback((id: number) => beginSweep(id, true), [beginSweep]);
-
-  // Row-body press: drag over subjects/names to sweep a range. Modifier presses
-  // fall through to the click handler (Shift range / Cmd toggle), and a no-move
-  // press stays a plain click that opens the thread.
-  const onRowDown = useCallback(
-    (id: number, e: ReactMouseEvent) => {
-      if (e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey) return;
-      beginSweep(id, false);
-    },
-    [beginSweep],
-  );
-
   // Inline bundles: rows that open/close with a bundle are not new mail or a
   // triage removal, so they never animate.
   const bundledRef = useRef<ReadonlySet<number>>(new Set());
@@ -378,6 +302,13 @@ export function ThreadList({
   }, [threads, selectedThreadId, selectedIndex, selectThread]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Press-and-drag sweeps a contiguous range (shared with the Focus list).
+  // Every item is one row tall here, headers and bundles included.
+  const { onGutterDown, onRowDown } = useRowSweep(
+    scrollRef,
+    itemsRef,
+    useCallback((y: number) => Math.floor(y / rowHeightRef.current), []),
+  );
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => scrollRef.current,

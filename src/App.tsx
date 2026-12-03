@@ -23,6 +23,7 @@ import { useSidebarDocked } from "./lib/sidebar";
 import { useBetaUi } from "./lib/betaUi";
 import { overlayExit } from "./lib/exitAnimation";
 import { FocusShell } from "./components/focus/FocusShell";
+import { installHoverTarget } from "./keyboard/hoverTarget";
 import { BetaInvite } from "./components/common/BetaInvite";
 import { Sidebar } from "./components/common/Sidebar";
 import { SettingsPanel } from "./components/settings/SettingsPanel";
@@ -72,6 +73,7 @@ export default function App() {
 
   useEffect(() => installKeyboard(), []);
   useEffect(() => installMouseNav(), []);
+  useEffect(() => installHoverTarget(), []);
   useEffect(() => installIframeFocusGuard(), []);
   useEffect(() => initSounds(), []);
 

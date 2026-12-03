@@ -10,7 +10,7 @@ import { Avatar } from "./Avatar";
 const MAX_SENDERS = 5;
 
 /** Distinct correspondents of the newest threads, newest first. */
-function bundleSenders(
+export function bundleSenders(
   threads: ThreadSummary[],
   selfEmails: Set<string>,
 ): { address: Address; unread: boolean }[] {

@@ -371,6 +371,7 @@
     "newMessages": "{{count}} nouveaux messages"
   },
   "focus": {
+    "mailboxes": "Boîtes aux lettres",
     "unread_one": "{{count}} non lu",
     "unread_other": "{{count}} non lus",
     "emptyHint": "Les nouveaux e-mails apparaîtront ici.",

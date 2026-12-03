@@ -226,3 +226,44 @@ describe("mail commands use only the workspace on screen", () => {
     expect(useUi.getState().snoozeTarget).toEqual([103, 104]);
   });
 });
+
+describe("Esc on an inbox tab (#149)", () => {
+  const onTab = (splitId: number | null, labelFilter: number | null = null) =>
+    useUi.setState({
+      calendarScreen: false, calendarDrawer: null, searchOpen: false, openThreadId: null,
+      view: "inbox", splitId, labelFilter, folderFilter: null, selection: [], selectAnchorId: null,
+    });
+
+  it("returns from another tab to Important", () => {
+    onTab(-2);
+    buildCommandContext().escape();
+    expect(useUi.getState()).toMatchObject({ view: "inbox", splitId: SPLIT_IMPORTANT, labelFilter: null });
+  });
+
+  it("returns from a label tab to Important", () => {
+    onTab(null, 42);
+    buildCommandContext().escape();
+    expect(useUi.getState()).toMatchObject({ splitId: SPLIT_IMPORTANT, labelFilter: null });
+  });
+
+  it("closes the email or clears the selection first", () => {
+    onTab(-2);
+    useUi.setState({ openThreadId: 5 });
+    buildCommandContext().escape();
+    expect(useUi.getState()).toMatchObject({ openThreadId: null, splitId: -2 });
+    useUi.setState({ selection: [5, 6] });
+    buildCommandContext().escape();
+    expect(useUi.getState()).toMatchObject({ selection: [], splitId: -2 });
+    buildCommandContext().escape();
+    expect(useUi.getState().splitId).toBe(SPLIT_IMPORTANT);
+  });
+
+  it("stays put on Important and on the unsplit inbox", () => {
+    onTab(SPLIT_IMPORTANT);
+    buildCommandContext().escape();
+    expect(useUi.getState().splitId).toBe(SPLIT_IMPORTANT);
+    onTab(null);
+    buildCommandContext().escape();
+    expect(useUi.getState().splitId).toBeNull();
+  });
+});

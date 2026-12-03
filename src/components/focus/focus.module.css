@@ -11,6 +11,11 @@
   font-family: var(--font-body);
   font-size: var(--text-sm);
   letter-spacing: var(--tracking-body);
+  /* Nothing inside may make the window scrollable: an open email's rise-in
+     transform overflowed the page by a few pixels, and the reader's
+     scrollIntoView then scrolled the whole window (top bar and command bar
+     jumped up and back). clip, unlike hidden, cannot be scrolled by script. */
+  overflow: clip;
 }
 /* An open email sits on a slightly grey page, so its white message cards
    stand out; the list itself stays on white. */
@@ -21,7 +26,10 @@
   background: var(--fx-reading-bg);
   transition: background-color var(--duration-fast) var(--ease-standard);
 }
-:global(:root[data-theme="carbon"]) .shell[data-reading] {
+/* Dark: the reading page is the canvas itself. Set on the shell (not only
+   while reading), so the reader's bottom fade keeps a dark end while it
+   closes; a light end flashed a black-to-white band (#145). */
+:global(:root[data-theme="carbon"]) .shell {
   --fx-reading-bg: var(--background);
 }
 
@@ -124,6 +132,63 @@
   font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+
+/* The unified mailboxes as one pill of icon buttons, beside the view menu:
+   the same 36px pill and hairline as every other bar control, with the
+   current mailbox filled like the selected inbox tab. */
+.mailboxes {
+  display: inline-flex;
+  flex: none;
+  height: var(--bar-control);
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--bar-border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  padding: 0 3px;
+}
+.mailbox {
+  display: grid;
+  width: 30px;
+  height: calc(var(--bar-control) - 8px);
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+.mailbox:hover {
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+  color: var(--foreground);
+}
+.mailbox[aria-current] {
+  border-color: color-mix(in oklab, var(--accent) 58%, var(--border));
+  background: color-mix(in oklab, var(--accent) 24%, var(--surface));
+  color: var(--foreground);
+}
+.mailbox:focus-visible {
+  --focus-outline: var(--accent);
+  --focus-outline-offset: -2px;
+}
+.mailboxTip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.mailboxTipKey {
+  opacity: 0.65;
+  font-size: var(--text-xs);
+}
+/* Narrow windows keep the inbox tabs; the mailboxes stay in the view menu. */
+@media (max-width: 1280px) {
+  .mailboxes {
+    display: none;
+  }
 }
 
 /* New mail since the tab was last opened. */
@@ -459,6 +524,10 @@ button.sync:hover {
 .row[data-active] .subject {
   color: var(--foreground);
 }
+/* Unread reads at a glance: sender and subject both in medium weight. */
+.row[data-unread] .subject {
+  font-weight: 500;
+}
 .preview {
   min-width: 0;
   overflow: hidden;
@@ -574,6 +643,8 @@ button.sync:hover {
   display: flex;
   min-height: 0;
   flex-direction: column;
+  /* The open/close transforms stay inside the reader's box. */
+  overflow: clip;
 }
 /* The email fades out under the command bar, like the list: a static
    gradient composited over the scroller, so scrolling stays a layer move. */
@@ -588,6 +659,12 @@ button.sync:hover {
   content: "";
   pointer-events: none;
 }
+/* Closing: the page is already back on the list's color and the list has
+   its own fade, so the reader's goes at once instead of lingering as a band
+   over the list while the email fades out. */
+.reader[data-closing]::after {
+  display: none;
+}
 .readerSurface {
   /* Only carries the open/close morph; no panel of its own (no box in box). */
   position: absolute;
@@ -601,7 +678,7 @@ button.sync:hover {
   display: flex;
   min-height: 0;
   flex: 1;
-  overflow: hidden;
+  overflow: clip;
 }
 
 /* ---- compose sheet ---------------------------------------------------- */
@@ -751,6 +828,100 @@ button.sync:hover {
 }
 .group[data-compact] {
   padding-left: 42px;
+}
+
+/* Avatar rows: an unread dot in front of the avatar (the classic list's
+   gutter dot). The row's left padding makes room for it, clear of the
+   cursor row's 3px bar. */
+.row:not([data-compact]) {
+  padding-left: 18px;
+}
+.group:not([data-compact]) {
+  padding-left: 58px;
+}
+.unreadMark {
+  position: absolute;
+  top: 50%;
+  left: 6px;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0;
+}
+.row[data-unread] .unreadMark {
+  opacity: 1;
+}
+
+/* ---- bundles (Settings > Show other tabs at the top) ------------------ */
+
+button.row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+}
+button.row:hover {
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+}
+.bundleIcon {
+  color: var(--text-secondary);
+}
+.bundleSwatch {
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+.bundleChevron {
+  flex: none;
+  align-self: center;
+  color: var(--text-muted);
+}
+.bundlePart {
+  display: inline-flex;
+  min-width: 0;
+  flex-shrink: 1;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+}
+.bundlePart[data-unread] {
+  color: var(--foreground);
+  font-weight: 500;
+}
+.bundleText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bundleSep {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+/* An inline bundle's threads sit indented under its row. */
+.nested {
+  padding-left: 32px;
+}
+.bundleMore {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  padding: 0 12px 0 58px;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-xs);
+  text-align: start;
+}
+.bundleMore:hover {
+  background: color-mix(in oklab, var(--foreground) 4%, transparent);
+  color: var(--foreground);
 }
 
 /* A label's color in the view menu, sized to sit where the icons sit. */

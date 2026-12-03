@@ -190,6 +190,15 @@ export function withUndoHint(label: string): string {
 export const CHORD_TIMEOUT = 1500;
 let pendingSeq = "";
 let pendingAt = 0;
+/** True while running a command for an Esc that something on the page
+ *  already handled (a menu or popover closed itself and prevented the
+ *  default). Esc then still closes what the app has open, but takes no
+ *  navigation step of its own, like leaving an inbox tab. */
+let escapeConsumed = false;
+
+export function escapeWasConsumed(): boolean {
+  return escapeConsumed;
+}
 
 export function normalizeEvent(e: KeyboardEvent): string | null {
   const raw = e.key;
@@ -224,6 +233,7 @@ function isEditable(el: EventTarget | null): boolean {
 export function dispatchKeyboardEvent(e: KeyboardEvent) {
   const token = normalizeEvent(e);
   if (token === null) return;
+  const alreadyHandled = token === "escape" && e.defaultPrevented;
 
   const editable = isEditable(e.target);
   // In inputs, only modifier combos and Escape reach the registry
@@ -253,7 +263,13 @@ export function dispatchKeyboardEvent(e: KeyboardEvent) {
     e.stopPropagation();
     pendingSeq = "";
     useUi.getState().set({ keySequence: "" });
-    exact.run(ctx);
+    // Read before our own preventDefault above.
+    escapeConsumed = alreadyHandled;
+    try {
+      exact.run(ctx);
+    } finally {
+      escapeConsumed = false;
+    }
     return;
   }
 
