@@ -112,6 +112,8 @@
     "unsubscribeRequestSent": "Unsubscribe request sent",
     "unsubscribeOpenedBrowser": "Unsubscribe page opened in the browser",
     "unsubscribeFailed": "Couldn't unsubscribe: {{detail}}",
+    "archiveSenderMail_one": "Archive their old email",
+    "archiveSenderMail_other": "Archive their {{count}} old emails",
     "couldNotOpenLink": "Couldn't open link: {{detail}}",
     "meetingLink": "Meeting link: {{url}}",
     "noMeetingToJoin": "No upcoming meeting with a join link"

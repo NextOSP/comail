@@ -112,6 +112,8 @@
     "unsubscribeRequestSent": "Solicitud de cancelación enviada",
     "unsubscribeOpenedBrowser": "Página de cancelación abierta en el navegador",
     "unsubscribeFailed": "No se pudo cancelar la suscripción: {{detail}}",
+    "archiveSenderMail_one": "Archivar su correo anterior",
+    "archiveSenderMail_other": "Archivar sus {{count}} correos anteriores",
     "couldNotOpenLink": "No se pudo abrir el enlace: {{detail}}",
     "meetingLink": "Enlace de la reunión: {{url}}",
     "noMeetingToJoin": "No hay reuniones próximas con enlace para unirse"

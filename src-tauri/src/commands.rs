@@ -163,6 +163,18 @@ pub async fn thread_unsubscribe_message(
 }
 
 #[tauri::command]
+pub async fn sender_inbox_threads(
+    state: State<'_, AppState>,
+    message_id: i64,
+) -> CmdResult<Vec<i64>> {
+    state
+        .core
+        .sender_inbox_threads(message_id)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
 pub async fn unsubscribe_message(
     state: State<'_, AppState>,
     message_id: i64,

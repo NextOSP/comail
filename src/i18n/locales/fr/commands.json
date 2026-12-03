@@ -112,6 +112,8 @@
     "unsubscribeRequestSent": "Demande de désabonnement envoyée",
     "unsubscribeOpenedBrowser": "Page de désabonnement ouverte dans le navigateur",
     "unsubscribeFailed": "Désabonnement impossible : {{detail}}",
+    "archiveSenderMail_one": "Archiver son ancien e-mail",
+    "archiveSenderMail_other": "Archiver ses {{count}} anciens e-mails",
     "couldNotOpenLink": "Impossible d’ouvrir le lien : {{detail}}",
     "meetingLink": "Lien de la réunion : {{url}}",
     "noMeetingToJoin": "Aucune réunion à venir avec un lien de connexion"

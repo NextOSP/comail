@@ -136,6 +136,64 @@ export function advanceAfter(removed: number[]) {
   }
 }
 
+/** Move off threads an action is removing: open the next conversation, or
+ *  return to the list when auto-advance is off. */
+export function leaveThreads(removed: number[]) {
+  const ui = useUi.getState();
+  const autoAdvance =
+    queryClient.getQueryData<Settings>(["settings"])?.autoAdvance !== false;
+  if (!autoAdvance && ui.openThreadId != null) {
+    // setting off: return to the list instead of opening the next thread
+    ui.openThread(null);
+  }
+  advanceAfter(removed);
+}
+
+/** Run a thread action and, once accepted, toast it with Undo. */
+export function performUndoableAction(
+  kind: ActionKind,
+  targets: number[],
+  params?: Parameters<typeof performThreadAction>[2],
+  labelOverride?: string,
+) {
+  const labelKey = ACTION_LABEL_KEY[kind];
+  const label = labelOverride ?? (labelKey ? i18n.t(labelKey) : undefined);
+  void performThreadAction(kind, targets, params).then((accepted) => {
+    if (!accepted || !label) return;
+    const n = targets.length;
+    const labelWithCount = n > 1 ? `${label} (${n})` : label;
+    useUi.getState().set({ lastUndo: { type: "action", label } });
+    useUi.getState().pushToast({
+      kind: "info",
+      message: withUndoHint(labelWithCount),
+      actionLabel: i18n.t("common:action.undo"),
+      onAction: () => void undoLast(),
+    });
+  });
+}
+
+export async function undoLast() {
+  const state = useUi.getState();
+  const undo = state.lastUndo;
+  if (!undo) {
+    void undoLastAction();
+    return;
+  }
+  if (undo.type !== "action") {
+    undo.undo();
+    return;
+  }
+  state.set({ lastUndo: null });
+  const undone = await undoLastAction();
+  state.pushToast({
+    kind: undone ? "info" : "error",
+    message: undone
+      ? i18n.t("commands:undo.undone")
+      : i18n.t("commands:undo.nothingToUndo"),
+    durationMs: 2500,
+  });
+}
+
 /** Inbox tabs in the same arranged order used by the visible tab bar. Shared
  * by tab cycling, direct jumps, and the command palette. */
 export function inboxTabs() {
@@ -189,15 +247,7 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
       return;
     }
     const advancing = kind === "delete_drafts" || ADVANCING.includes(kind);
-    if (advancing) {
-      const autoAdvance =
-        queryClient.getQueryData<Settings>(["settings"])?.autoAdvance !== false;
-      if (!autoAdvance && ui.openThreadId != null) {
-        // setting off: return to the list instead of opening the next thread
-        useUi.getState().openThread(null);
-      }
-      advanceAfter(targets);
-    }
+    if (advancing) leaveThreads(targets);
     // In Drafts, trash means "delete these drafts": the thread they reply to
     // stays put instead of going to Trash with them.
     if (kind === "delete_drafts") {
@@ -219,42 +269,7 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
       return;
     }
     if (ui.selection.length > 0) ui.clearSelection();
-    const labelKey = ACTION_LABEL_KEY[kind];
-    const label = labelOverride ?? (labelKey ? i18n.t(labelKey) : undefined);
-    void performThreadAction(kind, targets, params).then((accepted) => {
-      if (!accepted || !label) return;
-      const n = targets.length;
-      const labelWithCount = n > 1 ? `${label} (${n})` : label;
-      useUi.getState().set({ lastUndo: { type: "action", label } });
-      useUi.getState().pushToast({
-        kind: "info",
-        message: withUndoHint(labelWithCount),
-        actionLabel: i18n.t("common:action.undo"),
-        onAction: () => void doUndo(),
-      });
-    });
-  };
-
-  const doUndo = async () => {
-    const state = useUi.getState();
-    const undo = state.lastUndo;
-    if (!undo) {
-      void undoLastAction();
-      return;
-    }
-    if (undo.type !== "action") {
-      undo.undo();
-      return;
-    }
-    state.set({ lastUndo: null });
-    const undone = await undoLastAction();
-    state.pushToast({
-      kind: undone ? "info" : "error",
-      message: undone
-        ? i18n.t("commands:undo.undone")
-        : i18n.t("commands:undo.nothingToUndo"),
-      durationMs: 2500,
-    });
+    performUndoableAction(kind, targets, params, labelOverride);
   };
 
   const toggleStar = () => {
@@ -484,7 +499,7 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     act,
     toggleStar,
     toggleRead,
-    undo: () => void doUndo(),
+    undo: () => void undoLast(),
     goto,
     moveCursor,
     openSelected,

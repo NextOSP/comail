@@ -554,6 +554,27 @@ pub fn list(conn: &Connection, args: &ListArgs) -> Result<ThreadPage> {
     })
 }
 
+/// Unstarred inbox threads (as the inbox list defines them) in this message's
+/// account that hold mail from the same sender.
+pub fn sender_inbox_threads(conn: &Connection, message_id: i64) -> Result<Vec<i64>> {
+    let sql = format!(
+        "SELECT t.id FROM threads t
+         JOIN visible_messages src ON src.id = ?1 AND src.account_id = t.account_id
+         WHERE t.id IN (SELECT m.thread_id FROM visible_messages m JOIN folders f ON f.id = m.folder_id
+                        WHERE f.role = 'inbox' AND m.thread_id IS NOT NULL)
+           AND NOT EXISTS (SELECT 1 FROM snoozes s WHERE s.thread_id = t.id)
+           AND EXISTS (SELECT 1 FROM visible_messages m
+                       WHERE m.thread_id = t.id AND LOWER(m.from_addr) = LOWER(src.from_addr))
+           AND NOT {HAS_VISIBLE_STAR}
+         ORDER BY t.last_message_at DESC, t.id DESC"
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let ids = stmt
+        .query_map(params![message_id], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<i64>>>()?;
+    Ok(ids)
+}
+
 #[cfg(test)]
 #[path = "threads_visibility_tests.rs"]
 mod visibility_tests;
@@ -668,5 +689,62 @@ mod tests {
         seen.sort();
         seen.dedup();
         assert_eq!(seen.len(), 5);
+    }
+
+    #[test]
+    fn sender_inbox_threads_match_the_unstarred_inbox_of_that_account() {
+        let c = testutil::conn();
+        testutil::seed_account(&c);
+        c.execute_batch(
+            "INSERT INTO accounts (id,email,provider,auth_kind,username,imap_host,imap_port,smtp_host,smtp_port,created_at)
+             VALUES (2,'other@test.dev','imap','password','o','h',993,'h',587,0);
+             INSERT INTO folders(id,account_id,imap_name,role) VALUES
+             (2,1,'Archive','archive'),(3,1,'[Gmail]/All Mail','all'),(4,2,'INBOX','inbox');",
+        )
+        .unwrap();
+        let (unsub_tid, unsub_mid) = testutil::seed_message(&c, "News@List.example", "a", false);
+        let (upper_tid, _) = testutil::seed_message(&c, "NEWS@list.example", "b", false);
+        let (starred_tid, starred_mid) =
+            testutil::seed_message(&c, "news@list.example", "c", false);
+        let (archived_tid, archived_mid) =
+            testutil::seed_message(&c, "news@list.example", "d", false);
+        let (other_acct_tid, other_acct_mid) =
+            testutil::seed_message(&c, "news@list.example", "e", false);
+        testutil::seed_message(&c, "someone@else.example", "f", false);
+        c.execute(
+            "UPDATE messages SET is_starred=1 WHERE id=?1",
+            [starred_mid],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE messages SET folder_id=2 WHERE id=?1",
+            [archived_mid],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE threads SET account_id=2 WHERE id=?1",
+            [other_acct_tid],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE messages SET account_id=2, folder_id=4 WHERE id=?1",
+            [other_acct_mid],
+        )
+        .unwrap();
+        // Gmail keeps the same message in INBOX and All Mail.
+        c.execute(
+            "INSERT INTO messages (thread_id, account_id, folder_id, uid, message_id, subject,
+             from_addr, date, is_read, is_automated, is_draft, is_outgoing)
+             VALUES (?1, 1, 3, 900, 'mid-' || ?1, 'a', 'News@List.example', 1000, 0, 0, 0, 0)",
+            [unsub_tid],
+        )
+        .unwrap();
+
+        let mut found = sender_inbox_threads(&c, unsub_mid).unwrap();
+        found.sort();
+        assert_eq!(found, vec![unsub_tid, upper_tid]);
+        for excluded in [starred_tid, archived_tid, other_acct_tid] {
+            assert!(!found.contains(&excluded));
+        }
     }
 }

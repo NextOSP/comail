@@ -1182,6 +1182,14 @@ impl Core {
         Ok(None)
     }
 
+    /// Unstarred inbox threads in this message's account that hold mail from
+    /// its sender: what "archive their old emails" offers after unsubscribing.
+    pub async fn sender_inbox_threads(&self, message_id: i64) -> Result<Vec<i64>> {
+        self.db
+            .read(move |conn| repo::threads::sender_inbox_threads(conn, message_id))
+            .await
+    }
+
     /// Unsubscribe from the list a message came from, preferring the RFC 8058
     /// one-click HTTPS POST, then the RFC 2369 mailto: (sent immediately over
     /// SMTP), and finally handing the URL back for the browser. The returned
@@ -1510,6 +1518,15 @@ impl Core {
                         params.as_ref(),
                     )?);
                 }
+                // undo_last reverts one gesture by created_at proximity, and a
+                // large batch takes longer than that window to apply.
+                let stamp = now_ms();
+                let mut stmt =
+                    tx.prepare_cached("UPDATE pending_actions SET created_at = ?1 WHERE id = ?2")?;
+                for (aid, _) in &queued {
+                    stmt.execute(rusqlite::params![stamp, aid])?;
+                }
+                drop(stmt);
                 tx.commit()?;
                 Ok(queued)
             })
@@ -6801,6 +6818,69 @@ mod sync_now_wait_tests {
             .await
             .unwrap_err();
         assert!(err.to_string().contains("sync actor stopped"));
+    }
+}
+
+#[cfg(test)]
+mod bulk_undo_tests {
+    use super::*;
+    use crate::db::testutil;
+
+    #[tokio::test]
+    async fn one_undo_restores_a_whole_bulk_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::start(Paths::for_tests(dir.path())).await.unwrap();
+        let (first_mid, thread_ids) = core
+            .db
+            .write(|conn| {
+                let tx = conn.transaction()?;
+                testutil::seed_account(&tx);
+                tx.execute_batch(
+                    "UPDATE folders SET uidvalidity=42;
+                     INSERT INTO folders(id,account_id,imap_name,role,uidvalidity)
+                     VALUES (2,1,'Archive','archive',42);",
+                )?;
+                let seeded: Vec<(i64, i64)> = (0..300)
+                    .map(|i| {
+                        testutil::seed_message(&tx, "news@list.example", &format!("#{i}"), true)
+                    })
+                    .collect();
+                tx.commit()?;
+                Ok((seeded[0].1, seeded.iter().map(|s| s.0).collect::<Vec<_>>()))
+            })
+            .await
+            .unwrap();
+
+        core.perform_action(PerformActionArgs {
+            kind: ActionKind::Archive,
+            thread_ids: thread_ids.clone(),
+            params: None,
+        })
+        .await
+        .unwrap();
+        assert!(
+            core.sender_inbox_threads(first_mid)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let stamps: (i64, i64) = core
+            .db
+            .read(|conn| {
+                Ok(conn.query_row(
+                    "SELECT COUNT(DISTINCT created_at), COUNT(*) FROM pending_actions WHERE kind='archive'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(stamps, (1, 300), "one gesture, one timestamp");
+
+        assert!(core.undo_last().await.unwrap());
+        let mut restored = core.sender_inbox_threads(first_mid).await.unwrap();
+        restored.sort();
+        assert_eq!(restored, thread_ids);
     }
 }
 

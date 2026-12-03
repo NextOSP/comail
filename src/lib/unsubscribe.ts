@@ -9,6 +9,7 @@ import i18n from "../i18n";
 import { call } from "../ipc/commands";
 import { errorMessage } from "../ipc/errors";
 import { MOCK_MODE } from "../ipc/mock";
+import { leaveThreads, performUndoableAction } from "../keyboard/context";
 import type { MessageDetail } from "../ipc/types";
 import { queryClient } from "../queries/client";
 import { useUi } from "../stores/ui";
@@ -60,10 +61,10 @@ async function unsubscribeMessageId(messageId: number): Promise<void> {
     const outcome = await call("unsubscribe_message", { messageId });
     switch (outcome.kind) {
       case "oneClick":
-        push({ kind: "info", message: i18n.t("commands:toast.unsubscribed") });
+        await offerArchiveSender(messageId, i18n.t("commands:toast.unsubscribed"));
         break;
       case "mailtoSent":
-        push({ kind: "info", message: i18n.t("commands:toast.unsubscribeRequestSent") });
+        await offerArchiveSender(messageId, i18n.t("commands:toast.unsubscribeRequestSent"));
         break;
       case "needsBrowser":
         if (MOCK_MODE) {
@@ -80,4 +81,33 @@ async function unsubscribeMessageId(messageId: number): Promise<void> {
       message: i18n.t("commands:toast.unsubscribeFailed", { detail: errorMessage(err) }),
     });
   }
+}
+
+/** Toast a successful unsubscribe, offering to archive the sender's inbox mail. */
+async function offerArchiveSender(messageId: number, message: string): Promise<void> {
+  const push = useUi.getState().pushToast;
+  let threadIds: number[] = [];
+  try {
+    threadIds = await call("sender_inbox_threads", { messageId });
+  } catch {
+    // The unsubscribe itself worked; just skip the offer.
+  }
+  if (threadIds.length === 0) {
+    push({ kind: "info", message });
+    return;
+  }
+  push({
+    kind: "info",
+    message,
+    actionLabel: i18n.t("commands:toast.archiveSenderMail", { count: threadIds.length }),
+    onAction: () => archiveThreads(threadIds),
+    durationMs: 10_000,
+  });
+}
+
+function archiveThreads(threadIds: number[]) {
+  const ui = useUi.getState();
+  const current = ui.openThreadId ?? ui.selectedThreadId;
+  if (current != null && threadIds.includes(current)) leaveThreads(threadIds);
+  performUndoableAction("archive", threadIds);
 }

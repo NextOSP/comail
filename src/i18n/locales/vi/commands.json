@@ -112,6 +112,8 @@
     "unsubscribeRequestSent": "Đã gửi yêu cầu hủy đăng ký",
     "unsubscribeOpenedBrowser": "Đã mở trang hủy đăng ký trong trình duyệt",
     "unsubscribeFailed": "Không thể hủy đăng ký: {{detail}}",
+    "archiveSenderMail_one": "Lưu trữ {{count}} email cũ của họ",
+    "archiveSenderMail_other": "Lưu trữ {{count}} email cũ của họ",
     "couldNotOpenLink": "Không thể mở liên kết: {{detail}}",
     "meetingLink": "Liên kết cuộc họp: {{url}}",
     "noMeetingToJoin": "Không có cuộc họp sắp tới nào có liên kết tham gia"
