@@ -360,6 +360,8 @@
 .attendeeStatus { flex: none; color: var(--text-muted); font-size: var(--text-xs); }
 .attendeeStatus[data-status="yes"] { color: var(--text-secondary); }
 .attendeeStatus[data-status="no"] { color: var(--danger); }
-.attendeeMore { padding-left: 30px; color: var(--text-muted); font-size: var(--text-xs); }
+.attendees[data-expanded] { max-height: min(12rem, 25vh); overflow-y: auto; overscroll-behavior: contain; }
+.attendeeMore { justify-self: start; margin-inline-start: 30px; color: var(--text-secondary); font-size: var(--text-xs); cursor: pointer; }
+.attendeeMore:hover, .attendeeMore:focus-visible { color: var(--foreground); text-decoration: underline; }
 .description { color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.5; }
 

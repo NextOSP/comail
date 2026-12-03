@@ -221,6 +221,7 @@ type DetailsProps = {
 };
 
 const ANSWERS = ["yes", "maybe", "no"] as const;
+const GUEST_PREVIEW_LIMIT = 4;
 
 const STEPS = Array.from({ length: 96 }, (_, i) => i * 15);
 
@@ -228,6 +229,7 @@ const STEPS = Array.from({ length: 96 }, (_, i) => i * 15);
 export function EventDetails({ fmt, event, start, end, calendars, onTitle, onTime, onCalendar, onRsvp, onEditSeries, onDelete, onClose, readOnly, calendarName }: DetailsProps) {
   const { t } = useTranslation("calendar");
   const [title, setTitle] = useState(event.title);
+  const [guestsExpanded, setGuestsExpanded] = useState(false);
   const ids = useId();
   const day = dayOf(start), from = minuteOf(start), span = end - start;
   const commitTitle = () => {
@@ -286,14 +288,20 @@ export function EventDetails({ fmt, event, start, end, calendars, onTitle, onTim
       <Users size={16} strokeWidth={1.75} aria-hidden="true" />
       <div className={styles.people}>
         <span className={styles.peopleCount}>{t("board.people", { count: event.attendees.length + 1 })}<span className={styles.muted}>{t("board.attending", { count: event.attendees.filter(person => person.status === "yes").length + (event.rsvp === "yes" || !event.rsvp ? 1 : 0) })}</span></span>
-        <ul className={styles.attendees}>
-          {event.attendees.slice(0, 4).map(person => <li key={person.name} className={styles.attendee}>
+        <ul id={`${ids}-guests`} className={styles.attendees} aria-label={t("create.attendees")}
+          tabIndex={guestsExpanded ? 0 : undefined} data-expanded={guestsExpanded || undefined}>
+          {(guestsExpanded ? event.attendees : event.attendees.slice(0, GUEST_PREVIEW_LIMIT)).map(person => <li key={person.email ?? person.name} className={styles.attendee}>
             <Faces people={[person]} size={22} max={1} />
             <span className={styles.attendeeName}>{person.name}</span>
             <span className={styles.attendeeStatus} data-status={person === event.organizer ? "yes" : person.status}>{person === event.organizer ? t("board.organizer") : t(`board.status_${person.status ?? "pending"}`)}</span>
           </li>)}
-          {event.attendees.length > 4 && <li className={styles.attendeeMore}>{t("moreEvents", { count: event.attendees.length - 4 })}</li>}
         </ul>
+        {event.attendees.length > GUEST_PREVIEW_LIMIT && (
+          <button type="button" className={styles.attendeeMore} aria-expanded={guestsExpanded} aria-controls={`${ids}-guests`}
+            onClick={() => setGuestsExpanded(expanded => !expanded)}>
+            {guestsExpanded ? t("showLess") : t("moreEvents", { count: event.attendees.length - GUEST_PREVIEW_LIMIT })}
+          </button>
+        )}
       </div>
     </div>}
     {event.description && <p className={styles.row}><AlignLeft size={16} strokeWidth={1.75} aria-hidden="true" /><span className={styles.description}>{event.description}</span></p>}
