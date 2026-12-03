@@ -139,6 +139,10 @@ A rule sends mail only to a URL that was typed on this computer.
 
 - Once per conversation with new mail, for its newest incoming message, like
   every other rule action. Mail older than 3 days is never sent.
+- Never for mail in Bin/Trash or Spam/Junk, like every other rule action. That
+  includes mail you delete or mark as spam on another device, and mail moved
+  there while the webhook waited for its body. Your own nested folders, such
+  as `Research/Spam`, are not the Spam folder.
 - Never for mail already in your inbox. **Run automations** re-applies your
   other actions to existing mail but skips webhooks, so editing a rule cannot
   replay your inbox to an endpoint.

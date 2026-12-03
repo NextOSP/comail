@@ -1016,6 +1016,128 @@ async fn store_bodies(db: &Db, bodies: Vec<(i64, &'static str)>) {
     .unwrap();
 }
 
+/// Move each thread's messages to `folder`.
+async fn move_threads(db: &Db, threads: Vec<i64>, folder: i64) {
+    db.write(move |conn| {
+        for thread in threads {
+            conn.execute(
+                "UPDATE messages SET folder_id = ?1 WHERE thread_id = ?2",
+                [folder, thread],
+            )?;
+        }
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+/// Rules never act on mail in the Bin or Spam, so no webhook fires for it:
+/// not for mail stored there (spam as it arrives, or mail deleted on another
+/// device, which comes back as a new Bin row), and not for mail moved there
+/// while its webhook waits for the body. A label that only ends in "Spam" is
+/// not the Spam folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn webhook_skips_mail_in_the_bin_or_spam() {
+    use repo::folders::{DetectedRole, RoleSource};
+    if !support::in_test_process(webhook_skips_mail_in_the_bin_or_spam, false) {
+        return;
+    }
+    let (port, seen) = fake_webhook().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = Paths::for_tests(tmp.path());
+    paths.ensure().unwrap();
+    let db = Db::open(&paths.db_file()).unwrap();
+
+    let mut hook = rule("vendor-hook", "", Some(vendor_condition()), "[V] ");
+    hook.actions.push(AiAutomationAction {
+        kind: "webhook".into(),
+        value: format!("http://127.0.0.1:{port}/hook"),
+    });
+    let settings = Settings {
+        ai_automation_rules: vec![hook],
+        ..Default::default()
+    };
+    let minute = 60 * 1000;
+    let threads = seed_mail(
+        &db,
+        settings,
+        vec![
+            ("billing@vendor.test", "Invoice in Spam", minute, false),
+            ("billing@vendor.test", "Invoice in the Bin", minute, false),
+            (
+                "billing@vendor.test",
+                "Invoice under a label",
+                minute,
+                false,
+            ),
+            // The newest, so its webhook goes out after the label's.
+            (
+                "billing@vendor.test",
+                "Invoice binned while waiting",
+                0,
+                false,
+            ),
+        ],
+    )
+    .await;
+    skip_backfill(&db).await;
+    let (spam, bin, label) = db
+        .write(|conn| {
+            let account: i64 = conn.query_row("SELECT id FROM accounts", [], |r| r.get(0))?;
+            let role = |role, source| Some(DetectedRole { role, source });
+            let spam = repo::folders::upsert_detected(
+                conn,
+                account,
+                "[Gmail]/Spam",
+                Some("/"),
+                role(roles::SPAM, RoleSource::SpecialUse),
+            )?;
+            // Gmail's legacy "Trash" label, without a role.
+            let bin = repo::folders::upsert(conn, account, "Trash", Some("/"), None)?;
+            let label = repo::folders::upsert_detected(
+                conn,
+                account,
+                "Research/Spam",
+                Some("/"),
+                role(roles::SPAM, RoleSource::Name),
+            )?;
+            Ok((spam, bin, label))
+        })
+        .await
+        .unwrap();
+    move_threads(&db, vec![threads[0]], spam).await;
+    move_threads(&db, vec![threads[1]], bin).await;
+    move_threads(&db, vec![threads[2]], label).await;
+    // The label's body is there; the last one's never downloads (offline),
+    // so its webhook waits.
+    store_bodies(&db, vec![(threads[2], "Amount due: $40.")]).await;
+
+    let core = Core::start(Paths::for_tests(tmp.path())).await.unwrap();
+    while core.run_automations(50).await.unwrap() > 0 {}
+    let after = state(&db, &threads).await;
+    assert_eq!(
+        after,
+        vec![
+            (String::new(), true),
+            (String::new(), true),
+            ("[V] ".into(), true),
+            ("[V] ".into(), true),
+        ],
+        "the rule skips Spam and the Bin, and runs under the label and in the inbox"
+    );
+    let posts = received(&seen, 1).await;
+    assert_eq!(posts.len(), 1);
+    let sent: serde_json::Value = serde_json::from_str(&posts[0].1).unwrap();
+    assert_eq!(sent["message"]["subject"], "Invoice under a label");
+
+    // Binned while its webhook waits for the body: once the body lands, the
+    // webhook sees the Bin and stays quiet.
+    move_threads(&db, vec![threads[3]], bin).await;
+    store_bodies(&db, vec![(threads[3], "Amount due: $12.")]).await;
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    assert_eq!(seen.lock().unwrap().len(), 1, "mail in the Bin is not sent");
+}
+
 /// A rule that reads the full email sends the downloaded text to the decision
 /// model in place of the preview; a rule that doesn't keeps to the preview,
 /// even on an email another rule reads in full.
