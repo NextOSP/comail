@@ -425,10 +425,25 @@
   white-space: nowrap;
 }
 .saved {
-  flex: none;
   color: var(--text-muted);
   font-size: var(--text-xs);
+}
+/* Save status ("Unsaved" / "Draft saved"), shared by both layouts: every
+   label sits in the same grid cell and only the current one is visible, so
+   the slot keeps the width of the longest label and the buttons beside it
+   never move while autosave runs. */
+.saveSlot {
+  display: inline-grid;
+  flex: none;
+  justify-items: end;
   white-space: nowrap;
+}
+.saveSlot > span {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+.saveSlot > span[data-on] {
+  visibility: visible;
 }
 
 /* ---- overlays inside the card --------------------------------------------- */

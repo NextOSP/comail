@@ -1432,9 +1432,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
                 />
               </Popover>
             )}
-            <span className={c.saved}>
-              {saves.dirty ? t("compose:unsaved") : savedAt ? t("compose:draftSaved") : ""}
-            </span>
+            <SaveStatus dirty={saves.dirty} saved={savedAt != null} className={c.saved} />
           </div>
 
           {confirmOpen && (
@@ -1949,9 +1947,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
               />
             </Popover>
           )}
-          <span className="shrink-0 whitespace-nowrap text-xs text-ink-faint">
-            {saves.dirty ? t("compose:unsaved") : savedAt ? t("compose:draftSaved") : ""}
-          </span>
+          <SaveStatus dirty={saves.dirty} saved={savedAt != null} className="text-xs text-ink-faint" />
         </div>
 
         {/* discard / save confirm */}
@@ -2039,6 +2035,21 @@ function RecipientRow(props: {
         </>
       )}
     </>
+  );
+}
+
+/** The draft's save state ("Unsaved" / "Draft saved"). Both labels share one
+ *  grid cell and only the current one is visible, so the slot is always as
+ *  wide as the longer label in the active language: the Discard and signature
+ *  buttons beside it stay put while autosave flips the text. */
+function SaveStatus({ dirty, saved, className }: { dirty: boolean; saved: boolean; className: string }) {
+  const { t } = useTranslation();
+  const current = dirty ? "unsaved" : saved ? "saved" : null;
+  return (
+    <span className={`${c.saveSlot} ${className}`} data-testid="save-status">
+      <span data-on={current === "unsaved" || undefined}>{t("compose:unsaved")}</span>
+      <span data-on={current === "saved" || undefined}>{t("compose:draftSaved")}</span>
+    </span>
   );
 }
 
