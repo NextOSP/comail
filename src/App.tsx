@@ -98,12 +98,15 @@ export default function App() {
   // Tell the backend the UI is up: it holds back the account sync - whose
   // OAuth token loads are the first OS keyring access - until the window has
   // something to show behind a keychain prompt. The window also launches
-  // hidden (no white flash of unstyled webview) and is revealed here.
+  // hidden (no white flash of unstyled webview) and is revealed here, unless
+  // it should stay in the tray: launched minimized at sign-in, or closed to
+  // the tray before this webview reloaded.
   useEffect(() => {
     void call("ui_ready", {});
     void (async () => {
       if (!("__TAURI_INTERNALS__" in window)) return;
       try {
+        if (await call("main_window_stays_hidden", {})) return;
         const { getCurrentWindow } = await import("@tauri-apps/api/window");
         const win = getCurrentWindow();
         if (!(await win.isVisible())) {

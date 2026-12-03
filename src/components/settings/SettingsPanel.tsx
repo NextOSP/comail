@@ -46,6 +46,7 @@ import { CalendarSettings } from "./CalendarSettings";
 import { ContactsSettings } from "./ContactsSettings";
 import { SignaturesSection } from "./SignaturesSettings";
 import { InboxUiPicker } from "./InboxUiPicker";
+import { StartupSection } from "./StartupSettings";
 import { ThemeColorEditor } from "./ThemeColorEditor";
 import { TransferSettings } from "./TransferSettings";
 import { DataLocationSettings } from "./DataLocationSettings";
@@ -187,6 +188,7 @@ const DEFAULT_SETTINGS: Settings = {
   signatureDefaults: {},
   accountThemes: {},
   showAccountBadges: true,
+  startMinimized: false,
   showMessagePreviews: true,
   accountColors: {},
   accountShortNames: {},
@@ -547,6 +549,16 @@ export function SettingsPanel() {
       tab: "appearance",
       label: t("settings:language.label"),
       keywords: "locale translation",
+    },
+    {
+      tab: "appearance",
+      label: t("settings:startup.autostartLabel"),
+      keywords: "startup start launch login sign in boot autostart open automatically",
+    },
+    {
+      tab: "appearance",
+      label: t("settings:startup.minimizedLabel"),
+      keywords: "startup minimized minimised hidden background tray launch",
     },
     {
       tab: "calendar",
@@ -1058,6 +1070,7 @@ export function SettingsPanel() {
               </Select>
             </SettingRow>
             </SettingsGroup>
+            <StartupSection settings={s} />
           </>
         )}
 

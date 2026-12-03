@@ -1,4 +1,12 @@
 {
+  "startup": {
+    "autostartLabel": "Lancer comail à l'ouverture de session",
+    "autostartHint": "Ouvre comail automatiquement quand vous ouvrez votre session sur cet ordinateur.",
+    "minimizedLabel": "Démarrer réduit",
+    "minimizedHint": "Quand comail se lance à l'ouverture de session, il reste dans la zone de notification au lieu d'ouvrir la fenêtre. Le courrier continue de se synchroniser en arrière-plan.",
+    "minimizedHintMac": "Quand comail se lance à l'ouverture de session, la fenêtre reste fermée ; ouvrez-la depuis le Dock ou la barre des menus. Le courrier continue de se synchroniser en arrière-plan.",
+    "autostartFailed": "Impossible de modifier le lancement à l'ouverture de session : {{detail}}"
+  },
   "saved": "Enregistré",
   "title": "Paramètres",
   "section": {
@@ -808,6 +816,7 @@
     "minutes_other": "{{count}} minutes avant"
   },
   "groups": {
+    "startup": "Démarrage",
     "appearance": "Apparence",
     "notifications": "Notifications",
     "mail": "Lecture et envoi",

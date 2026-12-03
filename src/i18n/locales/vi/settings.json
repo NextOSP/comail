@@ -1,4 +1,12 @@
 {
+  "startup": {
+    "autostartLabel": "Mở comail khi tôi đăng nhập",
+    "autostartHint": "Tự động mở comail khi bạn đăng nhập vào máy tính này.",
+    "minimizedLabel": "Khởi động thu nhỏ",
+    "minimizedHint": "Khi comail tự mở lúc đăng nhập, ứng dụng nằm ở khay hệ thống thay vì mở cửa sổ. Thư vẫn tiếp tục đồng bộ ở chế độ nền.",
+    "minimizedHintMac": "Khi comail tự mở lúc đăng nhập, cửa sổ vẫn đóng; mở nó từ Dock hoặc thanh menu. Thư vẫn tiếp tục đồng bộ ở chế độ nền.",
+    "autostartFailed": "Không thể thay đổi cài đặt mở khi đăng nhập: {{detail}}"
+  },
   "saved": "Đã lưu",
   "title": "Cài đặt",
   "section": {
@@ -808,6 +816,7 @@
     "minutes_other": "{{count}} phút trước"
   },
   "groups": {
+    "startup": "Khởi động",
     "appearance": "Giao diện",
     "notifications": "Thông báo",
     "mail": "Đọc và gửi",

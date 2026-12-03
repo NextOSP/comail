@@ -1974,6 +1974,7 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   signatureDefaults: {},
   accountThemes: {},
   showAccountBadges: true,
+  startMinimized: false,
   showMessagePreviews: true,
   accountColors: {},
   accountShortNames: {},
@@ -4063,6 +4064,16 @@ export async function mockInvoke(
     case "focus_main_window":
       return delay(undefined);
 
+    case "main_window_stays_hidden":
+      return delay(false);
+
+    case "autostart_enabled":
+      return delay(mockAutostart);
+
+    case "set_autostart":
+      mockAutostart = (args as { enabled: boolean }).enabled;
+      return delay(mockAutostart);
+
     case "sync_now":
       return delay(undefined, 300);
 
@@ -4917,6 +4928,9 @@ export async function mockInvoke(
       throw new Error(`mockInvoke: unimplemented command "${cmd satisfies never}"`);
   }
 }
+
+/** Mock "Start comail when I sign in" login item. */
+let mockAutostart = false;
 
 /** Mock semantic index rebuild: when it started, and how long it takes. */
 let mockReindexStartedAt = 0;

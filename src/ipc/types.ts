@@ -627,6 +627,9 @@ export interface Settings {
   accountThemes: Record<string, "snow" | "carbon" | "system">;
   /** Show which account each unified-inbox row belongs to (dot + short name). */
   showAccountBadges: boolean;
+  /** When comail starts at sign-in, keep the window hidden in the tray (the
+   *  Dock on macOS). Starting at sign-in itself is an OS login item. */
+  startMinimized: boolean;
   showMessagePreviews: boolean;
   /** Per-account marker color (hex), keyed by stringified account id. Missing =
    * a stable hue derived from the address. */
@@ -1312,6 +1315,13 @@ export interface Commands {
   open_data_dir(args: Record<string, never>): Promise<void>;
   /** Brings the (possibly tray-hidden) main window forward and focuses it. */
   focus_main_window(args: Record<string, never>): Promise<void>;
+  /** Whether to leave the main window hidden instead of revealing it once
+   *  the UI is up (closed to the tray, or launched minimized at sign-in). */
+  main_window_stays_hidden(args: Record<string, never>): Promise<boolean>;
+  /** Whether comail starts when the user signs in (an OS login item). */
+  autostart_enabled(args: Record<string, never>): Promise<boolean>;
+  /** Turn starting at sign-in on or off; resolves to the resulting state. */
+  set_autostart(args: { enabled: boolean }): Promise<boolean>;
   /** Converts the attachment to a safe in-app preview payload. */
   preview_attachment(args: {
     attachmentId: number;

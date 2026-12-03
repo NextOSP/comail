@@ -277,6 +277,14 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        // "Start comail when I sign in": a login item (Windows Run key, macOS
+        // LaunchAgent, Linux XDG autostart entry) that passes AUTOSTART_ARG so
+        // the launch can honor "Start minimized". Driven from Rust commands.
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg(main_window::AUTOSTART_ARG)
+                .build(),
+        )
         // Remember the main window's geometry across restarts. VISIBLE is
         // deliberately left out of the flags: the window launches hidden
         // (tauri.conf `visible: false`) and the frontend reveals it, so a
@@ -338,17 +346,26 @@ pub fn run() {
             if let Ok(res) = handle.path().resource_dir() {
                 std::env::set_var("COMAIL_RESOURCE_DIR", res);
             }
-            let lang = tauri::async_runtime::block_on(async move {
+            let (lang, start_minimized) = tauri::async_runtime::block_on(async move {
                 let core = Core::start(data_paths)
                     .await
                     .expect("failed to start comail core");
                 events::spawn_forwarder(handle.clone(), core.bus.subscribe());
-                let lang = resolve_lang(&core.get_settings().await.unwrap_or_default().language);
+                let settings = core.get_settings().await.unwrap_or_default();
+                let lang = resolve_lang(&settings.language);
                 handle.manage(AppState { core: core.clone() });
                 apple_intents::install(&handle);
                 notifications::spawn_dispatcher(handle.clone(), core);
-                lang
+                (lang, settings.start_minimized)
             });
+
+            // Launched at sign-in with "Start minimized": stay in the tray
+            // (the Dock on macOS) until the user opens the window.
+            let args: Vec<String> = std::env::args().collect();
+            if main_window::launch_hidden(&args, start_minimized) {
+                tracing::info!("launched at sign-in; starting minimized");
+                main_window::start_hidden(app.handle());
+            }
 
             // Startup-show failsafes. The main window launches hidden
             // (tauri.conf `visible: false`, no white flash) and the frontend
@@ -443,6 +460,9 @@ pub fn run() {
             commands::data_location_forget,
             commands::open_data_dir,
             commands::focus_main_window,
+            commands::main_window_stays_hidden,
+            commands::autostart_enabled,
+            commands::set_autostart,
             take_pending_mailtos,
             commands::preview_attachment,
             commands::list_folders,

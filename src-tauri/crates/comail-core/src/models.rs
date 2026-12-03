@@ -1298,6 +1298,11 @@ pub struct Settings {
     /// Show which account each unified-inbox row belongs to (dot + short name).
     #[serde(default = "default_true")]
     pub show_account_badges: bool,
+    /// When comail starts at sign-in, keep the window hidden (tray / Dock)
+    /// instead of opening it. Whether it starts at sign-in at all is an OS
+    /// login item, not a setting.
+    #[serde(default)]
+    pub start_minimized: bool,
     /// Show the first line of message text beside the subject in mail lists.
     #[serde(default = "default_true")]
     pub show_message_previews: bool,
@@ -1554,6 +1559,7 @@ impl Default for Settings {
             signature_defaults: std::collections::HashMap::new(),
             account_themes: std::collections::HashMap::new(),
             show_account_badges: true,
+            start_minimized: false,
             show_message_previews: true,
             account_colors: std::collections::HashMap::new(),
             account_short_names: std::collections::HashMap::new(),

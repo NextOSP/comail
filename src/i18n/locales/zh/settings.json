@@ -1,4 +1,12 @@
 {
+  "startup": {
+    "autostartLabel": "登录时启动 comail",
+    "autostartHint": "登录这台电脑时自动打开 comail。",
+    "minimizedLabel": "启动时最小化",
+    "minimizedHint": "comail 在登录时启动后留在系统托盘中，不打开窗口。邮件仍在后台同步。",
+    "minimizedHintMac": "comail 在登录时启动后保持窗口关闭；可从程序坞或菜单栏打开。邮件仍在后台同步。",
+    "autostartFailed": "无法更改登录时启动设置：{{detail}}"
+  },
   "saved": "已保存",
   "title": "设置",
   "section": {
@@ -808,6 +816,7 @@
     "minutes_other": "提前 {{count}} 分钟"
   },
   "groups": {
+    "startup": "启动",
     "appearance": "外观",
     "notifications": "通知",
     "mail": "阅读与发送",

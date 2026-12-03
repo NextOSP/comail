@@ -1,4 +1,12 @@
 {
+  "startup": {
+    "autostartLabel": "Abrir comail al iniciar sesión",
+    "autostartHint": "Abre comail automáticamente cuando inicias sesión en este equipo.",
+    "minimizedLabel": "Iniciar minimizado",
+    "minimizedHint": "Cuando comail se abre al iniciar sesión, se queda en la bandeja del sistema en lugar de abrir la ventana. El correo se sigue sincronizando en segundo plano.",
+    "minimizedHintMac": "Cuando comail se abre al iniciar sesión, la ventana se queda cerrada; ábrela desde el Dock o la barra de menús. El correo se sigue sincronizando en segundo plano.",
+    "autostartFailed": "No se pudo cambiar el inicio con la sesión: {{detail}}"
+  },
   "saved": "Guardado",
   "title": "Ajustes",
   "section": {
@@ -808,6 +816,7 @@
     "minutes_other": "{{count}} minutos antes"
   },
   "groups": {
+    "startup": "Inicio",
     "appearance": "Apariencia",
     "notifications": "Notificaciones",
     "mail": "Lectura y envío",

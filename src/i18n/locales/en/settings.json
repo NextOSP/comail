@@ -1,4 +1,12 @@
 {
+  "startup": {
+    "autostartLabel": "Start comail when I sign in",
+    "autostartHint": "Opens comail automatically when you sign in to this computer.",
+    "minimizedLabel": "Start minimized",
+    "minimizedHint": "When comail starts at sign-in, keep it in the system tray instead of opening the window. Mail keeps syncing in the background.",
+    "minimizedHintMac": "When comail starts at sign-in, keep the window closed; open it from the Dock or the menu bar. Mail keeps syncing in the background.",
+    "autostartFailed": "Couldn't change the sign-in setting: {{detail}}"
+  },
   "saved": "Saved",
   "title": "Settings",
   "section": {
@@ -810,6 +818,7 @@
     "minutes_other": "{{count}} minutes before"
   },
   "groups": {
+    "startup": "Startup",
     "appearance": "Appearance",
     "notifications": "Notifications",
     "mail": "Reading & sending",
