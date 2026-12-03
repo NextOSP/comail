@@ -28,6 +28,12 @@ Installers for every release are on the
   near 1.7 billion, so Comail counted up from 1 and would have taken months to
   reach the first message. It now asks the server for the folder's first and
   last message instead. An account already added catches up on its own.
+- **Messages that never finished downloading.** Some messages could hold the
+  layout of a different message with the same Message-ID, saved by an older
+  release, so their text never loaded and Comail retried them every hour,
+  downloading attachments as text each time. When a download fails, Comail now
+  checks the message's layout with the server, corrects it, and downloads the
+  message again.
 
 ## [0.2.51] - 2026-12-02
 
