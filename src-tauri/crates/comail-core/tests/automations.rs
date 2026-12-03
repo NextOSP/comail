@@ -1209,3 +1209,52 @@ async fn webhook_test_sends_a_sample_and_keeps_the_token_to_its_origin() {
     );
     assert_eq!(seen.lock().unwrap().len(), 1);
 }
+
+/// New mail whose body is still downloading is not waited for: its thread
+/// skips the pass (left unautomated, body requested) while mail without a
+/// full-email rule is automated right away.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_email_check_does_not_hold_up_the_pass() {
+    if !support::in_test_process(a_full_email_check_does_not_hold_up_the_pass, false) {
+        return;
+    }
+    let (port, _seen) = fake_decisions(0.9).await;
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = Paths::for_tests(tmp.path());
+    paths.ensure().unwrap();
+    let db = Db::open(&paths.db_file()).unwrap();
+
+    let mut reader = rule(
+        "reader",
+        "It asks to pay by a date",
+        Some(vendor_condition()),
+        "[R] ",
+    );
+    reader.read_body = true;
+    let friends = RuleCondition::Sender {
+        op: TextOp::EndsWith,
+        value: "@pals.test".into(),
+    };
+    let preview = rule("preview", "It is an invitation", Some(friends), "[P] ");
+    let settings = Settings {
+        decision_provider: "custom".into(),
+        decision_base_url: format!("http://127.0.0.1:{port}/api/alpha/decisions"),
+        decision_model: "typesafe/jev-1.14".into(),
+        ai_automation_rules: vec![reader, preview],
+        ..Default::default()
+    };
+    let threads = seed(&db, settings).await;
+    skip_backfill(&db).await;
+
+    let core = Core::start(Paths::for_tests(tmp.path())).await.unwrap();
+    let started = std::time::Instant::now();
+    core.run_automations(50).await.unwrap();
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "the pass waited for a body"
+    );
+
+    let s = state(&db, &threads).await;
+    assert_eq!(s[0], (String::new(), false), "waits for its body");
+    assert_eq!(s[1], ("[P] ".to_string(), true));
+}

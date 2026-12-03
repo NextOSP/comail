@@ -51,6 +51,10 @@ use crate::oauth::tokens::TokenProvider;
 use crate::sync::engine::{AccountHandle, SyncCmd, SyncCtx, spawn_account};
 use rusqlite::OptionalExtension;
 use std::collections::{HashMap, HashSet};
+
+/// How long new mail waits for its body before an AI check that reads the
+/// whole email uses the preview instead.
+const CHECK_BODY_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
@@ -275,6 +279,11 @@ pub struct Core {
     /// Serializes AI routing passes so the background router and an inline
     /// re-sort never classify the same 'pending' threads twice.
     ai_router_lock: Arc<tokio::sync::Mutex<()>>,
+    /// When new mail first waited for its body before an AI check that reads
+    /// the whole email (message id -> first deferral). Those threads skip
+    /// automation passes until the body lands or [`CHECK_BODY_WAIT`] runs out,
+    /// so the router never sleeps under `ai_router_lock`.
+    check_body_waits: Arc<std::sync::Mutex<HashMap<i64, std::time::Instant>>>,
     /// Local MCP server for AI clients (see `mcp`).
     mcp: Arc<mcp::McpManager>,
 }
@@ -317,6 +326,7 @@ impl Core {
             oauth_cancel: Arc::new(tokio::sync::Notify::new()),
             ui_ready: Arc::new(tokio::sync::Notify::new()),
             ai_router_lock: Arc::new(tokio::sync::Mutex::new(())),
+            check_body_waits: Arc::new(std::sync::Mutex::new(HashMap::new())),
             mcp: Arc::new(mcp::McpManager::default()),
         };
 
@@ -5324,13 +5334,21 @@ impl Core {
                     .collect()
             })
             .collect();
-        let bodies = self.check_bodies(&jobs, &gated, &ai, only_new).await?;
+        let (bodies, deferred) = self.check_bodies(&jobs, &gated, &ai, only_new).await?;
 
         // (thread id, newest message id, actions to run in rule order)
         let mut plans: Vec<(i64, i64, Vec<AiAutomationAction>)> = Vec::new();
         let mut hooks: Vec<PendingWebhook> = Vec::new();
         let mut failures = 0usize;
         for ((tid, mid, _, facts), gated) in jobs.into_iter().zip(gated) {
+            // Its body is still downloading: leave it unautomated; the
+            // MailUpdated sent when the body lands starts the next pass.
+            if facts
+                .as_ref()
+                .is_some_and(|f| deferred.contains(&f.message_id))
+            {
+                continue;
+            }
             let checks: Vec<(String, String, f64, bool)> = gated
                 .iter()
                 .filter(|r| !r.instruction.trim().is_empty())
@@ -5549,7 +5567,7 @@ impl Core {
                         if let Some((account_id, state)) = row
                             && state != "cached"
                         {
-                            pending.push((id, account_id));
+                            pending.push((id, account_id, state == "none"));
                         }
                     }
                     Ok(pending)
@@ -5561,10 +5579,11 @@ impl Core {
             if pending.is_empty() {
                 return;
             }
-            // Each body is asked for once: a fetch that fails is the sync
-            // worker's to retry, on its own schedule.
-            for (id, account_id) in pending {
-                if asked.insert(id) {
+            // Each body is asked for once, and again if its fetch fell back
+            // to 'none' (a transient failure); a fetch recorded as failed is
+            // the sync worker's to retry, on its own schedule.
+            for (id, account_id, idle) in pending {
+                if asked.insert(id) || idle {
                     self.request_uncached_body(account_id, id).await;
                 }
             }
@@ -5599,21 +5618,20 @@ impl Core {
     /// The text of each message an AI check that reads the whole email is
     /// asked about (a gated rule with `read_body`), keyed by the id of the
     /// message its facts describe, so headers and body always belong to one
-    /// message. New mail waits once per pass, at most 20 seconds, for its
-    /// bodies to download; mail already in the inbox uses what is downloaded.
-    /// A message without its body is checked on its preview.
+    /// message. Mail already in the inbox uses what is downloaded. For new
+    /// mail, missing bodies are requested and their messages returned as
+    /// deferred: the pass skips them instead of waiting, until the body lands
+    /// or [`CHECK_BODY_WAIT`] has passed; after that they are checked on
+    /// their preview.
     async fn check_bodies(
         &self,
         jobs: &[(i64, i64, route::RuleSubject, Option<route::ThreadFacts>)],
         gated: &[Vec<&AiAutomationRule>],
         ai: &Deciders,
         only_new: bool,
-    ) -> Result<HashMap<i64, String>> {
-        /// How long new mail waits for its bodies before its checks read the
-        /// preview instead.
-        const CHECK_BODY_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+    ) -> Result<(HashMap<i64, String>, HashSet<i64>)> {
         if !ai.any() {
-            return Ok(HashMap::new());
+            return Ok((HashMap::new(), HashSet::new()));
         }
         let wanted: Vec<i64> = jobs
             .iter()
@@ -5626,22 +5644,55 @@ impl Core {
             })
             .collect();
         if wanted.is_empty() {
-            return Ok(HashMap::new());
+            return Ok((HashMap::new(), HashSet::new()));
         }
-        if only_new {
-            self.await_bodies(wanted.clone(), CHECK_BODY_WAIT).await;
-        }
-        self.db
+        let (bodies, missing) = self
+            .db
             .read(move |conn| {
                 let mut bodies = HashMap::new();
+                let mut missing = Vec::new();
                 for mid in wanted {
                     if let Some(text) = route::check_body(conn, mid)? {
                         bodies.insert(mid, text);
+                    } else if let Some(account_id) = conn
+                        .query_row(
+                            "SELECT account_id FROM messages WHERE id = ?1",
+                            rusqlite::params![mid],
+                            |r| r.get::<_, i64>(0),
+                        )
+                        .optional()?
+                    {
+                        missing.push((mid, account_id));
                     }
                 }
-                Ok(bodies)
+                Ok((bodies, missing))
             })
-            .await
+            .await?;
+        let mut deferred = HashSet::new();
+        if only_new && !missing.is_empty() {
+            let now = std::time::Instant::now();
+            let mut ask = Vec::new();
+            {
+                let mut waits = self
+                    .check_body_waits
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                waits.retain(|_, since| now.duration_since(*since) < CHECK_BODY_WAIT * 4);
+                for (mid, account_id) in missing {
+                    let since = *waits.entry(mid).or_insert_with(|| {
+                        ask.push((mid, account_id));
+                        now
+                    });
+                    if now.duration_since(since) < CHECK_BODY_WAIT {
+                        deferred.insert(mid);
+                    }
+                }
+            }
+            for (mid, account_id) in ask {
+                self.request_uncached_body(account_id, mid).await;
+            }
+        }
+        Ok((bodies, deferred))
     }
 
     /// Store (or, when empty, forget) the bearer token a rule's webhook sends
