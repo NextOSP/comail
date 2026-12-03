@@ -8,6 +8,7 @@ import { folderLeafName } from "../../lib/folders";
 import { addressName, participantSummary, primaryCorrespondent, relativeTime } from "../../lib/format";
 import { buildListItems, bundledThreadIds, inlineThreadOrder, type Bundle } from "../../lib/listItems";
 import { useBundles } from "../../lib/useBundles";
+import { indexAtOffset, useRowSweep } from "../../lib/useRowSweep";
 import {
   flattenThreads,
   prefetchThread,
@@ -151,6 +152,20 @@ export function FocusList({ hidden }: { hidden: boolean }) {
     // React batch it into the next frame. Keeps scrolling at 120Hz.
     useFlushSync: false,
   });
+  // Press-and-drag over rows selects the range, like the classic list.
+  // Headers are shorter than rows, so the row under the pointer is found by
+  // walking the same sizes the virtualizer uses.
+  const rowHeightRef = useRef(rowHeight);
+  rowHeightRef.current = rowHeight;
+  const { onGutterDown, onRowDown } = useRowSweep(
+    scrollRef,
+    itemsRef,
+    useCallback(
+      (y: number, list: typeof items) =>
+        indexAtOffset(y, list, (it) => (it.kind === "header" ? GROUP : rowHeightRef.current)),
+      [],
+    ),
+  );
   // Group headers are shorter than rows, so sizes are per index: re-measure
   // whenever the items move.
   useEffect(() => virtualizer.measure(), [items, virtualizer, rowHeight]);
@@ -186,7 +201,6 @@ export function FocusList({ hidden }: { hidden: boolean }) {
     else if (e.metaKey || e.ctrlKey) st.toggleSelect(id);
     else st.openThread(id);
   }, []);
-  const onToggle = useCallback((id: number) => useUi.getState().toggleSelect(id), []);
   const onContextMenu = useCallback((id: number, e: MouseEvent) => {
     e.preventDefault();
     const st = useUi.getState();
@@ -298,7 +312,8 @@ export function FocusList({ hidden }: { hidden: boolean }) {
                     showPreview={settings?.showMessagePreviews !== false}
                     compact={compact}
                     onClick={onRowClick}
-                    onToggle={onToggle}
+                    onGutterDown={onGutterDown}
+                    onRowDown={onRowDown}
                     onHover={onHover}
                     onContextMenu={onContextMenu}
                     onQuick={onQuick}
@@ -392,7 +407,8 @@ const FocusRow = memo(function FocusRow({
   showPreview,
   compact,
   onClick,
-  onToggle,
+  onGutterDown,
+  onRowDown,
   onHover,
   onContextMenu,
   onQuick,
@@ -407,7 +423,10 @@ const FocusRow = memo(function FocusRow({
   showPreview: boolean;
   compact: boolean;
   onClick: (id: number, e: MouseEvent) => void;
-  onToggle: (id: number) => void;
+  /** Checkbox press: drag to sweep a range, or a tap toggles this row. */
+  onGutterDown: (id: number) => void;
+  /** Row press: drag to sweep a range; a press that never moves opens it. */
+  onRowDown: (id: number, e: MouseEvent) => void;
   onHover: (id: number | null) => void;
   onContextMenu: (id: number, e: MouseEvent) => void;
   onQuick: (id: number, action: "done" | "later" | "star") => void;
@@ -425,6 +444,9 @@ const FocusRow = memo(function FocusRow({
       data-unread={unread || undefined}
       data-leaving={leaving || undefined}
       data-compact={compact || undefined}
+      onMouseDown={(e) => onRowDown(thread.id, e)}
+      // Avatars are images: never start a native drag in place of a sweep.
+      onDragStart={(e) => e.preventDefault()}
       onClick={(e) => onClick(thread.id, e)}
       onContextMenu={(e) => onContextMenu(thread.id, e)}
       onMouseEnter={() => onHover(thread.id)}
@@ -446,10 +468,14 @@ const FocusRow = memo(function FocusRow({
           className={s.faceCheck}
           tabIndex={-1}
           aria-label={checked ? t("common:threadRow.deselect") : t("common:threadRow.select")}
-          onClick={(e) => {
+          onMouseDown={(e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
             stop(e);
-            onToggle(thread.id);
+            onGutterDown(thread.id);
           }}
+          // The press already toggled (or swept) on mouse up.
+          onClick={stop}
         >
           <span className={s.check}>
             <Check size={12} strokeWidth={2.25} aria-hidden="true" />
