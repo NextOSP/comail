@@ -71,7 +71,7 @@ export function FocusReader({ threadId }: { threadId: number }) {
   }, [isPresent, reduce, safeToRemove]);
 
   return (
-    <div ref={hostRef} className={s.reader}>
+    <div ref={hostRef} className={s.reader} data-closing={!isPresent || undefined}>
       <div ref={surfaceRef} className={s.readerSurface} aria-hidden="true" />
       <div ref={contentRef} className={s.readerContent}>
         <ErrorBoundary resetKey={threadId}>

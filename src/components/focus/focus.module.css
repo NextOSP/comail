@@ -11,6 +11,11 @@
   font-family: var(--font-body);
   font-size: var(--text-sm);
   letter-spacing: var(--tracking-body);
+  /* Nothing inside may make the window scrollable: an open email's rise-in
+     transform overflowed the page by a few pixels, and the reader's
+     scrollIntoView then scrolled the whole window (top bar and command bar
+     jumped up and back). clip, unlike hidden, cannot be scrolled by script. */
+  overflow: clip;
 }
 /* An open email sits on a slightly grey page, so its white message cards
    stand out; the list itself stays on white. */
@@ -21,7 +26,10 @@
   background: var(--fx-reading-bg);
   transition: background-color var(--duration-fast) var(--ease-standard);
 }
-:global(:root[data-theme="carbon"]) .shell[data-reading] {
+/* Dark: the reading page is the canvas itself. Set on the shell (not only
+   while reading), so the reader's bottom fade keeps a dark end while it
+   closes; a light end flashed a black-to-white band (#145). */
+:global(:root[data-theme="carbon"]) .shell {
   --fx-reading-bg: var(--background);
 }
 
@@ -577,6 +585,8 @@ button.sync:hover {
   display: flex;
   min-height: 0;
   flex-direction: column;
+  /* The open/close transforms stay inside the reader's box. */
+  overflow: clip;
 }
 /* The email fades out under the command bar, like the list: a static
    gradient composited over the scroller, so scrolling stays a layer move. */
@@ -591,6 +601,12 @@ button.sync:hover {
   content: "";
   pointer-events: none;
 }
+/* Closing: the page is already back on the list's color and the list has
+   its own fade, so the reader's goes at once instead of lingering as a band
+   over the list while the email fades out. */
+.reader[data-closing]::after {
+  display: none;
+}
 .readerSurface {
   /* Only carries the open/close morph; no panel of its own (no box in box). */
   position: absolute;
@@ -604,7 +620,7 @@ button.sync:hover {
   display: flex;
   min-height: 0;
   flex: 1;
-  overflow: hidden;
+  overflow: clip;
 }
 
 /* ---- compose sheet ---------------------------------------------------- */
