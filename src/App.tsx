@@ -15,12 +15,11 @@ import { MovePopover } from "./components/common/MovePopover";
 import { PermanentDeleteDialog } from "./components/common/PermanentDeleteDialog";
 import { LabelPopover } from "./components/common/LabelPopover";
 import { ThreadContextMenu } from "./components/inbox/ThreadContextMenu";
-import { AddAccountCard } from "./components/onboarding/Onboarding";
+import { AddAccountModal } from "./components/onboarding/Onboarding";
 import { OnboardingFlow } from "./components/onboarding/OnboardingFlow";
 import { SearchScreen } from "./components/search/SearchScreen";
 import { useSidebarDocked } from "./lib/sidebar";
 import { useBetaUi } from "./lib/betaUi";
-import { overlayExit } from "./lib/exitAnimation";
 import { FocusShell } from "./components/focus/FocusShell";
 import { BetaInvite } from "./components/common/BetaInvite";
 import { Sidebar } from "./components/common/Sidebar";
@@ -301,11 +300,7 @@ function AddAccountOverlay() {
   const open = useUi((s) => s.addAccountOpen);
   const set = useUi((s) => s.set);
   if (!open) return null;
-  return (
-    <div ref={overlayExit} className="co-overlay flex">
-      <AddAccountCard onClose={() => set({ addAccountOpen: false })} />
-    </div>
-  );
+  return <AddAccountModal onClose={() => set({ addAccountOpen: false })} />;
 }
 
 /**
