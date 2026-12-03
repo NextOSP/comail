@@ -440,6 +440,9 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
           <SegmentedControl
             className={s.tabs}
             label={t("common:splitTabs.label")}
+            // Up/Down belong to the mail list below, even right after a tab
+            // was clicked and still holds focus.
+            arrowKeys="horizontal"
             scrollLabels={{ left: t("common:splitTabs.scrollLeft"), right: t("common:splitTabs.scrollRight") }}
             value={activeKey}
             options={tabs.map((tab, i) => ({

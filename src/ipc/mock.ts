@@ -155,6 +155,7 @@ const SELF: Record<number, Address> = {
 // People
 const ana: Address = { name: "Ana Moreau", email: "ana@northbeam.com" };
 const priya: Address = { name: "Priya Raman", email: "priya@northbeam.com" };
+const chloe: Address = { name: "Chloé Nguyen", email: "chloe@atelier-lyon.fr" };
 const tom: Address = { name: "Tom Okafor", email: "tom@northbeam.com" };
 const mei: Address = { name: "Mei Nakamura", email: "mei@northbeam.com" };
 const jonas: Address = {
@@ -361,6 +362,16 @@ addThread(1, "Q3 roadmap review - final deck", [
       { name: "sync-traces.log", mime: "text/plain", size: 18_334 },
       { name: "brand-assets.zip", mime: "application/zip", size: 31_400_118 },
     ],
+  },
+]);
+
+// Written in French, so the reader offers to translate it.
+addThread(1, "Version 4.2 de l'app iOS envoyée en revue", [
+  {
+    from: chloe,
+    ago: 1.5 * H,
+    unread: true,
+    body: "Bonjour B.D.,\n\nLa version 4.2 de l'app iOS est partie hier soir en revue chez Apple, avec le nouveau mode hors ligne. Les premiers retours de la bêta sont très bons : la synchronisation passe de 9 à 3 secondes en moyenne.\n\nPouvez-vous relire les traductions des écrans de paiement avant jeudi ? Nous voulons tout figer vendredi matin.\n\nMerci d'avance et bravo pour ce sprint.\n\nChloé",
   },
 ]);
 
@@ -2024,6 +2035,10 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   mcpAllowCalendar: false,
   mcpInstructions: "",
   aiTierCategorize: "instant",
+  translateEngine: "llm",
+  aiTierTranslate: "intelligent",
+  translateTarget: "",
+  translateOffer: true,
   groupByDate: true,
   contactSuggestAllAccounts: false,
   dockBadgeEnabled: true,
@@ -4982,32 +4997,109 @@ export async function mockInvoke(
       if (!settings.aiQuickReplies) return delay([] as string[], 0);
       const t = threads.find((x) => x.id === a.threadId);
       if (!t) throw new Error(`Thread ${a.threadId} not found`);
-      const other = threadSender(t);
-      const first = (other.name ?? other.email).split(" ")[0];
-      return delay(
-        [
-          `Sounds good ${first}, let's go ahead.`,
-          "I'd rather hold off for now.",
-          "Can you share a bit more detail first?",
-        ],
-        700,
-      );
+      return delay(["Sounds good", "Not this week", "Ask for details"], 700);
     }
 
     case "ai_draft": {
-      const instruction = (a.instruction as string) ?? "";
+      const instruction = ((a.instruction as string) ?? "").trim();
       const senderName = (a.senderName as string | null) ?? "me";
+      const tone = (a.tone as string | undefined) ?? "friendly";
+      const length = (a.length as string | undefined) ?? "medium";
       const t = threads.find((x) => x.id === a.threadId);
-      const greeting = t
-        ? `Hi ${(threadSender(t).name ?? threadSender(t).email).split(" ")[0]},`
-        : "Hi,";
-      // With a signature to append, the mock ends on a bare closing (mirrors the
-      // real prompt, which tells the model to skip its own sign-off).
-      const signOff = a.hasSignature ? "Best," : `Best,\n${senderName}`;
-      return delay(
-        `${greeting}\n\nThanks for your note. As requested (${instruction.trim() || "no instruction"}), here's where I've landed: happy to proceed as discussed, and I'll follow up with details shortly.\n\n${signOff}`,
-        1200,
-      );
+      const full = t ? (threadSender(t).name ?? threadSender(t).email) : "";
+      const first = full.split(" ")[0];
+      const greeting = tone === "formal" ? (full ? `Dear ${full},` : "Hello,") : first ? `Hi ${first},` : "Hi,";
+      const lower = instruction.toLowerCase();
+      const intent = lower.includes("not this week") ? "decline" : lower.includes("ask for details") ? "ask" : "agree";
+      const lines: Record<string, Record<string, string[]>> = {
+        agree: {
+          friendly: ["Thanks for sending this over, it looks great.", "Happy to go ahead as you described.", "I'll take a closer look at the details tonight and flag anything that needs a second pass.", "Let me know if there's anything else you need from me before then."],
+          concise: ["Looks good, let's go ahead.", "I'll review the details tonight.", "I'll flag anything that needs changes.", "Nothing else needed from my side."],
+          formal: ["Thank you for sending this over.", "I am happy to proceed as you described.", "I will review the details this evening and let you know if anything requires further attention.", "Please let me know if you need anything further from me in the meantime."],
+        },
+        decline: {
+          friendly: ["Thanks for thinking of me here.", "This week is packed on my end, so I can't take it on right now.", "Could we pick it back up early next week instead?", "I'll send over a couple of times that work."],
+          concise: ["This week won't work for me.", "Can we move it to early next week?", "I'll send a few times.", "Thanks for understanding."],
+          formal: ["Thank you for reaching out.", "Unfortunately, I am unable to take this on this week.", "Would it be possible to revisit it early next week?", "I will follow up with a few times that suit my schedule."],
+        },
+        ask: {
+          friendly: ["Thanks for this, it's a helpful start.", "Could you share a bit more detail before I sign off on it?", "In particular, I'd love to see the numbers behind the main changes.", "Once I have those I can get back to you quickly."],
+          concise: ["Thanks.", "Can you send more detail first?", "Mainly the numbers behind the changes.", "I'll reply once I have them."],
+          formal: ["Thank you for sending this.", "Before I approve it, could you please share some additional detail?", "In particular, I would appreciate the figures behind the main changes.", "I will respond promptly once I have reviewed them."],
+        },
+      };
+      const sentences = lines[intent][tone] ?? lines[intent].friendly;
+      const count = length === "short" ? 2 : length === "long" ? 4 : 3;
+      const picked = sentences.slice(0, count);
+      const body = length === "long" ? `${picked.slice(0, 2).join(" ")}\n\n${picked.slice(2).join(" ")}` : picked.join(" ");
+      const closing = tone === "formal" ? "Kind regards," : tone === "concise" ? "Thanks," : "Best,";
+      // With a signature to append, the mock ends at the last paragraph (the
+      // real prompt tells the model to skip its own sign-off).
+      const signOff = a.hasSignature ? "" : `\n\n${closing}\n${senderName.split(" ")[0]}`;
+      const text = `${greeting}\n\n${body}${signOff}`;
+      const requestId = a.requestId as string | undefined;
+      if (!requestId) return delay(text, 900);
+      // Stream like the desktop app: a short think, then word chunks.
+      return new Promise<string>((resolve) => {
+        const words = text.split(/(?<=\s)/);
+        let i = 0;
+        const tick = () => {
+          if (i >= words.length) return resolve(text);
+          const chunk = words.slice(i, i + 3).join("");
+          i += 3;
+          emitMockEvent("ai:draft:token", { requestId, delta: chunk });
+          setTimeout(tick, 45);
+        };
+        setTimeout(tick, 600);
+      });
+    }
+
+    case "detect_language": {
+      // The desktop app asks Apple's on-device recognizer; the preview guesses
+      // from scripts and common words.
+      const text = ((a.text as string) ?? "").toLowerCase();
+      const scripts: [RegExp, string][] = [[/[\u3040-\u30ff]/, "ja"], [/[\uac00-\ud7af]/, "ko"], [/[\u4e00-\u9fff]/, "zh-Hans"], [/[\u0400-\u04ff]/, "ru"], [/[\u0600-\u06ff]/, "ar"], [/[\u0e00-\u0e7f]/, "th"]];
+      for (const [re, code] of scripts) if (re.test(text)) return delay({ code, confidence: 0.95 }, 20);
+      const words = text.match(/[\p{L}']+/gu) ?? [];
+      const lists: Record<string, string[]> = {
+        en: ["the", "and", "is", "you", "of", "to", "with", "for", "this", "that"],
+        fr: ["le", "la", "les", "et", "est", "pour", "avec", "une", "des", "vous", "nous"],
+        es: ["el", "los", "las", "y", "es", "para", "con", "una", "del", "por", "que"],
+        de: ["der", "die", "das", "und", "ist", "nicht", "mit", "ihr", "für", "wir"],
+        vi: ["và", "của", "là", "không", "được", "các", "những", "cho", "với", "bạn", "anh", "chị"],
+      };
+      let best = "en";
+      let bestScore = 0;
+      for (const [code, list] of Object.entries(lists)) {
+        const score = words.filter((w) => list.includes(w)).length;
+        if (score > bestScore) [best, bestScore] = [code, score];
+      }
+      return delay(bestScore >= 2 ? { code: best, confidence: Math.min(0.99, 0.5 + bestScore / 20) } : null, 20);
+    }
+
+    case "ai_translate": {
+      const text = ((a.text as string) ?? "").trim();
+      const target = a.targetName as string;
+      const requestId = a.requestId as string | undefined;
+      // A stand-in: the preview has no model, so each paragraph is marked as
+      // translated rather than really translated.
+      const out = text
+        .split(/\n\n+/)
+        .map((p) => `[${target}] ${p}`)
+        .join("\n\n");
+      const result = { text: out, source: (a.source as string | null) ?? "fr", engine: "mock/gpt" };
+      if (!requestId) return delay(result, 700);
+      return new Promise((resolve) => {
+        const parts = out.split(/(?<=\s)/);
+        let i = 0;
+        const tick = () => {
+          if (i >= parts.length) return resolve(result);
+          emitMockEvent("ai:translate:token", { requestId, delta: parts.slice(i, i + 4).join("") });
+          i += 4;
+          setTimeout(tick, 40);
+        };
+        setTimeout(tick, 450);
+      });
     }
 
     case "ai_draft_actions": {

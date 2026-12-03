@@ -48,7 +48,8 @@ export function dataNoticeText(
   }
 }
 
-const pathCls = "select-text break-all font-mono text-sm text-ink";
+const pathCls = "select-text break-all font-mono text-xs leading-5 text-ink";
+const pathBoxCls = "rounded-control border border-hairline bg-bg2 px-3 py-2";
 
 /**
  * Settings > Storage: show where comail keeps its data and move it to another
@@ -167,23 +168,27 @@ export function DataLocationSettings() {
         </div>
       )}
 
-      <SettingRow
-        label={t("settings:storage.current")}
-        hint={
-          <>
-            {t(isDefault ? "settings:storage.isDefault" : "settings:storage.isCustom")}
-            {usage != null && ` · ${t("settings:storage.usage", { size: formatSize(usage) })}`}
-          </>
-        }
-        stacked
-      >
-        <div className="flex items-start justify-between gap-3">
-          <span className={pathCls}>{report.dataDir}</span>
-          <Button size="sm" onClick={() => void onReveal()}>
-            {t("settings:storage.reveal")}
-          </Button>
-        </div>
-      </SettingRow>
+      {!plan && (
+        <SettingRow
+          label={t("settings:storage.current")}
+          hint={
+            <>
+              {t(isDefault ? "settings:storage.isDefault" : "settings:storage.isCustom")}
+              {usage != null && ` · ${t("settings:storage.usage", { size: formatSize(usage) })}`}
+            </>
+          }
+          stacked
+        >
+          <div className="flex items-center gap-3">
+            <div className={`${pathBoxCls} min-w-0 flex-1`}>
+              <span className={pathCls}>{report.dataDir}</span>
+            </div>
+            <Button size="sm" onClick={() => void onReveal()}>
+              {t("settings:storage.reveal")}
+            </Button>
+          </div>
+        </SettingRow>
+      )}
 
       {pending ? (
         <SettingRow
@@ -231,29 +236,28 @@ export function DataLocationSettings() {
       {plan && !pending && (
         <SettingRow
           label={t(plan.isDefault ? "settings:storage.confirmResetTitle" : "settings:storage.confirmTitle")}
-          hint={<span className={pathCls}>{plan.target}</span>}
+          hint={
+            plan.mode === "copy" ? t("settings:storage.confirmCopy") : t("settings:storage.confirmExisting")
+          }
           stacked
         >
-          <div className="flex flex-col gap-3">
-            <p className="text-sm text-ink-muted">
-              {plan.mode === "copy"
-                ? t("settings:storage.confirmCopy")
-                : t("settings:storage.confirmExisting", { current: report.dataDir })}
-            </p>
+          <div className="flex flex-col gap-4">
+            <dl
+              className={`${pathBoxCls} grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1.5`}
+            >
+              <dt className="text-xs text-ink-faint">{t("settings:storage.from")}</dt>
+              <dd className={`${pathCls} text-ink-muted`}>{report.dataDir}</dd>
+              <dt className="text-xs text-ink-faint">{t("settings:storage.to")}</dt>
+              <dd className={pathCls}>{plan.target}</dd>
+            </dl>
             {plan.mode === "copy" && (
-              <div className="flex items-center justify-between gap-4">
-                <span className="text-sm text-ink">
-                  {t("settings:storage.deleteOld")}
-                  <span className="mt-0.5 block text-xs text-ink-faint">
-                    {t(deleteOld ? "settings:storage.deleteOldOn" : "settings:storage.deleteOldOff", {
-                      path: report.dataDir,
-                    })}
-                  </span>
-                </span>
+              <SettingRow
+                label={t("settings:storage.deleteOld")}
+                hint={t(deleteOld ? "settings:storage.deleteOldOn" : "settings:storage.deleteOldOff")}
+              >
                 <Toggle checked={deleteOld} onChange={setDeleteOld} label={t("settings:storage.deleteOld")} />
-              </div>
+              </SettingRow>
             )}
-            <p className="text-xs text-ink-faint">{t("settings:storage.keychainNote")}</p>
             <div className="flex justify-end gap-2">
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPlan(null)}>
                 {t("settings:storage.cancel")}

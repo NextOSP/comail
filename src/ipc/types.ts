@@ -450,6 +450,22 @@ export interface SignatureDefaults {
 
 /** AI model tier a scenario routes to. */
 export type AiTier = "instant" | "cheap" | "intelligent";
+export type TranslateEngine = "llm" | "on_device";
+
+/** A translated email body (`ai_translate`). */
+export interface AiTranslation {
+  text: string;
+  /** Detected or given source language (BCP-47), null when unknown. */
+  source: string | null;
+  /** "on_device" for Apple's translator, otherwise the model id. */
+  engine: string;
+}
+
+export interface DetectedLanguage {
+  code: string;
+  /** 0-1 */
+  confidence: number;
+}
 
 export type AiAutomationActionKind =
   | "route_to"
@@ -659,6 +675,15 @@ export interface Settings {
   mcpInstructions: string;
   /** Model tier the AI classifier uses. */
   aiTierCategorize: AiTier;
+  /** How mail is translated: the AI model (default), or Apple's on-device
+   *  translator with the AI model for pairs that aren't downloaded. */
+  translateEngine: TranslateEngine;
+  /** Model tier translation uses on the AI model. */
+  aiTierTranslate: AiTier;
+  /** Language mail is translated into (BCP-47); "" follows the app language. */
+  translateTarget: string;
+  /** Offer "Translate" on mail written in another language. */
+  translateOffer: boolean;
   /** Group the thread list under date headers (Today / Yesterday / …). */
   groupByDate: boolean;
   /** When true, compose "To" autocomplete suggests contacts from every account;
@@ -876,6 +901,10 @@ export interface UpdateEventArgs extends CreateEventArgs {
   /** Email an updated REQUEST ICS to attendees (default true). */
   notify?: boolean;
 }
+
+/** Tone and length the reply drafter asks `ai_draft` for. */
+export type ReplyTone = "friendly" | "concise" | "formal";
+export type ReplyLength = "short" | "medium" | "long";
 
 export interface AiStatus {
   configured: boolean;
@@ -1122,6 +1151,8 @@ export interface AssistantStep {
   approval: AssistantApproval | null;
   /** A draft the step created or changed. */
   draftId: number | null;
+  /** The conversation a reply draft belongs to: Open draft opens it there. */
+  threadId?: number | null;
   startedAt: number;
   endedAt: number | null;
 }
@@ -1265,6 +1296,7 @@ export interface EventMap {
   "account:state": AccountStateEvent;
   "ai:chat": AssistantEvent;
   "ai:summary:token": AiSummaryTokenEvent;
+  "ai:translate:token": AiDraftTokenEvent;
   "ai:draft:token": AiDraftTokenEvent;
   "calendar:updated": CalendarUpdatedEvent;
   "calendar:new": CalendarNewEvent;
@@ -1718,7 +1750,7 @@ export interface Commands {
   /** Plain-language description → search query; may ask a clarifying question first. */
   ai_search_filter(args: { request: string; history?: AiFilterTurn[]; accountId?: number | null }): Promise<AiSearchFilter>;
   ai_summarize(args: { threadId: number }): Promise<AiThreadSummary>;
-  /** Up to 3 short thread-grounded one-tap reply suggestions (instant tier). */
+  /** Up to 3 short thread-grounded reply options, e.g. "Thursday works" (instant tier). */
   ai_quick_replies(args: { threadId: number }): Promise<string[]>;
   ai_draft(args: {
     threadId: number | null;
@@ -1732,9 +1764,25 @@ export interface Commands {
     voice?: boolean;
     /** A signature will be appended to the draft, so the model skips its own sign-off. */
     hasSignature?: boolean;
+    /** Reply drafter style: sets the greeting ("Hi Ana," / "Dear Ana Moreau,") and register. */
+    tone?: ReplyTone;
+    /** Reply drafter length. */
+    length?: ReplyLength;
     /** Stream answer text as `ai:draft:token` events tagged with this id. */
     requestId?: string;
   }): Promise<string>;
+  /** Translate an email body; streams `ai:translate:token` events with `requestId`. */
+  ai_translate(args: {
+    text: string;
+    /** BCP-47 target, e.g. "en". */
+    target: string;
+    /** The target's English name, for the prompt. */
+    targetName: string;
+    source?: string | null;
+    requestId?: string;
+  }): Promise<AiTranslation>;
+  /** On-device language detection (no AI call); null when unsure or unsupported. */
+  detect_language(args: { text: string }): Promise<DetectedLanguage | null>;
   /** Typed follow-ups for a finished draft, e.g. a calendar event to create. */
   ai_draft_actions(args: { threadId: number | null; draft: string }): Promise<AiDraftAction[]>;
   /** Copy-edit a draft (plain text or simple HTML); returns the corrected draft. */

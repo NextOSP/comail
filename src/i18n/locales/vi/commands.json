@@ -10,6 +10,7 @@
     "Meta": "Khác"
   },
   "title": {
+    "translateMessage": "Dịch email này (hoặc xem bản gốc)",
     "markDone": "Đánh dấu hoàn tất",
     "moveToInbox": "Chuyển vào hộp thư đến",
     "snooze": "Tạm ẩn…",
@@ -101,7 +102,8 @@
     "discardDraft": "Hủy bản nháp",
     "toggleBetaUi": "Bật/tắt giao diện BETA",
     "toggleBetaFullWidth": "Bật/tắt toàn chiều rộng (BETA)",
-    "toggleExpandAll": "Mở rộng hoặc thu gọn tất cả thư"
+    "toggleExpandAll": "Mở rộng hoặc thu gọn tất cả thư",
+    "findInConversation": "Tìm trong hội thoại"
   },
   "toast": {
     "noVerificationCode": "Không có mã xác minh nào trong 30 phút qua",

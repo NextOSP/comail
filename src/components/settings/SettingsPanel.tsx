@@ -1,11 +1,12 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useEffect, useId, useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import i18n, {
   setLanguage,
   SUPPORTED_LANGUAGES,
   SYSTEM_LANGUAGE,
 } from "../../i18n";
+import { TRANSLATE_LANGUAGES, baseLanguage, languageName } from "../../lib/translate";
 import { call } from "../../ipc/commands";
 import { errorMessage } from "../../ipc/errors";
 import { appVersion, checkForUpdate } from "../../ipc/updater";
@@ -14,6 +15,7 @@ import { useInstallUpdate } from "../../lib/useInstallUpdate";
 import type {
   AiAutomationRule,
   AiTier,
+  TranslateEngine,
   Settings,
   SyncBackgroundPhase,
   SyncState,
@@ -30,7 +32,6 @@ import {
   useAccounts,
   useAiModels,
   useAiStatus,
-  useAiUsage,
   useEmailStats,
   useEmbeddingStatus,
   useLabels,
@@ -48,6 +49,7 @@ import { SignaturesSection } from "./SignaturesSettings";
 import { InboxUiPicker } from "./InboxUiPicker";
 import { StartupSection } from "./StartupSettings";
 import { ThemeColorEditor } from "./ThemeColorEditor";
+import { ThemeModePicker, ZoomSteps } from "./ThemeControls";
 import { TransferSettings } from "./TransferSettings";
 import { DataLocationSettings } from "./DataLocationSettings";
 import {
@@ -71,6 +73,7 @@ import {
 import { BetaBadge } from "../ui/BetaBadge";
 import { LabelsSection } from "./LabelsPanel";
 import { McpSection } from "./McpSettings";
+import a from "./aiSettings.module.css";
 import { fx, FxButton, FxInput, FxSearch, FxTextarea } from "./betaKit";
 import {
   ACCENT_PRESETS,
@@ -80,13 +83,15 @@ import {
 } from "../../lib/accent";
 import { FONT_PRESETS, normalizeFontFamily } from "../../lib/font";
 import { DEFAULT_ZOOM_PERCENT, ZOOM_LEVELS, zoomPercent } from "../../lib/zoom";
-import { splitModelTags, tagsFor, toggleModelTag } from "../../lib/modelTags";
+import { setShowShortcutHints, useShowShortcutHints } from "../../lib/shortcutHints";
+import { clearRoutingTag, isRoutingTag, splitModelTags, tagsFor, toggleModelTag } from "../../lib/modelTags";
 import { usesOpenRouter } from "../../lib/openrouter";
 import { formatSize, IS_MAC } from "../../lib/format";
 import { ShortcutsSection } from "./ShortcutsSettings";
 import { SnippetsSection } from "./SnippetsPanel";
 import { SplitInboxSection } from "./SplitsPanel";
 import { CategoriesEditor } from "./CategoriesEditor";
+import { AiUsageDashboard } from "./AiUsageDashboard";
 import { DecisionSettings } from "./DecisionSettings";
 import { RulesEditor } from "./RulesEditor";
 import { AiBadge } from "../ui/Ai";
@@ -98,7 +103,6 @@ import {
   inputCls,
   PageHeader,
   PanelShell,
-  SectionLabel,
   Segmented,
   Select,
   SettingRow,
@@ -192,6 +196,10 @@ const DEFAULT_SETTINGS: Settings = {
   mcpAllowCalendar: false,
   mcpInstructions: "",
   aiTierCategorize: "instant",
+  translateEngine: "llm",
+  aiTierTranslate: "intelligent",
+  translateTarget: "",
+  translateOffer: true,
   groupByDate: true,
   contactSuggestAllAccounts: false,
   dockBadgeEnabled: true,
@@ -388,6 +396,7 @@ export function SettingsPanel() {
     // TAB_KEYS is a stable literal; excluded intentionally.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, requestedTab, set]);
+  const showHints = useShowShortcutHints();
 
   if (!open) return null;
   const s = settings ?? DEFAULT_SETTINGS;
@@ -649,6 +658,11 @@ export function SettingsPanel() {
       tab: "appearance",
       label: t("settings:messagePreviews.label"),
       keywords: "message email snippet subject preview hide",
+    },
+    {
+      tab: "appearance",
+      label: t("settings:shortcutHints.label"),
+      keywords: "shortcut keyboard key hint badge kbd cmd command hide guide",
     },
     ...(beta ? [{
       tab: "appearance" as const,
@@ -949,41 +963,15 @@ export function SettingsPanel() {
                 <Icon name="chevronDown" size={16} className="shrink-0 text-ink-muted group-open:rotate-180" />
               </summary>
               <div className="border-t border-hairline px-3 pt-4">
-              <SettingsGroup title={t("settings:groups.font")}>
-                <SettingRow
-                  label={t("settings:zoom.label")}
-                  hint={t("settings:zoom.hint")}
-                >
-                  <Select
-                    aria-label={t("settings:zoom.label")}
-                    value={zoomPercent(s.zoomPercent)}
-                    onChange={(e) => void updateSettings({ zoomPercent: Number(e.target.value) })}
-                  >
-                    {ZOOM_LEVELS.map((level) => (
-                      <option key={level} value={level}>
-                        {formatZoom.format(level / 100)}
-                      </option>
-                    ))}
-                  </Select>
-                </SettingRow>
-                <FontPicker
-                  value={s.fontFamily ?? ""}
-                  onChange={(fontFamily) => void updateSettings({ fontFamily })}
-                />
-              </SettingsGroup>
               <SettingsGroup title={t("settings:groups.colors")}>
                 <SettingRow
                   stacked
                   label={t("settings:theme.mode")}
                   hint={t("settings:theme.modeHint")}
                 >
-                  <Segmented
+                  <ThemeModePicker
                     value={s.theme}
-                    options={[
-                      { value: "snow", label: t("settings:theme.light") },
-                      { value: "carbon", label: t("settings:theme.dark") },
-                      { value: "system", label: t("settings:theme.system") },
-                    ]}
+                    accent={s.accentColor ?? DEFAULT_ACCENT}
                     onChange={(theme) => void updateSettings({ theme })}
                   />
                 </SettingRow>
@@ -999,7 +987,11 @@ export function SettingsPanel() {
                 </SettingRow>
                 <SettingRow
                   label={t("settings:darkContrast.label")}
-                  hint={t("settings:darkContrast.hint")}
+                  hint={
+                    s.theme === "snow"
+                      ? t("settings:darkContrast.lightActiveHint")
+                      : t("settings:darkContrast.hint")
+                  }
                 >
                   <Toggle
                     label={t("settings:darkContrast.label")}
@@ -1007,6 +999,23 @@ export function SettingsPanel() {
                     onChange={(higherDarkContrast) => void updateSettings({ higherDarkContrast })}
                   />
                 </SettingRow>
+              </SettingsGroup>
+              <SettingsGroup title={t("settings:groups.font")}>
+                <SettingRow
+                  label={t("settings:zoom.label")}
+                  hint={t("settings:zoom.hint")}
+                >
+                  <ZoomSteps
+                    value={zoomPercent(s.zoomPercent)}
+                    levels={ZOOM_LEVELS}
+                    format={(level) => formatZoom.format(level / 100)}
+                    onChange={(zoomPercent) => void updateSettings({ zoomPercent })}
+                  />
+                </SettingRow>
+                <FontPicker
+                  value={s.fontFamily ?? ""}
+                  onChange={(fontFamily) => void updateSettings({ fontFamily })}
+                />
               </SettingsGroup>
               <ThemeColorEditor />
               </div>
@@ -1066,6 +1075,9 @@ export function SettingsPanel() {
                 />
               </SettingRow>
             )}
+            <SettingRow label={t("settings:shortcutHints.label")} hint={t("settings:shortcutHints.hint")}>
+              <Toggle label={t("settings:shortcutHints.label")} checked={showHints} onChange={setShowShortcutHints} />
+            </SettingRow>
             <SettingRow label={t("settings:messagePreviews.label")} hint={t("settings:messagePreviews.hint")}>
               <Toggle
                 label={t("settings:messagePreviews.label")}
@@ -1529,7 +1541,6 @@ export function SettingsPanel() {
 
         {tab === "ai" && (
           <>
-            <VoiceSection settings={s} />
             <AiSection settings={s} page="models" />
             <AiUsageDashboard />
           </>
@@ -1543,12 +1554,7 @@ export function SettingsPanel() {
 
         {tab === "mcp" && <McpSection settings={s} />}
 
-        {tab === "accounts" && (
-          <>
-            <AccountsSection />
-            <OAuthSection settings={s} />
-          </>
-        )}
+        {tab === "accounts" && <AccountsSection />}
 
         {tab === "sync" && <SyncSection />}
       </div>
@@ -1727,6 +1733,14 @@ function FontPicker({
           );
         })}
       </div>
+      {!isPreset && value && (
+        <div className="flex items-center gap-2 rounded-control border border-accent bg-accent/10 px-3 py-2 text-sm">
+          <Icon name="check" size={14} className="shrink-0 text-accent" />
+          <span className="min-w-0 truncate text-ink" style={{ fontFamily: `"${value}", var(--font-sans)` }}>
+            {t("settings:font.customActive", { name: value })}
+          </span>
+        </div>
+      )}
       <div className="flex items-center gap-2">
         <FxInput
           fxClassName="min-w-0 flex-1"
@@ -1740,13 +1754,27 @@ function FontPicker({
             if (e.key === "Enter") applyCustom();
           }}
         />
-        <Button
-          size="md"
-          disabled={!normalizeFontFamily(custom) || normalizeFontFamily(custom) === value}
-          onClick={applyCustom}
-        >
-          {t("settings:font.apply")}
-        </Button>
+        {!isPreset && value && normalizeFontFamily(custom) === value ? (
+          <Button
+            size="md"
+            variant="ghost"
+            icon="close"
+            onClick={() => {
+              setCustom("");
+              onChange("");
+            }}
+          >
+            {t("settings:font.useSystem")}
+          </Button>
+        ) : (
+          <Button
+            size="md"
+            disabled={!normalizeFontFamily(custom) || normalizeFontFamily(custom) === value}
+            onClick={applyCustom}
+          >
+            {t("settings:font.apply")}
+          </Button>
+        )}
         <Button
           size="md"
           variant="ghost"
@@ -1934,28 +1962,6 @@ function AboutSection() {
 const AI_TIERS: AiTier[] = ["instant", "cheap", "intelligent"];
 
 /** A model-id field for one tier. Empty means "fall back to the default model". */
-function TierModelField({
-  label,
-  hint,
-  value,
-  baseUrl,
-  placeholder,
-  onCommit,
-}: {
-  label: string;
-  hint: string;
-  value: string;
-  baseUrl: string;
-  placeholder: string;
-  onCommit: (v: string) => Promise<boolean>;
-}) {
-  return (
-    <SettingRow label={label} hint={hint}>
-      <ModelInput value={value} baseUrl={baseUrl} placeholder={placeholder} onCommit={onCommit} />
-    </SettingRow>
-  );
-}
-
 /** Model-id input sharing the global `ai-model-options` datalist. Commits on
  *  blur / Enter, and right away when a listed model is picked (a datalist pick
  *  fires no blur, so closing Settings would otherwise drop it). Flashes
@@ -1965,11 +1971,16 @@ function ModelInput({
   baseUrl,
   placeholder,
   onCommit,
+  fluid = false,
+  size = "md",
 }: {
   value: string;
   baseUrl: string;
   placeholder: string;
   onCommit: (v: string) => Promise<boolean>;
+  /** Fill the column instead of a fixed 280px. */
+  fluid?: boolean;
+  size?: "sm" | "md";
 }) {
   const { t } = useTranslation();
   const [v, setV] = useState(value);
@@ -1994,6 +2005,7 @@ function ModelInput({
       <ModelTagChips
         model={v}
         baseUrl={baseUrl}
+        align={fluid ? "start" : "end"}
         onChange={(next) => {
           setV(next);
           commit(next);
@@ -2001,7 +2013,9 @@ function ModelInput({
       />
       <div className="relative">
         <FxInput
-          fxClassName="w-[280px]"
+          fxClassName={fluid ? "w-full" : "w-[280px]"}
+          fxSize={size}
+          mono
           label={t("settings:ai.modelLabel")}
           value={v}
           onChange={(e) => {
@@ -2015,7 +2029,7 @@ function ModelInput({
           placeholder={placeholder}
           spellCheck={false}
           list="ai-model-options"
-          className={`${inputCls} !w-[280px]`}
+          className={`${inputCls} ${fluid ? "!w-full" : "!w-[280px]"}`}
         />
         <span
           aria-live="polite"
@@ -2037,40 +2051,88 @@ function ModelTagChips({
   model,
   baseUrl,
   onChange,
+  align = "end",
 }: {
   model: string;
   baseUrl: string;
   onChange: (model: string) => void;
+  align?: "start" | "end";
 }) {
   const { t } = useTranslation();
   const offered = tagsFor(baseUrl);
   const [base, active] = splitModelTags(model.trim());
   if (offered.length === 0 || !base) return null;
+  const routes = offered.filter(isRoutingTag);
+  const route = active.find(isRoutingTag) ?? null;
+  const thinkingOffered = offered.includes("thinking");
+  const thinking = active.includes("thinking");
   return (
-    <div className="mb-1.5 flex justify-end gap-1">
-      {offered.map((tag) => {
-        const on = active.includes(tag);
-        return (
-          <FxButton
-            key={tag}
-            type="button"
-            aria-pressed={on}
-            title={t(`settings:ai.modelTag.${tag}`)}
-            onClick={() => onChange(toggleModelTag(model, tag))}
-            fx={`${fx.chip} ${fx.mono}`}
-            className={`rounded-full border px-2 py-0.5 font-mono text-2xs transition-colors ${
-              on
-                ? "border-transparent bg-accent/15 text-accent"
-                : "border-hairline text-ink-faint hover:bg-bg2"
-            }`}
-          >
-            :{tag}
-          </FxButton>
-        );
-      })}
+    <div className={`${a.tags} ${align === "end" ? a.tagsEnd : ""}`}>
+      {routes.length > 0 && (
+        <div className={a.tagGroup} role="radiogroup" aria-label={t("settings:ai.modelTagRoute")}>
+          <span className={a.tagCaption}>{t("settings:ai.modelTagRoute")}</span>
+          {[null, ...routes].map((tag) => (
+            <button
+              key={tag ?? "auto"}
+              type="button"
+              role="radio"
+              aria-checked={route === tag}
+              title={tag ? t(`settings:ai.modelTag.${tag}`) : t("settings:ai.modelTagAutoHint")}
+              className={a.tagOption}
+              onClick={() => {
+                if (route === tag) return;
+                onChange(tag ? toggleModelTag(model, tag) : clearRoutingTag(model));
+              }}
+            >
+              {tag ? TAG_NAMES[tag] : t("settings:ai.modelTagAuto")}
+            </button>
+          ))}
+        </div>
+      )}
+      {thinkingOffered && (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={thinking}
+          title={t("settings:ai.modelTag.thinking")}
+          className={a.tagSwitch}
+          onClick={() => onChange(toggleModelTag(model, "thinking"))}
+        >
+          <span className={a.useBox} aria-hidden="true">
+            {thinking && <Icon name="check" size={11} />}
+          </span>
+          {t("settings:ai.modelTagThinking")}
+        </button>
+      )}
     </div>
   );
 }
+
+/** Routing tags go by their provider names in every language. */
+const TAG_NAMES: Record<string, string> = {
+  fast: "Fast",
+  flex: "Flex",
+  nitro: "Nitro",
+  floor: "Floor",
+  exacto: "Exacto",
+  priority: "Priority",
+};
+
+/** The three tier model fields, cheapest first. */
+const TIER_FIELDS = [
+  { tier: "instant", field: "aiModelInstant" },
+  { tier: "cheap", field: "aiModelCheap" },
+  { tier: "intelligent", field: "aiModelIntelligent" },
+] as const satisfies readonly { tier: AiTier; field: keyof Settings }[];
+
+/** Which tier each AI feature uses (Categorize lives with the automations). */
+const ROUTES = [
+  { key: "ask", field: "aiTierAsk" },
+  { key: "draft", field: "aiTierDraft" },
+  { key: "summarize", field: "aiTierSummarize" },
+  { key: "translate", field: "aiTierTranslate" },
+  { key: "voice", field: "aiTierVoice" },
+] as const satisfies readonly { key: string; field: keyof Settings }[];
 
 /** Dropdown routing one AI scenario to a model tier. */
 function ScenarioRouteRow({
@@ -2291,159 +2353,6 @@ function EmailStatsDashboard() {
   );
 }
 
-/** Token totals and a GitHub-style daily activity grid for recent AI requests. */
-function AiUsageDashboard() {
-  const { t } = useTranslation();
-  const { data: usage } = useAiUsage();
-  const dayByDate = new Map((usage?.days ?? []).map((day) => [day.date, day]));
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const start = new Date(today);
-  // A full year of weeks (GitHub-style) so the grid fills the card width instead
-  // of a narrow 13-week strip stranded on the left of a wide panel.
-  start.setDate(start.getDate() - start.getDay() - 51 * 7);
-  const heatmapDays: Date[] = [];
-  for (
-    const cursor = new Date(start);
-    cursor <= today;
-    cursor.setDate(cursor.getDate() + 1)
-  ) {
-    heatmapDays.push(new Date(cursor));
-  }
-  const activityTokens = Array.from(
-    dayByDate.values(),
-    (day) => day.totalTokens,
-  );
-  const summaries = [
-    { label: t("settings:ai.usage.total"), value: usage?.totalTokens ?? 0 },
-    { label: t("settings:ai.usage.today"), value: usage?.todayTokens ?? 0 },
-    {
-      label: t("settings:ai.usage.yesterday"),
-      value: usage?.yesterdayTokens ?? 0,
-    },
-    { label: t("settings:ai.usage.last7"), value: usage?.last7DaysTokens ?? 0 },
-    {
-      label: t("settings:ai.usage.last30"),
-      value: usage?.last30DaysTokens ?? 0,
-    },
-  ];
-
-  return (
-    <section className="flex flex-col gap-3">
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <SectionLabel className="!mb-0">{t("settings:ai.usage.section")}</SectionLabel>
-          <p className="mt-1 text-xs leading-relaxed text-ink-faint">
-            {t("settings:ai.usage.intro")}
-          </p>
-        </div>
-        <span className="shrink-0 text-xs tabular-nums text-ink-faint">
-          {t("settings:ai.usage.requests", {
-            count: usage?.totalRequests ?? 0,
-          })}
-        </span>
-      </div>
-
-      <div className="grid grid-cols-5 gap-2">
-        {summaries.map((summary) => (
-          <div
-            key={summary.label}
-            className="rounded-card border border-hairline bg-bg1 px-3 py-2.5"
-          >
-            <div className="truncate text-2xs font-medium text-ink-faint">
-              {summary.label}
-            </div>
-            <div
-              className="mt-1 truncate text-lg font-semibold tabular-nums tracking-tight text-ink"
-              title={(summary.value ?? 0).toLocaleString(i18n.language)}
-            >
-              {formatMetricCount(summary.value)}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="rounded-card border border-hairline bg-bg1 px-3.5 py-3">
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <span className="text-sm font-medium text-ink-muted">
-            {t("settings:ai.usage.activity")}
-          </span>
-          <span className="text-2xs text-ink-faint">
-            {t("settings:ai.usage.recent")}
-          </span>
-        </div>
-        <div className="flex items-stretch gap-2">
-          <div className="grid shrink-0 grid-rows-7 items-center gap-[3px] text-[9px] leading-[10px] text-ink-faint">
-            <span />
-            <span>{t("settings:ai.usage.monday")}</span>
-            <span />
-            <span>{t("settings:ai.usage.wednesday")}</span>
-            <span />
-            <span>{t("settings:ai.usage.friday")}</span>
-            <span />
-          </div>
-          <div
-            className="grid flex-1 gap-[3px]"
-            style={{
-              gridAutoFlow: "column",
-              gridTemplateRows: "repeat(7, auto)",
-              gridAutoColumns: "minmax(0, 1fr)",
-            }}
-            aria-label={t("settings:ai.usage.activity")}
-          >
-            {heatmapDays.map((date) => {
-              const key = localDateKey(date);
-              const day = dayByDate.get(key);
-              const tokens = day?.totalTokens ?? 0;
-              const level = heatmapLevel(tokens, activityTokens);
-              const title = t("settings:ai.usage.dayTitle", {
-                date: date.toLocaleDateString(i18n.language, {
-                  year: "numeric",
-                  month: "short",
-                  day: "numeric",
-                }),
-                tokens: tokens.toLocaleString(i18n.language),
-                requests: day?.requests ?? 0,
-              });
-              return (
-                <span
-                  key={key}
-                  className="aspect-square w-full rounded-[2px] ring-1 ring-inset ring-hairline"
-                  style={
-                    level > 0
-                      ? {
-                          background: "var(--accent)",
-                          opacity: HEATMAP_OPACITY[level],
-                        }
-                      : { background: "transparent" }
-                  }
-                  title={title}
-                  aria-label={title}
-                />
-              );
-            })}
-          </div>
-        </div>
-        <div className="mt-2 flex items-center justify-end gap-1 text-2xs text-ink-faint">
-          <span>{t("settings:ai.usage.less")}</span>
-          {HEATMAP_OPACITY.map((opacity, index) => (
-            <span
-              key={index}
-              className="size-2.5 rounded-[2px] ring-1 ring-inset ring-hairline"
-              style={
-                index === 0
-                  ? { background: "transparent" }
-                  : { background: "var(--accent)", opacity }
-              }
-            />
-          ))}
-          <span>{t("settings:ai.usage.more")}</span>
-        </div>
-      </div>
-    </section>
-  );
-}
-
 function AiSection({
   settings,
   page,
@@ -2456,6 +2365,7 @@ function AiSection({
   const pushToast = useUi((s) => s.pushToast);
   const [apiKey, setApiKey] = useState("");
   const [savingKey, setSavingKey] = useState(false);
+  const [editingKey, setEditingKey] = useState(false);
   const [baseUrl, setBaseUrl] = useState(settings.aiBaseUrl);
   const [model, setModel] = useState(settings.aiModel);
   const [forceCustom, setForceCustom] = useState(false);
@@ -2514,6 +2424,7 @@ function AiSection({
         durationMs: 2500,
       });
       setApiKey("");
+      setEditingKey(false);
       void queryClient.invalidateQueries({ queryKey: ["aiStatus"] });
       // The list fetched before the key existed was refused; load it again.
       void queryClient.invalidateQueries({ queryKey: ["aiModels"] });
@@ -2533,270 +2444,346 @@ function AiSection({
     return updateSettings(patch);
   };
 
+  const presetId = forceCustom
+    ? "custom"
+    : onDevice
+      ? "apple"
+      : (AI_PROVIDER_PRESETS.find((p) => p.baseUrl === settings.aiBaseUrl)?.id ?? "custom");
+  const providerName =
+    presetId === "custom"
+      ? t("settings:ai.customProvider")
+      : (AI_PROVIDER_PRESETS.find((p) => p.id === presetId)?.label ?? "");
+  // Local servers (http://) take no key; a saved key is what "configured" means otherwise.
+  const localServer = settings.aiBaseUrl.trim().startsWith("http://");
+  const keySaved = !onDevice && !localServer && status?.configured === true;
+  const stateTone = !status ? undefined : status.configured ? "ok" : "warn";
+  const stateText = !status
+    ? t("settings:ai.state.loading")
+    : onDevice
+      ? status.configured
+        ? t("settings:ai.state.onDevice")
+        : t(`settings:ai.appleState.${appleState}`)
+      : status.configured
+        ? localServer
+          ? t("settings:ai.state.local")
+          : t("settings:ai.state.connected")
+        : t("settings:ai.state.needsKey");
+
   return (
-    <section>
+    <section className={a.page}>
       {page === "models" ? (
         <>
-          <SettingsGroup title={t("settings:groups.models")}>
-          <SettingRow
-            label={t("settings:ai.statusLabel")}
-            hint={t("settings:ai.statusHint")}
+          <SettingsGroup
+            title={t("settings:ai.chatSection")}
+            description={t("settings:ai.chatIntro")}
           >
-            <span className="flex items-center gap-2 text-sm text-ink-muted">
-              <span
-                className="size-2 rounded-full"
-                style={{
-                  background: status?.configured ? "var(--ok)" : "var(--bg4)",
-                }}
-              />
-              {status
-                ? status.configured
-                  ? onDevice
-                    ? t("settings:ai.appleReady")
-                    : t("settings:ai.configured", { model: status.model })
-                  : onDevice
-                    ? t(`settings:ai.appleState.${appleState}`)
-                    : t("settings:ai.notConfigured")
-                : t("settings:ai.loading")}
-            </span>
-          </SettingRow>
-          {!onDevice && (
-            <SettingRow
-              label={t("settings:ai.apiKeyLabel")}
-              hint={t("settings:ai.apiKeyHint")}
-            >
-              <div className="flex items-center gap-2">
-                <FxInput
-                  fxClassName="w-[220px]"
-                  label={t("settings:ai.apiKeyLabel")}
-                  type="password"
-                  value={apiKey}
-                  disabled={savingKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void saveKey();
-                  }}
-                  placeholder={t("settings:ai.apiKeyPlaceholder")}
-                  autoComplete="off"
-                  className={`${inputCls} !w-[220px]`}
-                />
-                <Button
-                  variant="primary"
-                  busy={savingKey}
-                  onClick={() => void saveKey()}
-                >
-                  {t("settings:ai.save")}
-                </Button>
+            <div className={a.hero}>
+              <span className={a.mark} aria-hidden="true">
+                <Icon name="sparkle" size={20} />
+              </span>
+              <div className={a.heroText}>
+                <div className={a.heroName}>{providerName}</div>
+                <div className={a.heroModel} data-empty={!onDevice && !settings.aiModel ? "" : undefined}>
+                  {onDevice
+                    ? t("settings:ai.onDeviceModel")
+                    : settings.aiModel || t("settings:ai.state.noModel")}
+                </div>
               </div>
-            </SettingRow>
-          )}
-          <SettingRow
-            label={t("settings:ai.providerLabel")}
-            hint={
-              onDevice
-                ? t("settings:ai.appleProviderHint")
-                : t("settings:ai.providerHint")
-            }
-          >
-            <Select
-              value={
-                forceCustom
-                  ? "custom"
-                  : onDevice
-                    ? "apple"
-                    : (AI_PROVIDER_PRESETS.find(
-                        (p) => p.baseUrl === settings.aiBaseUrl,
-                      )?.id ?? "custom")
-              }
-              onChange={(e) => {
-                if (e.target.value === "custom") {
-                  // Keep whatever URL is set and hand focus to the field below
-                  // (the on-device sentinel isn't a URL anyone wants to edit).
-                  if (onDevice) void updateSettings({ aiBaseUrl: "" });
-                  setForceCustom(true);
-                  baseUrlRef.current?.focus();
-                  baseUrlRef.current?.select();
-                  return;
-                }
-                const preset = AI_PROVIDER_PRESETS.find(
-                  (p) => p.id === e.target.value,
-                );
-                if (!preset) return;
-                setForceCustom(false);
-                void updateSettings({
-                  aiBaseUrl: preset.baseUrl,
-                  ...(preset.defaultModel
-                    ? { aiModel: preset.defaultModel }
-                    : {}),
-                });
-              }}
-              className="!w-[280px]"
-            >
-              {presets.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-              <option value="custom">{t("settings:ai.customProvider")}</option>
-            </Select>
-          </SettingRow>
+              <span className={a.state} data-tone={stateTone} role="status">
+                <span className={a.dot} />
+                <span className={a.stateText}>{stateText}</span>
+              </span>
+            </div>
+
+            <div className={a.form}>
+              <div className={a.field}>
+                <span className={a.fieldLabel}>{t("settings:ai.providerLabel")}</span>
+                <div className={a.fieldControl}>
+                  <Select
+                    aria-label={t("settings:ai.providerLabel")}
+                    value={presetId}
+                    onChange={(e) => {
+                      if (e.target.value === "custom") {
+                        // Keep whatever URL is set and hand focus to the endpoint
+                        // field (the on-device sentinel isn't a URL anyone wants to edit).
+                        if (onDevice) void updateSettings({ aiBaseUrl: "" });
+                        setForceCustom(true);
+                        requestAnimationFrame(() => {
+                          baseUrlRef.current?.focus();
+                          baseUrlRef.current?.select();
+                        });
+                        return;
+                      }
+                      const preset = AI_PROVIDER_PRESETS.find((p) => p.id === e.target.value);
+                      if (!preset) return;
+                      setForceCustom(false);
+                      void updateSettings({
+                        aiBaseUrl: preset.baseUrl,
+                        ...(preset.defaultModel ? { aiModel: preset.defaultModel } : {}),
+                      });
+                    }}
+                    className="!w-full"
+                  >
+                    {presets.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label}
+                      </option>
+                    ))}
+                    <option value="custom">{t("settings:ai.customProvider")}</option>
+                  </Select>
+                  {onDevice && <span className={a.fieldHint}>{t("settings:ai.appleProviderHint")}</span>}
+                </div>
+              </div>
+
+              {!onDevice && presetId === "custom" && (
+                <div className={a.field}>
+                  <span className={a.fieldLabel}>{t("settings:ai.baseUrlLabel")}</span>
+                  <div className={a.fieldControl}>
+                    <FxInput
+                      fxClassName="w-full"
+                      mono
+                      label={t("settings:ai.baseUrlLabel")}
+                      ref={baseUrlRef}
+                      value={baseUrl}
+                      onChange={(e) => setBaseUrl(e.target.value)}
+                      onBlur={() => commitField({ aiBaseUrl: baseUrl.trim() })}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") commitField({ aiBaseUrl: baseUrl.trim() });
+                      }}
+                      placeholder={t("settings:ai.baseUrlPlaceholder")}
+                      spellCheck={false}
+                      className={`${inputCls} !w-full`}
+                    />
+                    <span className={a.fieldHint}>{t("settings:ai.endpointHint")}</span>
+                  </div>
+                </div>
+              )}
+
+              {!onDevice && (
+                <div className={a.field}>
+                  <span className={a.fieldLabel}>{t("settings:ai.modelLabel")}</span>
+                  <div className={a.fieldControl}>
+                    <ModelInput
+                      fluid
+                      value={model}
+                      baseUrl={settings.aiBaseUrl}
+                      placeholder={t("settings:ai.modelPlaceholder")}
+                      onCommit={(v) => {
+                        setModel(v);
+                        return commitField({ aiModel: v });
+                      }}
+                    />
+                    <datalist id="ai-model-options">
+                      {(models ?? []).map((id) => (
+                        <option key={id} value={id} />
+                      ))}
+                    </datalist>
+                    <span className={a.fieldHint} data-tone={modelsError && !models?.length ? "error" : undefined}>
+                      {models && models.length > 0
+                        ? t("settings:ai.modelsAvailableShort", { n: models.length })
+                        : modelsError
+                          ? t("settings:ai.modelsFailed", { error: errorMessage(modelsError) })
+                          : t("settings:ai.modelHintEmpty")}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {!onDevice && !localServer && (
+                <div className={a.field}>
+                  <span className={a.fieldLabel}>{t("settings:ai.apiKeyLabel")}</span>
+                  <div className={a.fieldControl}>
+                    {keySaved && !editingKey ? (
+                      <div className={a.keySaved}>
+                        <Icon name="lock" size={14} />
+                        <span className={a.keySavedText}>
+                          <span className={a.keyDots}>••••••••</span> {t("settings:ai.keyStored")}
+                        </span>
+                        <Button size="sm" variant="ghost" onClick={() => setEditingKey(true)}>
+                          {t("settings:ai.replaceKey")}
+                        </Button>
+                      </div>
+                    ) : (
+                      <div className={a.inline}>
+                        <FxInput
+                          fxClassName="w-full"
+                          mono
+                          label={t("settings:ai.apiKeyLabel")}
+                          type="password"
+                          value={apiKey}
+                          disabled={savingKey}
+                          autoFocus={editingKey}
+                          onChange={(e) => setApiKey(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void saveKey();
+                            if (e.key === "Escape" && editingKey) {
+                              e.stopPropagation();
+                              setApiKey("");
+                              setEditingKey(false);
+                            }
+                          }}
+                          placeholder={t("settings:ai.apiKeyPlaceholder")}
+                          autoComplete="off"
+                          className={`${inputCls} !w-full`}
+                        />
+                        {editingKey && (
+                          <Button
+                            variant="ghost"
+                            onClick={() => {
+                              setApiKey("");
+                              setEditingKey(false);
+                            }}
+                          >
+                            {t("settings:ai.cancel")}
+                          </Button>
+                        )}
+                        <Button variant="primary" busy={savingKey} onClick={() => void saveKey()}>
+                          {t("settings:ai.save")}
+                        </Button>
+                      </div>
+                    )}
+                    <span className={a.fieldHint}>
+                      {editingKey ? t("settings:ai.apiKeyHintReplace") : t("settings:ai.apiKeyHintNew")}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {usesOpenRouter(settings) && (
+              <SettingRow
+                label={t("settings:ai.zeroRetentionLabel")}
+                hint={t("settings:ai.zeroRetentionHint")}
+              >
+                <Toggle
+                  label={t("settings:ai.zeroRetentionLabel")}
+                  checked={settings.aiZeroRetention}
+                  onChange={(aiZeroRetention) => void updateSettings({ aiZeroRetention })}
+                />
+              </SettingRow>
+            )}
+          </SettingsGroup>
+
           {!onDevice && (
-            <>
-              <SettingRow
-                label={t("settings:ai.baseUrlLabel")}
-                hint={t("settings:ai.baseUrlHint")}
-              >
-                <FxInput
-                  fxClassName="w-[280px]"
-                  label={t("settings:ai.baseUrlLabel")}
-                  ref={baseUrlRef}
-                  value={baseUrl}
-                  onChange={(e) => setBaseUrl(e.target.value)}
-                  onBlur={() => commitField({ aiBaseUrl: baseUrl.trim() })}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter")
-                      commitField({ aiBaseUrl: baseUrl.trim() });
-                  }}
-                  placeholder={t("settings:ai.baseUrlPlaceholder")}
-                  spellCheck={false}
-                  className={`${inputCls} !w-[280px]`}
-                />
-              </SettingRow>
-              <SettingRow
-                label={t("settings:ai.modelLabel")}
-                hint={
-                  models && models.length > 0
-                    ? t("settings:ai.modelsAvailable", { n: models.length })
-                    : modelsError
-                      ? t("settings:ai.modelsFailed", { error: errorMessage(modelsError) })
-                      : t("settings:ai.modelHintEmpty")
-                }
-              >
-                <ModelInput
-                  value={model}
-                  baseUrl={settings.aiBaseUrl}
-                  placeholder={t("settings:ai.modelPlaceholder")}
-                  onCommit={(v) => {
-                    setModel(v);
-                    return commitField({ aiModel: v });
-                  }}
-                />
-                <datalist id="ai-model-options">
-                  {(models ?? []).map((id) => (
-                    <option key={id} value={id} />
-                  ))}
-                </datalist>
-              </SettingRow>
-            </>
+            <SettingsGroup
+              title={t("settings:ai.tasksSection")}
+              description={t("settings:ai.tasksIntro")}
+            >
+              <div className={a.sub}>
+                <div className={a.subHead}>
+                  <span className={a.subTitle}>{t("settings:ai.tiersSection")}</span>
+                  <span className={a.subHint}>
+                    {t("settings:ai.tiersBlank", { model: settings.aiModel || t("settings:ai.modelLabel") })}
+                  </span>
+                </div>
+                {TIER_FIELDS.map(({ tier, field }, i) => (
+                  <div key={tier} className={a.tierRow}>
+                    <div className="min-w-0">
+                      <div className={a.tierName}>
+                        <span className={a.tierBars} aria-hidden="true">
+                          {[0, 1, 2].map((b) => (
+                            <span key={b} data-on={b <= i ? "" : undefined} />
+                          ))}
+                        </span>
+                        {t(`settings:ai.tier.${tier}`)}
+                      </div>
+                      <div className={a.rowHint}>{t(`settings:ai.tierHint.${tier}`)}</div>
+                    </div>
+                    <div className={a.tierInput}>
+                      <ModelInput
+                        fluid
+                        size="sm"
+                        value={settings[field]}
+                        baseUrl={settings.aiBaseUrl}
+                        placeholder={settings.aiModel || t("settings:ai.tierFallback")}
+                        onCommit={(v) => commitField({ [field]: v })}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className={a.sub}>
+                <div className={a.subHead}>
+                  <span className={a.subTitle}>{t("settings:ai.routingSection")}</span>
+                </div>
+                {ROUTES.map(({ field, key }) => (
+                  <div key={field} className={a.routeRow}>
+                    <div className="min-w-0">
+                      <div className={a.tierName}>{t(`settings:ai.route.${key}`)}</div>
+                      <div className={a.rowHint}>{t(`settings:ai.route.${key}Hint`)}</div>
+                    </div>
+                    <Segmented<AiTier>
+                      value={settings[field]}
+                      options={AI_TIERS.map((tier) => ({ value: tier, label: t(`settings:ai.tier.${tier}`) }))}
+                      onChange={(v) => void commitField({ [field]: v })}
+                    />
+                  </div>
+                ))}
+              </div>
+            </SettingsGroup>
           )}
-          {usesOpenRouter(settings) && (
+
+          <VoiceSection settings={settings}>
             <SettingRow
-              label={t("settings:ai.zeroRetentionLabel")}
-              hint={t("settings:ai.zeroRetentionHint")}
+              label={t("settings:ai.quickRepliesLabel")}
+              hint={t("settings:ai.quickRepliesHint")}
             >
               <Toggle
-                label={t("settings:ai.zeroRetentionLabel")}
-                checked={settings.aiZeroRetention}
-                onChange={(aiZeroRetention) =>
-                  void updateSettings({ aiZeroRetention })
-                }
+                label={t("settings:ai.quickRepliesLabel")}
+                checked={settings.aiQuickReplies}
+                onChange={(aiQuickReplies) => void updateSettings({ aiQuickReplies })}
               />
             </SettingRow>
-          )}
-          <SettingRow
-            label={t("settings:ai.quickRepliesLabel")}
-            hint={t("settings:ai.quickRepliesHint")}
+          </VoiceSection>
+
+          <SettingsGroup
+            title={t("settings:translate.section")}
+            description={t("settings:translate.intro")}
           >
-            <Toggle
-              label={t("settings:ai.quickRepliesLabel")}
-              checked={settings.aiQuickReplies}
-              onChange={(aiQuickReplies) =>
-                void updateSettings({ aiQuickReplies })
-              }
-            />
-          </SettingRow>
+            <SettingRow
+              label={t("settings:translate.engine")}
+              hint={t(`settings:translate.engineHint_${settings.translateEngine}`)}
+            >
+              <Segmented<TranslateEngine>
+                value={settings.translateEngine}
+                options={[
+                  { value: "llm", label: t("settings:translate.engine_llm") },
+                  { value: "on_device", label: t("settings:translate.engineShort_on_device") },
+                ]}
+                onChange={(translateEngine) => void commitField({ translateEngine })}
+              />
+            </SettingRow>
+            <SettingRow label={t("settings:translate.target")} hint={t("settings:translate.targetHint")}>
+              <Select
+                aria-label={t("settings:translate.target")}
+                value={settings.translateTarget}
+                onChange={(e) => commitField({ translateTarget: e.target.value })}
+                className="!w-[220px]"
+              >
+                <option value="">
+                  {t("settings:translate.targetApp", { language: languageName(baseLanguage(i18n.language || "en")) })}
+                </option>
+                {TRANSLATE_LANGUAGES.map((code) => (
+                  <option key={code} value={code}>
+                    {languageName(code)}
+                  </option>
+                ))}
+              </Select>
+            </SettingRow>
+            <SettingRow label={t("settings:translate.offer")} hint={t("settings:translate.offerHint")}>
+              <Toggle
+                label={t("settings:translate.offer")}
+                checked={settings.translateOffer}
+                onChange={(translateOffer) => void updateSettings({ translateOffer })}
+              />
+            </SettingRow>
           </SettingsGroup>
+
           <DecisionSettings
             settings={settings}
             update={(patch) => void updateSettings(patch)}
           />
-          {!onDevice && (
-            <>
-              <SettingsGroup
-                title={t("settings:ai.tiersSection")}
-                description={t("settings:ai.tiersIntro")}
-              >
-              <TierModelField
-                label={t("settings:ai.tier.instant")}
-                hint={t("settings:ai.tierInstantHint")}
-                value={settings.aiModelInstant}
-                baseUrl={settings.aiBaseUrl}
-                placeholder={t("settings:ai.tierFallback")}
-                onCommit={(v) => commitField({ aiModelInstant: v })}
-              />
-              <TierModelField
-                label={t("settings:ai.tier.cheap")}
-                hint={t("settings:ai.tierCheapHint")}
-                value={settings.aiModelCheap}
-                baseUrl={settings.aiBaseUrl}
-                placeholder={t("settings:ai.tierFallback")}
-                onCommit={(v) => commitField({ aiModelCheap: v })}
-              />
-              <TierModelField
-                label={t("settings:ai.tier.intelligent")}
-                hint={t("settings:ai.tierIntelligentHint")}
-                value={settings.aiModelIntelligent}
-                baseUrl={settings.aiBaseUrl}
-                placeholder={t("settings:ai.tierFallback")}
-                onCommit={(v) => commitField({ aiModelIntelligent: v })}
-              />
-              </SettingsGroup>
-
-              <details className="group mb-6">
-                <summary className="mb-2 flex cursor-pointer list-none items-center gap-1.5 text-xs font-semibold tracking-[0.12em] text-ink-faint uppercase hover:text-ink-muted">
-                  <Icon
-                    name="chevronRight"
-                    size={12}
-                    className="transition-transform group-open:rotate-90"
-                  />
-                  {t("settings:groups.advanced")}
-                </summary>
-              <SettingsGroup
-                title={t("settings:ai.routingSection")}
-                description={t("settings:ai.routingIntro")}
-              >
-              <ScenarioRouteRow
-                label={t("settings:ai.routeAsk")}
-                hint={t("settings:ai.routeAskHint")}
-                value={settings.aiTierAsk}
-                onChange={(v) => commitField({ aiTierAsk: v })}
-                tierLabel={(tier) => t(`settings:ai.tier.${tier}`)}
-              />
-              <ScenarioRouteRow
-                label={t("settings:ai.routeDraft")}
-                hint={t("settings:ai.routeDraftHint")}
-                value={settings.aiTierDraft}
-                onChange={(v) => commitField({ aiTierDraft: v })}
-                tierLabel={(tier) => t(`settings:ai.tier.${tier}`)}
-              />
-              <ScenarioRouteRow
-                label={t("settings:ai.routeSummarize")}
-                hint={t("settings:ai.routeSummarizeHint")}
-                value={settings.aiTierSummarize}
-                onChange={(v) => commitField({ aiTierSummarize: v })}
-                tierLabel={(tier) => t(`settings:ai.tier.${tier}`)}
-              />
-              <ScenarioRouteRow
-                label={t("settings:ai.routeVoice")}
-                hint={t("settings:ai.routeVoiceHint")}
-                value={settings.aiTierVoice}
-                onChange={(v) => commitField({ aiTierVoice: v })}
-                tierLabel={(tier) => t(`settings:ai.tier.${tier}`)}
-              />
-              </SettingsGroup>
-              </details>
-            </>
-          )}
         </>
       ) : (
         <>
@@ -2830,6 +2817,7 @@ function AiSection({
             onRun={() => void resort()}
           />
           </SettingsGroup>
+
           <SettingsGroup
             title={t("settings:rules.section")}
             description={t("settings:rules.intro")}
@@ -2846,8 +2834,9 @@ function AiSection({
               <SettingsGroup
                 title={t("settings:categories.section")}
                 description={t("settings:categories.intro")}
+                flush
               >
-                <div className="px-4 py-3.5">
+                <div>
                   <CategoriesEditor
                     settings={settings}
                     update={(patch) => void updateSettings(patch)}
@@ -3131,7 +3120,7 @@ function SemanticSearchSection({ settings }: { settings: Settings }) {
 }
 
 /** Writing voice: learn a style profile from sent mail and draft in it. */
-function VoiceSection({ settings }: { settings: Settings }) {
+function VoiceSection({ settings, children }: { settings: Settings; children?: ReactNode }) {
   const { t } = useTranslation();
   const pushToast = useUi((s) => s.pushToast);
   const learn = useLearnVoice();
@@ -3155,7 +3144,8 @@ function VoiceSection({ settings }: { settings: Settings }) {
   };
 
   return (
-    <SettingsGroup title={t("settings:voice.section")}>
+    <SettingsGroup title={t("settings:ai.writingSection")}>
+      {children}
       <SettingRow
         label={t("settings:voice.draftLabel")}
         hint={t("settings:voice.draftHint")}
@@ -3202,165 +3192,6 @@ function VoiceSection({ settings }: { settings: Settings }) {
           />
         </div>
       )}
-    </SettingsGroup>
-  );
-}
-
-/** One debounced-commit text field bound to a Settings key. */
-function OAuthField({
-  settings,
-  field,
-  label,
-  hint,
-  placeholder,
-  secret,
-}: {
-  settings: Settings;
-  field:
-    "googleClientId" | "googleClientSecret" | "msClientId" | "msClientSecret";
-  label: string;
-  hint?: string;
-  placeholder: string;
-  secret?: boolean;
-}) {
-  const [value, setValue] = useState(settings[field]);
-  useEffect(() => setValue(settings[field]), [settings, field]);
-
-  const commit = () => {
-    if (value.trim() === settings[field]) return;
-    void updateSettings({ [field]: value.trim() });
-  };
-
-  return (
-    <SettingRow label={label} hint={hint}>
-      <FxInput
-        fxClassName="w-[280px]"
-        label={label}
-        type={secret ? "password" : "text"}
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") commit();
-        }}
-        placeholder={placeholder}
-        autoComplete="off"
-        spellCheck={false}
-        className={`${inputCls} !w-[280px]`}
-      />
-    </SettingRow>
-  );
-}
-
-/** Full setup guide on GitHub; packaged builds ship no docs folder. */
-const OAUTH_DOCS_URL =
-  "https://github.com/NextOSP/comail/blob/master/docs/oauth-setup.md";
-
-/** In-app setup walkthrough; packaged builds have no docs folder. */
-function OAuthGuide() {
-  const { t } = useTranslation();
-  const open = (url: string) => {
-    void openUrl(url).catch(() => window.open(url, "_blank"));
-  };
-  const providers = [
-    {
-      key: "google",
-      title: t("settings:oauth.guide.googleTitle"),
-      linkLabel: t("settings:oauth.guide.openGoogle"),
-      url: "https://console.cloud.google.com/apis/credentials",
-      steps: ["g1", "g2", "g3", "g4", "g5", "g6", "g7"],
-      note: undefined as string | undefined,
-    },
-    {
-      key: "ms",
-      title: t("settings:oauth.guide.msTitle"),
-      linkLabel: t("settings:oauth.guide.openMs"),
-      url: "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
-      steps: ["m1", "m2", "m3", "m4", "m5", "m6"],
-      note: t("settings:oauth.guide.msNote"),
-    },
-  ];
-  return (
-    <details>
-      <summary className="cursor-pointer text-sm font-medium text-ink-muted select-none">
-        {t("settings:oauth.guide.title")}
-      </summary>
-      <div className="mt-3 flex flex-col gap-4 text-sm leading-relaxed text-ink-muted">
-        {providers.map((p) => (
-          <div key={p.key}>
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <span className="font-semibold text-ink">{p.title}</span>
-              <Button size="sm" onClick={() => open(p.url)}>
-                {p.linkLabel}
-              </Button>
-            </div>
-            <ol className="flex list-decimal flex-col gap-1 pl-5">
-              {p.steps.map((k) => (
-                <li key={k}>{t(`settings:oauth.guide.${k}`)}</li>
-              ))}
-            </ol>
-            {p.note && (
-              <p className="mt-2 rounded-control bg-bg2 px-2.5 py-1.5 text-xs text-ink-faint">
-                {p.note}
-              </p>
-            )}
-          </div>
-        ))}
-        <div className="flex items-center justify-between gap-2 border-t border-hairline pt-3">
-          <span className="text-xs text-ink-faint">
-            {t("settings:oauth.guide.docsHint")}
-          </span>
-          <Button size="sm" onClick={() => open(OAUTH_DOCS_URL)}>
-            {t("settings:oauth.guide.viewDocs")}
-          </Button>
-        </div>
-      </div>
-    </details>
-  );
-}
-
-function OAuthSection({ settings }: { settings: Settings }) {
-  const { t } = useTranslation();
-  return (
-    <SettingsGroup
-      title={t("settings:section.oauthApps")}
-      description={
-        <Trans
-          i18nKey="settings:oauth.description"
-          components={{ b: <b />, code: <code /> }}
-        />
-      }
-    >
-      <OAuthGuide />
-      <OAuthField
-        settings={settings}
-        field="googleClientId"
-        label={t("settings:oauth.googleClientIdLabel")}
-        placeholder={t("settings:oauth.googleClientIdPlaceholder")}
-      />
-      <OAuthField
-        settings={settings}
-        field="googleClientSecret"
-        label={t("settings:oauth.googleClientSecretLabel")}
-        hint={t("settings:oauth.googleClientSecretHint")}
-        placeholder={t("settings:oauth.googleClientSecretPlaceholder")}
-        secret
-      />
-      <OAuthField
-        settings={settings}
-        field="msClientId"
-        label={t("settings:oauth.msClientIdLabel")}
-        hint={t("settings:oauth.msClientIdHint")}
-        placeholder={t("settings:oauth.msClientIdPlaceholder")}
-      />
-      <OAuthField
-        settings={settings}
-        field="msClientSecret"
-        label={t("settings:oauth.msClientSecretLabel")}
-        hint={t("settings:oauth.msClientSecretHint")}
-        placeholder={t("settings:oauth.msClientSecretPlaceholder")}
-        secret
-      />
     </SettingsGroup>
   );
 }

@@ -10,6 +10,7 @@
     "Meta": "Meta"
   },
   "title": {
+    "translateMessage": "Translate this email (or show the original)",
     "markDone": "Mark done",
     "moveToInbox": "Move to inbox",
     "snooze": "Snooze…",
@@ -101,7 +102,8 @@
     "discardDraft": "Discard draft",
     "toggleBetaUi": "Toggle BETA UI",
     "toggleBetaFullWidth": "Toggle full width (BETA)",
-    "toggleExpandAll": "Expand or collapse all messages"
+    "toggleExpandAll": "Expand or collapse all messages",
+    "findInConversation": "Find in conversation"
   },
   "toast": {
     "noVerificationCode": "No verification code in the last 30 minutes",

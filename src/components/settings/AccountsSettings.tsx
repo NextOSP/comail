@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { call } from "../../ipc/commands";
@@ -13,6 +13,8 @@ import { Modal } from "../ui/Modal";
 import { SWATCHES } from "./LabelsPanel";
 import { updateSettings } from "../../queries/settings";
 import { useBetaUi } from "../../lib/betaUi";
+import { GoogleLogo, MicrosoftLogo } from "../onboarding/connect";
+import { OAuthApps, oauthReady, type OAuthAppId } from "./OAuthApps";
 import { fx, FxButton, FxFormField } from "./betaKit";
 import {
   Button,
@@ -95,38 +97,39 @@ export function AccountsSection() {
   };
 
   const list = accounts ?? [];
+  const [oauthOpen, setOauthOpen] = useState<OAuthAppId | null>(null);
+  const oauthRef = useRef<HTMLDivElement>(null);
+
+  // Signing in needs the provider's app registration; without one, open its
+  // setup panel instead of starting a sign-in that can only fail.
+  const startOAuth = (provider: "gmail" | "microsoft") => {
+    if (oauthBusy === provider) return cancelOauth();
+    const app: OAuthAppId = provider === "gmail" ? "google" : "ms";
+    if (!oauthReady(settings, app)) {
+      setOauthOpen(app);
+      requestAnimationFrame(() => oauthRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+      return;
+    }
+    void oauth(provider);
+  };
+
+  const addOptions: {
+    id: "gmail" | "microsoft" | "imap";
+    logo: ReactNode;
+    title: string;
+    hint: string;
+  }[] = [
+    { id: "gmail", logo: <GoogleLogo size={20} />, title: t("settings:accounts.addGoogleTitle"), hint: t("settings:accounts.addGoogleHint") },
+    { id: "microsoft", logo: <MicrosoftLogo size={20} />, title: t("settings:accounts.addMicrosoftTitle"), hint: t("settings:accounts.addMicrosoftHint") },
+    { id: "imap", logo: <Icon name="mail" size={18} className="text-ink-muted" />, title: t("settings:accounts.addImapTitle"), hint: t("settings:accounts.addImapHint") },
+  ];
 
   return (
     <section>
       <SettingsGroup
         title={t("settings:accounts.listTitle")}
+        description={list.length > 0 ? t("settings:accounts.listHint", { count: list.length }) : undefined}
         flush
-        actions={
-          <>
-            <Button size="sm" icon="plus" onClick={() => set({ addAccountOpen: true })}>
-              {t("settings:accounts.addImap")}
-            </Button>
-            {/* Not `busy`: while waiting the button stays clickable to cancel. */}
-            <Button
-              size="sm"
-              disabled={oauthBusy != null && oauthBusy !== "gmail"}
-              onClick={() => (oauthBusy === "gmail" ? cancelOauth() : void oauth("gmail"))}
-            >
-              {oauthBusy === "gmail"
-                ? t("settings:accounts.cancelWaiting", { waiting: t("settings:accounts.waitingGoogle") })
-                : t("settings:accounts.signInGoogle")}
-            </Button>
-            <Button
-              size="sm"
-              disabled={oauthBusy != null && oauthBusy !== "microsoft"}
-              onClick={() => (oauthBusy === "microsoft" ? cancelOauth() : void oauth("microsoft"))}
-            >
-              {oauthBusy === "microsoft"
-                ? t("settings:accounts.cancelWaiting", { waiting: t("settings:accounts.waitingMicrosoft") })
-                : t("settings:accounts.signInMicrosoft")}
-            </Button>
-          </>
-        }
       >
         {list.length === 0 ? (
           <div className="p-4">
@@ -149,7 +152,51 @@ export function AccountsSection() {
         )}
       </SettingsGroup>
 
-      <SettingsGroup>
+      <SettingsGroup title={t("settings:accounts.addTitle")} flush>
+        <div className="grid grid-cols-3 gap-2 p-2">
+          {addOptions.map((o) => {
+            const waiting = o.id !== "imap" && oauthBusy === o.id;
+            const needsSetup =
+              o.id !== "imap" && !oauthReady(settings, o.id === "gmail" ? "google" : "ms");
+            return (
+              <button
+                key={o.id}
+                type="button"
+                disabled={oauthBusy != null && !waiting}
+                onClick={() => (o.id === "imap" ? set({ addAccountOpen: true }) : startOAuth(o.id))}
+                className={`group flex flex-col items-start gap-3 rounded-control border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                  waiting ? "border-accent bg-accent/5" : "border-transparent hover:border-hairline hover:bg-bg2"
+                }`}
+              >
+                <span className="flex w-full items-center justify-between">
+                  <span className="flex size-9 items-center justify-center rounded-control border border-hairline bg-bg1">
+                    {o.logo}
+                  </span>
+                  <Icon
+                    name="plus"
+                    size={14}
+                    className="text-ink-faint opacity-0 transition-opacity group-hover:opacity-100"
+                  />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-ink">{o.title}</span>
+                  <span className="mt-0.5 block text-xs text-ink-faint">
+                    {waiting
+                      ? t("settings:accounts.waitingBrowser")
+                      : needsSetup
+                        ? t("settings:accounts.needsSetup")
+                        : o.hint}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </SettingsGroup>
+
+      {settings && <OAuthApps ref={oauthRef} settings={settings} expanded={oauthOpen} onExpand={setOauthOpen} />}
+
+      <SettingsGroup title={t("settings:accounts.displayTitle")}>
         <SettingRow label={t("settings:accounts.showBadges")} hint={t("settings:accounts.showBadgesHint")}>
           <Toggle
             label={t("settings:accounts.showBadges")}
@@ -167,6 +214,20 @@ export function AccountsSection() {
         )}
     </section>
   );
+}
+
+const STATUS_TONE: Record<SyncState, string> = {
+  idle: "bg-ok/10 text-ok",
+  syncing: "bg-info/10 text-info",
+  error: "bg-danger/10 text-danger",
+  needs_reauth: "bg-danger/10 text-danger",
+  offline: "bg-bg2 text-ink-muted",
+};
+
+function ProviderMark({ provider }: { provider: Provider }) {
+  if (provider === "gmail") return <GoogleLogo size={10} />;
+  if (provider === "microsoft") return <MicrosoftLogo size={10} />;
+  return <Icon name="mail" size={10} className="text-ink-muted" />;
 }
 
 function AccountRow({
@@ -189,31 +250,35 @@ function AccountRow({
   const color = accountColor(a, settings?.accountColors);
   const signedOut = a.syncState === "needs_reauth";
   return (
-    <li className={`flex items-center gap-3 px-4 py-3 ${signedOut ? "bg-danger/5" : ""}`}>
-      <span
-        className="flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white"
-        style={{ background: color }}
-        aria-hidden
-      >
-        {name.slice(0, 1).toUpperCase()}
+    <li className={`group flex items-center gap-3 px-4 py-3 ${signedOut ? "bg-danger/5" : ""}`}>
+      <span className="relative shrink-0" aria-hidden>
+        <span
+          className="flex size-9 items-center justify-center rounded-full text-sm font-semibold text-white"
+          style={{ background: color }}
+        >
+          {name.slice(0, 1).toUpperCase()}
+        </span>
+        <span
+          className="absolute -right-0.5 -bottom-0.5 flex size-4 items-center justify-center rounded-full border border-hairline bg-bg1"
+          title={t(`settings:accounts.provider.${a.provider}`)}
+        >
+          <ProviderMark provider={a.provider} />
+        </span>
       </span>
       <span className="min-w-0 flex-1">
-        <span className="flex items-baseline gap-2">
-          <span className="truncate text-base font-medium text-ink">{name}</span>
-          <span className="truncate text-sm text-ink-faint">{a.email}</span>
-        </span>
-        <span className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-faint">
-          <span>{t(`settings:accounts.provider.${a.provider}`)}</span>
-          <span aria-hidden>·</span>
-          <span className="size-1.5 rounded-full" style={{ background: SYNC_DOT[a.syncState] }} aria-hidden />
-          <span className={signedOut ? "font-medium text-danger" : undefined}>
-            {signedOut
-              ? t("settings:accounts.signedOut")
-              : a.syncState === "idle"
-                ? t("settings:accounts.statusOk")
-                : t(`common:syncState.${a.syncState}`)}
-          </span>
-        </span>
+        <span className="block truncate text-sm font-medium text-ink">{name}</span>
+        <span className="block truncate text-xs text-ink-faint">{a.email}</span>
+      </span>
+      <span
+        className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs ${STATUS_TONE[a.syncState]}`}
+        title={signedOut ? t("settings:accounts.signedOut") : undefined}
+      >
+        <span className="size-1.5 rounded-full" style={{ background: SYNC_DOT[a.syncState] }} />
+        {signedOut
+          ? t("settings:accounts.signedOutShort")
+          : a.syncState === "idle"
+            ? t("settings:accounts.statusOk")
+            : t(`common:syncState.${a.syncState}`)}
       </span>
       {signedOut && a.provider !== "imap" && (
         <Button variant="primary" size="sm" busy={reauthBusy} disabled={reauthDisabled} onClick={onReauth}>
@@ -222,7 +287,7 @@ function AccountRow({
             : t("common:reauthBanner.action", { provider: t(`settings:accounts.provider.${a.provider}`) })}
         </Button>
       )}
-      <Button size="sm" icon="edit" onClick={onEdit}>
+      <Button size="sm" variant="ghost" icon="edit" onClick={onEdit} aria-label={t("settings:accounts.editNamed", { email: a.email })}>
         {t("settings:accounts.edit")}
       </Button>
     </li>
@@ -420,8 +485,8 @@ function AccountDialog({
               onChange={setTheme}
               options={[
                 { value: "system", label: t("settings:accounts.themeInherit") },
-                { value: "snow", label: t("settings:theme.snow") },
-                { value: "carbon", label: t("settings:theme.carbon") },
+                { value: "snow", label: t("settings:theme.light") },
+                { value: "carbon", label: t("settings:theme.dark") },
               ]}
             />
           </div>

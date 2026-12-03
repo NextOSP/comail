@@ -559,7 +559,11 @@ pub(crate) async fn call_as(core: &Core, caller: Caller, name: &str, args: Value
                 .collect();
             let draft = reply_draft(&original, &body, reply_all, &own);
             let draft_id = core.save_draft(draft).await?;
-            json!({ "draft_id": draft_id, "status": "reply saved to Drafts in comail (not sent)" })
+            json!({
+                "draft_id": draft_id,
+                "thread_id": original.thread_id,
+                "status": "reply saved to Drafts in comail (not sent)"
+            })
         }
         "update_draft" => {
             let draft_id = i64_arg(&args, "draft_id")?;

@@ -573,6 +573,8 @@ pub fn run() {
             commands::ai_quick_replies,
             commands::ai_draft,
             commands::ai_draft_actions,
+            commands::ai_translate,
+            commands::detect_language,
             commands::ai_proofread,
             commands::ai_signature,
             commands::ai_learn_voice,

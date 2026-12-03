@@ -27,6 +27,28 @@ import { bundleSenders } from "../inbox/BundleRow";
 import s from "./focus.module.css";
 
 const ROW = 48;
+/** Removal beats: the row slides out, then the gap closes (keep LEAVE_MS in
+ *  step with the fx-row-out animation in focus.module.css). */
+const LEAVE_MS = 140;
+const CLOSE_MS = 200;
+const NO_IDS: ReadonlySet<number> = new Set();
+const reducedMotion = () =>
+  typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Stable identity of a list item across rebuilds (matches the render keys). */
+function itemKey(item: ReturnType<typeof buildListItems>[number]): string {
+  switch (item.kind) {
+    case "header":
+      return `h-${item.key}`;
+    case "bundle":
+      return `b-${item.bundle.key}`;
+    case "bundleMore":
+      return `m-${item.bundle.key}`;
+    default:
+      return `t-${item.thread.id}`;
+  }
+}
+
 /** Classic ("compact") inbox UI: one tight line per thread, no avatar. */
 const ROW_COMPACT = 36;
 const GROUP = 36;
@@ -95,30 +117,58 @@ export function FocusList({ hidden }: { hidden: boolean }) {
       : t(`common:view.${view}`);
   const unread = loaded.reduce((n, th) => n + (th.unreadCount > 0 ? 1 : 0), 0);
 
-  // Removals (done, snooze, trash) leave with a short slide; anything else
+  // Removals (done, snooze, trash, delete) animate in two beats: the row
+  // slides out, then the rows below glide up into its place. Anything else
   // (tab switch, refetch, new mail) swaps in place.
   const [rows, setRows] = useState(threads);
-  const [leaving, setLeaving] = useState<ReadonlySet<number>>(new Set());
+  const [leaving, setLeaving] = useState<ReadonlySet<number>>(NO_IDS);
+  const [closing, setClosing] = useState(false);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const latestRef = useRef(threads);
+  latestRef.current = threads;
+  const removal = useRef<{ timers: ReturnType<typeof setTimeout>[] } | null>(null);
+  const commit = useCallback(() => {
+    removal.current?.timers.forEach(clearTimeout);
+    removal.current = null;
+    setRows(latestRef.current);
+    setLeaving(NO_IDS);
+    setClosing(false);
+  }, []);
+  useEffect(() => () => removal.current?.timers.forEach(clearTimeout), []);
   useEffect(() => {
     const prev = rowsRef.current;
     const next = new Set(threads.map((th) => th.id));
     const prevIds = new Set(prev.map((th) => th.id));
     const bundled = bundledRef.current;
-    const removed = prev.filter((th) => !next.has(th.id) && !bundled.has(th.id));
-    const gained = threads.some((th) => !prevIds.has(th.id) && !bundled.has(th.id));
-    if (removed.length > 0 && removed.length <= 25 && !gained) {
-      setLeaving(new Set(removed.map((r) => r.id)));
-      const timer = setTimeout(() => {
-        setLeaving(new Set());
-        setRows(threads);
-      }, 170);
-      return () => clearTimeout(timer);
+    const removed = prev.filter((th) => !next.has(th.id) && !bundled.has(th.id)).map((th) => th.id);
+    const kept = prev.length - removed.length;
+    const gained = threads.filter((th) => !prevIds.has(th.id) && !bundled.has(th.id)).length;
+    // A removal keeps most rows and adds at most a backfill from the next
+    // page; a tab switch or reload replaces the list.
+    const isRemoval = removed.length > 0 && removed.length <= 25 && kept > 0 && gained <= removed.length;
+    if (removal.current) {
+      // Already animating: a refetch or a second action lands mid-way. Fold
+      // new removals into the fade and let the running animation commit the
+      // latest list, instead of cutting it off.
+      if (!isRemoval && removed.length > 0 && kept === 0) commit();
+      else if (removed.length > 0) setLeaving((cur) => new Set([...cur, ...removed]));
+      return;
     }
-    setLeaving(new Set());
-    setRows(threads);
-  }, [threads]);
+    if (!isRemoval || reducedMotion()) {
+      commit();
+      return;
+    }
+    setLeaving(new Set(removed));
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    removal.current = { timers };
+    timers.push(
+      setTimeout(() => {
+        setClosing(true);
+        timers.push(setTimeout(commit, CLOSE_MS));
+      }, LEAVE_MS),
+    );
+  }, [threads, commit]);
 
   const items = useMemo(
     () => buildListItems(rows, true, listBundles, Date.now(), undefined, inline ? { expanded: expandedBundles } : undefined),
@@ -126,6 +176,26 @@ export function FocusList({ hidden }: { hidden: boolean }) {
   );
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  // While closing the gap, each surviving item slides from where it is to
+  // where it will be after the commit, so the commit itself moves nothing.
+  const targetTops = useMemo(() => {
+    if (!closing) return null;
+    const after = buildListItems(
+      rows.filter((th) => !leaving.has(th.id)),
+      true,
+      listBundles,
+      Date.now(),
+      undefined,
+      inline ? { expanded: expandedBundles } : undefined,
+    );
+    const tops = new Map<string, number>();
+    let y = 0;
+    for (const it of after) {
+      tops.set(itemKey(it), y);
+      y += it.kind === "header" ? GROUP : rowHeight;
+    }
+    return tops;
+  }, [closing, rows, leaving, listBundles, inline, expandedBundles, rowHeight]);
 
   // Keep a valid cursor as the list changes.
   useEffect(() => {
@@ -265,7 +335,19 @@ export function FocusList({ hidden }: { hidden: boolean }) {
             {virtualItems.map((vi) => {
               const item = items[vi.index];
               if (!item) return null;
-              const style = { position: "absolute", top: vi.start, left: 0, right: 0, height: vi.size } as const;
+              const target = targetTops?.get(itemKey(item));
+              const shift = target == null ? 0 : target - vi.start;
+              const style = {
+                position: "absolute",
+                top: vi.start,
+                left: 0,
+                right: 0,
+                height: vi.size,
+                ...(targetTops && {
+                  transform: shift ? `translate3d(0, ${shift}px, 0)` : undefined,
+                  transition: `transform ${CLOSE_MS}ms cubic-bezier(0.2, 0.8, 0.2, 1)`,
+                }),
+              } as const;
               if (item.kind === "header") {
                 return (
                   <div key={`h-${item.key}`} style={style} className={s.group} data-compact={compact || undefined}>

@@ -46,7 +46,11 @@ export function splitModelTags(model: string): [string, string[]] {
   return [base, tags];
 }
 
-/** `model` with `tag` toggled; turning on a routing tag drops the other ones. */
+/** Speed/price routing tags pick one route; `thinking` is a separate switch. */
+export const isRoutingTag = (tag: string) => ROUTING.includes(tag);
+
+/** `model` with `tag` toggled; turning on a routing tag drops the other ones.
+ *  The routing tag always comes before `thinking` (`id:floor:thinking`). */
 export function toggleModelTag(model: string, tag: ModelTag): string {
   const [base, tags] = splitModelTags(model.trim());
   if (!base) return model;
@@ -56,5 +60,13 @@ export function toggleModelTag(model: string, tag: ModelTag): string {
         ...tags.filter((t) => !(ROUTING.includes(tag) && ROUTING.includes(t))),
         tag,
       ];
+  next.sort((a, b) => Number(!isRoutingTag(a)) - Number(!isRoutingTag(b)));
   return [base, ...next].join(":");
+}
+
+/** `model` with no routing tag (back to the endpoint's default route). */
+export function clearRoutingTag(model: string): string {
+  const [base, tags] = splitModelTags(model.trim());
+  if (!base) return model;
+  return [base, ...tags.filter((t) => !isRoutingTag(t))].join(":");
 }

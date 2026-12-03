@@ -213,6 +213,8 @@ enum Scenario {
     QuickReply,
     /// Sorting incoming mail into categories at sync (short prompt, per-email).
     Categorize,
+    /// Translating an email body.
+    Translate,
 }
 
 impl Scenario {
@@ -225,6 +227,7 @@ impl Scenario {
             Scenario::Command => "command",
             Scenario::QuickReply => "quick_reply",
             Scenario::Categorize => "automation",
+            Scenario::Translate => "translate",
         }
     }
 }
@@ -238,6 +241,7 @@ fn resolve_ai_model(settings: &Settings, scenario: Scenario) -> String {
         Scenario::Summarize => settings.ai_tier_summarize.as_str(),
         Scenario::Voice => settings.ai_tier_voice.as_str(),
         Scenario::Categorize => settings.ai_tier_categorize.as_str(),
+        Scenario::Translate => settings.ai_tier_translate.as_str(),
         // Palette parsing and reply chips want the fastest model available.
         Scenario::Command | Scenario::QuickReply => "instant",
     };
@@ -3648,8 +3652,8 @@ impl Core {
         .await
     }
 
-    /// Up to 3 short one-tap reply suggestions grounded in the thread, shown
-    /// as chips in an empty reply composer. Runs on the instant tier: the
+    /// Up to 3 short reply options grounded in the thread ("Thursday works"),
+    /// shown as chips in an empty reply composer; picking one drafts the reply. Runs on the instant tier: the
     /// chips are only useful if they appear before the user starts typing.
     /// With `ai_quick_replies` off nothing is sent and the list is empty.
     pub async fn ai_quick_replies(&self, thread_id: i64) -> Result<Vec<String>> {
@@ -3689,6 +3693,8 @@ impl Core {
         sender_name: String,
         voice: Option<bool>,
         has_signature: bool,
+        tone: Option<String>,
+        length: Option<String>,
         request_id: Option<String>,
     ) -> Result<String> {
         let settings = self.db.read(|conn| repo::settings::get(conn)).await?;
@@ -3710,7 +3716,7 @@ impl Core {
             None => (String::new(), String::new(), String::new()),
         };
 
-        let prompt = if use_voice {
+        let mut prompt = if use_voice {
             let query = format!("{subject}\n{instruction}");
             // The on-device model's small window fits one example, not three.
             let n = if ai::apple::is_apple(&cfg.base_url) {
@@ -3741,6 +3747,14 @@ impl Core {
                 has_signature,
             )
         };
+        let style = ai::draft_style_rules(
+            tone.as_deref().unwrap_or_default(),
+            length.as_deref().unwrap_or_default(),
+            has_signature,
+        );
+        if let Some(system) = prompt.first_mut() {
+            system.content.push_str(&style);
+        }
         let messages = ai::apply_language(prompt, &cfg);
 
         match request_id {
@@ -3756,6 +3770,73 @@ impl Core {
             }
             None => ai::chat(&cfg, messages).await,
         }
+    }
+
+    /// The language `text` is written in, detected on device (Apple's
+    /// NaturalLanguage framework): no AI call. None when unsure or unsupported.
+    pub fn detect_language(&self, text: &str) -> Option<DetectedLanguage> {
+        ai::apple::detect_language(text)
+            .map(|(code, confidence)| DetectedLanguage { code, confidence })
+    }
+
+    /// Translate an email body into `target` (BCP-47; `target_name` is its
+    /// English name for the prompt). With the "on_device" engine Apple's
+    /// Translation framework goes first and the AI model covers pairs that
+    /// aren't downloaded; the default "llm" engine uses the AI model on the
+    /// translate tier. With a `request_id`, text streams as
+    /// [`CoreEvent::AiTranslateDelta`].
+    pub async fn ai_translate(
+        &self,
+        text: String,
+        target: String,
+        target_name: String,
+        source: Option<String>,
+        request_id: Option<String>,
+    ) -> Result<AiTranslation> {
+        let settings = self.db.read(|conn| repo::settings::get(conn)).await?;
+        let source = source.filter(|s| !s.trim().is_empty()).or_else(|| {
+            ai::apple::detect_language(&text)
+                .filter(|(_, c)| *c >= 0.5)
+                .map(|(code, _)| code)
+        });
+        let bus = self.bus.clone();
+        let emit = move |delta: &str| {
+            if let Some(id) = &request_id {
+                bus.emit(CoreEvent::AiTranslateDelta {
+                    request_id: id.clone(),
+                    delta: delta.to_owned(),
+                });
+            }
+        };
+        let mut emit = emit;
+
+        if settings.translate_engine == "on_device" {
+            if let Some(src) = source.as_deref() {
+                match ai::apple::translate_on_device(&text, src, &target, &mut emit).await {
+                    Ok(translated) => {
+                        return Ok(AiTranslation {
+                            text: translated,
+                            source,
+                            engine: "on_device".into(),
+                        });
+                    }
+                    Err(ai::apple::TranslateMiss::Failed(e)) => return Err(e),
+                    Err(ai::apple::TranslateMiss::Unavailable(why)) => {
+                        tracing::info!(
+                            "on-device translation unavailable, using the AI model: {why}"
+                        );
+                    }
+                }
+            }
+        }
+
+        let cfg = self.ai_config_from(&settings, Scenario::Translate).await?;
+        let translated = ai::translate(&cfg, &text, &target_name, &mut emit).await?;
+        Ok(AiTranslation {
+            text: translated,
+            source,
+            engine: cfg.model.clone(),
+        })
     }
 
     /// Typed follow-ups for a finished draft (e.g. "create this event"),

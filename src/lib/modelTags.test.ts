@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitModelTags, tagsFor, toggleModelTag } from "./modelTags";
+import { clearRoutingTag, splitModelTags, tagsFor, toggleModelTag } from "./modelTags";
 
 describe("model tags", () => {
   it("peels only known tags", () => {
@@ -28,6 +28,13 @@ describe("model tags", () => {
       "openai/gpt-6-luna:thinking",
     );
     expect(toggleModelTag("", "nitro")).toBe("");
+    // The route comes first whatever order they were turned on in.
+    expect(toggleModelTag("openai/gpt-6-luna:thinking", "floor")).toBe(
+      "openai/gpt-6-luna:floor:thinking",
+    );
+    expect(clearRoutingTag("openai/gpt-6-luna:floor:thinking")).toBe(
+      "openai/gpt-6-luna:thinking",
+    );
   });
 
   it("offers tags per endpoint", () => {

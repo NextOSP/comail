@@ -1459,3 +1459,10 @@ textarea {
     opacity: 0;
   }
 }
+
+/* Settings > Appearance > "Show shortcut hints" off (lib/shortcutHints.ts):
+   every key badge goes, kit <Kbd> and classic .co-kbd alike, except where a
+   screen teaches or edits shortcuts ([data-keep-shortcuts]). */
+:root[data-shortcut-hints="off"] :is(kbd, .co-kbd):not([data-keep-shortcuts], [data-keep-shortcuts] *) {
+  display: none !important;
+}

@@ -39,9 +39,12 @@ import { AvailabilityPicker } from "../calendar/AvailabilityPicker";
 import { Button, IconButton } from "../ui/Button";
 import { AiBadge, AiSparkle, AiSurface } from "../ui/Ai";
 import { Icon } from "../ui/Icon";
+import { AiReplyDraft } from "./AiReplyDraft";
+import { ToneTuner } from "./ToneTuner";
 import { MenuDivider, MenuItem, Popover } from "../ui/Menu";
 import { Spinner } from "../ui/Spinner";
 import { useBetaUi } from "../../lib/betaUi";
+import { useShowShortcutHints } from "../../lib/shortcutHints";
 import { canPopOut, IS_COMPOSE_WINDOW, notifyMainWindow, openComposeWindow } from "../../lib/composeWindow";
 import { overlayExit } from "../../lib/exitAnimation";
 import { Avatar } from "../kit/avatar/avatar";
@@ -290,10 +293,13 @@ export function Composer(props: ComposerProps) {
 function ComposerSession({ state, inline }: ComposerProps) {
   const { t } = useTranslation();
   const hint = useShortcutHint();
-  const sendHints =
+  const showHints = useShowShortcutHints();
+  const sendKeys =
     hint("send") && hint("send-done")
       ? t("compose:footerHints", { send: hint("send"), sendDone: hint("send-done") })
       : "";
+  // The footer text is a hint; Send's tooltip names the keys either way.
+  const sendHints = showHints ? sendKeys : "";
   const { data: accounts } = useAccounts();
   const { data: snippets } = useSnippets();
   const { data: aiSettings } = useSettings();
@@ -377,11 +383,18 @@ function ComposerSession({ state, inline }: ComposerProps) {
   const [teamsPending, setTeamsPending] = useState(false);
   const aiInputRef = useRef<HTMLTextAreaElement>(null);
 
-  // Quick-reply chips: nothing shows while the AI is generating; the chips pop
-  // in once its suggestions arrive. The static i18n chips are the fallback
-  // when AI quick replies are off, AI isn't configured, or the request fails.
+  // Reply with AI: with a model set up, replies get the drafter panel (its
+  // quick-reply chips pop in once the suggestions arrive). Without one, the
+  // static i18n chips are the fallback; they also show when AI quick replies
+  // are off in the classic layout.
   const [quickReplies, setQuickReplies] = useState<string[] | null>(null);
   const [quickRepliesFallback, setQuickRepliesFallback] = useState(false);
+  /** The configured model's name, or null while unknown / not set up. */
+  const [aiModel, setAiModel] = useState<string | null>(null);
+  const [draftPanelOpen, setDraftPanelOpen] = useState(true);
+  const [draftActive, setDraftActive] = useState(false);
+  /** The body text the tone tuner started from; null while it is closed. */
+  const [tuneText, setTuneText] = useState<string | null>(null);
   const aiQuickReplies = aiSettings?.aiQuickReplies;
   useEffect(() => {
     if (state.mode !== "reply" && state.mode !== "reply_all") return;
@@ -389,10 +402,6 @@ function ComposerSession({ state, inline }: ComposerProps) {
     if (threadId == null) return;
     // Wait for settings: the request sends the whole thread to the AI.
     if (aiQuickReplies === undefined) return;
-    if (!aiQuickReplies) {
-      setQuickRepliesFallback(true);
-      return;
-    }
     let cancelled = false;
     void (async () => {
       try {
@@ -402,12 +411,21 @@ function ComposerSession({ state, inline }: ComposerProps) {
           setQuickRepliesFallback(true);
           return;
         }
+        setAiModel(status.model);
+        if (!aiQuickReplies) {
+          setQuickRepliesFallback(true);
+          setQuickReplies([]);
+          return;
+        }
         const suggestions = await call("ai_quick_replies", { threadId });
         if (cancelled) return;
-        if (suggestions.length > 0) setQuickReplies(suggestions);
-        else setQuickRepliesFallback(true);
+        setQuickReplies(suggestions);
+        if (suggestions.length === 0) setQuickRepliesFallback(true);
       } catch {
-        if (!cancelled) setQuickRepliesFallback(true);
+        if (!cancelled) {
+          setQuickReplies((cur) => cur ?? []);
+          setQuickRepliesFallback(true);
+        }
       }
     })();
     return () => {
@@ -416,6 +434,17 @@ function ComposerSession({ state, inline }: ComposerProps) {
   }, [state.mode, state.replyTo?.threadId, aiQuickReplies]);
 
   const bodyRef = useRef<RichBodyHandle>(null);
+  // "Keep this draft?" takes focus when it opens and hands it back to the
+  // body when it closes. Otherwise focus stays on the Discard button that
+  // opened it, and the Esc that closes the prompt makes the browser draw the
+  // keyboard focus ring around Discard.
+  const confirmPrimaryRef = useRef<HTMLButtonElement>(null);
+  const confirmWasOpen = useRef(false);
+  useEffect(() => {
+    if (confirmOpen) confirmPrimaryRef.current?.focus();
+    else if (confirmWasOpen.current) requestAnimationFrame(() => bodyRef.current?.focus());
+    confirmWasOpen.current = confirmOpen;
+  }, [confirmOpen]);
   const fieldsRef = useRef({
     accountId, to, cc, bcc, subject, body, attachments,
     quote: init.quote, quoteRemoved,
@@ -801,6 +830,55 @@ function ComposerSession({ state, inline }: ComposerProps) {
     });
     setAiActions((cur) => cur.filter((a) => a !== action));
   };
+
+  /** Put a text draft (from the reply drafter or the tone tuner) into the
+   *  body with the account's signature. Replacing text the user wrote keeps a
+   *  one-step "Restore previous". */
+  const putAiText = (text: string) => {
+    const sigHtml = (activeSig?.html ?? "").trim();
+    const base = fieldsRef.current.body;
+    const finalText = sigHtml ? stripTrailingSignoff(text) : text;
+    if (!isHtmlEmpty(stripSignature(base))) setAiPrevBody((prev) => prev ?? base);
+    setBody(replaceSignature(textToHtml(finalText), sigHtml));
+    markDirty();
+    requestAnimationFrame(() => bodyRef.current?.focus());
+    return finalText;
+  };
+
+  const insertAiReply = (text: string) => {
+    const finalText = putAiText(text);
+    setDraftPanelOpen(false);
+    // Typed follow-ups (e.g. "add this meeting to your calendar"); best-effort.
+    call("ai_draft_actions", { threadId: state.replyTo?.threadId ?? null, draft: finalText })
+      .then(setAiActions)
+      .catch(() => {});
+  };
+
+  const openToneTuner = () => {
+    const text = htmlToText(stripSignature(fieldsRef.current.body)).trim();
+    if (!text) return;
+    setAiOpen(false);
+    setTuneText(text);
+  };
+
+  /** One tone rewrite: the original body as the current draft, revised per the
+   *  tuner's instruction, grounded in the thread when replying. */
+  const rewriteTone = useCallback(
+    ({ text, instructions }: { text: string; instructions: string }) => {
+      const account = accounts?.find((a) => a.id === fieldsRef.current.accountId);
+      return call("ai_draft", {
+        threadId: state.replyTo?.threadId ?? null,
+        replyToMessageId: state.replyTo?.id ?? null,
+        instruction: instructions,
+        currentDraft: text,
+        senderName: account ? (account.displayName ?? account.email) : null,
+        voice: false,
+        hasSignature: (activeSig?.html ?? "").trim() !== "",
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [accounts, state.replyTo, activeSig],
+  );
 
   const acceptAiResult = () => {
     setAiPrevBody(null);
@@ -1206,6 +1284,23 @@ function ComposerSession({ state, inline }: ComposerProps) {
               </div>
             )}
 
+            {tuneText != null && (
+              <ToneTuner
+                key={tuneText}
+                text={tuneText}
+                model={aiModel ?? ""}
+                rewrite={rewriteTone}
+                onApply={(text) => {
+                  putAiText(text);
+                  setTuneText(null);
+                }}
+                onClose={() => {
+                  setTuneText(null);
+                  requestAnimationFrame(() => bodyRef.current?.focus());
+                }}
+              />
+            )}
+
             {aiOpen && (
               <div data-testid="ai-bar" className={`co-fade-in ${c.ai}`}>
                 <div className={c.aiHead}>
@@ -1396,32 +1491,49 @@ function ComposerSession({ state, inline }: ComposerProps) {
             />
 
             {(state.mode === "reply" || state.mode === "reply_all") &&
-              (quickReplies || quickRepliesFallback) &&
+            state.replyTo &&
+            aiModel != null &&
+            draftPanelOpen &&
+            tuneText == null &&
+            (bodyEmpty || draftActive) ? (
+              <AiReplyDraft
+                threadId={state.replyTo.threadId}
+                replyToMessageId={state.replyTo.id}
+                senderName={(() => {
+                  const account = accounts?.find((a) => a.id === accountId);
+                  return account ? (account.displayName ?? account.email) : null;
+                })()}
+                hasSignature={(activeSig?.html ?? "").trim() !== ""}
+                voice={voiceOn}
+                model={aiModel}
+                suggestions={quickReplies}
+                onInsert={insertAiReply}
+                onClose={() => setDraftPanelOpen(false)}
+                onActiveChange={setDraftActive}
+              />
+            ) : (
+              (state.mode === "reply" || state.mode === "reply_all") &&
+              aiModel == null &&
+              quickRepliesFallback &&
               bodyEmpty && (
                 <div className={c.quick} data-testid="quick-replies">
-                  {quickReplies && (
-                    <span className={`co-chip-pop ${c.accentIcon}`}>
-                      <Icon name="sparkle" size={13} />
-                    </span>
-                  )}
-                  {(quickReplies ?? [t("compose:quickReply1"), t("compose:quickReply2"), t("compose:quickReply3")]).map(
-                    (q, i) => (
-                      <button
-                        key={q}
-                        type="button"
-                        style={{ animationDelay: `${(i + 1) * 60}ms` }}
-                        className={`co-chip-pop ${c.quickChip}`}
-                        onClick={() => {
-                          markDirty();
-                          bodyRef.current?.insertText(q);
-                        }}
-                      >
-                        {q}
-                      </button>
-                    ),
-                  )}
+                  {[t("compose:quickReply1"), t("compose:quickReply2"), t("compose:quickReply3")].map((q, i) => (
+                    <button
+                      key={q}
+                      type="button"
+                      style={{ animationDelay: `${(i + 1) * 60}ms` }}
+                      className={`co-chip-pop ${c.quickChip}`}
+                      onClick={() => {
+                        markDirty();
+                        bodyRef.current?.insertText(q);
+                      }}
+                    >
+                      {q}
+                    </button>
+                  ))}
                 </div>
-              )}
+              )
+            )}
 
             {init.quote && !quoteRemoved && (
               <div className={c.quoteWrap}>
@@ -1462,7 +1574,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
           </div>
 
           <div className={c.foot}>
-            <Button variant="primary" onClick={() => void doSend()} disabled={busy} title={sendHints || undefined}>
+            <Button variant="primary" onClick={() => void doSend()} disabled={busy} title={sendKeys || undefined}>
               {t("compose:send")}
             </Button>
             <Button
@@ -1481,6 +1593,15 @@ function ComposerSession({ state, inline }: ComposerProps) {
             >
               {t("compose:proofread")}
             </Button>
+            <Button
+              variant="ai"
+              aria-pressed={tuneText != null}
+              disabled={bodyEmpty}
+              title={t("compose:tone.openTip")}
+              onClick={() => (tuneText != null ? setTuneText(null) : openToneTuner())}
+            >
+              {t("compose:tone.open")}
+            </Button>
             {isMicrosoftAccount && (
               <Button
                 icon="video"
@@ -1497,6 +1618,9 @@ function ComposerSession({ state, inline }: ComposerProps) {
               </span>
             )}
             <div className={c.grow} />
+            {/* Left of the buttons: the slot keeps its width while empty, so
+                Discard stays at the edge and nothing moves as autosave runs. */}
+            <SaveStatus dirty={saves.dirty} saved={savedAt != null} className={c.saved} />
             <Button
               variant="ghost"
               icon="trash"
@@ -1549,7 +1673,6 @@ function ComposerSession({ state, inline }: ComposerProps) {
                 />
               </Popover>
             )}
-            <SaveStatus dirty={saves.dirty} saved={savedAt != null} className={c.saved} />
           </div>
 
           {confirmOpen && (
@@ -1557,7 +1680,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
               <div className={c.confirm} role="alertdialog" aria-label={t("compose:keepDraft")}>
                 <span className={c.confirmText}>{t("compose:keepDraft")}</span>
                 <div className={c.confirmActions}>
-                  <Button variant="primary" onClick={() => void saveAndClose()}>
+                  <Button ref={confirmPrimaryRef} variant="primary" onClick={() => void saveAndClose()}>
                     {t("compose:saveDraftButton")}
                   </Button>
                   <Button variant="danger" onClick={() => void discard()}>
@@ -1905,15 +2028,15 @@ function ComposerSession({ state, inline }: ComposerProps) {
           />
 
           {(state.mode === "reply" || state.mode === "reply_all") &&
-            (quickReplies || quickRepliesFallback) &&
+            (quickReplies?.length || quickRepliesFallback) &&
             isHtmlEmpty(stripSignature(body)) && (
               <div
                 className="flex flex-wrap items-center gap-2 pb-3"
                 data-testid="quick-replies"
               >
-                {quickReplies && <AiSparkle size={13} className="co-chip-pop" />}
+                {quickReplies?.length ? <AiSparkle size={13} className="co-chip-pop" /> : null}
                 {(
-                  quickReplies ?? [
+                  quickReplies?.length ? quickReplies : [
                     t("compose:quickReply1"),
                     t("compose:quickReply2"),
                     t("compose:quickReply3"),
@@ -1922,8 +2045,15 @@ function ComposerSession({ state, inline }: ComposerProps) {
                   <button
                     key={s}
                     style={{ animationDelay: `${(i + 1) * 60}ms` }}
+                    disabled={aiPending}
                     className="co-chip-pop rounded-full border border-hairline bg-bg0 px-3 py-1 text-sm text-ink-muted hover:border-hairline-strong hover:bg-bg2 hover:text-ink"
                     onClick={() => {
+                      // An AI option is the gist of a reply: write the full
+                      // email (greeting and all) from it. Static chips insert as is.
+                      if (quickReplies?.length) {
+                        void runAiDraft(`Write the reply. The gist the user picked: "${s}". Turn it into a complete email.`);
+                        return;
+                      }
                       markDirty();
                       bodyRef.current?.insertText(s);
                     }}
@@ -2077,7 +2207,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
             <div className="flex flex-col items-center gap-3 rounded-card border border-hairline bg-bg1 px-6 py-5 shadow-elev-2">
               <span className="text-base text-ink">{t("compose:keepDraft")}</span>
               <div className="flex gap-2">
-                <Button variant="primary" onClick={() => void saveAndClose()}>
+                <Button ref={confirmPrimaryRef} variant="primary" onClick={() => void saveAndClose()}>
                   {t("compose:saveDraftButton")}
                 </Button>
                 <Button variant="danger" onClick={() => void discard()}>

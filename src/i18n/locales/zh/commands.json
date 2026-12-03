@@ -10,6 +10,7 @@
     "Meta": "其他"
   },
   "title": {
+    "translateMessage": "翻译这封邮件（或显示原文）",
     "markDone": "标记为完成",
     "moveToInbox": "移动到收件箱",
     "snooze": "暂停…",
@@ -101,7 +102,8 @@
     "discardDraft": "丢弃草稿",
     "toggleBetaUi": "切换 BETA 界面",
     "toggleBetaFullWidth": "切换全宽（BETA）",
-    "toggleExpandAll": "展开或折叠所有邮件"
+    "toggleExpandAll": "展开或折叠所有邮件",
+    "findInConversation": "在会话中查找"
   },
   "toast": {
     "noVerificationCode": "最近 30 分钟内没有验证码",

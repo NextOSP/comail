@@ -459,13 +459,17 @@ button.sync:hover {
 .row[data-checked] {
   background: color-mix(in oklab, var(--accent) 12%, transparent);
 }
+/* First beat of a removal (140ms, FocusList LEAVE_MS): the row eases out to
+   the left. Accelerating, so it reads as leaving rather than blinking off;
+   the rows below then close the gap. */
 .row[data-leaving] {
-  animation: fx-row-out var(--duration-standard) var(--ease-standard) forwards;
+  pointer-events: none;
+  animation: fx-row-out 140ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 @keyframes fx-row-out {
   to {
     opacity: 0;
-    transform: translate3d(-12px, 0, 0);
+    transform: translate3d(-24px, 0, 0);
   }
 }
 

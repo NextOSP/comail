@@ -5,8 +5,12 @@
 // Intel Macs (the framework is weak-linked and simply reports "unsupported").
 
 import Foundation
+import NaturalLanguage
 #if canImport(FoundationModels)
 import FoundationModels
+#endif
+#if canImport(Translation)
+import Translation
 #endif
 
 /// `kind` values passed to the callback. Exactly one terminal kind (>= 1) is
@@ -120,6 +124,105 @@ private func respond(
         default:
             emit(cb, ctx, COMAIL_FM_ERROR, error.localizedDescription)
         }
+    } catch {
+        emit(cb, ctx, COMAIL_FM_ERROR, error.localizedDescription)
+    }
+}
+#endif
+
+// MARK: - Language detection and on-device translation
+
+/// Detect the dominant language of `text` with Apple's on-device
+/// NaturalLanguage recognizer (no model download, no network). Writes the
+/// BCP-47 code (e.g. "fr", "zh-Hans") into `out` and returns the confidence
+/// in thousandths, or -1 when undetermined.
+@_cdecl("comail_nl_detect")
+public func comail_nl_detect(
+    _ text: UnsafePointer<CChar>,
+    _ out: UnsafeMutablePointer<CChar>,
+    _ cap: Int32
+) -> Int32 {
+    let recognizer = NLLanguageRecognizer()
+    recognizer.processString(String(cString: text))
+    guard let lang = recognizer.dominantLanguage, lang != .undetermined else { return -1 }
+    let confidence = recognizer.languageHypotheses(withMaximum: 1)[lang] ?? 0
+    let code = lang.rawValue
+    guard code.utf8.count + 1 <= Int(cap) else { return -1 }
+    _ = code.withCString { strcpy(out, $0) }
+    return Int32((confidence * 1000).rounded())
+}
+
+/// Translation kinds beyond the shared ones: the pair isn't downloaded on this
+/// Mac (System Settings > General > Language & Region > Translation Languages),
+/// or the pair / OS isn't supported at all. Either way Rust falls back to the
+/// configured AI model.
+private let COMAIL_TR_NOT_INSTALLED: Int32 = 6
+private let COMAIL_TR_UNSUPPORTED: Int32 = 7
+
+/// Translate `text` from `source` to `target` (BCP-47 codes) with Apple's
+/// on-device Translation framework. Paragraphs (split on blank lines) are
+/// translated one by one and each is emitted as a DELTA, so the reader sees
+/// the email fill in; DONE carries the whole translation. Never downloads a
+/// language: an uninstalled pair reports NOT_INSTALLED right away.
+@_cdecl("comail_tr_translate")
+public func comail_tr_translate(
+    _ text: UnsafePointer<CChar>,
+    _ source: UnsafePointer<CChar>,
+    _ target: UnsafePointer<CChar>,
+    _ ctx: UnsafeMutableRawPointer?,
+    _ cb: ComailFMCallback
+) {
+    let box = ContextBox(raw: ctx)
+    let text = String(cString: text)
+    let source = String(cString: source)
+    let target = String(cString: target)
+#if canImport(Translation)
+    if #available(macOS 26.0, *) {
+        Task.detached {
+            await translateOnDevice(text: text, source: source, target: target, ctx: box, cb: cb)
+        }
+        return
+    }
+#endif
+    emit(cb, box, COMAIL_TR_UNSUPPORTED, "On-device translation needs macOS 26 or later")
+}
+
+#if canImport(Translation)
+@available(macOS 26.0, *)
+private func translateOnDevice(
+    text: String,
+    source: String,
+    target: String,
+    ctx: ContextBox,
+    cb: ComailFMCallback
+) async {
+    let from = Locale.Language(identifier: source)
+    let to = Locale.Language(identifier: target)
+    let status = await LanguageAvailability().status(from: from, to: to)
+    switch status {
+    case .installed:
+        break
+    case .supported:
+        emit(cb, ctx, COMAIL_TR_NOT_INSTALLED, "The \(source) → \(target) language pack isn't downloaded")
+        return
+    default:
+        emit(cb, ctx, COMAIL_TR_UNSUPPORTED, "On-device translation doesn't support \(source) → \(target)")
+        return
+    }
+    let session = TranslationSession(installedSource: from, target: to)
+    let paragraphs = text
+        .components(separatedBy: "\n\n")
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter { !$0.isEmpty }
+    var done: [String] = []
+    do {
+        for paragraph in paragraphs {
+            let response = try await session.translate(paragraph)
+            let piece = (done.isEmpty ? "" : "\n\n") + response.targetText
+            done.append(response.targetText)
+            emit(cb, ctx, COMAIL_FM_DELTA, piece)
+        }
+        emit(cb, ctx, COMAIL_FM_DONE, done.joined(separator: "\n\n"))
     } catch {
         emit(cb, ctx, COMAIL_FM_ERROR, error.localizedDescription)
     }

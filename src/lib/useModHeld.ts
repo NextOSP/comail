@@ -1,3 +1,4 @@
+import { useShowShortcutHints } from "./shortcutHints";
 import { useEffect, useState } from "react";
 import { IS_MAC } from "./format";
 
@@ -24,5 +25,6 @@ export function useModHeld(): boolean {
       window.removeEventListener("blur", reset);
     };
   }, []);
-  return held;
+  // "Show shortcut hints" off: holding ⌘ reveals nothing.
+  return useShowShortcutHints() && held;
 }

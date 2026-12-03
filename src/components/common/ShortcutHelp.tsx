@@ -98,7 +98,7 @@ export function ShortcutHelp() {
                       <span>{c.title}</span>
                       {c.hint && <span className={st.helpHint}>{c.hint}</span>}
                     </span>
-                    <span className={st.helpKeys}>
+                    <span className={st.helpKeys} data-keep-shortcuts>
                       {c.shortcut.split(" then ").map((part, i, arr) => (
                         <span key={i} className={st.helpKeys}>
                           <Kbd size="sm">{part}</Kbd>
@@ -158,7 +158,7 @@ export function ShortcutHelp() {
                       <span className="text-base text-ink-muted">{c.title}</span>
                       {c.hint && <span className="text-xs text-ink-faint">{c.hint}</span>}
                     </span>
-                    <span className="flex shrink-0 gap-1">
+                    <span className="flex shrink-0 gap-1" data-keep-shortcuts>
                       {c.shortcut.split(" then ").map((part, i, arr) => (
                         <span key={i} className="flex items-center gap-1">
                           <kbd className="co-kbd">{part}</kbd>

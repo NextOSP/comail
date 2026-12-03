@@ -76,6 +76,7 @@ export function createMockAssistant(deps: MockAssistantDeps) {
       error: null,
       approval: null,
       draftId: null,
+      threadId: null,
       startedAt: Date.now(),
       endedAt: null,
     };
@@ -158,6 +159,7 @@ export function createMockAssistant(deps: MockAssistantDeps) {
           await sleep(turn.id, 400);
           s.status = "done";
           s.draftId = deps.saveReply(top, body);
+          s.threadId = top.threadId;
           s.output = JSON.stringify({ draft_id: s.draftId, status: "reply saved to Drafts in comail (not sent)" });
           s.endedAt = Date.now();
           putStep(rec, turn, s);

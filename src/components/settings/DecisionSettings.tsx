@@ -11,7 +11,10 @@ import type {
 import { queryClient } from "../../queries/client";
 import { useAiStatus } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
-import { fx, FxInput, useBetaUi } from "./betaKit";
+import { FxInput, useBetaUi } from "./betaKit";
+import { DropdownMenu } from "../kit/dropdown-menu/dropdown-menu";
+import { Icon } from "../ui/Icon";
+import a from "./aiSettings.module.css";
 import {
   Button,
   IconButton,
@@ -145,118 +148,109 @@ export function DecisionSettings({
       ? t("settings:decision.onDevice")
       : status.model;
 
+  const noAiActive = chain.length === 0 && !chatName;
+  const uses = [
+    ["decisionUseCategories", "categories"],
+    ["decisionUseRules", "rules"],
+    ["decisionUseSplits", "splits"],
+  ] as const;
+
   return (
-    <SettingsGroup
-      title={t("settings:decision.section")}
-      description={t("settings:decision.intro")}
-    >
-      <div className="flex flex-col gap-2.5 px-4 py-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <div className="text-base font-medium text-ink">
-              {t("settings:decision.chainLabel")}
-            </div>
-            <p className="mt-0.5 text-xs text-ink-faint">
-              {t("settings:decision.chainHint")}
-            </p>
-          </div>
+    <>
+      <SettingsGroup
+        title={t("settings:decision.section")}
+        description={t("settings:decision.introShort")}
+        actions={
           <Button size="sm" icon="plus" onClick={add}>
-            {chain.length === 0
-              ? t("settings:decision.addProvider")
-              : t("settings:decision.addBackup")}
+            {chain.length === 0 ? t("settings:decision.addProvider") : t("settings:decision.addBackup")}
           </Button>
-        </div>
-        {chain.length === 0 && (
-          <p className="rounded-card border border-dashed border-hairline px-3 py-2.5 text-xs text-ink-faint">
-            {t("settings:decision.chainEmpty")}
-          </p>
-        )}
-        {chain.map((ep, i) => (
-          <EndpointRow
-            key={i}
-            index={i}
-            ep={ep}
-            count={chain.length}
-            result={results?.[i]}
-            onChange={(next) => setAt(i, next)}
-            onRemove={() => setChain(chain.filter((_, j) => j !== i))}
-            onMove={(by) => move(i, by)}
-          />
-        ))}
-        {chain.length > 0 && (
-          <div className="flex items-center gap-2">
-            <Button size="sm" busy={testing} onClick={() => void runTest()}>
-              {t("settings:decision.testAll")}
-            </Button>
-            {testError && (
-              <span className="text-xs text-danger" role="status">
-                {testError}
-              </span>
-            )}
-          </div>
-        )}
-      </div>
-
-      <SettingRow
-        label={t("settings:decision.useForLabel")}
-        hint={t("settings:decision.useForHint")}
-      >
-        <div className="flex flex-col items-end gap-1.5">
-          {(
-            [
-              ["decisionUseCategories", "categories"],
-              ["decisionUseRules", "rules"],
-              ["decisionUseSplits", "splits"],
-            ] as const
-          ).map(([key, name]) => (
-            <span key={key} className="flex items-center gap-2 text-sm text-ink-muted">
-              {t(`settings:decision.useFor.${name}`)}
-              <Toggle
-                label={t(`settings:decision.useFor.${name}`)}
-                checked={settings[key]}
-                onChange={(on) => commit({ [key]: on })}
-              />
-            </span>
-          ))}
-        </div>
-      </SettingRow>
-
-      <SettingRow
-        label={t("settings:decision.chatFallbackLabel")}
-        hint={
-          chatName
-            ? t("settings:decision.chatFallbackHint", { model: chatName })
-            : t("settings:decision.chatFallbackNone")
         }
       >
-        <Toggle
+        <div className={a.chain}>
+          {chain.length === 0 ? (
+            <div className={a.chainEmpty}>{t("settings:decision.chainEmpty")}</div>
+          ) : (
+            chain.map((ep, i) => (
+              <EndpointRow
+                key={i}
+                index={i}
+                ep={ep}
+                count={chain.length}
+                result={results?.[i]}
+                onChange={(next) => setAt(i, next)}
+                onRemove={() => setChain(chain.filter((_, j) => j !== i))}
+                onMove={(by) => move(i, by)}
+              />
+            ))
+          )}
+          {chain.length > 0 && (
+            <div className={a.chainFoot}>
+              {testError ? (
+                <span className={a.chainError} role="status">
+                  {testError}
+                </span>
+              ) : (
+                <span className={a.chainHint}>{t("settings:decision.chainHint")}</span>
+              )}
+              <Button size="sm" variant="secondary" busy={testing} onClick={() => void runTest()}>
+                {t("settings:decision.testAll")}
+              </Button>
+            </div>
+          )}
+        </div>
+
+        <SettingRow stacked label={t("settings:decision.useForLabel")} hint={t("settings:decision.useForHint")}>
+          <div className={a.useChips}>
+            {uses.map(([key, name]) => {
+              const on = settings[key];
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="switch"
+                  aria-checked={on}
+                  className={a.useChip}
+                  onClick={() => commit({ [key]: !on })}
+                >
+                  <span className={a.useBox} aria-hidden="true">
+                    {on && <Icon name="check" size={11} />}
+                  </span>
+                  {t(`settings:decision.useFor.${name}`)}
+                </button>
+              );
+            })}
+          </div>
+        </SettingRow>
+
+        <SettingRow
           label={t("settings:decision.chatFallbackLabel")}
-          checked={settings.decisionChatFallback}
-          onChange={(decisionChatFallback) => commit({ decisionChatFallback })}
-        />
-      </SettingRow>
+          hint={
+            chatName
+              ? t("settings:decision.chatFallbackHint", { model: chatName })
+              : t("settings:decision.chatFallbackNone")
+          }
+        >
+          <Toggle
+            label={t("settings:decision.chatFallbackLabel")}
+            checked={settings.decisionChatFallback}
+            onChange={(decisionChatFallback) => commit({ decisionChatFallback })}
+          />
+        </SettingRow>
 
-      <SettingRow
-        label={t("settings:decision.confidenceLabel")}
-        hint={t("settings:decision.confidenceHint")}
-      >
-        <ConfidenceSlider
-          value={settings.decisionMinConfidence}
-          onChange={(decisionMinConfidence) => commit({ decisionMinConfidence })}
-        />
-      </SettingRow>
-
-      <SettingRow
-        label={t("settings:decision.noAiLabel")}
-        hint={t("settings:decision.noAiHint")}
-      >
-        <span className="text-xs text-ink-faint">
-          {chain.length === 0 && !chatName
-            ? t("settings:decision.noAiActive")
-            : t("settings:decision.noAiStandby")}
-        </span>
-      </SettingRow>
-    </SettingsGroup>
+        <SettingRow label={t("settings:decision.confidenceLabel")} hint={t("settings:decision.confidenceHint")}>
+          <ConfidenceSlider
+            value={settings.decisionMinConfidence}
+            onChange={(decisionMinConfidence) => commit({ decisionMinConfidence })}
+          />
+        </SettingRow>
+      </SettingsGroup>
+      {noAiActive && (
+        <p className={a.footnote}>
+          <Icon name="info" size={13} />
+          <span>{t("settings:decision.noAiHint")}</span>
+        </p>
+      )}
+    </>
   );
 }
 
@@ -338,135 +332,155 @@ function EndpointRow({
   };
 
   const listId = `decision-models-${index}`;
+  const role = index === 0 ? t("settings:decision.primary") : t("settings:decision.backupN", { n: index });
   return (
-    <div className="rounded-card border border-hairline bg-bg0 p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className={beta ? fx.tag : "rounded-full bg-bg2 px-2 py-0.5 text-2xs font-semibold text-ink-faint"}>
-          {index === 0
-            ? t("settings:decision.primary")
-            : t("settings:decision.backupN", { n: index })}
-        </span>
-        <Select
-          aria-label={t("settings:decision.providerLabel")}
-          value={ep.provider}
-          onChange={(e) =>
-            onChange({ ...ep, provider: e.target.value as Provider, model: "" })
-          }
-        >
-          <option value="openrouter">{t("settings:decision.provider.openrouter")}</option>
-          <option value="openai">{t("settings:decision.provider.openai")}</option>
-          <option value="custom">{t("settings:decision.provider.custom")}</option>
-        </Select>
-        <span className="ml-auto flex items-center gap-1">
-          <IconButton
-            icon="chevronUp"
-            size="xs"
-            label={t("settings:decision.moveUp")}
-            disabled={index === 0}
-            onClick={() => onMove(-1)}
-          />
-          <IconButton
-            icon="chevronDown"
-            size="xs"
-            label={t("settings:decision.moveDown")}
-            disabled={index === count - 1}
-            onClick={() => onMove(1)}
-          />
-          <IconButton
-            icon="close"
-            size="xs"
-            label={t("settings:decision.remove")}
-            onClick={onRemove}
-          />
-        </span>
-      </div>
-      <div className="mt-2.5 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2">
+    <div className={a.endpoint} data-primary={index === 0 ? "" : undefined}>
+      <span className={a.order} title={role}>
+        {index + 1}
+      </span>
+      <div className={a.epBody}>
+        <div className={a.epHead}>
+          <Select
+            aria-label={t("settings:decision.providerLabel")}
+            value={ep.provider}
+            onChange={(e) => onChange({ ...ep, provider: e.target.value as Provider, model: "" })}
+          >
+            <option value="openrouter">{t("settings:decision.provider.openrouter")}</option>
+            <option value="openai">{t("settings:decision.provider.openai")}</option>
+            <option value="custom">{t("settings:decision.provider.custom")}</option>
+          </Select>
+          <span className={a.epRole}>{role}</span>
+          {beta ? (
+            <DropdownMenu
+              label={t("settings:decision.actions")}
+              iconOnly
+              icon={<Icon name="dots" size={15} />}
+              items={[
+                { id: "up", label: t("settings:decision.moveUp"), disabled: index === 0, onSelect: () => onMove(-1) },
+                {
+                  id: "down",
+                  label: t("settings:decision.moveDown"),
+                  disabled: index === count - 1,
+                  onSelect: () => onMove(1),
+                },
+                { id: "remove", label: t("settings:decision.remove"), destructive: true, separatorBefore: true, onSelect: onRemove },
+              ]}
+            />
+          ) : (
+            <span className="flex items-center gap-1">
+              <IconButton icon="chevronUp" size="xs" label={t("settings:decision.moveUp")} disabled={index === 0} onClick={() => onMove(-1)} />
+              <IconButton
+                icon="chevronDown"
+                size="xs"
+                label={t("settings:decision.moveDown")}
+                disabled={index === count - 1}
+                onClick={() => onMove(1)}
+              />
+              <IconButton icon="close" size="xs" label={t("settings:decision.remove")} onClick={onRemove} />
+            </span>
+          )}
+        </div>
+
         {ep.provider === "custom" && (
-          <>
-            <span className="text-xs text-ink-faint">{t("settings:decision.urlLabel")}</span>
+          <div className={a.epFields}>
+            <label className={a.epField}>
+              <span className={a.caption}>{t("settings:decision.urlLabel")}</span>
+              <FxInput
+                fxSize="sm"
+                mono
+                label={t("settings:decision.urlLabel")}
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                onBlur={() => baseUrl.trim() !== ep.baseUrl && onChange({ ...ep, baseUrl: baseUrl.trim() })}
+                placeholder="https://…/v1/decisions"
+                spellCheck={false}
+                className={inputCls}
+              />
+            </label>
+            <div className={a.epField}>
+              <span className={a.caption}>{t("settings:decision.formatLabel")}</span>
+              <div>
+                <Segmented<"openrouter" | "openai">
+                  value={ep.format === "openai" ? "openai" : "openrouter"}
+                  options={[
+                    { value: "openrouter", label: t("settings:decision.format.openrouter") },
+                    { value: "openai", label: t("settings:decision.format.openai") },
+                  ]}
+                  onChange={(format) => onChange({ ...ep, format })}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className={a.epFields}>
+          <label className={a.epField}>
+            <span className={a.caption}>{t("settings:decision.modelLabel")}</span>
             <FxInput
               fxSize="sm"
-              label={t("settings:decision.urlLabel")}
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-              onBlur={() => baseUrl.trim() !== ep.baseUrl && onChange({ ...ep, baseUrl: baseUrl.trim() })}
-              placeholder="https://…/v1/decisions"
+              mono
+              label={t("settings:decision.modelLabel")}
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              onBlur={() => model.trim() !== ep.model && onChange({ ...ep, model: model.trim() })}
+              placeholder={defaultModel(ep)}
               spellCheck={false}
+              list={listId}
               className={inputCls}
             />
-            <span className="text-xs text-ink-faint">{t("settings:decision.formatLabel")}</span>
-            <div>
-              <Segmented<"openrouter" | "openai">
-                value={ep.format === "openai" ? "openai" : "openrouter"}
-                options={[
-                  { value: "openrouter", label: t("settings:decision.format.openrouter") },
-                  { value: "openai", label: t("settings:decision.format.openai") },
-                ]}
-                onChange={(format) => onChange({ ...ep, format })}
+            <datalist id={listId}>
+              {MODEL_SUGGESTIONS[ep.provider].map((id) => (
+                <option key={id} value={id} />
+              ))}
+            </datalist>
+          </label>
+          <div className={a.epField}>
+            <span className={a.caption}>{t("settings:decision.keyLabel")}</span>
+            <div className={a.inline}>
+              <FxInput
+                fxSize="sm"
+                fxClassName="min-w-0 flex-1"
+                mono
+                label={t("settings:decision.keyLabel")}
+                type="password"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void saveKey();
+                }}
+                placeholder={
+                  ep.provider === "openai"
+                    ? t("settings:decision.keyPlaceholderOpenai")
+                    : t("settings:decision.keyPlaceholder")
+                }
+                autoComplete="off"
+                className={inputCls}
               />
+              <Button
+                size="sm"
+                variant={apiKey.trim() ? "primary" : "secondary"}
+                busy={savingKey}
+                onClick={() => void saveKey()}
+              >
+                {t("settings:ai.save")}
+              </Button>
             </div>
-          </>
-        )}
-        <span className="text-xs text-ink-faint">{t("settings:decision.modelLabel")}</span>
-        <FxInput
-          fxSize="sm"
-          label={t("settings:decision.modelLabel")}
-          value={model}
-          onChange={(e) => setModel(e.target.value)}
-          onBlur={() => model.trim() !== ep.model && onChange({ ...ep, model: model.trim() })}
-          placeholder={defaultModel(ep)}
-          spellCheck={false}
-          list={listId}
-          className={inputCls}
-        />
-        <datalist id={listId}>
-          {MODEL_SUGGESTIONS[ep.provider].map((id) => (
-            <option key={id} value={id} />
-          ))}
-        </datalist>
-        <span className="text-xs text-ink-faint">{t("settings:decision.keyLabel")}</span>
-        <div className="flex items-center gap-2">
-          <FxInput
-            fxSize="sm"
-            fxClassName="min-w-0 flex-1"
-            label={t("settings:decision.keyLabel")}
-            type="password"
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void saveKey();
-            }}
-            placeholder={
-              ep.provider === "openai"
-                ? t("settings:decision.keyPlaceholderOpenai")
-                : t("settings:decision.keyPlaceholder")
-            }
-            autoComplete="off"
-            className={inputCls}
-          />
-          <Button size="sm" busy={savingKey} onClick={() => void saveKey()}>
-            {t("settings:ai.save")}
-          </Button>
+          </div>
         </div>
+
+        {result && (
+          <p className={a.result} data-ok={result.ok ? "true" : "false"} role="status">
+            <span className={a.dot} />
+            {result.ok
+              ? t("settings:decision.testOk", {
+                  model: result.model,
+                  ms: result.latencyMs,
+                  pct: Math.round(result.probability * 100),
+                })
+              : t("settings:decision.testFailedOne", { detail: result.error })}
+          </p>
+        )}
       </div>
-      {result && (
-        <p
-          className={`mt-2 text-xs ${result.ok ? "text-ink-faint" : "text-danger"}`}
-          role="status"
-        >
-          <span
-            className="mr-1.5 inline-block size-2 rounded-full align-middle"
-            style={{ background: result.ok ? "var(--ok)" : "var(--danger)" }}
-          />
-          {result.ok
-            ? t("settings:decision.testOk", {
-                model: result.model,
-                ms: result.latencyMs,
-                pct: Math.round(result.probability * 100),
-              })
-            : t("settings:decision.testFailedOne", { detail: result.error })}
-        </p>
-      )}
     </div>
   );
 }

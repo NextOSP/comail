@@ -162,7 +162,7 @@
       "osTooOld": "Nécessite macOS 26 ou version ultérieure",
       "unsupported": "Indisponible dans cette version"
     },
-    "tiersSection": "Niveaux de modèle",
+    "tiersSection": "Niveaux",
     "tiersIntro": "Associez chaque niveau à un modèle du fournisseur ci-dessus. Laissez un niveau vide pour utiliser le modèle par défaut.",
     "tier": {
       "instant": "Instantané",
@@ -173,7 +173,7 @@
     "tierInstantHint": "Le plus rapide, le moins coûteux - tâches rapides et à fort volume.",
     "tierCheapHint": "Coût équilibré pour les tâches courantes.",
     "tierIntelligentHint": "Le plus capable - meilleure qualité, coût plus élevé. Nécessite l’appel d’outils pour Interroger.",
-    "routingSection": "Routage des fonctionnalités",
+    "routingSection": "Niveau utilisé par chaque fonction",
     "routingIntro": "Choisissez le niveau utilisé par chaque fonctionnalité IA.",
     "routeAsk": "Interroger (Q&R)",
     "routeAskHint": "Recherche agentique dans votre boîte de réception - profite du niveau le plus intelligent.",
@@ -257,7 +257,33 @@
       "friday": "Ven",
       "dayTitle": "{{date}} : {{tokens}} jetons sur {{requests}} requêtes",
       "less": "Moins",
-      "more": "Plus"
+      "more": "Plus",
+      "allTime_one": "{{tokens}} jetons au total sur {{count}} requête.",
+      "allTime_other": "{{tokens}} jetons au total sur {{count}} requêtes.",
+      "range": {
+        "30d": "30 jours",
+        "90d": "90 jours",
+        "12m": "12 mois"
+      },
+      "period": {
+        "30d": "30 jours",
+        "90d": "90 jours",
+        "12m": "12 mois"
+      },
+      "tokens": "Jetons",
+      "requestsLabel": "Requêtes",
+      "dailyAverage": "Moyenne par jour",
+      "busiestDay": "Jour le plus chargé",
+      "changeUp": "+{{pct}} % par rapport aux {{period}} précédents",
+      "changeDown": "−{{pct}} % par rapport aux {{period}} précédents",
+      "changeSame": "Comme les {{period}} précédents",
+      "changeNew": "Rien sur les {{period}} précédents",
+      "tooltipTokens": "{{tokens}} jetons",
+      "weekOf": "Semaine du {{date}}",
+      "chartDaily": "Jetons par jour",
+      "chartWeekly": "Jetons par semaine",
+      "empty": "Aucune requête IA sur cette période.",
+      "changeTimes": "{{times}}× les {{period}} précédents"
     },
     "modelTag": {
       "fast": "Rapide : traitement prioritaire (plus cher)",
@@ -266,7 +292,50 @@
       "exacto": "Exacto : fournisseurs les plus fiables pour les outils",
       "flex": "Flex : traitement moins cher et plus lent",
       "thinking": "Réflexion : active un raisonnement plus poussé"
-    }
+    },
+    "chatSection": "Modèle de chat",
+    "chatIntro": "Rédige les brouillons, répond à Demander, résume et traduit.",
+    "onDeviceModel": "Modèle sur l'appareil",
+    "state": {
+      "loading": "Vérification…",
+      "onDevice": "Prêt sur ce Mac",
+      "local": "Serveur local",
+      "connected": "Connecté",
+      "needsKey": "Clé d'API requise",
+      "noModel": "Aucun modèle choisi"
+    },
+    "endpointHint": "Toute URL compatible OpenAI. Les serveurs locaux n'ont pas besoin de clé.",
+    "modelsAvailableShort": "{{n}} modèles disponibles. Tapez pour chercher.",
+    "keyStored": "Enregistrée dans le trousseau du système",
+    "replaceKey": "Remplacer",
+    "cancel": "Annuler",
+    "apiKeyHintNew": "Enregistrée dans le trousseau du système, jamais réaffichée.",
+    "apiKeyHintReplace": "Enregistrez-la vide pour supprimer la clé.",
+    "tasksSection": "Modèles par tâche",
+    "tasksIntro": "Un modèle rapide pour les tâches simples, un plus puissant quand la qualité compte.",
+    "tiersBlank": "Vide : {{model}}",
+    "tierHint": {
+      "instant": "Le plus rapide et le moins cher, pour les tâches fréquentes.",
+      "cheap": "Coût équilibré pour le travail courant.",
+      "intelligent": "La meilleure qualité. Demander exige un modèle avec appels d'outils."
+    },
+    "route": {
+      "ask": "Demander",
+      "askHint": "Cherche dans vos e-mails pour répondre.",
+      "draft": "Brouillons et réponses",
+      "draftHint": "Écrire et réécrire avec votre style.",
+      "summarize": "Résumés",
+      "summarizeHint": "Résumés de conversations.",
+      "translate": "Traduction",
+      "translateHint": "Traduire les e-mails avec le modèle d'IA.",
+      "voice": "Apprendre votre style",
+      "voiceHint": "Une tâche ponctuelle en arrière-plan."
+    },
+    "writingSection": "Rédaction",
+    "modelTagRoute": "Routage",
+    "modelTagAuto": "Auto",
+    "modelTagAutoHint": "Le routage par défaut du fournisseur",
+    "modelTagThinking": "Réflexion"
   },
   "oauth": {
     "description": "Se connecter avec Google / Microsoft nécessite votre propre enregistrement d’application (un client ID). Créez un client OAuth <b>Application de bureau</b> dans Google Cloud Console, ou une application <b>Mobile et bureau</b> dans Microsoft Entra avec l’URI de redirection <code>http://localhost</code>. Guide complet ci-dessous.",
@@ -303,7 +372,15 @@
       "msNote": "Compte personnel Outlook.com / Hotmail / Live ? Vous enregistrez quand même l’application ici. Connectez-vous au portail avec votre compte personnel (c’est gratuit, aucun abonnement Azure requis) et choisissez l’option multilocataire + personnel à l’étape 2. Le compte utilisé pour l’enregistrement et la boîte que vous connectez peuvent être différents.",
       "docsHint": "Vous préférez le guide complet avec captures d’écran et dépannage ?",
       "viewDocs": "Voir le guide complet sur GitHub"
-    }
+    },
+    "shortDescription": "La connexion Google et Microsoft utilise votre propre enregistrement d’app gratuit. Configurez seulement les fournisseurs utilisés.",
+    "googleSubtitle": "Requis pour Se connecter avec Google",
+    "msSubtitle": "Requis pour Se connecter avec Microsoft",
+    "ready": "Prêt",
+    "notSetUp": "Non configuré",
+    "howTo": "Comment les obtenir",
+    "show": "Afficher",
+    "hide": "Masquer"
   },
   "accounts": {
     "signedOut": "Déconnecté. La synchronisation du courrier est en pause jusqu'à la reconnexion.",
@@ -350,7 +427,21 @@
     "saved": "Compte mis à jour",
     "cancel": "Annuler",
     "via": "{{provider}}",
-    "statusOk": "Connecté"
+    "statusOk": "Connecté",
+    "listHint_one": "{{count}} compte se synchronise sur cet ordinateur.",
+    "listHint_other": "{{count}} comptes se synchronisent sur cet ordinateur.",
+    "addTitle": "Ajouter un compte",
+    "addGoogleTitle": "Google",
+    "addGoogleHint": "Gmail et Google Workspace",
+    "addMicrosoftTitle": "Microsoft",
+    "addMicrosoftHint": "Outlook, Hotmail et Microsoft 365",
+    "addImapTitle": "Autre messagerie",
+    "addImapHint": "Tout serveur IMAP et SMTP",
+    "needsSetup": "Configurez d’abord la connexion ci-dessous",
+    "waitingBrowser": "En attente du navigateur. Cliquez pour annuler.",
+    "signedOutShort": "Déconnecté",
+    "editNamed": "Modifier {{email}}",
+    "displayTitle": "Affichage de la boîte"
   },
   "snippets": {
     "title": "Extraits",
@@ -740,7 +831,7 @@
   },
   "storage": {
     "folderLabel": "Dossier de données",
-    "description": "L'endroit où comail conserve la base de données, les messages téléchargés, les pièces jointes et l'index de recherche. Les mots de passe et clés d'API restent dans le trousseau du système.",
+    "description": "L'endroit où comail conserve la base de données, les messages téléchargés, les pièces jointes et l'index de recherche. Les mots de passe et clés d'API restent dans le trousseau du système, et les journaux dans le dossier par défaut.",
     "current": "Dossier actuel",
     "isDefault": "Emplacement par défaut",
     "isCustom": "Emplacement personnalisé",
@@ -753,14 +844,15 @@
     "reset": "Revenir à l'emplacement par défaut",
     "resetHint": "Replace vos données dans {{path}}.",
     "resetButton": "Revenir par défaut…",
-    "confirmTitle": "Déplacer les données dans ce dossier ?",
-    "confirmResetTitle": "Replacer les données dans le dossier par défaut ?",
-    "confirmCopy": "comail va redémarrer, copier vos données ici, vérifier chaque fichier, puis les utiliser. La fenêtre se rouvre une fois terminé. En cas de problème, rien ne change.",
-    "confirmExisting": "Ce dossier contient déjà des données comail. comail va redémarrer et utiliser ces données à la place des actuelles, qui restent dans {{current}}.",
-    "deleteOld": "Supprimer l'ancienne copie après le déplacement",
-    "deleteOldOn": "Supprimée seulement une fois la nouvelle copie vérifiée et utilisée.",
-    "deleteOldOff": "L'ancienne copie reste dans {{path}}. Vous pourrez la supprimer vous-même.",
-    "keychainNote": "Les mots de passe et clés d'API sont dans le trousseau du système et ne bougent pas. Les journaux restent dans le dossier par défaut.",
+    "confirmTitle": "Déplacer vos données dans un autre dossier",
+    "confirmResetTitle": "Replacer vos données dans le dossier par défaut",
+    "confirmCopy": "comail redémarre, copie et vérifie chaque fichier, puis bascule. En cas de problème, rien ne change.",
+    "confirmExisting": "Ce dossier contient déjà des données comail. comail redémarre et les utilise ; vos données actuelles restent en place.",
+    "from": "De",
+    "to": "Vers",
+    "deleteOld": "Supprimer l'ancienne copie ensuite",
+    "deleteOldOn": "Seulement une fois la nouvelle copie vérifiée et utilisée.",
+    "deleteOldOff": "L'ancienne copie reste en place. Vous pourrez la supprimer plus tard.",
     "cancel": "Annuler",
     "confirmMove": "Déplacer et redémarrer",
     "confirmUse": "L'utiliser et redémarrer",
@@ -875,7 +967,10 @@
       "star": "Étoile",
       "danger": "Avertissements et erreurs",
       "ok": "Réussite"
-    }
+    },
+    "summaryDefault": "Couleurs prédéfinies. Ouvrez pour ajuster chacune.",
+    "summaryChanged_one": "{{count}} couleur modifiée",
+    "summaryChanged_other": "{{count}} couleurs modifiées"
   },
   "appearanceTabs": {
     "layout": "Disposition"
@@ -959,11 +1054,14 @@
   "zoom": {
     "label": "Zoom",
     "hint": "Agrandissez ou réduisez l’application et les messages.",
-    "failed": "Impossible d’appliquer le zoom : {{detail}}"
+    "failed": "Impossible d’appliquer le zoom : {{detail}}",
+    "smaller": "Plus petit",
+    "bigger": "Plus grand"
   },
   "darkContrast": {
     "label": "Augmenter le contraste en mode sombre",
-    "hint": "Éclaircit le texte sur les fonds sombres."
+    "hint": "Éclaircit le texte sur les fonds sombres.",
+    "lightActiveHint": "Éclaircit le texte sur fond sombre. S’applique quand l’app est en mode sombre."
   },
   "font": {
     "label": "Police",
@@ -973,7 +1071,9 @@
     "customPlaceholder": "N'importe quelle police Google, ex. Poppins",
     "apply": "Appliquer",
     "browse": "Parcourir les polices",
-    "loadFailed": "Impossible de charger la police « {{name}} » depuis Google Fonts. Police système utilisée."
+    "loadFailed": "Impossible de charger la police « {{name}} » depuis Google Fonts. Police système utilisée.",
+    "useSystem": "Utiliser la police système",
+    "customActive": "{{name}} (Google Fonts) utilisée"
   },
   "mcp": {
     "serverGroup": "Serveur MCP",
@@ -1158,7 +1258,9 @@
     "noAiLabel": "Sans IA",
     "noAiHint": "Sans fournisseur ni modèle de chat : les vérifications IA comptent comme « non », les catégories intégrées utilisent des règles basées sur les en-têtes et les conditions fonctionnent normalement. Rien ne reste bloqué.",
     "noAiActive": "Actif",
-    "noAiStandby": "En veille"
+    "noAiStandby": "En veille",
+    "introShort": "Réponses oui/non rapides pour les catégories IA et les vérifications IA des règles et des onglets. Sans lui, le modèle de chat répond.",
+    "actions": "Actions du fournisseur"
   },
   "categories": {
     "section": "Catégories",
@@ -1175,7 +1277,9 @@
       "ComailAutoNews": "Newsletters, résumés et mises à jour périodiques auxquels vous êtes abonné.",
       "ComailAutoSocial": "Notifications des réseaux sociaux et des plateformes communautaires.",
       "ComailAutoPitch": "Démarchage à froid d’une personne qui sollicite votre temps."
-    }
+    },
+    "useDefault": "Rétablir par défaut",
+    "deleteNamed": "Supprimer {{name}}"
   },
   "transfer": {
     "section": "Exporter et importer les réglages",
@@ -1259,5 +1363,27 @@
   "unsubscribeArchiveOffer": {
     "label": "Proposer d’archiver les anciens e-mails après un désabonnement",
     "hint": "Après un désabonnement, propose d’archiver les anciens e-mails de cet expéditeur dans votre boîte de réception."
+  },
+  "translate": {
+    "section": "Traduction",
+    "intro": "Lisez les e-mails écrits dans d'autres langues. comail reconnaît la langue sur ce Mac, sans rien envoyer.",
+    "engine": "Traduire avec",
+    "engine_llm": "Modèle d'IA",
+    "engine_on_device": "Traducteur sur l'appareil",
+    "engineHint_llm": "Votre modèle d'IA traduit, avec le rendu le plus naturel. Le texte de l'e-mail est envoyé à votre fournisseur d'IA.",
+    "engineHint_on_device": "Le traducteur intégré d'Apple fonctionne sur ce Mac : privé, gratuit et rapide. Les langues non téléchargées (Réglages Système › Général › Langue et région › Langues de traduction) passent par le modèle d'IA.",
+    "route": "Modèle de traduction",
+    "routeHint": "Instantané est le plus rapide ; Intelligent est le plus naturel.",
+    "routeHintFallback": "Utilisé pour les langues absentes du traducteur de l'appareil.",
+    "target": "Traduire en",
+    "targetHint": "La langue des traductions.",
+    "targetApp": "Langue de l'app ({{language}})",
+    "offer": "Proposer de traduire",
+    "offerHint": "Affiche un bouton Traduire sur les e-mails écrits dans une autre langue.",
+    "engineShort_on_device": "Sur l'appareil"
+  },
+  "shortcutHints": {
+    "label": "Afficher les raccourcis",
+    "hint": "Affiche les touches comme ⌘1 sur les onglets et Échap à côté de Fermer. Les raccourcis fonctionnent toujours et restent visibles dans les infobulles et la liste des raccourcis."
   }
 }

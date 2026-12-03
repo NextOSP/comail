@@ -80,7 +80,7 @@ export function TopBar() {
       <span className="text-base font-medium text-ink-muted">{title}</span>
 
       {keySequence && (
-        <span className="co-fade-in co-kbd" title={t("common:topbar.waitingForChord")}>
+        <span className="co-fade-in co-kbd" data-keep-shortcuts title={t("common:topbar.waitingForChord")}>
           {keySequence.toUpperCase()} …
         </span>
       )}

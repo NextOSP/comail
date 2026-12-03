@@ -7,6 +7,8 @@ import { IS_COMPOSE_WINDOW } from "./lib/composeWindow";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { queryClient } from "./queries/client";
 import "./i18n";
+// Sets <html data-shortcut-hints> before the first paint.
+import "./lib/shortcutHints";
 import "./themes/app.css";
 // BETA UI: kit tokens (scoped to <html data-ui="beta">) and the comail bridge.
 import "@fontsource-variable/inter";

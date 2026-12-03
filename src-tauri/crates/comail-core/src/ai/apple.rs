@@ -86,6 +86,8 @@ mod ffi {
     pub const CONTEXT_EXCEEDED: i32 = 3;
     pub const GUARDRAIL: i32 = 4;
     pub const UNSUPPORTED_LANGUAGE: i32 = 5;
+    pub const TR_NOT_INSTALLED: i32 = 6;
+    pub const TR_UNSUPPORTED: i32 = 7;
 
     pub type Callback = extern "C" fn(*mut c_void, i32, *const c_char);
 
@@ -95,6 +97,14 @@ mod ffi {
             instructions: *const c_char,
             prompt: *const c_char,
             stream: i32,
+            ctx: *mut c_void,
+            cb: Callback,
+        );
+        pub fn comail_nl_detect(text: *const c_char, out: *mut c_char, cap: i32) -> i32;
+        pub fn comail_tr_translate(
+            text: *const c_char,
+            source: *const c_char,
+            target: *const c_char,
             ctx: *mut c_void,
             cb: Callback,
         );
@@ -334,6 +344,106 @@ async fn respond(
     )))
 }
 
+/// The dominant language of `text` and the recognizer's confidence (0-1),
+/// from Apple's on-device NaturalLanguage framework: no model call, no
+/// network, a few milliseconds. `None` when undetermined or off macOS.
+pub fn detect_language(text: &str) -> Option<(String, f32)> {
+    #[cfg(apple_intelligence)]
+    {
+        use std::ffi::{CStr, CString, c_char};
+        // The first few thousand characters decide it; more only costs time.
+        let sample: String = text.chars().take(4000).collect();
+        let input = CString::new(sample.replace('\0', "")).ok()?;
+        let mut out = [0 as c_char; 32];
+        let confidence =
+            unsafe { ffi::comail_nl_detect(input.as_ptr(), out.as_mut_ptr(), out.len() as i32) };
+        if confidence < 0 {
+            return None;
+        }
+        let code = unsafe { CStr::from_ptr(out.as_ptr()) }
+            .to_string_lossy()
+            .into_owned();
+        Some((code, confidence as f32 / 1000.0))
+    }
+    #[cfg(not(apple_intelligence))]
+    {
+        let _ = text;
+        None
+    }
+}
+
+/// Why on-device translation didn't produce text.
+#[derive(Debug)]
+pub enum TranslateMiss {
+    /// The pair isn't downloaded, isn't supported, or this Mac/build can't
+    /// translate on device: the caller should use the AI model instead.
+    Unavailable(String),
+    /// Translation started and failed.
+    Failed(CoreError),
+}
+
+/// Translate on device with Apple's Translation framework (macOS 26+), one
+/// paragraph at a time; each finished paragraph goes to `on_delta`. Never
+/// downloads a language pack.
+pub async fn translate_on_device(
+    text: &str,
+    source: &str,
+    target: &str,
+    on_delta: &mut (dyn FnMut(&str) + Send),
+) -> std::result::Result<String, TranslateMiss> {
+    #[cfg(apple_intelligence)]
+    {
+        use std::ffi::CString;
+        let cstr = |s: &str| CString::new(s.replace('\0', "")).unwrap_or_default();
+        let (text, source, target) = (cstr(text), cstr(source), cstr(target));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(i32, String)>();
+        {
+            let ctx = Box::into_raw(Box::new(tx)) as *mut std::ffi::c_void;
+            // Swift copies the strings before returning and frees `ctx` on the
+            // terminal callback.
+            unsafe {
+                ffi::comail_tr_translate(
+                    text.as_ptr(),
+                    source.as_ptr(),
+                    target.as_ptr(),
+                    ctx,
+                    ffi::on_event,
+                )
+            };
+        }
+        let mut streamed = false;
+        while let Some((kind, text)) = rx.recv().await {
+            match kind {
+                ffi::DELTA => {
+                    streamed = true;
+                    on_delta(&text);
+                }
+                ffi::DONE => return Ok(text),
+                ffi::TR_NOT_INSTALLED | ffi::TR_UNSUPPORTED => {
+                    return Err(TranslateMiss::Unavailable(text));
+                }
+                // A failure before any text arrived can still fall back.
+                _ if !streamed => return Err(TranslateMiss::Unavailable(text)),
+                _ => {
+                    return Err(TranslateMiss::Failed(CoreError::Other(format!(
+                        "On-device translation failed: {text}"
+                    ))));
+                }
+            }
+        }
+        Err(TranslateMiss::Unavailable(
+            "on-device translation stopped without a result".into(),
+        ))
+    }
+    #[cfg(not(apple_intelligence))]
+    {
+        let _ = (text, source, target, on_delta);
+        Err(TranslateMiss::Unavailable(
+            "on-device translation isn't available in this build".into(),
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -383,6 +493,20 @@ mod tests {
     fn fit_leaves_short_prompts_alone() {
         let msgs = vec![m("system", "x"), m("user", "short")];
         assert_eq!(fit(msgs.clone(), 1000), msgs);
+    }
+
+    /// On-device detection on this Mac: `cargo test -p comail-core apple -- --ignored`.
+    #[test]
+    #[ignore]
+    fn live_detect_language() {
+        let Some((code, confidence)) =
+            detect_language("Bonjour à tous, la version 4.2 est partie hier soir en revue.")
+        else {
+            eprintln!("skipping: detection unavailable in this build");
+            return;
+        };
+        assert_eq!(code, "fr");
+        assert!(confidence > 0.5, "{confidence}");
     }
 
     /// Real generation on this Mac's model: `cargo test -p comail-core

@@ -93,6 +93,10 @@ pub struct AssistantStep {
     pub approval: Option<Approval>,
     /// A draft the step created or changed, for "Open draft".
     pub draft_id: Option<i64>,
+    /// The conversation a reply draft belongs to, so "Open draft" opens it
+    /// there, under the email it answers.
+    #[serde(default)]
+    pub thread_id: Option<i64>,
     pub started_at: i64,
     pub ended_at: Option<i64>,
 }
@@ -956,6 +960,7 @@ impl Core {
             error: None,
             approval: None,
             draft_id: None,
+            thread_id: None,
             started_at: now_ms(),
             ended_at: None,
         };
@@ -1020,10 +1025,12 @@ impl Core {
                     match result {
                         Ok(out) => {
                             step.status = StepStatus::Done;
-                            step.draft_id = serde_json::from_str::<Value>(&out)
-                                .ok()
+                            let parsed = serde_json::from_str::<Value>(&out).ok();
+                            step.draft_id = parsed
+                                .as_ref()
                                 .and_then(|v| v["draft_id"].as_i64())
                                 .or_else(|| args["draft_id"].as_i64());
+                            step.thread_id = parsed.as_ref().and_then(|v| v["thread_id"].as_i64());
                             step.output = Some(cut(&out, STEP_OUTPUT_CHARS));
                             self.assistant_step(live, step);
                             out

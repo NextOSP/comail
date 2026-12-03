@@ -10,6 +10,7 @@
     "Meta": "Meta"
   },
   "title": {
+    "translateMessage": "Traducir este correo (o mostrar el original)",
     "markDone": "Marcar como hecho",
     "moveToInbox": "Mover a la bandeja de entrada",
     "snooze": "Posponer…",
@@ -101,7 +102,8 @@
     "discardDraft": "Descartar borrador",
     "toggleBetaUi": "Activar o desactivar la interfaz BETA",
     "toggleBetaFullWidth": "Alternar ancho completo (BETA)",
-    "toggleExpandAll": "Expandir o contraer todos los mensajes"
+    "toggleExpandAll": "Expandir o contraer todos los mensajes",
+    "findInConversation": "Buscar en la conversación"
   },
   "toast": {
     "noVerificationCode": "No hay códigos de verificación de los últimos 30 minutos",

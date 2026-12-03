@@ -107,6 +107,12 @@ fn emit(app: &AppHandle, ev: CoreEvent) {
                 json!({ "requestId": request_id, "delta": delta }),
             );
         }
+        CoreEvent::AiTranslateDelta { request_id, delta } => {
+            let _ = app.emit(
+                "ai:translate:token",
+                json!({ "requestId": request_id, "delta": delta }),
+            );
+        }
         CoreEvent::AiSummaryDelta { thread_id, delta } => {
             let _ = app.emit(
                 "ai:summary:token",

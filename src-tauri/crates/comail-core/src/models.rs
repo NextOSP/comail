@@ -872,6 +872,25 @@ pub enum AiDraftAction {
 
 /// A structured, sidebar-ready read of a whole thread: how it unfolded, what
 /// matters, what the user must do next, and a ready-to-send draft reply.
+/// A translated email body, from `ai_translate`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiTranslation {
+    pub text: String,
+    /// Detected (or given) source language, BCP-47; None when unknown.
+    pub source: Option<String>,
+    /// "on_device" for Apple's Translation framework, otherwise the model id.
+    pub engine: String,
+}
+
+/// The language a text is written in, from on-device detection.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectedLanguage {
+    pub code: String,
+    pub confidence: f32,
+}
+
 /// (Distinct from [`ThreadSummary`], which is a thread-list *row*.)
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -1350,6 +1369,20 @@ pub struct Settings {
     /// Which model tier the AI classifier uses: "instant" | "cheap" | "intelligent".
     #[serde(default = "default_tier_instant")]
     pub ai_tier_categorize: String,
+    /// How email is translated: "llm" (the configured AI model, default) or
+    /// "on_device" (Apple's Translation framework, falling back to the AI
+    /// model when a language pair isn't downloaded).
+    #[serde(default = "default_translate_engine")]
+    pub translate_engine: String,
+    /// Which model tier translation uses on the AI model.
+    #[serde(default = "default_tier_intelligent")]
+    pub ai_tier_translate: String,
+    /// Language to translate into (BCP-47, e.g. "en"); "" follows the app language.
+    #[serde(default)]
+    pub translate_target: String,
+    /// Offer "Translate" on mail written in another language.
+    #[serde(default = "default_true")]
+    pub translate_offer: bool,
     /// Group the thread list under date headers (Today / Yesterday / …).
     #[serde(default = "default_true")]
     pub group_by_date: bool,
@@ -1556,6 +1589,9 @@ fn default_decision_min_confidence() -> f64 {
 fn default_tier_intelligent() -> String {
     "intelligent".into()
 }
+fn default_translate_engine() -> String {
+    "llm".into()
+}
 fn default_tier_instant() -> String {
     "instant".into()
 }
@@ -1653,6 +1689,10 @@ impl Default for Settings {
             mcp_allow_calendar: false,
             mcp_instructions: String::new(),
             ai_tier_categorize: default_tier_instant(),
+            translate_engine: default_translate_engine(),
+            ai_tier_translate: default_tier_intelligent(),
+            translate_target: String::new(),
+            translate_offer: true,
             group_by_date: true,
             contact_suggest_all_accounts: false,
             dock_badge_enabled: true,

@@ -162,7 +162,7 @@
       "osTooOld": "Needs macOS 26 or later",
       "unsupported": "Not available in this build"
     },
-    "tiersSection": "Model tiers",
+    "tiersSection": "Tiers",
     "tiersIntro": "Point each tier at a model on the provider above. Leave a tier blank to use the default model.",
     "tier": {
       "instant": "Instant",
@@ -173,7 +173,7 @@
     "tierInstantHint": "Fastest, lowest cost - quick, high-volume tasks.",
     "tierCheapHint": "Balanced cost for routine work.",
     "tierIntelligentHint": "Most capable - best quality, higher cost. Needs tool-calling for Ask.",
-    "routingSection": "Feature routing",
+    "routingSection": "Which tier each feature uses",
     "routingIntro": "Choose which tier each AI feature uses.",
     "routeAsk": "Ask (Q&A)",
     "routeAskHint": "Agentic search over your mailbox - benefits from the smartest tier.",
@@ -249,7 +249,8 @@
       "yesterday": "Yesterday",
       "last7": "7 days",
       "last30": "30 days",
-      "requests": "{{count}} requests",
+      "requests_one": "{{count}} request",
+      "requests_other": "{{count}} requests",
       "activity": "Daily token activity",
       "recent": "Last 12 months",
       "monday": "Mon",
@@ -257,7 +258,33 @@
       "friday": "Fri",
       "dayTitle": "{{date}}: {{tokens}} tokens across {{requests}} requests",
       "less": "Less",
-      "more": "More"
+      "more": "More",
+      "allTime_one": "{{tokens}} tokens all time across {{count}} request.",
+      "allTime_other": "{{tokens}} tokens all time across {{count}} requests.",
+      "range": {
+        "30d": "30 days",
+        "90d": "90 days",
+        "12m": "12 months"
+      },
+      "period": {
+        "30d": "30 days",
+        "90d": "90 days",
+        "12m": "12 months"
+      },
+      "tokens": "Tokens",
+      "requestsLabel": "Requests",
+      "dailyAverage": "Daily average",
+      "busiestDay": "Busiest day",
+      "changeUp": "↑ {{pct}}% vs prior {{period}}",
+      "changeDown": "↓ {{pct}}% vs prior {{period}}",
+      "changeSame": "Same as prior {{period}}",
+      "changeNew": "None in prior {{period}}",
+      "tooltipTokens": "{{tokens}} tokens",
+      "weekOf": "Week of {{date}}",
+      "chartDaily": "Tokens per day",
+      "chartWeekly": "Tokens per week",
+      "empty": "No AI requests in this period.",
+      "changeTimes": "↑ {{times}}× vs prior {{period}}"
     },
     "modelTag": {
       "fast": "Fast: priority processing (costs more)",
@@ -266,7 +293,50 @@
       "exacto": "Exacto: providers best at reliable tool calls",
       "flex": "Flex: cheaper, slower processing",
       "thinking": "Thinking: turn on deeper reasoning"
-    }
+    },
+    "chatSection": "Chat model",
+    "chatIntro": "Writes drafts, answers Ask, summarizes and translates.",
+    "onDeviceModel": "On-device model",
+    "state": {
+      "loading": "Checking…",
+      "onDevice": "Ready on this Mac",
+      "local": "Local server",
+      "connected": "Connected",
+      "needsKey": "Needs an API key",
+      "noModel": "No model chosen"
+    },
+    "endpointHint": "Any OpenAI-compatible URL. Local servers need no API key.",
+    "modelsAvailableShort": "{{n}} models available. Type to search.",
+    "keyStored": "Saved in the system keychain",
+    "replaceKey": "Replace",
+    "cancel": "Cancel",
+    "apiKeyHintNew": "Stored in the system keychain and never shown again.",
+    "apiKeyHintReplace": "Save it empty to remove the key.",
+    "tasksSection": "Models by task",
+    "tasksIntro": "A fast model for quick jobs, a stronger one where quality matters.",
+    "tiersBlank": "Blank uses {{model}}",
+    "tierHint": {
+      "instant": "Fastest and cheapest, for quick, high-volume jobs.",
+      "cheap": "Balanced cost for routine work.",
+      "intelligent": "Best quality. Ask needs a model with tool calling."
+    },
+    "route": {
+      "ask": "Ask",
+      "askHint": "Searches your mail to answer questions.",
+      "draft": "Drafts and replies",
+      "draftHint": "Writing and rewriting in your voice.",
+      "summarize": "Summaries",
+      "summarizeHint": "Thread summaries.",
+      "translate": "Translation",
+      "translateHint": "Translating email with the AI model.",
+      "voice": "Learning your voice",
+      "voiceHint": "An occasional background job."
+    },
+    "writingSection": "Writing",
+    "modelTagRoute": "Route",
+    "modelTagAuto": "Auto",
+    "modelTagAutoHint": "The endpoint's default route",
+    "modelTagThinking": "Thinking"
   },
   "oauth": {
     "description": "Sign in with Google / Microsoft needs your own app registration (a client ID). Create a <b>Desktop app</b> OAuth client in Google Cloud Console, or a <b>Mobile and desktop</b> app in Microsoft Entra with redirect URI <code>http://localhost</code>. Full walkthrough below.",
@@ -303,7 +373,15 @@
       "msNote": "Personal Outlook.com / Hotmail / Live account? You still register the app here. Sign into the portal with your personal account (it is free, no Azure subscription needed) and pick the multitenant + personal option in step 2. The account you register with and the mailbox you connect can be different.",
       "docsHint": "Prefer the full walkthrough with screenshots and troubleshooting?",
       "viewDocs": "View full guide on GitHub"
-    }
+    },
+    "shortDescription": "Google and Microsoft sign-in uses your own free app registration. Set up only the providers you use.",
+    "googleSubtitle": "Needed for Sign in with Google",
+    "msSubtitle": "Needed for Sign in with Microsoft",
+    "ready": "Ready",
+    "notSetUp": "Not set up",
+    "howTo": "How to get these",
+    "show": "Show",
+    "hide": "Hide"
   },
   "accounts": {
     "signedOut": "Signed out. Mail sync is paused until you sign in again.",
@@ -350,7 +428,21 @@
     "saved": "Account updated",
     "cancel": "Cancel",
     "via": "{{provider}}",
-    "statusOk": "Connected"
+    "statusOk": "Connected",
+    "listHint_one": "{{count}} account syncs to this computer.",
+    "listHint_other": "{{count}} accounts sync to this computer.",
+    "addTitle": "Add an account",
+    "addGoogleTitle": "Google",
+    "addGoogleHint": "Gmail and Google Workspace",
+    "addMicrosoftTitle": "Microsoft",
+    "addMicrosoftHint": "Outlook, Hotmail and Microsoft 365",
+    "addImapTitle": "Other email",
+    "addImapHint": "Any IMAP and SMTP server",
+    "needsSetup": "Set up sign-in below first",
+    "waitingBrowser": "Waiting for your browser. Click to cancel.",
+    "signedOutShort": "Signed out",
+    "editNamed": "Edit {{email}}",
+    "displayTitle": "Inbox display"
   },
   "snippets": {
     "title": "Snippets",
@@ -740,7 +832,7 @@
   },
   "storage": {
     "folderLabel": "Data folder",
-    "description": "Where comail keeps your mail database, downloaded messages, attachments and search index. Passwords and API keys stay in your system keychain.",
+    "description": "Where comail keeps your mail database, downloaded messages, attachments and search index. Passwords and API keys stay in your system keychain, and logs stay in the default folder.",
     "current": "Current folder",
     "isDefault": "Default location",
     "isCustom": "Custom location",
@@ -753,14 +845,15 @@
     "reset": "Reset to default location",
     "resetHint": "Move your data back to {{path}}.",
     "resetButton": "Reset to default…",
-    "confirmTitle": "Move data to this folder?",
-    "confirmResetTitle": "Move data back to the default folder?",
-    "confirmCopy": "comail will restart, copy your data here, check every file, and then switch to it. The window opens again when it's done. If anything goes wrong, nothing changes.",
-    "confirmExisting": "This folder already holds comail data. comail will restart and use that data instead of your current data, which stays in {{current}}.",
-    "deleteOld": "Delete the old copy after moving",
-    "deleteOldOn": "Removed only after the new copy is verified and in use.",
-    "deleteOldOff": "The old copy stays in {{path}}. You can delete it yourself later.",
-    "keychainNote": "Passwords and API keys are kept in your system keychain and don't move. Logs stay in the default folder.",
+    "confirmTitle": "Move your data to a new folder",
+    "confirmResetTitle": "Move your data back to the default folder",
+    "confirmCopy": "comail restarts, copies and checks every file, then switches over. If anything fails, nothing changes.",
+    "confirmExisting": "This folder already has comail data. comail restarts and uses it; your current data stays where it is.",
+    "from": "From",
+    "to": "To",
+    "deleteOld": "Delete the old copy afterwards",
+    "deleteOldOn": "Only once the new copy is checked and in use.",
+    "deleteOldOff": "The old copy stays where it is. You can delete it later.",
     "cancel": "Cancel",
     "confirmMove": "Move and restart",
     "confirmUse": "Use it and restart",
@@ -875,7 +968,10 @@
       "star": "Star",
       "danger": "Warnings and errors",
       "ok": "Success"
-    }
+    },
+    "summaryDefault": "Using the preset colors. Open to fine-tune any of them.",
+    "summaryChanged_one": "{{count}} color changed",
+    "summaryChanged_other": "{{count}} colors changed"
   },
   "appearanceTabs": {
     "layout": "Layout"
@@ -959,11 +1055,14 @@
   "zoom": {
     "label": "Zoom",
     "hint": "Make the app and messages bigger or smaller.",
-    "failed": "Couldn’t apply zoom: {{detail}}"
+    "failed": "Couldn’t apply zoom: {{detail}}",
+    "smaller": "Smaller",
+    "bigger": "Bigger"
   },
   "darkContrast": {
     "label": "Increase contrast in dark mode",
-    "hint": "Brighten text on dark backgrounds."
+    "hint": "Brighten text on dark backgrounds.",
+    "lightActiveHint": "Brighten text on dark backgrounds. Takes effect when the app is in dark mode."
   },
   "font": {
     "label": "Font",
@@ -973,7 +1072,9 @@
     "customPlaceholder": "Any Google Font, e.g. Poppins",
     "apply": "Apply",
     "browse": "Browse fonts",
-    "loadFailed": "Couldn't load the font \"{{name}}\" from Google Fonts. Using the system font."
+    "loadFailed": "Couldn't load the font \"{{name}}\" from Google Fonts. Using the system font.",
+    "useSystem": "Use system font",
+    "customActive": "Using {{name}} from Google Fonts"
   },
   "mcp": {
     "serverGroup": "MCP server",
@@ -1158,7 +1259,9 @@
     "noAiLabel": "Without AI",
     "noAiHint": "With no provider and no chat model: AI checks count as “no”, built-in categories use header rules, and conditions work as usual. Nothing gets stuck.",
     "noAiActive": "Active now",
-    "noAiStandby": "Standby"
+    "noAiStandby": "Standby",
+    "introShort": "Fast yes/no answers for AI categories and the AI checks in rules and splits. Without one, the chat model answers.",
+    "actions": "Provider actions"
   },
   "categories": {
     "section": "Categories",
@@ -1175,7 +1278,9 @@
       "ComailAutoNews": "Newsletters, digests and periodical updates you subscribed to.",
       "ComailAutoSocial": "Notifications from social networks and community platforms.",
       "ComailAutoPitch": "Cold outreach from a person asking for your time."
-    }
+    },
+    "useDefault": "Use default",
+    "deleteNamed": "Delete {{name}}"
   },
   "transfer": {
     "section": "Export and import settings",
@@ -1259,5 +1364,27 @@
   "unsubscribeArchiveOffer": {
     "label": "Offer to archive old mail after unsubscribing",
     "hint": "After you unsubscribe, offer to archive that sender's older emails in your inbox."
+  },
+  "translate": {
+    "section": "Translation",
+    "intro": "Read mail written in other languages. comail recognizes the language on this Mac, without sending anything.",
+    "engine": "Translate with",
+    "engine_llm": "AI model",
+    "engine_on_device": "On-device translator",
+    "engineHint_llm": "Your AI model translates, with the most natural results. The email text goes to your AI provider.",
+    "engineHint_on_device": "Apple's built-in translator runs on this Mac: private, free and fast. Languages you haven't downloaded (System Settings › General › Language & Region › Translation Languages) use the AI model.",
+    "route": "Model for translation",
+    "routeHint": "Instant is fastest; Intelligent reads most naturally.",
+    "routeHintFallback": "Used for languages the on-device translator doesn't have.",
+    "target": "Translate to",
+    "targetHint": "The language translations come out in.",
+    "targetApp": "App language ({{language}})",
+    "offer": "Offer to translate",
+    "offerHint": "Show a Translate button on mail written in another language.",
+    "engineShort_on_device": "On device"
+  },
+  "shortcutHints": {
+    "label": "Show shortcut hints",
+    "hint": "Show key badges like ⌘1 on tabs and Esc next to Close. Shortcuts still work, and tooltips and the shortcuts list still show them."
   }
 }

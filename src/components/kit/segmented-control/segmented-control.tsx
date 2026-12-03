@@ -18,6 +18,9 @@ export interface SegmentedControlProps {
   fullWidth?: boolean;
   /** Accessible labels for the optional horizontal scroll buttons. */
   scrollLabels?: { left: string; right: string };
+  /** Which arrow keys move the selection. "horizontal" leaves Up and Down
+   *  alone, for a tab bar above a list those keys navigate. Default: both. */
+  arrowKeys?: "both" | "horizontal";
   className?: string;
 }
 
@@ -29,7 +32,7 @@ function scrollEdges(node: HTMLElement) {
 }
 
 export default function SegmentedControl({
-  options, value, onValueChange, label, onOptionIntent, fullWidth, scrollLabels, className,
+  options, value, onValueChange, label, onOptionIntent, fullWidth, scrollLabels, arrowKeys = "both", className,
 }: SegmentedControlProps) {
   const id = useId();
   const reduced = useReducedMotion();
@@ -115,8 +118,9 @@ export default function SegmentedControl({
   const selectedIndex = Math.max(0, options.findIndex(option => option.value === value));
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     const last = options.length - 1;
-    const target = event.key === "ArrowRight" || event.key === "ArrowDown" ? (selectedIndex === last ? 0 : selectedIndex + 1)
-      : event.key === "ArrowLeft" || event.key === "ArrowUp" ? (selectedIndex === 0 ? last : selectedIndex - 1)
+    const vertical = arrowKeys === "both";
+    const target = event.key === "ArrowRight" || (vertical && event.key === "ArrowDown") ? (selectedIndex === last ? 0 : selectedIndex + 1)
+      : event.key === "ArrowLeft" || (vertical && event.key === "ArrowUp") ? (selectedIndex === 0 ? last : selectedIndex - 1)
         : event.key === "Home" ? 0 : event.key === "End" ? last : -1;
     if (target < 0 || !options[target]) return;
     event.preventDefault();

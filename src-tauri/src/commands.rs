@@ -978,6 +978,8 @@ pub async fn ai_draft(
     sender_name: Option<String>,
     voice: Option<bool>,
     has_signature: Option<bool>,
+    tone: Option<String>,
+    length: Option<String>,
     request_id: Option<String>,
 ) -> CmdResult<String> {
     state
@@ -990,10 +992,33 @@ pub async fn ai_draft(
             sender_name.unwrap_or_default(),
             voice,
             has_signature.unwrap_or(false),
+            tone,
+            length,
             request_id,
         )
         .await
         .map_err(err)
+}
+
+#[tauri::command]
+pub async fn ai_translate(
+    state: State<'_, AppState>,
+    text: String,
+    target: String,
+    target_name: String,
+    source: Option<String>,
+    request_id: Option<String>,
+) -> CmdResult<AiTranslation> {
+    state
+        .core
+        .ai_translate(text, target, target_name, source, request_id)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub fn detect_language(state: State<'_, AppState>, text: String) -> Option<DetectedLanguage> {
+    state.core.detect_language(&text)
 }
 
 #[tauri::command]

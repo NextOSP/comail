@@ -162,7 +162,7 @@
       "osTooOld": "Cần macOS 26 trở lên",
       "unsupported": "Không khả dụng trong bản dựng này"
     },
-    "tiersSection": "Các bậc mô hình",
+    "tiersSection": "Cấp độ",
     "tiersIntro": "Gán mỗi bậc cho một mô hình của nhà cung cấp ở trên. Để trống một bậc để dùng mô hình mặc định.",
     "tier": {
       "instant": "Tức thì",
@@ -173,7 +173,7 @@
     "tierInstantHint": "Nhanh nhất, chi phí thấp nhất - tác vụ nhanh, khối lượng lớn.",
     "tierCheapHint": "Chi phí cân bằng cho công việc thường ngày.",
     "tierIntelligentHint": "Có năng lực nhất - chất lượng tốt nhất, chi phí cao hơn. Cần gọi công cụ cho Hỏi.",
-    "routingSection": "Định tuyến tính năng",
+    "routingSection": "Mỗi tính năng dùng cấp nào",
     "routingIntro": "Chọn bậc mà mỗi tính năng AI sử dụng.",
     "routeAsk": "Hỏi (Hỏi đáp)",
     "routeAskHint": "Tìm kiếm theo tác vụ trong hộp thư của bạn - hưởng lợi từ bậc thông minh nhất.",
@@ -257,7 +257,33 @@
       "friday": "T6",
       "dayTitle": "{{date}}: {{tokens}} token trong {{requests}} yêu cầu",
       "less": "Ít",
-      "more": "Nhiều"
+      "more": "Nhiều",
+      "allTime_one": "Tổng cộng {{tokens}} token qua {{count}} yêu cầu.",
+      "allTime_other": "Tổng cộng {{tokens}} token qua {{count}} yêu cầu.",
+      "range": {
+        "30d": "30 ngày",
+        "90d": "90 ngày",
+        "12m": "12 tháng"
+      },
+      "period": {
+        "30d": "30 ngày",
+        "90d": "90 ngày",
+        "12m": "12 tháng"
+      },
+      "tokens": "Token",
+      "requestsLabel": "Yêu cầu",
+      "dailyAverage": "Trung bình mỗi ngày",
+      "busiestDay": "Ngày dùng nhiều nhất",
+      "changeUp": "Tăng {{pct}}% so với {{period}} trước",
+      "changeDown": "Giảm {{pct}}% so với {{period}} trước",
+      "changeSame": "Bằng {{period}} trước",
+      "changeNew": "Không dùng trong {{period}} trước",
+      "tooltipTokens": "{{tokens}} token",
+      "weekOf": "Tuần từ {{date}}",
+      "chartDaily": "Token mỗi ngày",
+      "chartWeekly": "Token mỗi tuần",
+      "empty": "Không có yêu cầu AI trong khoảng này.",
+      "changeTimes": "Gấp {{times}} lần {{period}} trước"
     },
     "modelTag": {
       "fast": "Nhanh: xử lý ưu tiên (đắt hơn)",
@@ -266,7 +292,50 @@
       "exacto": "Exacto: nhà cung cấp gọi công cụ ổn định nhất",
       "flex": "Flex: xử lý rẻ hơn, chậm hơn",
       "thinking": "Suy luận: bật suy luận sâu hơn"
-    }
+    },
+    "chatSection": "Mô hình chat",
+    "chatIntro": "Viết bản nháp, trả lời Hỏi, tóm tắt và dịch.",
+    "onDeviceModel": "Mô hình trên máy",
+    "state": {
+      "loading": "Đang kiểm tra…",
+      "onDevice": "Sẵn sàng trên máy Mac này",
+      "local": "Máy chủ cục bộ",
+      "connected": "Đã kết nối",
+      "needsKey": "Cần khóa API",
+      "noModel": "Chưa chọn mô hình"
+    },
+    "endpointHint": "Bất kỳ URL tương thích OpenAI. Máy chủ cục bộ không cần khóa API.",
+    "modelsAvailableShort": "Có {{n}} mô hình. Gõ để tìm.",
+    "keyStored": "Đã lưu trong Keychain của hệ thống",
+    "replaceKey": "Thay",
+    "cancel": "Hủy",
+    "apiKeyHintNew": "Lưu trong Keychain của hệ thống và không hiển thị lại.",
+    "apiKeyHintReplace": "Lưu trống để xóa khóa.",
+    "tasksSection": "Mô hình theo tác vụ",
+    "tasksIntro": "Mô hình nhanh cho việc nhỏ, mô hình mạnh hơn cho việc cần chất lượng.",
+    "tiersBlank": "Để trống sẽ dùng {{model}}",
+    "tierHint": {
+      "instant": "Nhanh và rẻ nhất, cho việc nhỏ, số lượng lớn.",
+      "cheap": "Chi phí cân bằng cho việc thường ngày.",
+      "intelligent": "Chất lượng tốt nhất. Hỏi cần mô hình hỗ trợ gọi công cụ."
+    },
+    "route": {
+      "ask": "Hỏi",
+      "askHint": "Tìm trong thư để trả lời câu hỏi.",
+      "draft": "Bản nháp và trả lời",
+      "draftHint": "Viết và viết lại theo giọng văn của bạn.",
+      "summarize": "Tóm tắt",
+      "summarizeHint": "Tóm tắt cuộc hội thoại.",
+      "translate": "Dịch",
+      "translateHint": "Dịch email bằng mô hình AI.",
+      "voice": "Học giọng văn",
+      "voiceHint": "Tác vụ nền thỉnh thoảng chạy."
+    },
+    "writingSection": "Viết thư",
+    "modelTagRoute": "Định tuyến",
+    "modelTagAuto": "Tự động",
+    "modelTagAutoHint": "Định tuyến mặc định của nhà cung cấp",
+    "modelTagThinking": "Suy luận"
   },
   "oauth": {
     "description": "Đăng nhập bằng Google / Microsoft cần đăng ký ứng dụng riêng của bạn (một client ID). Tạo một client OAuth <b>Ứng dụng máy tính</b> trong Google Cloud Console, hoặc một ứng dụng <b>Mobile and desktop</b> trong Microsoft Entra với URI chuyển hướng <code>http://localhost</code>. Hướng dẫn đầy đủ bên dưới.",
@@ -303,7 +372,15 @@
       "msNote": "Tài khoản Outlook.com / Hotmail / Live cá nhân? Bạn vẫn đăng ký ứng dụng tại đây. Đăng nhập cổng bằng tài khoản cá nhân của bạn (miễn phí, không cần gói đăng ký Azure) và chọn tùy chọn đa tenant + cá nhân ở bước 2. Tài khoản dùng để đăng ký và hộp thư bạn kết nối có thể khác nhau.",
       "docsHint": "Muốn xem hướng dẫn đầy đủ có ảnh chụp màn hình và khắc phục sự cố?",
       "viewDocs": "Xem hướng dẫn đầy đủ trên GitHub"
-    }
+    },
+    "shortDescription": "Đăng nhập Google và Microsoft dùng đăng ký ứng dụng miễn phí của riêng bạn. Chỉ cần thiết lập nhà cung cấp bạn dùng.",
+    "googleSubtitle": "Cần cho Đăng nhập bằng Google",
+    "msSubtitle": "Cần cho Đăng nhập bằng Microsoft",
+    "ready": "Sẵn sàng",
+    "notSetUp": "Chưa thiết lập",
+    "howTo": "Cách lấy các mã này",
+    "show": "Hiện",
+    "hide": "Ẩn"
   },
   "accounts": {
     "signedOut": "Đã đăng xuất. Đồng bộ thư tạm dừng cho đến khi bạn đăng nhập lại.",
@@ -350,7 +427,21 @@
     "saved": "Đã cập nhật tài khoản",
     "cancel": "Hủy",
     "via": "{{provider}}",
-    "statusOk": "Đã kết nối"
+    "statusOk": "Đã kết nối",
+    "listHint_one": "{{count}} tài khoản đồng bộ về máy này.",
+    "listHint_other": "{{count}} tài khoản đồng bộ về máy này.",
+    "addTitle": "Thêm tài khoản",
+    "addGoogleTitle": "Google",
+    "addGoogleHint": "Gmail và Google Workspace",
+    "addMicrosoftTitle": "Microsoft",
+    "addMicrosoftHint": "Outlook, Hotmail và Microsoft 365",
+    "addImapTitle": "Email khác",
+    "addImapHint": "Mọi máy chủ IMAP và SMTP",
+    "needsSetup": "Thiết lập đăng nhập bên dưới trước",
+    "waitingBrowser": "Đang chờ trình duyệt. Nhấn để huỷ.",
+    "signedOutShort": "Đã đăng xuất",
+    "editNamed": "Sửa {{email}}",
+    "displayTitle": "Hiển thị hộp thư"
   },
   "snippets": {
     "title": "Mẫu văn bản",
@@ -740,7 +831,7 @@
   },
   "storage": {
     "folderLabel": "Thư mục dữ liệu",
-    "description": "Nơi comail lưu cơ sở dữ liệu thư, thư đã tải về, tệp đính kèm và chỉ mục tìm kiếm. Mật khẩu và khóa API vẫn nằm trong kho khóa của hệ thống.",
+    "description": "Nơi comail lưu cơ sở dữ liệu thư, thư đã tải về, tệp đính kèm và chỉ mục tìm kiếm. Mật khẩu và khóa API vẫn nằm trong kho khóa của hệ thống, nhật ký vẫn ở thư mục mặc định.",
     "current": "Thư mục hiện tại",
     "isDefault": "Vị trí mặc định",
     "isCustom": "Vị trí tùy chỉnh",
@@ -753,14 +844,15 @@
     "reset": "Đặt lại vị trí mặc định",
     "resetHint": "Chuyển dữ liệu về lại {{path}}.",
     "resetButton": "Đặt lại mặc định…",
-    "confirmTitle": "Chuyển dữ liệu sang thư mục này?",
-    "confirmResetTitle": "Chuyển dữ liệu về thư mục mặc định?",
-    "confirmCopy": "comail sẽ khởi động lại, sao chép dữ liệu vào đây, kiểm tra từng tệp rồi chuyển sang dùng nó. Cửa sổ sẽ mở lại khi xong. Nếu có lỗi, sẽ không có gì thay đổi.",
-    "confirmExisting": "Thư mục này đã có dữ liệu comail. comail sẽ khởi động lại và dùng dữ liệu đó thay cho dữ liệu hiện tại, vẫn được giữ ở {{current}}.",
+    "confirmTitle": "Chuyển dữ liệu sang thư mục mới",
+    "confirmResetTitle": "Chuyển dữ liệu về thư mục mặc định",
+    "confirmCopy": "comail khởi động lại, sao chép và kiểm tra từng tệp rồi chuyển sang. Nếu có lỗi, không có gì thay đổi.",
+    "confirmExisting": "Thư mục này đã có dữ liệu comail. comail khởi động lại và dùng dữ liệu đó; dữ liệu hiện tại vẫn được giữ nguyên.",
+    "from": "Từ",
+    "to": "Đến",
     "deleteOld": "Xóa bản cũ sau khi chuyển",
     "deleteOldOn": "Chỉ xóa khi bản mới đã được kiểm tra và đang dùng.",
-    "deleteOldOff": "Bản cũ vẫn ở {{path}}. Bạn có thể tự xóa sau.",
-    "keychainNote": "Mật khẩu và khóa API nằm trong kho khóa của hệ thống và không bị di chuyển. Nhật ký vẫn ở thư mục mặc định.",
+    "deleteOldOff": "Bản cũ vẫn được giữ nguyên. Bạn có thể tự xóa sau.",
     "cancel": "Hủy",
     "confirmMove": "Chuyển và khởi động lại",
     "confirmUse": "Dùng và khởi động lại",
@@ -875,7 +967,10 @@
       "star": "Dấu sao",
       "danger": "Cảnh báo và lỗi",
       "ok": "Thành công"
-    }
+    },
+    "summaryDefault": "Đang dùng màu mặc định. Mở ra để chỉnh từng màu.",
+    "summaryChanged_one": "Đã đổi {{count}} màu",
+    "summaryChanged_other": "Đã đổi {{count}} màu"
   },
   "appearanceTabs": {
     "layout": "Bố cục"
@@ -959,11 +1054,14 @@
   "zoom": {
     "label": "Thu phóng",
     "hint": "Phóng to hoặc thu nhỏ ứng dụng và thư.",
-    "failed": "Không thể áp dụng mức thu phóng: {{detail}}"
+    "failed": "Không thể áp dụng mức thu phóng: {{detail}}",
+    "smaller": "Nhỏ hơn",
+    "bigger": "Lớn hơn"
   },
   "darkContrast": {
     "label": "Tăng độ tương phản ở chế độ tối",
-    "hint": "Làm sáng chữ trên nền tối."
+    "hint": "Làm sáng chữ trên nền tối.",
+    "lightActiveHint": "Làm chữ sáng hơn trên nền tối. Có hiệu lực khi ứng dụng ở chế độ tối."
   },
   "font": {
     "label": "Phông chữ",
@@ -973,7 +1071,9 @@
     "customPlaceholder": "Bất kỳ phông Google nào, vd. Poppins",
     "apply": "Áp dụng",
     "browse": "Duyệt phông chữ",
-    "loadFailed": "Không tải được phông \"{{name}}\" từ Google Fonts. Đang dùng phông hệ thống."
+    "loadFailed": "Không tải được phông \"{{name}}\" từ Google Fonts. Đang dùng phông hệ thống.",
+    "useSystem": "Dùng phông hệ thống",
+    "customActive": "Đang dùng {{name}} từ Google Fonts"
   },
   "mcp": {
     "serverGroup": "Máy chủ MCP",
@@ -1158,7 +1258,9 @@
     "noAiLabel": "Không có AI",
     "noAiHint": "Khi không có nhà cung cấp và mô hình chat: kiểm tra AI được tính là “không”, danh mục tích hợp dùng quy tắc theo header, và điều kiện hoạt động như bình thường. Không thư nào bị kẹt.",
     "noAiActive": "Đang hoạt động",
-    "noAiStandby": "Chờ sẵn"
+    "noAiStandby": "Chờ sẵn",
+    "introShort": "Câu trả lời có/không nhanh cho phân loại AI và các kiểm tra AI trong quy tắc và tab chia. Nếu không có, mô hình chat sẽ trả lời.",
+    "actions": "Thao tác nhà cung cấp"
   },
   "categories": {
     "section": "Danh mục",
@@ -1175,7 +1277,9 @@
       "ComailAutoNews": "Bản tin, thư tổng hợp và cập nhật định kỳ bạn đã đăng ký.",
       "ComailAutoSocial": "Thông báo từ mạng xã hội và nền tảng cộng đồng.",
       "ComailAutoPitch": "Thư tiếp cận lạnh từ một người muốn xin thời gian của bạn."
-    }
+    },
+    "useDefault": "Dùng mặc định",
+    "deleteNamed": "Xoá {{name}}"
   },
   "transfer": {
     "section": "Xuất và nhập cài đặt",
@@ -1259,5 +1363,27 @@
   "unsubscribeArchiveOffer": {
     "label": "Đề nghị lưu trữ thư cũ sau khi hủy đăng ký",
     "hint": "Sau khi hủy đăng ký, đề nghị lưu trữ các thư cũ của người gửi đó trong hộp thư đến."
+  },
+  "translate": {
+    "section": "Dịch",
+    "intro": "Đọc thư viết bằng ngôn ngữ khác. comail nhận diện ngôn ngữ ngay trên máy Mac này, không gửi gì ra ngoài.",
+    "engine": "Dịch bằng",
+    "engine_llm": "Mô hình AI",
+    "engine_on_device": "Trình dịch trên máy",
+    "engineHint_llm": "Mô hình AI của bạn dịch, cho kết quả tự nhiên nhất. Nội dung email được gửi đến nhà cung cấp AI.",
+    "engineHint_on_device": "Trình dịch có sẵn của Apple chạy ngay trên máy Mac: riêng tư, miễn phí và nhanh. Ngôn ngữ chưa tải về (Cài đặt hệ thống › Cài đặt chung › Ngôn ngữ & Vùng › Ngôn ngữ dịch) sẽ dùng mô hình AI.",
+    "route": "Mô hình để dịch",
+    "routeHint": "Tức thì là nhanh nhất; Thông minh cho câu văn tự nhiên nhất.",
+    "routeHintFallback": "Dùng cho các ngôn ngữ mà trình dịch trên máy chưa có.",
+    "target": "Dịch sang",
+    "targetHint": "Ngôn ngữ của bản dịch.",
+    "targetApp": "Ngôn ngữ ứng dụng ({{language}})",
+    "offer": "Đề xuất dịch",
+    "offerHint": "Hiện nút Dịch trên thư viết bằng ngôn ngữ khác.",
+    "engineShort_on_device": "Trên máy"
+  },
+  "shortcutHints": {
+    "label": "Hiện gợi ý phím tắt",
+    "hint": "Hiện các nhãn phím như ⌘1 trên các tab và Esc cạnh nút Đóng. Phím tắt vẫn hoạt động, chú thích và danh sách phím tắt vẫn hiện chúng."
   }
 }

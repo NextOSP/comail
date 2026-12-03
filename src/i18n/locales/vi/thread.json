@@ -26,6 +26,7 @@
     "nextPrev": "chuỗi tiếp / trước"
   },
   "aiSummary": {
+    "summarize": "Tóm tắt",
     "title": "Tóm tắt",
     "shortcutHint": "Tóm tắt AI cho chuỗi thư này ({{kbd}})",
     "collapse": "Thu gọn tóm tắt",
@@ -156,5 +157,36 @@
   "deleteDraft": "Xóa bản nháp",
   "draftDeleted": "Đã xóa bản nháp",
   "draftsDeleted_one": "Đã xóa {{count}} bản nháp",
-  "draftsDeleted_other": "Đã xóa {{count}} bản nháp"
+  "draftsDeleted_other": "Đã xóa {{count}} bản nháp",
+  "find": {
+    "placeholder": "Tìm trong cuộc hội thoại này",
+    "count": "{{current}} / {{total}}",
+    "none": "Không tìm thấy",
+    "previous": "Kết quả trước",
+    "next": "Kết quả tiếp theo",
+    "close": "Đóng tìm kiếm"
+  },
+  "translate": {
+    "offerLabel": "Bản dịch",
+    "writtenIn": "Viết bằng {{language}}",
+    "translateTo": "Dịch sang {{language}}",
+    "more": "Tùy chọn dịch khác",
+    "neverFor": "Không bao giờ đề xuất cho {{language}}",
+    "dismiss": "Để sau",
+    "findLanguage": "Tìm ngôn ngữ",
+    "noLanguage": "Không có ngôn ngữ phù hợp",
+    "failed": "Không dịch được",
+    "translating": "Đang dịch sang {{language}}…",
+    "showingOriginal": "Đang xem bản gốc ({{language}})",
+    "original": "Bản gốc",
+    "translatedFrom": "Dịch từ {{language}}",
+    "translated": "Đã dịch",
+    "onDevice": "Trên máy",
+    "retry": "Thử lại",
+    "view": "Hiển thị",
+    "translation": "Bản dịch",
+    "close": "Đóng bản dịch",
+    "barLabel": "Bản dịch",
+    "empty": "Bản dịch trống."
+  }
 }

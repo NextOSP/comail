@@ -162,7 +162,7 @@
       "osTooOld": "需要 macOS 26 或更高版本",
       "unsupported": "此版本不支持"
     },
-    "tiersSection": "模型档位",
+    "tiersSection": "档位",
     "tiersIntro": "为每个档位指定上方服务商的一个模型。留空某档位则使用默认模型。",
     "tier": {
       "instant": "即时",
@@ -173,7 +173,7 @@
     "tierInstantHint": "最快、成本最低 - 适合快速、大批量任务。",
     "tierCheapHint": "适合日常工作的均衡成本。",
     "tierIntelligentHint": "能力最强 - 质量最佳，成本更高。“问一问”功能需要工具调用能力。",
-    "routingSection": "功能路由",
+    "routingSection": "各功能使用的档位",
     "routingIntro": "选择每个 AI 功能使用的档位。",
     "routeAsk": "问一问（问答）",
     "routeAskHint": "在你的邮箱中进行智能体式搜索 - 使用最智能的档位效果更佳。",
@@ -257,7 +257,33 @@
       "friday": "周五",
       "dayTitle": "{{date}}：{{requests}} 次请求共 {{tokens}} 个令牌",
       "less": "少",
-      "more": "多"
+      "more": "多",
+      "allTime_one": "累计 {{tokens}} 个 token，共 {{count}} 次请求。",
+      "allTime_other": "累计 {{tokens}} 个 token，共 {{count}} 次请求。",
+      "range": {
+        "30d": "30 天",
+        "90d": "90 天",
+        "12m": "12 个月"
+      },
+      "period": {
+        "30d": "30 天",
+        "90d": "90 天",
+        "12m": "12 个月"
+      },
+      "tokens": "Token",
+      "requestsLabel": "请求",
+      "dailyAverage": "日均",
+      "busiestDay": "用量最高的一天",
+      "changeUp": "比前 {{period}} 增加 {{pct}}%",
+      "changeDown": "比前 {{period}} 减少 {{pct}}%",
+      "changeSame": "与前 {{period}} 持平",
+      "changeNew": "前 {{period}} 没有用量",
+      "tooltipTokens": "{{tokens}} 个 token",
+      "weekOf": "{{date}} 当周",
+      "chartDaily": "每日 token",
+      "chartWeekly": "每周 token",
+      "empty": "这段时间没有 AI 请求。",
+      "changeTimes": "是前 {{period}} 的 {{times}} 倍"
     },
     "modelTag": {
       "fast": "快速：优先处理（费用更高）",
@@ -266,7 +292,50 @@
       "exacto": "Exacto：工具调用最可靠的提供商",
       "flex": "Flex：更便宜、更慢的处理",
       "thinking": "思考：开启更深入的推理"
-    }
+    },
+    "chatSection": "聊天模型",
+    "chatIntro": "撰写草稿、回答提问、总结和翻译。",
+    "onDeviceModel": "本机模型",
+    "state": {
+      "loading": "正在检查…",
+      "onDevice": "已在这台 Mac 上就绪",
+      "local": "本地服务器",
+      "connected": "已连接",
+      "needsKey": "需要 API 密钥",
+      "noModel": "未选择模型"
+    },
+    "endpointHint": "任何兼容 OpenAI 的 URL。本地服务器无需 API 密钥。",
+    "modelsAvailableShort": "有 {{n}} 个模型可用，输入即可搜索。",
+    "keyStored": "已保存在系统钥匙串中",
+    "replaceKey": "更换",
+    "cancel": "取消",
+    "apiKeyHintNew": "保存在系统钥匙串中，不会再次显示。",
+    "apiKeyHintReplace": "留空保存即可删除密钥。",
+    "tasksSection": "按任务选择模型",
+    "tasksIntro": "快速模型处理简单任务，更强的模型用于重视质量的地方。",
+    "tiersBlank": "留空则使用 {{model}}",
+    "tierHint": {
+      "instant": "最快最省，适合频繁的小任务。",
+      "cheap": "日常工作，成本均衡。",
+      "intelligent": "质量最佳。“提问”需要支持工具调用的模型。"
+    },
+    "route": {
+      "ask": "提问",
+      "askHint": "搜索邮件来回答问题。",
+      "draft": "草稿与回复",
+      "draftHint": "按你的风格撰写和改写。",
+      "summarize": "摘要",
+      "summarizeHint": "会话摘要。",
+      "translate": "翻译",
+      "translateHint": "用 AI 模型翻译邮件。",
+      "voice": "学习写作风格",
+      "voiceHint": "偶尔在后台运行。"
+    },
+    "writingSection": "写作",
+    "modelTagRoute": "路由",
+    "modelTagAuto": "自动",
+    "modelTagAutoHint": "服务商默认路由",
+    "modelTagThinking": "深度思考"
   },
   "oauth": {
     "description": "使用 Google / Microsoft 登录需要您自己的应用注册（一个客户端 ID）。请在 Google Cloud Console 中创建 <b>桌面应用</b> OAuth 客户端，或在 Microsoft Entra 中创建 <b>移动和桌面</b> 应用，并将重定向 URI 设为 <code>http://localhost</code>。完整操作步骤见下方。",
@@ -303,7 +372,15 @@
       "msNote": "个人 Outlook.com / Hotmail / Live 账户？仍然在这里注册应用。用你的个人账户登录门户（免费，无需 Azure 订阅），并在第 2 步选择多租户 + 个人选项。用于注册的账户和你连接的邮箱可以不同。",
       "docsHint": "想查看包含截图和故障排除的完整教程？",
       "viewDocs": "在 GitHub 上查看完整指南"
-    }
+    },
+    "shortDescription": "Google 和 Microsoft 登录使用你自己的免费应用注册。只需设置你用到的服务商。",
+    "googleSubtitle": "“使用 Google 登录”需要此项",
+    "msSubtitle": "“使用 Microsoft 登录”需要此项",
+    "ready": "已就绪",
+    "notSetUp": "未设置",
+    "howTo": "如何获取",
+    "show": "显示",
+    "hide": "隐藏"
   },
   "accounts": {
     "signedOut": "已退出登录。重新登录前邮件同步将暂停。",
@@ -350,7 +427,21 @@
     "saved": "账户已更新",
     "cancel": "取消",
     "via": "{{provider}}",
-    "statusOk": "已连接"
+    "statusOk": "已连接",
+    "listHint_one": "{{count}} 个账户同步到这台电脑。",
+    "listHint_other": "{{count}} 个账户同步到这台电脑。",
+    "addTitle": "添加账户",
+    "addGoogleTitle": "Google",
+    "addGoogleHint": "Gmail 和 Google Workspace",
+    "addMicrosoftTitle": "Microsoft",
+    "addMicrosoftHint": "Outlook、Hotmail 和 Microsoft 365",
+    "addImapTitle": "其他邮箱",
+    "addImapHint": "任意 IMAP 和 SMTP 服务器",
+    "needsSetup": "请先在下方设置登录",
+    "waitingBrowser": "正在等待浏览器。点击取消。",
+    "signedOutShort": "已退出登录",
+    "editNamed": "编辑 {{email}}",
+    "displayTitle": "收件箱显示"
   },
   "snippets": {
     "title": "片段",
@@ -740,7 +831,7 @@
   },
   "storage": {
     "folderLabel": "数据文件夹",
-    "description": "comail 在这里保存邮件数据库、已下载的邮件、附件和搜索索引。密码和 API 密钥保存在系统钥匙串中。",
+    "description": "comail 在这里保存邮件数据库、已下载的邮件、附件和搜索索引。密码和 API 密钥保存在系统钥匙串中，日志保留在默认文件夹。",
     "current": "当前文件夹",
     "isDefault": "默认位置",
     "isCustom": "自定义位置",
@@ -753,14 +844,15 @@
     "reset": "恢复默认位置",
     "resetHint": "把数据移回 {{path}}。",
     "resetButton": "恢复默认…",
-    "confirmTitle": "将数据移到此文件夹？",
-    "confirmResetTitle": "将数据移回默认文件夹？",
-    "confirmCopy": "comail 将重启，把数据复制到这里，逐个校验文件，然后切换过去。完成后窗口会重新打开。如果出现问题，一切保持不变。",
-    "confirmExisting": "此文件夹已包含 comail 数据。comail 将重启并使用这些数据，你当前的数据仍保留在 {{current}}。",
-    "deleteOld": "移动后删除旧副本",
+    "confirmTitle": "将数据移到新文件夹",
+    "confirmResetTitle": "将数据移回默认文件夹",
+    "confirmCopy": "comail 将重启，复制并逐个校验文件，然后切换过去。如果出现问题，一切保持不变。",
+    "confirmExisting": "此文件夹已包含 comail 数据。comail 将重启并使用这些数据，你当前的数据保持不变。",
+    "from": "从",
+    "to": "到",
+    "deleteOld": "完成后删除旧副本",
     "deleteOldOn": "只有在新副本校验通过并开始使用后才会删除。",
-    "deleteOldOff": "旧副本保留在 {{path}}，你可以稍后自行删除。",
-    "keychainNote": "密码和 API 密钥保存在系统钥匙串中，不会移动。日志保留在默认文件夹。",
+    "deleteOldOff": "旧副本保持不变，你可以稍后自行删除。",
     "cancel": "取消",
     "confirmMove": "移动并重启",
     "confirmUse": "使用并重启",
@@ -875,7 +967,10 @@
       "star": "星标",
       "danger": "警告和错误",
       "ok": "成功"
-    }
+    },
+    "summaryDefault": "正在使用预设颜色。展开即可微调任一颜色。",
+    "summaryChanged_one": "已更改 {{count}} 种颜色",
+    "summaryChanged_other": "已更改 {{count}} 种颜色"
   },
   "appearanceTabs": {
     "layout": "布局"
@@ -959,11 +1054,14 @@
   "zoom": {
     "label": "缩放",
     "hint": "放大或缩小应用界面和邮件内容。",
-    "failed": "无法应用缩放：{{detail}}"
+    "failed": "无法应用缩放：{{detail}}",
+    "smaller": "缩小",
+    "bigger": "放大"
   },
   "darkContrast": {
     "label": "提高深色模式下的对比度",
-    "hint": "让深色背景上的文字更明亮。"
+    "hint": "让深色背景上的文字更明亮。",
+    "lightActiveHint": "提亮深色背景上的文字。应用处于深色模式时生效。"
   },
   "font": {
     "label": "字体",
@@ -973,7 +1071,9 @@
     "customPlaceholder": "任意 Google 字体，例如 Poppins",
     "apply": "应用",
     "browse": "浏览字体",
-    "loadFailed": "无法从 Google Fonts 加载字体“{{name}}”，将使用系统字体。"
+    "loadFailed": "无法从 Google Fonts 加载字体“{{name}}”，将使用系统字体。",
+    "useSystem": "使用系统字体",
+    "customActive": "正在使用 Google Fonts 的 {{name}}"
   },
   "mcp": {
     "serverGroup": "MCP 服务器",
@@ -1158,7 +1258,9 @@
     "noAiLabel": "无 AI 时",
     "noAiHint": "没有服务商也没有聊天模型时：AI 检查视为“否”，内置分类使用邮件头规则，条件照常生效。不会有邮件卡住。",
     "noAiActive": "当前生效",
-    "noAiStandby": "待命"
+    "noAiStandby": "待命",
+    "introShort": "为 AI 分类以及规则和分栏中的 AI 检查提供快速的是/否判断。没有时由聊天模型回答。",
+    "actions": "服务商操作"
   },
   "categories": {
     "section": "分类",
@@ -1175,7 +1277,9 @@
       "ComailAutoNews": "你订阅的新闻通讯、摘要和定期更新。",
       "ComailAutoSocial": "来自社交网络和社区平台的通知。",
       "ComailAutoPitch": "陌生人发来、希望占用你时间的推销邮件。"
-    }
+    },
+    "useDefault": "恢复默认",
+    "deleteNamed": "删除 {{name}}"
   },
   "transfer": {
     "section": "导出和导入设置",
@@ -1259,5 +1363,27 @@
   "unsubscribeArchiveOffer": {
     "label": "退订后提议归档旧邮件",
     "hint": "退订后，提议归档收件箱中该发件人的旧邮件。"
+  },
+  "translate": {
+    "section": "翻译",
+    "intro": "阅读用其他语言写的邮件。comail 在这台 Mac 上识别语言，不会发送任何内容。",
+    "engine": "翻译方式",
+    "engine_llm": "AI 模型",
+    "engine_on_device": "本机翻译",
+    "engineHint_llm": "由你的 AI 模型翻译，效果最自然。邮件内容会发送给你的 AI 服务商。",
+    "engineHint_on_device": "Apple 内置翻译在这台 Mac 上运行：私密、免费、快速。未下载的语言（系统设置 › 通用 › 语言与地区 › 翻译语言）会改用 AI 模型。",
+    "route": "翻译所用模型",
+    "routeHint": "“即时”最快；“智能”译文最自然。",
+    "routeHintFallback": "用于本机翻译不支持的语言。",
+    "target": "翻译成",
+    "targetHint": "译文使用的语言。",
+    "targetApp": "应用语言（{{language}}）",
+    "offer": "提供翻译",
+    "offerHint": "在用其他语言写的邮件上显示“翻译”按钮。",
+    "engineShort_on_device": "本机"
+  },
+  "shortcutHints": {
+    "label": "显示快捷键提示",
+    "hint": "在标签上显示 ⌘1、在关闭按钮旁显示 Esc 等按键标记。快捷键仍然可用，提示和快捷键列表中仍会显示。"
   }
 }

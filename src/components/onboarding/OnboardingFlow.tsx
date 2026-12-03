@@ -120,6 +120,7 @@ export function OnboardingFlow({ onDone }: { onDone: () => void }) {
   return (
     <MotionConfig reducedMotion="user">
       <motion.div
+        data-keep-shortcuts
         className={beta ? `co-onb ${s.scope} ${fx.scope}` : "co-onb"}
         data-tauri-drag-region
         initial={{ opacity: 0 }}

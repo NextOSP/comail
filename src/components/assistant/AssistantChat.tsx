@@ -186,7 +186,7 @@ const TurnView = memo(function TurnView({
                 key={st.id}
                 variant="secondary"
                 size="sm"
-                onClick={() => openConversationDraft({ draftId: st.draftId!, copy: false, messages: [] })}
+                onClick={() => openConversationDraft({ draftId: st.draftId!, copy: false, messages: [], threadId: st.threadId })}
               >
                 <PenLine size={14} strokeWidth={1.75} aria-hidden="true" />
                 {t("common:assistant.openDraft")}

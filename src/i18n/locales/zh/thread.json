@@ -26,6 +26,7 @@
     "nextPrev": "上/下一会话"
   },
   "aiSummary": {
+    "summarize": "总结",
     "title": "摘要",
     "shortcutHint": "此会话的 AI 摘要（{{kbd}}）",
     "collapse": "收起摘要",
@@ -156,5 +157,36 @@
   "deleteDraft": "删除草稿",
   "draftDeleted": "草稿已删除",
   "draftsDeleted_one": "已删除 {{count}} 份草稿",
-  "draftsDeleted_other": "已删除 {{count}} 份草稿"
+  "draftsDeleted_other": "已删除 {{count}} 份草稿",
+  "find": {
+    "placeholder": "在此会话中查找",
+    "count": "第 {{current}} 个，共 {{total}} 个",
+    "none": "无匹配",
+    "previous": "上一个",
+    "next": "下一个",
+    "close": "关闭查找"
+  },
+  "translate": {
+    "offerLabel": "翻译",
+    "writtenIn": "使用{{language}}撰写",
+    "translateTo": "翻译成{{language}}",
+    "more": "更多翻译选项",
+    "neverFor": "不再为{{language}}提供翻译",
+    "dismiss": "暂不",
+    "findLanguage": "查找语言",
+    "noLanguage": "没有匹配的语言",
+    "failed": "无法翻译",
+    "translating": "正在翻译成{{language}}…",
+    "showingOriginal": "正在显示原文（{{language}}）",
+    "original": "原文",
+    "translatedFrom": "译自{{language}}",
+    "translated": "已翻译",
+    "onDevice": "本机",
+    "retry": "重试",
+    "view": "显示",
+    "translation": "译文",
+    "close": "关闭翻译",
+    "barLabel": "翻译",
+    "empty": "翻译结果为空。"
+  }
 }

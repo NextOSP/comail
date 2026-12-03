@@ -1,0 +1,440 @@
+/* Settings › AI: the connection card, models by task, and the decision
+   provider list. kit tokens only; weights 400/500. */
+
+/* ---- Connection card ---------------------------------------------------- */
+.hero {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.mark {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+.heroText {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 2px;
+}
+.heroName {
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.heroModel {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.heroModel[data-empty] {
+  color: var(--text-muted);
+  font-family: inherit;
+}
+
+/* "Connected" / "Needs an API key": a dot and a word, tinted by state. */
+.state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  max-width: 50%;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+.stateText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.state[data-tone="ok"] {
+  background: color-mix(in oklab, var(--success) 12%, transparent);
+  color: color-mix(in oklab, var(--success) 75%, var(--foreground));
+}
+.state[data-tone="ok"] .dot { background: var(--success); }
+.state[data-tone="warn"] {
+  background: color-mix(in oklab, var(--warning) 14%, transparent);
+  color: color-mix(in oklab, var(--warning) 70%, var(--foreground));
+}
+.state[data-tone="warn"] .dot { background: var(--warning); }
+
+/* Label column + control column; the hint sits under the control. */
+.form {
+  display: grid;
+  gap: var(--space-4);
+}
+.field {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-1) var(--space-4);
+}
+.fieldLabel {
+  padding-top: 8px;
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.fieldControl {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.fieldHint {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+}
+.fieldHint[data-tone="error"] { color: var(--danger); }
+
+.keySaved {
+  display: flex;
+  min-height: var(--control-height-md);
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 6px 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+.keySaved > :first-child { flex: none; color: var(--success); }
+.keySavedText { flex: 1; min-width: 0; }
+.keyDots {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  letter-spacing: 0.1em;
+}
+.inline {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-2);
+}
+.inline > :first-child { min-width: 0; flex: 1; }
+
+/* ---- Models by task ------------------------------------------------------ */
+.sub {
+  display: grid;
+  gap: var(--space-3);
+}
+.subHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.subTitle {
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.subHint {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.tierRow,
+.routeRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+}
+.tierName {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.tierBars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+.tierBars > span {
+  width: 3px;
+  border-radius: 1px;
+  background: var(--border-strong);
+}
+.tierBars > span:nth-child(1) { height: 5px; }
+.tierBars > span:nth-child(2) { height: 8px; }
+.tierBars > span:nth-child(3) { height: 12px; }
+.tierBars > span[data-on] { background: var(--accent); }
+.rowHint {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+}
+.tierInput { width: 260px; }
+
+/* ---- Decision providers -------------------------------------------------- */
+.chain {
+  display: grid;
+  gap: var(--space-3);
+}
+.chainEmpty {
+  padding: var(--space-4);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-control);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+.endpoint {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+.order {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  margin-top: 4px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.endpoint[data-primary] .order {
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+.epBody {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-3);
+}
+.epHead {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-2);
+}
+.epHead > :first-child { min-width: 0; }
+.epRole {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.epFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.epField {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.caption {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+.result {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+.result .dot { background: var(--success); }
+.result[data-ok="false"] { color: var(--danger); }
+.result[data-ok="false"] .dot { background: var(--danger); }
+.chainFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.chainHint {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.chainError {
+  color: var(--danger);
+  font-size: var(--text-xs);
+}
+
+/* "Use for": three switches as chips. */
+.useChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.useChip {
+  display: inline-flex;
+  min-height: var(--control-height-sm);
+  align-items: center;
+  gap: 6px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+}
+.useChip[aria-checked="true"] {
+  border-color: color-mix(in oklab, var(--accent) 35%, var(--border));
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+.useBox {
+  display: grid;
+  width: 14px;
+  height: 14px;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface);
+}
+.useChip[aria-checked="true"] .useBox {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+@media (hover: hover) and (pointer: fine) {
+  .useChip:hover { border-color: var(--border-strong); color: var(--foreground); }
+  .useChip[aria-checked="true"]:hover { color: var(--accent); }
+}
+
+.footnote {
+  display: flex;
+  gap: var(--space-2);
+  margin: calc(var(--space-6) * -1) 0 var(--space-8);
+  padding: 0 var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+}
+.footnote > :first-child { flex: none; margin-top: 2px; }
+
+@container (max-width: 560px) {
+  .field { grid-template-columns: minmax(0, 1fr); }
+  .fieldLabel { padding-top: 0; }
+  .epFields { grid-template-columns: minmax(0, 1fr); }
+  .tierRow, .routeRow { grid-template-columns: minmax(0, 1fr); }
+  .tierInput { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .useChip { transition: none; }
+}
+
+.page { container-type: inline-size; }
+
+/* ---- Model tags: one route (Auto/Nitro/Floor/Exacto) + a Thinking switch -- */
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: 6px;
+}
+.tagsEnd { justify-content: flex-end; }
+.tagGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+}
+.tagCaption {
+  padding: 0 6px 0 8px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.tagOption {
+  min-height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+.tagOption[aria-checked="true"] {
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), inset 0 0 0 1px var(--border);
+  color: var(--foreground);
+  cursor: default;
+}
+.tagSwitch {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+}
+.tagSwitch[aria-checked="true"] {
+  border-color: color-mix(in oklab, var(--accent) 35%, var(--border));
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+.tagSwitch[aria-checked="true"] .useBox {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+@media (hover: hover) and (pointer: fine) {
+  .tagOption[aria-checked="false"]:hover { color: var(--foreground); }
+  .tagSwitch:hover { border-color: var(--border-strong); color: var(--foreground); }
+  .tagSwitch[aria-checked="true"]:hover { color: var(--accent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tagOption, .tagSwitch { transition: none; }
+}

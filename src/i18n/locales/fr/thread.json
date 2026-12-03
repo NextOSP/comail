@@ -26,6 +26,7 @@
     "nextPrev": "fil suiv. / préc."
   },
   "aiSummary": {
+    "summarize": "Résumer",
     "title": "Résumé",
     "shortcutHint": "Résumé IA de ce fil ({{kbd}})",
     "collapse": "Réduire le résumé",
@@ -156,5 +157,36 @@
   "deleteDraft": "Supprimer le brouillon",
   "draftDeleted": "Brouillon supprimé",
   "draftsDeleted_one": "{{count}} brouillon supprimé",
-  "draftsDeleted_other": "{{count}} brouillons supprimés"
+  "draftsDeleted_other": "{{count}} brouillons supprimés",
+  "find": {
+    "placeholder": "Rechercher dans cette conversation",
+    "count": "{{current}} sur {{total}}",
+    "none": "Aucun résultat",
+    "previous": "Résultat précédent",
+    "next": "Résultat suivant",
+    "close": "Fermer la recherche"
+  },
+  "translate": {
+    "offerLabel": "Traduction",
+    "writtenIn": "Écrit en {{language}}",
+    "translateTo": "Traduire en {{language}}",
+    "more": "Autres options de traduction",
+    "neverFor": "Ne jamais proposer pour : {{language}}",
+    "dismiss": "Pas maintenant",
+    "findLanguage": "Chercher une langue",
+    "noLanguage": "Aucune langue ne correspond",
+    "failed": "Traduction impossible",
+    "translating": "Traduction en {{language}}…",
+    "showingOriginal": "Original affiché ({{language}})",
+    "original": "Original",
+    "translatedFrom": "Traduit de : {{language}}",
+    "translated": "Traduit",
+    "onDevice": "Sur l'appareil",
+    "retry": "Réessayer",
+    "view": "Afficher",
+    "translation": "Traduction",
+    "close": "Fermer la traduction",
+    "barLabel": "Traduction",
+    "empty": "La traduction est vide."
+  }
 }

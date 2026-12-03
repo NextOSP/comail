@@ -1,0 +1,170 @@
+/* Translation around a message body: the slim offer, the translation bar
+   (status, Original/Translation, language, close) and the translated text. */
+
+.offer,
+.bar {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  padding: 6px 6px 6px var(--space-3);
+  color: var(--foreground);
+  font-size: var(--text-sm);
+}
+.offer {
+  border-color: color-mix(in oklab, var(--accent) 30%, var(--border));
+  background: color-mix(in oklab, var(--accent) 5%, var(--surface));
+}
+.offerIcon,
+.barIcon {
+  flex: none;
+  color: var(--accent);
+}
+.offerText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar[data-phase="error"] {
+  border-color: color-mix(in oklab, var(--danger) 35%, var(--border));
+}
+.status {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.statusItem {
+  display: inline-flex;
+  grid-area: 1 / 1;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.statusDone {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.engine {
+  margin-left: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.statusError {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--danger);
+}
+
+/* Original / Translation: one pill glides between the two. */
+.toggle {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  padding: 2px;
+}
+.toggleOption {
+  position: relative;
+  display: inline-flex;
+  height: 26px;
+  align-items: center;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  padding: 0 10px;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+.toggleOption[data-on] {
+  color: var(--foreground);
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  .toggleOption:not([data-on]):hover {
+    color: var(--foreground);
+  }
+}
+.toggleHighlight {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), inset 0 0 0 1px var(--border);
+}
+.toggleLabel {
+  position: relative;
+  font-weight: 500;
+}
+
+/* The translated text reads like the plain-text email body. */
+.body {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 72ch;
+  color: var(--foreground);
+  font-size: var(--text-base);
+  line-height: 1.65;
+  overflow-wrap: break-word;
+}
+.body p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.pendingAll {
+  display: grid;
+  gap: var(--space-4);
+}
+.pending {
+  color: var(--text-secondary);
+  opacity: 0.45;
+  animation: translate-dim var(--duration-standard) var(--ease-standard) both;
+}
+.live {
+  animation: translate-in var(--duration-fast) var(--ease-standard) both;
+}
+@keyframes translate-dim {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.45;
+  }
+}
+@keyframes translate-in {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@container (max-width: 520px) {
+  .engine {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pending,
+  .live {
+    animation: none;
+  }
+  .toggleOption {
+    transition: none;
+  }
+}

@@ -12,7 +12,7 @@ import { useBetaUi } from "../../lib/betaUi";
 import { savedComposer, useUi } from "../../stores/ui";
 
 import { relativeTime } from "../../lib/format";
-import { useShortcutHint } from "../../keyboard/registry";
+import { getCommands, runAvailableCommand, useShortcutHint } from "../../keyboard/registry";
 import { latestUnsubscribeMessage, unsubscribeFromMessage } from "../../lib/unsubscribe";
 import { Composer } from "../compose/Composer";
 import { AiBadge, AiSurface } from "../ui/Ai";
@@ -22,6 +22,7 @@ import { Spinner } from "../ui/Spinner";
 import { Icon } from "../ui/Icon";
 import { Badge } from "../kit/badge/badge";
 import { Kbd } from "../kit/kbd/kbd";
+import { FIND_EVENT, FindInConversation } from "./FindInConversation";
 import { MessageCard } from "./MessageCard";
 import st from "./thread.module.css";
 
@@ -35,13 +36,20 @@ const SETTLE_MAX_MS = 15000;
 /** Space above a message aligned to the top of the reader. */
 const ALIGN_TOP_GAP = 16;
 
+/** Open a saved draft in the composer. A reply opens inside its
+ *  conversation, under the email it answers: pass the thread's `messages`, or
+ *  its `threadId` when they aren't loaded (the assistant's "Open draft"). */
 export function openConversationDraft({
-  draftId, copy, messages,
-}: { draftId: number; copy: boolean; messages: readonly MessageDetail[] }) {
+  draftId, copy, messages, threadId,
+}: { draftId: number; copy: boolean; messages: readonly MessageDetail[]; threadId?: number | null }) {
   useUi.getState().openComposer(async () => {
     try {
       const draft = await call(copy ? "get_draft" : "reopen_draft", { draftId });
-      const replyTo = messages.find((message) => message.id === draft.inReplyToMessageId);
+      let pool = messages;
+      if (draft.inReplyToMessageId != null && !pool.some((m) => m.id === draft.inReplyToMessageId) && threadId != null) {
+        pool = (await call("get_thread", { threadId })).messages;
+      }
+      const replyTo = pool.find((message) => message.id === draft.inReplyToMessageId);
       return savedComposer(draft, replyTo, copy);
     } catch (err) {
       useUi.getState().pushToast({
@@ -134,6 +142,14 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
   // Tauri webview and the browser, so clear the wrapper, any overflowing
   // ancestor, and the document - the reverse of scrollToLatest.
   const scrollerRef = useRef<HTMLDivElement>(null);
+  // ⌘F: find in this conversation. The count refocuses an open bar.
+  const [findSignal, setFindSignal] = useState(0);
+  useEffect(() => {
+    const onFind = () => setFindSignal((n) => n + 1);
+    window.addEventListener(FIND_EVENT, onFind);
+    return () => window.removeEventListener(FIND_EVENT, onFind);
+  }, []);
+  useEffect(() => setFindSignal(0), [threadId]);
   const scrollResetFor = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (!data || scrollResetFor.current === threadId) return;
@@ -345,7 +361,10 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
   isExpandedRef.current = isExpanded;
 
   return (
-    <div className={`co-fade-in flex min-h-0 flex-1 overflow-hidden ${beta ? st.screen : ""}`}>
+    <div className={`co-fade-in relative flex min-h-0 flex-1 overflow-hidden ${beta ? st.screen : ""}`}>
+      {findSignal > 0 && (
+        <FindInConversation key={`find-${threadId}`} scrollerRef={scrollerRef} focusSignal={findSignal} onClose={() => setFindSignal(0)} />
+      )}
       {/* Keyed by thread so switching conversations (auto-advance after
           archive/delete included) replaces the scroll container outright -
           a fresh node is born at scrollTop 0, independent of how the engine
@@ -400,11 +419,26 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
                 )}
               </p>
             </div>
-            {position >= 0 && (
-              <span className={st.position}>
-                {t("thread:positionOf", { pos: position + 1, total: visibleThreadIds.length })}
-              </span>
-            )}
+            <div className={st.headerAside}>
+              {position >= 0 && (
+                <span className={st.position}>
+                  {t("thread:positionOf", { pos: position + 1, total: visibleThreadIds.length })}
+                </span>
+              )}
+              {!hasSummary && (
+                <Button
+                  size="sm"
+                  variant="ai"
+                  onClick={() => {
+                    const cmd = getCommands().find((c) => c.id === "ai-summarize");
+                    if (cmd) runAvailableCommand(cmd);
+                  }}
+                >
+                  {t("thread:aiSummary.summarize")}
+                  {hint("ai-summarize") && <Kbd size="sm">{hint("ai-summarize")}</Kbd>}
+                </Button>
+              )}
+            </div>
           </header>
         ) : (
         <header className="flex items-start justify-between gap-4">

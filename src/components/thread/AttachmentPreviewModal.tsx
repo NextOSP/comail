@@ -11,6 +11,7 @@ import { useUi, type AttachmentViewerState } from "../../stores/ui";
 import { useBetaUi } from "../../lib/betaUi";
 import { Avatar } from "../inbox/Avatar";
 import { AttachmentThumb } from "./viewer/AttachmentThumb";
+import { ContentThumb } from "./viewer/ContentThumb";
 import {
   EmptyState,
   FileBadge,
@@ -272,7 +273,7 @@ function Viewer({ state }: { state: AttachmentViewerState }) {
         </div>
 
         {items.length > 1 && (
-          <footer className="co-hairline-t flex h-[68px] shrink-0 items-center justify-center gap-2 overflow-x-auto px-4">
+          <footer className="co-hairline-t flex h-[88px] shrink-0 items-center justify-center gap-2 overflow-x-auto px-4">
             {items.map((a, i) => (
               <button
                 key={a.id}
@@ -283,7 +284,7 @@ function Viewer({ state }: { state: AttachmentViewerState }) {
                 aria-label={a.filename ?? t("thread:attachment.fallbackName")}
                 aria-current={i === index ? "true" : undefined}
               >
-                <AttachmentThumb attachment={a} size={44} />
+                <ContentThumb attachment={a} width={56} height={68} />
               </button>
             ))}
           </footer>

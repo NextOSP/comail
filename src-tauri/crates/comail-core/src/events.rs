@@ -58,6 +58,11 @@ pub enum CoreEvent {
         request_id: String,
         delta: String,
     },
+    /// One incremental chunk of a streamed email translation.
+    AiTranslateDelta {
+        request_id: String,
+        delta: String,
+    },
     /// One incremental raw JSON chunk of a structured thread summary.
     AiSummaryDelta {
         thread_id: i64,

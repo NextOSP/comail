@@ -19,12 +19,13 @@ import {
 } from "../../lib/quotes";
 import { emailFrameHeight, FRAME_MAX_PX, pinViewportUnits } from "../../lib/emailFrame";
 import { InviteCard } from "../calendar/InviteCard";
+import { MessageTranslate } from "./MessageTranslate";
 import {
   dispatchKeyboardEvent,
   installFrameMouseNav,
   reclaimIframeFocus,
 } from "../../keyboard/registry";
-import { AttachmentThumb } from "./viewer/AttachmentThumb";
+import { ContentThumb } from "./viewer/ContentThumb";
 import { Icon } from "../ui/Icon";
 import { Avatar } from "../inbox/Avatar";
 import { useBetaUi } from "../../lib/betaUi";
@@ -293,7 +294,9 @@ export function MessageCard({
               </Button>
             </div>
           )}
-          <MessageBody message={message} />
+          <MessageTranslate message={message}>
+            <MessageBody message={message} />
+          </MessageTranslate>
           {message.automationNote && (
             <aside className={`${s.notice} ${s.noticeAccent}`}>
               <div className={s.noticeTitle}>{t("thread:automationNote")}</div>
@@ -325,7 +328,7 @@ export function MessageCard({
                     }
                   }}
                 >
-                  <AttachmentThumb attachment={a} size={36} />
+                  <ContentThumb attachment={a} width={36} height={44} />
                   <span className={s.fileText}>
                     <span className={s.fileName}>{a.filename ?? t("thread:attachment.fallbackName")}</span>
                     <span className={s.fileMeta}>{size}</span>
@@ -511,7 +514,7 @@ export function MessageCard({
                   }}
                 >
                   {/* Image thumbnail, or the colored file-type badge. */}
-                  <AttachmentThumb attachment={a} size={36} />
+                  <ContentThumb attachment={a} width={36} height={44} />
                   <span className="flex min-w-0 flex-col">
                     <span className="truncate text-base font-medium leading-tight text-ink">
                       {a.filename ?? t("thread:attachment.fallbackName")}
@@ -697,7 +700,10 @@ function MessageDetails({ message, viaDomain }: { message: MessageDetail; viaDom
       <div className={`co-fade-in ${s.details}`}>
         {addressRows.map(([label, addresses]) => (
           <div key={label} className="contents">
-            <span className={s.detailLabel}>{label}</span>
+            <span className={`${s.detailLabel} ${s.detailLabelAddr}`}>
+              {label}
+              {addresses.length > 2 && <span className={s.detailCount}>{addresses.length}</span>}
+            </span>
             <AddressRow addresses={addresses} />
           </div>
         ))}
@@ -711,11 +717,12 @@ function MessageDetails({ message, viaDomain }: { message: MessageDetail; viaDom
     );
   }
   return (
-    <div className="co-fade-in mx-5 mb-3 grid grid-cols-[max-content_1fr] items-center gap-x-3 gap-y-1.5 rounded-control border border-hairline bg-bg2/50 px-3.5 py-3 text-sm select-text">
+    <div className="co-fade-in mx-5 mb-3 grid grid-cols-[max-content_1fr] items-center gap-x-3 gap-y-2.5 rounded-control border border-hairline bg-bg2/50 px-3.5 py-3 text-sm select-text">
       {addressRows.map(([label, addresses]) => (
         <div key={label} className="contents">
-          <span className="self-center text-right text-2xs font-semibold tracking-wide text-ink-faint uppercase">
+          <span className="self-start pt-1 text-right text-2xs font-semibold tracking-wide text-ink-faint uppercase">
             {label}
+            {addresses.length > 2 && <span className="ml-1 font-normal tabular-nums">{addresses.length}</span>}
           </span>
           <AddressRow addresses={addresses} />
         </div>

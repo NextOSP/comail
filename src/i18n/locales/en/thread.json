@@ -26,6 +26,7 @@
     "nextPrev": "next / prev thread"
   },
   "aiSummary": {
+    "summarize": "Summarize",
     "title": "Summary",
     "shortcutHint": "AI summary of this thread ({{kbd}})",
     "collapse": "Collapse summary",
@@ -156,5 +157,36 @@
   "deleteDraft": "Delete draft",
   "draftDeleted": "Draft deleted",
   "draftsDeleted_one": "{{count}} draft deleted",
-  "draftsDeleted_other": "{{count}} drafts deleted"
+  "draftsDeleted_other": "{{count}} drafts deleted",
+  "find": {
+    "placeholder": "Find in this conversation",
+    "count": "{{current}} of {{total}}",
+    "none": "No matches",
+    "previous": "Previous match",
+    "next": "Next match",
+    "close": "Close find"
+  },
+  "translate": {
+    "offerLabel": "Translation",
+    "writtenIn": "Written in {{language}}",
+    "translateTo": "Translate to {{language}}",
+    "more": "More translation options",
+    "neverFor": "Never offer for {{language}}",
+    "dismiss": "Not now",
+    "findLanguage": "Find a language",
+    "noLanguage": "No language matches",
+    "failed": "Couldn't translate",
+    "translating": "Translating to {{language}}…",
+    "showingOriginal": "Showing the original ({{language}})",
+    "original": "Original",
+    "translatedFrom": "Translated from {{language}}",
+    "translated": "Translated",
+    "onDevice": "On device",
+    "retry": "Retry",
+    "view": "Show",
+    "translation": "Translation",
+    "close": "Close translation",
+    "barLabel": "Translation",
+    "empty": "The translation came back empty."
+  }
 }

@@ -10,6 +10,7 @@
     "Meta": "Meta"
   },
   "title": {
+    "translateMessage": "Traduire cet e-mail (ou afficher l'original)",
     "markDone": "Marquer terminé",
     "moveToInbox": "Déplacer vers la boîte de réception",
     "snooze": "Reporter…",
@@ -101,7 +102,8 @@
     "discardDraft": "Supprimer le brouillon",
     "toggleBetaUi": "Activer ou désactiver l'interface BETA",
     "toggleBetaFullWidth": "Basculer la pleine largeur (BETA)",
-    "toggleExpandAll": "Développer ou réduire tous les messages"
+    "toggleExpandAll": "Développer ou réduire tous les messages",
+    "findInConversation": "Rechercher dans la conversation"
   },
   "toast": {
     "noVerificationCode": "Aucun code de vérification depuis 30 minutes",

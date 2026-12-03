@@ -40,7 +40,7 @@ function Keys({ keys }: { keys: string }) {
     <>
       {parts.map((part, i) => (
         <Fragment key={i}>
-          <kbd className="co-kbd">{part}</kbd>
+          <kbd className="co-kbd" data-keep-shortcuts>{part}</kbd>
           {i < parts.length - 1 && <span className="text-xs text-ink-faint">{t("common:shortcutHelp.then")}</span>}
         </Fragment>
       ))}

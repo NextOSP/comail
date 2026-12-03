@@ -18,6 +18,7 @@ import { latestUnsubscribeMessage, unsubscribeThread } from "../lib/unsubscribe"
 import { DEFAULT_ZOOM_PERCENT, stepZoom } from "../lib/zoom";
 import { findCachedSummary } from "../queries/actions";
 import { queryClient } from "../queries/client";
+import { toggleMessageTranslation } from "../lib/translate";
 import { updateSettings } from "../queries/settings";
 import { activeMailView, useUi } from "../stores/ui";
 import { buildCommandContext, inboxTabs, mailboxAction, type CommandCtx } from "./context";
@@ -146,6 +147,20 @@ function runUnsubscribe(ctx: CommandCtx) {
   const threadId = ctx.targets[0];
   if (threadId == null) return;
   void unsubscribeThread(threadId);
+}
+
+/** The message "Translate" acts on: the focused one, else the newest
+ *  message someone else sent in the open thread. */
+function translateTargetMessage(threadId: number | null, focusedId: number | null) {
+  if (threadId == null) return null;
+  const detail = queryClient.getQueryData<ThreadDetail>(["thread", threadId]);
+  const messages = detail?.messages ?? [];
+  return (
+    messages.find((m) => m.id === focusedId && !m.isDraft) ??
+    [...messages].reverse().find((m) => !m.isOutgoing && !m.isDraft) ??
+    messages[messages.length - 1] ??
+    null
+  );
 }
 
 // ----------------------------------------------------------- Sender search
@@ -676,6 +691,17 @@ export const ALL_COMMANDS: Command[] = [
     run: (ctx) => ctx.cycleSplit(-1),
   },
   {
+    id: "find-in-conversation",
+    titleKey: "commands:title.findInConversation",
+    aliases: ["find", "find in email", "find in page", "find in conversation", "search in email"],
+    keys: ["mod+f"],
+    section: "Navigation",
+    // Works while replying inline too: the bar searches the conversation.
+    when: (ctx) => ctx.inConversation && !ctx.paletteOpen && !ctx.panelOpen,
+    // The open conversation owns the find bar; it listens.
+    run: () => window.dispatchEvent(new CustomEvent("comail:find")),
+  },
+  {
     id: "toggle-expand-all",
     titleKey: "commands:title.toggleExpandAll",
     aliases: ["expand all", "collapse all", "expand messages", "show all messages", "open all"],
@@ -954,6 +980,18 @@ export const ALL_COMMANDS: Command[] = [
 
 
   {
+    id: "translate-message",
+    titleKey: "commands:title.translateMessage",
+    aliases: ["translate", "translation", "show original", "dịch", "traducir", "traduire", "翻译"],
+    keys: ["mod+shift+y"],
+    section: "AI",
+    when: (ctx) => noPanel(ctx) && ctx.inConversation,
+    run: (ctx) => {
+      const message = translateTargetMessage(ctx.ui.openThreadId, ctx.ui.focusedMessageId);
+      if (message) toggleMessageTranslation(message, queryClient.getQueryData<Settings>(["settings"]));
+    },
+  },
+  {
     id: "ask-ai",
     titleKey: "commands:title.askAi",
     aliases: ["ask", "ask inbox", "ask my email", "question", "rag"],
@@ -1169,6 +1207,18 @@ export const ALL_COMMANDS: Command[] = [
     section: "Meta",
     when: (ctx) => !ctx.composerOpen && !ctx.paletteOpen && !ctx.panelOpen,
     run: () => useUi.getState().openSearch(),
+  },
+  {
+    // ⌘F outside a conversation goes to Search. Inside one it finds in the
+    // email instead (find-in-conversation), so the two are never live together.
+    id: "search-find-key",
+    titleKey: "commands:title.search",
+    aliases: [],
+    keys: ["mod+f"],
+    section: "Meta",
+    when: (ctx) => !ctx.inConversation && !ctx.composerOpen && !ctx.paletteOpen && !ctx.panelOpen,
+    run: () => useUi.getState().openSearch(),
+    hiddenInPalette: true,
   },
   {
     id: "view-from-sender",

@@ -26,6 +26,7 @@
     "nextPrev": "hilo sig. / ant."
   },
   "aiSummary": {
+    "summarize": "Resumir",
     "title": "Resumen",
     "shortcutHint": "Resumen de IA de este hilo ({{kbd}})",
     "collapse": "Contraer resumen",
@@ -156,5 +157,36 @@
   "deleteDraft": "Eliminar borrador",
   "draftDeleted": "Borrador eliminado",
   "draftsDeleted_one": "{{count}} borrador eliminado",
-  "draftsDeleted_other": "{{count}} borradores eliminados"
+  "draftsDeleted_other": "{{count}} borradores eliminados",
+  "find": {
+    "placeholder": "Buscar en esta conversación",
+    "count": "{{current}} de {{total}}",
+    "none": "Sin resultados",
+    "previous": "Resultado anterior",
+    "next": "Resultado siguiente",
+    "close": "Cerrar búsqueda"
+  },
+  "translate": {
+    "offerLabel": "Traducción",
+    "writtenIn": "Escrito en {{language}}",
+    "translateTo": "Traducir al {{language}}",
+    "more": "Más opciones de traducción",
+    "neverFor": "No ofrecer nunca para {{language}}",
+    "dismiss": "Ahora no",
+    "findLanguage": "Buscar un idioma",
+    "noLanguage": "Ningún idioma coincide",
+    "failed": "No se pudo traducir",
+    "translating": "Traduciendo al {{language}}…",
+    "showingOriginal": "Mostrando el original ({{language}})",
+    "original": "Original",
+    "translatedFrom": "Traducido del {{language}}",
+    "translated": "Traducido",
+    "onDevice": "En el dispositivo",
+    "retry": "Reintentar",
+    "view": "Mostrar",
+    "translation": "Traducción",
+    "close": "Cerrar traducción",
+    "barLabel": "Traducción",
+    "empty": "La traducción llegó vacía."
+  }
 }
