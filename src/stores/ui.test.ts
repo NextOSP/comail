@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isBetaUi, setBetaUi } from "../lib/betaUi";
 import type { View } from "../ipc/types";
-import { SPLIT_IMPORTANT, SPLIT_OTHER, useUi } from "./ui";
+import { setComposerRouter, SPLIT_IMPORTANT, SPLIT_OTHER, useUi } from "./ui";
 
 const views = {
   inbox: true,
@@ -232,5 +232,40 @@ describe("leaving an unsaved reply", () => {
     expect(useUi.getState().calendarScreen).toBe(false);
     ui.closeComposer(useUi.getState().composerDestination);
     expect(useUi.getState()).toMatchObject({ calendarScreen: true, composer: null });
+  });
+});
+
+describe("composer router (separate compose windows)", () => {
+  afterEach(() => useUi.getState().closeComposer());
+
+  it("hands the composer to the router instead of opening it here", () => {
+    const routed: unknown[] = [];
+    const remove = setComposerRouter((next) => {
+      routed.push(next);
+      return true;
+    });
+    try {
+      const next = { mode: "new" as const };
+      useUi.getState().openComposer(next);
+      expect(routed).toEqual([next]);
+      expect(useUi.getState().composer).toBeNull();
+
+      useUi.getState().openComposer(next, { here: true });
+      expect(routed).toHaveLength(1);
+      expect(useUi.getState().composer).toBe(next);
+    } finally {
+      remove();
+    }
+  });
+
+  it("opens here when the router declines", () => {
+    const remove = setComposerRouter(() => false);
+    try {
+      const next = { mode: "new" as const };
+      useUi.getState().openComposer(next);
+      expect(useUi.getState().composer).toBe(next);
+    } finally {
+      remove();
+    }
   });
 });

@@ -314,7 +314,12 @@ interface UiState {
    * a different list); re-picking the current scope is a no-op.
    */
   setAccountFilter: (accountId: number | null) => void;
-  openComposer: (next: ComposerState | (() => Promise<ComposerState | undefined>)) => void;
+  /** `here` keeps the composer in this window even when a compose router
+   *  (Settings > separate window) would move it out. */
+  openComposer: (
+    next: ComposerState | (() => Promise<ComposerState | undefined>),
+    opts?: { here?: boolean },
+  ) => void;
   closeComposer: (confirmedDestination?: (() => void) | null) => void;
   pushToast: (t: Omit<ToastItem, "id" | "expiresAt"> & { durationMs?: number }) => number;
   /** Mutate an existing toast in place (e.g. live download progress). No-op if gone. */
@@ -323,6 +328,18 @@ interface UiState {
 }
 
 let toastSeq = 1;
+
+/** Decides whether a composer opens somewhere else (a separate window);
+ *  returns true when it took the composer. Installed by the main window. */
+type ComposerRouter = (next: ComposerState) => boolean;
+let composerRouter: ComposerRouter | null = null;
+
+export function setComposerRouter(router: ComposerRouter | null): () => void {
+  composerRouter = router;
+  return () => {
+    if (composerRouter === router) composerRouter = null;
+  };
+}
 const toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
 /**
@@ -610,7 +627,7 @@ export const useUi = create<UiState>((set, get) => ({
           },
     ),
 
-  openComposer: (next) => {
+  openComposer: (next, opts) => {
     const request = get().composerRequest + 1;
     set({ composerRequest: request });
     const ui = get();
@@ -627,7 +644,7 @@ export const useUi = create<UiState>((set, get) => ({
             current.openThreadId !== origin.openThreadId ||
             workspaceScreen(current) !== workspaceScreen(origin)
           ) return;
-          current.openComposer(composer);
+          current.openComposer(composer, opts);
         });
       };
       if (ui.composer && (ui.composerDirty || ui.composerConfirmOpen)) {
@@ -637,6 +654,7 @@ export const useUi = create<UiState>((set, get) => ({
       }
       return;
     }
+    if (!opts?.here && composerRouter?.(next)) return;
     ui.set({
       composer: next,
       composerSession: ui.composerSession + 1,

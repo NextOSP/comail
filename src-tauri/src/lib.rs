@@ -1,5 +1,6 @@
 mod apple_intents;
 mod commands;
+mod compose_window;
 mod events;
 mod main_window;
 mod notifications;
@@ -249,6 +250,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(PendingMailtos::default())
         .manage(main_window::Visibility::default())
+        .manage(compose_window::ComposeHandoff::default())
         .manage(commands::DataLocationState::new(data_location))
         .plugin(tauri_plugin_opener::init())
         // Backstop for links the in-webview JS interception didn't catch
@@ -282,7 +284,9 @@ pub fn run() {
         // (tauri.conf `visible: false`) and the frontend reveals it, so a
         // restored "hidden" state would keep it invisible forever. The intro's
         // cinema backdrop is a transient full-screen window and must never be
-        // saved or restored.
+        // saved or restored. Neither are pop-out compose windows: each has a
+        // fresh label and opens over the main window, so a remembered spot
+        // would only pile up stale entries or land them somewhere odd.
         .plugin(
             tauri_plugin_window_state::Builder::new()
                 .with_state_flags(
@@ -292,6 +296,7 @@ pub fn run() {
                         | tauri_plugin_window_state::StateFlags::FULLSCREEN,
                 )
                 .with_denylist(&["cinema-backdrop"])
+                .with_filter(|label| !compose_window::is_compose_window(label))
                 .build(),
         )
         // Single-instance must be registered before deep-link so a mailto click
@@ -417,6 +422,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::ui_ready,
             commands::cinema_close,
+            compose_window::open_compose_window,
+            compose_window::take_compose_payload,
             commands::list_accounts,
             commands::add_account_password,
             commands::test_connection,

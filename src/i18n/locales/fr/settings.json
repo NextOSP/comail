@@ -1193,5 +1193,9 @@
   "expandAllMessages": {
     "label": "Développer tous les messages",
     "hint": "Ouvrir une conversation avec tous les messages développés, au lieu des seuls non lus et du plus récent."
+  },
+  "composeInWindow": {
+    "label": "Ouvrir les nouveaux messages et les réponses dans une fenêtre séparée",
+    "hint": "Continuez à lire vos autres e-mails pendant que vous écrivez. Tout brouillon peut aussi être sorti avec Détacher."
   }
 }

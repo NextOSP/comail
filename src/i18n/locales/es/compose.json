@@ -113,5 +113,9 @@
   "teamsMeetingJoin": "Unirse a la reunión ahora",
   "teamsMeetingAdded": "Enlace de la reunión de Teams añadido",
   "teamsMeetingError": "No se pudo crear la reunión de Teams: {{error}}",
-  "discardDraft": "Descartar borrador"
+  "discardDraft": "Descartar borrador",
+  "popOut": "Abrir aparte",
+  "popOutTip": "Mover este borrador a su propia ventana",
+  "windowFailed": "No se pudo abrir una ventana aparte: {{detail}}",
+  "windowEmpty": "Este borrador ya no está abierto aquí. Lo encontrarás en Borradores."
 }

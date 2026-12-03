@@ -151,6 +151,7 @@ const DEFAULT_SETTINGS: Settings = {
   autoAdvance: true,
   selectAdvance: true,
   expandAllMessages: false,
+  composeInWindow: false,
   autoLabelsEnabled: true,
   showGmailLabelTabs: false,
   aiCategorize: false,
@@ -556,6 +557,11 @@ export function SettingsPanel() {
       tab: "compose",
       label: t("settings:undoSend.label"),
       keywords: "undo send delay cancel",
+    },
+    {
+      tab: "compose",
+      label: t("settings:composeInWindow.label"),
+      keywords: "compose reply new message separate window pop out popout",
     },
     {
       tab: "reading",
@@ -1281,6 +1287,16 @@ export function SettingsPanel() {
                 onChange={(undoSendSeconds) =>
                   void updateSettings({ undoSendSeconds })
                 }
+              />
+            </SettingRow>
+            <SettingRow
+              label={t("settings:composeInWindow.label")}
+              hint={t("settings:composeInWindow.hint")}
+            >
+              <Toggle
+                label={t("settings:composeInWindow.label")}
+                checked={s.composeInWindow}
+                onChange={(composeInWindow) => void updateSettings({ composeInWindow })}
               />
             </SettingRow>
             <SettingRow

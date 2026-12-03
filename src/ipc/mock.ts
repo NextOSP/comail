@@ -1939,6 +1939,7 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   autoAdvance: true,
   selectAdvance: true,
   expandAllMessages: false,
+  composeInWindow: false,
   autoLabelsEnabled: true,
   showGmailLabelTabs: false,
   aiCategorize: false,
@@ -4423,6 +4424,14 @@ export async function mockInvoke(
 
     case "cinema_close":
       return delay(undefined, 10);
+
+    // No second window in the browser fixture; `?composeWindow` (dev) previews
+    // the compose-only page with a blank message instead.
+    case "open_compose_window":
+      throw new Error("Separate windows need the desktop app.");
+
+    case "take_compose_payload":
+      return delay({ mode: "new" }, 10);
 
     case "mcp_status":
       return delay<McpStatus>(

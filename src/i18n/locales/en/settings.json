@@ -1195,5 +1195,9 @@
   "expandAllMessages": {
     "label": "Expand all messages",
     "hint": "Open a conversation with every message expanded, instead of only the unread ones and the latest."
+  },
+  "composeInWindow": {
+    "label": "Open new messages and replies in a separate window",
+    "hint": "Keep reading other mail while you write. Any draft can also be moved out with Pop out."
   }
 }

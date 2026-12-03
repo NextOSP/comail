@@ -1193,5 +1193,9 @@
   "expandAllMessages": {
     "label": "Mở rộng tất cả thư",
     "hint": "Mở cuộc hội thoại với mọi thư được mở rộng, thay vì chỉ thư chưa đọc và thư mới nhất."
+  },
+  "composeInWindow": {
+    "label": "Mở thư mới và thư trả lời trong cửa sổ riêng",
+    "hint": "Vẫn đọc được thư khác khi đang soạn. Bản nháp nào cũng có thể chuyển ra ngoài bằng Mở cửa sổ riêng."
   }
 }
