@@ -9,6 +9,58 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.52] - 2026-12-03
+
+### Added
+
+- **AI checks can read the full email.** A rule's AI check sees the sender,
+  subject and a short preview by default. Turn on **Read the full email** and
+  it reads up to 4,000 characters of the text instead, for rules whose answer
+  is in the body. Other rules on the same email keep reading the preview. It
+  costs about 1,000 more tokens per check for an English email (several times
+  that for Chinese, Japanese or Korean). If a new email's text hasn't
+  downloaded yet, its rules run once it arrives (after a minute they use the
+  preview), and other new mail is sorted in the meantime.
+- **Test a webhook before saving.** **Test** next to the token sends one
+  made-up email (`"event": "rule.test"`) to the URL and shows what the receiver
+  answered, with a hint for a wrong token, a wrong URL or a redirect. See
+  [docs/webhooks.md](docs/webhooks.md#testing-a-webhook).
+- **Subscriptions page.** Every newsletter you get, busiest first, each with
+  an Unsubscribe button, plus the ones you've left and whether they're still
+  sending. Open it from the Inbox menu or the command bar.
+- **Archive a sender's old mail after unsubscribing.** The confirmation offers
+  to archive that list's older inbox mail, and one Undo brings it all back.
+- **Compose in a separate window.** **Pop out** moves a draft into its own
+  window, so you can keep reading mail while you write. Settings > Composing
+  can open every new message and reply that way.
+- **Start at sign-in.** Settings > Appearance > Startup can start comail when
+  you sign in, optionally minimized to the tray.
+- **Unread count on the tray icon** (Windows and Linux), and in the tray
+  tooltip everywhere. It can be turned off in Settings > Notifications.
+- **Mailbox buttons in the Focus top bar.** Inbox, Starred, Snoozed, Drafts,
+  Sent, Done, All mail, Spam and Trash are one click away, with no sidebar.
+- **Shortcuts act on the email under the mouse.** With nothing selected, keys
+  like E, S or # act on the row the mouse is over.
+- **Drag to select in Focus.** Press on an email and drag up or down to select
+  a range, as in the classic layout.
+- **Esc returns to Important** from another inbox tab.
+- **RAG search model downloads are explained.** Picking a model other than the
+  bundled one says it will be downloaded and how big it is, and the status
+  shows the download's progress.
+- **Every new behaviour has a switch** in Settings: hover actions, drag to
+  select, Esc to Important, the archive offer, mailbox buttons and the tray
+  count.
+
+### Changed
+
+- **The Focus toolbar is icon-only by default.** Calendar, Compose and the
+  account menu show their icons; Settings > Appearance > Icon-only toolbar
+  brings the labels back.
+- **The From field shows the account's name and color** instead of the bare
+  address.
+- **Unread mail stands out in Focus**, with a dot and medium-weight sender and
+  subject, and "Show other tabs at the top" now works in Focus.
+
 ### Fixed
 
 - **Semantic search keeps indexing while an action waits to retry.** Indexing
@@ -34,28 +86,19 @@ Installers for every release are on the
   downloading attachments as text each time. When a download fails, Comail now
   checks the message's layout with the server, corrects it, and downloads the
   message again.
-### Added
-
-- **AI checks can read the full email.** A rule's AI check sees the sender,
-  subject and a short preview by default. Turn on **Read the full email** and
-  it reads up to 4,000 characters of the text instead, for rules whose answer
-  is in the body. Other rules on the same email keep reading the preview. It
-  costs about 1,000 more tokens per check for an English email (several times
-  that for Chinese, Japanese or Korean), and new mail waits up to 20 seconds
-  for its body to download before the rule runs.
-- **Test a webhook before saving.** **Test** next to the token sends one
-  made-up email (`"event": "rule.test"`) to the URL and shows what the receiver
-  answered, with a hint for a wrong token, a wrong URL or a redirect. See
-  [docs/webhooks.md](docs/webhooks.md#testing-a-webhook).
-
-### Fixed
-
 - **A second webhook in a rule claimed to have a saved token.** A rule sends to
   one webhook, but the editor let a second action become one, and its token
   field showed the first webhook's token as saved. The token field now belongs
   to the first webhook, and the other actions cannot become one.
 - **Pasting `Bearer <token>`** into a webhook's token field no longer fails for
   the space: the `Bearer ` prefix is removed. The field shows an example token.
+- **Add account opened behind Settings.** The dialog now appears on top.
+- **Long HTML emails no longer get their own scrollbar.** The email is shown
+  at its full height.
+- **No dark band when closing an email in Focus**, and the window no longer
+  jumps when one opens.
+- **The composer's buttons stay still** while the draft saves.
+- **Guest lists in Focus calendar events expand** to show everyone invited.
 
 ## [0.2.51] - 2026-12-02
 
@@ -949,7 +992,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.51...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.52...HEAD
+[0.2.52]: https://github.com/NextOSP/comail/compare/v0.2.51...v0.2.52
 [0.2.51]: https://github.com/NextOSP/comail/releases/tag/v0.2.51
 [0.2.50]: https://github.com/NextOSP/comail/releases/tag/v0.2.50
 [0.2.49]: https://github.com/NextOSP/comail/releases/tag/v0.2.49
