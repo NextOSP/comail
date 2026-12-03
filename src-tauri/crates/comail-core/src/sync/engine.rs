@@ -1768,10 +1768,28 @@ async fn sync_folder(
     }
     let is_inbox = folder.role.as_deref() == Some(roles::INBOX);
 
+    // RFC 3501 requires UIDNEXT in the SELECT reply. Coremail (163.com,
+    // 126.com and many company mailboxes) leaves it out of SELECT and STATUS
+    // and starts a folder's UIDs near 1.7 billion, so take it from the
+    // folder's highest UID: without it both scans below start from UID 1.
+    let bounds = match selected.uid_next {
+        Some(_) => None,
+        None => imap::uid_bounds(session, selected.exists).await?,
+    };
+    let uid_next = selected
+        .uid_next
+        .or(bounds.map(|(_, high)| i64::from(high) + 1));
+    if uid_next.is_none() && selected.exists > 0 {
+        tracing::warn!(
+            folder_id = folder.id,
+            "server gave neither UIDNEXT nor the folder's UIDs; skipping its new-mail scan"
+        );
+    }
+
     let fid = folder.id;
     let expected = folder.uidvalidity;
     let observed = selected.uid_validity;
-    let next = selected.uid_next;
+    let next = uid_next;
     let fresh_folder = ctx
         .db
         .write(move |conn| {
@@ -1826,7 +1844,7 @@ async fn sync_folder(
         // worker then walks downward from that point, while this actor owns all
         // later UIDs. This avoids a long initial backfill swallowing genuinely
         // live mail or leaving a gap above a date-filtered search result.
-        let live_high = selected.uid_next.unwrap_or(1).saturating_sub(1).max(0);
+        let live_high = uid_next.unwrap_or(1).saturating_sub(1).max(0);
         let history_cursor = live_high.saturating_add(1).max(1);
         let fid = fresh_folder.id;
         write_folder_epoch(ctx, &fresh_folder, move |conn| {
@@ -1836,10 +1854,20 @@ async fn sync_folder(
         .await?;
         let _ = hist_tx.send(());
     } else {
-        // New mail since last seen UID.
-        let last_seen = fresh_folder.last_seen_uid.max(0) as u32;
-        let uid_next = selected.uid_next.unwrap_or(i64::MAX);
+        // New mail since last seen UID. Without a UIDNEXT here the folder is
+        // empty, or the server would not say (warned above): nothing to scan.
+        let mut last_seen = fresh_folder.last_seen_uid.max(0) as u32;
+        let uid_next = uid_next.unwrap_or(0);
         if (last_seen as i64) + 1 < uid_next {
+            // No UID exists below the folder's lowest one, so jump a long gap
+            // there instead of fetching it 200 empty UIDs at a time.
+            if uid_next - 1 - i64::from(last_seen) > HEADER_CHUNK as i64 {
+                let bounds = match bounds {
+                    Some(bounds) => Some(bounds),
+                    None => imap::uid_bounds(session, selected.exists).await?,
+                };
+                last_seen = skip_below_lowest(last_seen, bounds);
+            }
             let range_end =
                 ((last_seen as u64) + HEADER_CHUNK as u64).min((uid_next - 1).max(0) as u64) as u32;
             forward_remaining = (range_end as i64) < uid_next.saturating_sub(1);
@@ -2246,7 +2274,7 @@ async fn run_history_backfill(
                     if fresh.backfill_cursor.is_none() {
                         initial_backfill(&ctx, &config, s, &fresh).await?;
                     } else if !fresh.backfill_done {
-                        extend_history(&ctx, &config, s, &fresh).await?;
+                        extend_history(&ctx, &config, s, &fresh, selected.exists).await?;
                     }
                     Ok::<(), CoreError>(())
                 }
@@ -2918,16 +2946,41 @@ async fn fetch_and_store_headers(
     Ok((thread_ids, fresh, count))
 }
 
+/// Where the forward scan resumes: `last_seen`, or just below the folder's
+/// lowest UID when that is higher.
+fn skip_below_lowest(last_seen: u32, bounds: Option<(u32, u32)>) -> u32 {
+    bounds.map_or(last_seen, |(low, _)| last_seen.max(low.saturating_sub(1)))
+}
+
+/// The lowest UID history still has to reach below `cursor`. An empty folder
+/// has none; when a non-empty folder's bounds are unknown, walk down to 1.
+fn history_floor(cursor: i64, exists: u32, bounds: Option<(u32, u32)>) -> i64 {
+    match bounds {
+        Some((low, _)) => i64::from(low).max(1),
+        None if exists == 0 => cursor,
+        None => 1,
+    }
+}
+
 async fn extend_history(
     ctx: &SyncCtx,
     config: &AccountConfig,
     session: &mut Session,
     folder: &Folder,
+    exists: u32,
 ) -> Result<()> {
     let Some(cursor) = folder.backfill_cursor else {
         return Ok(());
     };
-    if cursor <= 1 {
+    // History ends at the folder's lowest UID, not at UID 1: on a server whose
+    // UIDs start near 1.7 billion (Coremail) the walk down would otherwise
+    // take millions of empty steps.
+    let floor = if cursor > 1 {
+        history_floor(cursor, exists, imap::uid_bounds(session, exists).await?)
+    } else {
+        1
+    };
+    if cursor <= floor {
         let fid = folder.id;
         write_folder_epoch(ctx, folder, move |conn| {
             repo::folders::set_backfill(conn, fid, Some(1), true)
@@ -2936,7 +2989,7 @@ async fn extend_history(
         return Ok(());
     }
     let hi = (cursor - 1).max(1) as u32;
-    let lo = hi.saturating_sub(HISTORY_CHUNK - 1).max(1);
+    let lo = hi.saturating_sub(HISTORY_CHUNK - 1).max(floor as u32);
     let uids: Vec<_> = (lo..=hi).collect();
     let (thread_ids, _, _) =
         fetch_and_store_headers(ctx, config, session, folder, &uids, None).await?;
@@ -2946,7 +2999,7 @@ async fn extend_history(
     let fid = folder.id;
     let new_cursor = lo as i64;
     write_folder_epoch(ctx, folder, move |conn| {
-        repo::folders::set_backfill(conn, fid, Some(new_cursor), new_cursor <= 1)
+        repo::folders::set_backfill(conn, fid, Some(new_cursor), new_cursor <= floor)
     })
     .await?;
     ctx.bus.emit(CoreEvent::SyncProgress(SyncProgress {
@@ -2958,6 +3011,35 @@ async fn extend_history(
     }));
     emit_sync_status(ctx, config.id).await;
     Ok(())
+}
+
+#[cfg(test)]
+mod uid_range_tests {
+    use super::{history_floor, skip_below_lowest};
+
+    // A 163.com Inbox on 2026-12-03: 176 messages, UIDs 1694641843 to
+    // 1694642958, and no UIDNEXT in SELECT or STATUS.
+    const COREMAIL: Option<(u32, u32)> = Some((1_694_641_843, 1_694_642_958));
+
+    #[test]
+    fn forward_scan_skips_the_empty_uids_below_the_folder() {
+        // A folder first seen empty, and a scan already walking up from 1.
+        assert_eq!(skip_below_lowest(0, COREMAIL), 1_694_641_842);
+        assert_eq!(skip_below_lowest(35_600, COREMAIL), 1_694_641_842);
+        // Already inside the folder's range, small UIDs, unknown bounds.
+        assert_eq!(skip_below_lowest(1_694_642_000, COREMAIL), 1_694_642_000);
+        assert_eq!(skip_below_lowest(10, Some((1, 900))), 10);
+        assert_eq!(skip_below_lowest(10, None), 10);
+    }
+
+    #[test]
+    fn history_stops_at_the_lowest_uid() {
+        assert_eq!(history_floor(1_694_642_959, 176, COREMAIL), 1_694_641_843);
+        assert_eq!(history_floor(5_000, 4_000, Some((1, 4_999))), 1);
+        // An empty folder has no history; unknown bounds keep the walk to 1.
+        assert_eq!(history_floor(1_694_642_959, 0, None), 1_694_642_959);
+        assert_eq!(history_floor(5_000, 12, None), 1);
+    }
 }
 
 /// A message older than this never triggers the new-mail chime/notification,

@@ -23,6 +23,11 @@ Installers for every release are on the
   pairs in ordinary links (job alerts, newsletters) for undecoded text. Those
   messages were downloaded and indexed again at every launch, which kept the
   indexing progress from finishing. Links are now ignored by that check.
+- **NetEase mail (163.com, 126.com) downloads its messages.** These servers
+  don't say where a folder's message numbers end, and they start numbering
+  near 1.7 billion, so Comail counted up from 1 and would have taken months to
+  reach the first message. It now asks the server for the folder's first and
+  last message instead. An account already added catches up on its own.
 
 ## [0.2.51] - 2026-12-02
 
