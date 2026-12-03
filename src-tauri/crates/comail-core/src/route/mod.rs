@@ -24,6 +24,8 @@ pub use decide::{Decision, RouteExplanation, RuleSubject, decide, explain};
 /// Everything the heuristic / AI classifier needs about a thread, taken from its
 /// newest incoming (non-draft, non-outgoing) message.
 pub struct ThreadFacts {
+    /// The message these facts describe, so its body can be read with them.
+    pub message_id: i64,
     pub from_addr: String,
     pub subject: String,
     pub is_automated: bool,
@@ -82,7 +84,7 @@ pub fn thread_facts(conn: &Connection, thread_id: i64) -> Result<Option<ThreadFa
     let row = conn
         .query_row(
             "SELECT COALESCE(m.from_addr,''), COALESCE(m.subject,''), m.is_automated,
-                    m.list_unsubscribe, COALESCE(m.snippet,'')
+                    m.list_unsubscribe, COALESCE(m.snippet,''), m.id
              FROM messages m
              WHERE m.thread_id = ?1 AND m.is_outgoing = 0 AND m.is_draft = 0
              ORDER BY m.date DESC, m.id DESC LIMIT 1",
@@ -94,22 +96,26 @@ pub fn thread_facts(conn: &Connection, thread_id: i64) -> Result<Option<ThreadFa
                     r.get::<_, bool>(2)?,
                     r.get::<_, Option<String>>(3)?,
                     r.get::<_, String>(4)?,
+                    r.get::<_, i64>(5)?,
                 ))
             },
         )
         .optional()?;
-    Ok(row.map(|(from, subject, is_automated, unsub, snippet)| {
-        let from = from.to_lowercase();
-        let sender_known = autolabel::sender_known(conn, &from);
-        ThreadFacts {
-            from_addr: from,
-            subject,
-            is_automated,
-            has_list_headers: unsub.is_some(),
-            sender_known,
-            snippet,
-        }
-    }))
+    Ok(row.map(
+        |(from, subject, is_automated, unsub, snippet, message_id)| {
+            let from = from.to_lowercase();
+            let sender_known = autolabel::sender_known(conn, &from);
+            ThreadFacts {
+                message_id,
+                from_addr: from,
+                subject,
+                is_automated,
+                has_list_headers: unsub.is_some(),
+                sender_known,
+                snippet,
+            }
+        },
+    ))
 }
 
 /// Write a thread's resolved tab and keep the auto-category chip consistent with
@@ -547,6 +553,53 @@ pub fn decision_state(from: &str, subject: &str, snippet: &str) -> String {
     format!("From: {from}\nSubject: {subject}\n\n{snippet}")
 }
 
+/// Most of an email's text an AI check reads when its rule asks for the body,
+/// in characters: about 1,000 tokens, against about 35 for the preview.
+pub const CHECK_BODY_CHARS: usize = 4_000;
+
+/// The email as an AI check sees it: its headers and its text (up to
+/// [`CHECK_BODY_CHARS`]) when a rule asked for the body and it is downloaded,
+/// else the same headers and preview as [`decision_state`].
+pub fn check_state(facts: &ThreadFacts, body: Option<&str>) -> String {
+    match body.map(str::trim).filter(|body| !body.is_empty()) {
+        Some(body) => {
+            let text: String = body.chars().take(CHECK_BODY_CHARS).collect();
+            format!(
+                "From: {}\nSubject: {}\n\n{text}",
+                facts.from_addr, facts.subject
+            )
+        }
+        None => decision_state(&facts.from_addr, &facts.subject, &facts.snippet),
+    }
+}
+
+/// The readable text of a message for an AI check, cut at
+/// [`CHECK_BODY_CHARS`], or `None` while its body is not downloaded.
+pub fn check_body(conn: &Connection, message_id: i64) -> Result<Option<String>> {
+    let row = conn
+        .query_row(
+            "SELECT m.body_state, b.text_body, b.html_body
+             FROM messages m
+             LEFT JOIN message_bodies b ON b.message_id = m.id
+             WHERE m.id = ?1",
+            params![message_id],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            },
+        )
+        .optional()?;
+    Ok(row
+        .filter(|(state, _, _)| state == "cached")
+        .map(|(_, text, html)| {
+            let body = crate::ai::readable_body(text.as_deref(), html.as_deref());
+            body.trim().chars().take(CHECK_BODY_CHARS).collect()
+        }))
+}
+
 /// One AI category: an auto label plus the guidance the model sees.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CategoryDef {
@@ -705,12 +758,11 @@ pub fn parse_category_for(out: &str, catalog: &[CategoryDef]) -> Option<String> 
         .map(|c| c.keyword.clone())
 }
 
-/// Chat fallback for yes/no questions: one JSON object of booleans.
+/// Chat fallback for yes/no questions about `email` ([`check_state`]): one
+/// JSON object of booleans.
 pub fn predicate_prompt(
     questions: &[(String, String)],
-    from: &str,
-    subject: &str,
-    snippet: &str,
+    email: &str,
 ) -> (Vec<crate::ai::ChatMessage>, serde_json::Value) {
     let list: Vec<String> = questions
         .iter()
@@ -740,7 +792,7 @@ pub fn predicate_prompt(
             },
             crate::ai::ChatMessage {
                 role: "user",
-                content: decision_state(from, subject, snippet),
+                content: email.to_string(),
             },
         ],
         schema,
@@ -1879,6 +1931,7 @@ mod tests {
             enabled: true,
             condition: None,
             min_confidence: None,
+            read_body: false,
             actions: vec![],
         }];
         let schema = automation_decision_schema(&rules);
@@ -1923,6 +1976,7 @@ mod tests {
             enabled: true,
             condition: None,
             min_confidence: None,
+            read_body: false,
             actions: vec![crate::models::AiAutomationAction {
                 kind: "trash".into(),
                 value: String::new(),

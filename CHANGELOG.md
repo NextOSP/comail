@@ -34,6 +34,28 @@ Installers for every release are on the
   downloading attachments as text each time. When a download fails, Comail now
   checks the message's layout with the server, corrects it, and downloads the
   message again.
+### Added
+
+- **AI checks can read the full email.** A rule's AI check sees the sender,
+  subject and a short preview by default. Turn on **Read the full email** and
+  it reads up to 4,000 characters of the text instead, for rules whose answer
+  is in the body. Other rules on the same email keep reading the preview. It
+  costs about 1,000 more tokens per check for an English email (several times
+  that for Chinese, Japanese or Korean), and new mail waits up to 20 seconds
+  for its body to download before the rule runs.
+- **Test a webhook before saving.** **Test** next to the token sends one
+  made-up email (`"event": "rule.test"`) to the URL and shows what the receiver
+  answered, with a hint for a wrong token, a wrong URL or a redirect. See
+  [docs/webhooks.md](docs/webhooks.md#testing-a-webhook).
+
+### Fixed
+
+- **A second webhook in a rule claimed to have a saved token.** A rule sends to
+  one webhook, but the editor let a second action become one, and its token
+  field showed the first webhook's token as saved. The token field now belongs
+  to the first webhook, and the other actions cannot become one.
+- **Pasting `Bearer <token>`** into a webhook's token field no longer fails for
+  the space: the `Bearer ` prefix is removed. The field shows an example token.
 
 ## [0.2.51] - 2026-12-02
 

@@ -1266,6 +1266,18 @@ pub fn clean_untrusted(text: &str) -> String {
         .collect()
 }
 
+/// Readable text of a downloaded body, as a model or another program reads
+/// it: the text part, else the HTML with its markup stripped, minus the
+/// invisible characters used to hide text from a human reader.
+pub fn readable_body(text: Option<&str>, html: Option<&str>) -> String {
+    let raw = match (text, html) {
+        (Some(text), _) if !text.trim().is_empty() => text.to_string(),
+        (_, Some(html)) => crate::mcp::tools::strip_html(html),
+        _ => String::new(),
+    };
+    clean_untrusted(&raw)
+}
+
 /// Render a thread as plain text context for prompting.
 ///
 /// The model has to reconstruct the conversation from this, so it encodes the

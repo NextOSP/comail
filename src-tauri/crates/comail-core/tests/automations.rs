@@ -128,6 +128,7 @@ fn rule(
         }],
         condition,
         min_confidence: None,
+        read_body: false,
     }
 }
 
@@ -534,6 +535,7 @@ fn route_rule(id: &str, condition: RuleCondition, route: &str) -> AiAutomationRu
         }],
         condition: Some(condition),
         min_confidence: None,
+        read_body: false,
     }
 }
 
@@ -995,4 +997,215 @@ async fn webhook_announces_new_mail_once_with_the_rule_token() {
     assert!(set("a:c0", "key").await.is_err());
     set(id, "").await.unwrap();
     assert!(!core.has_rule_webhook_token(id.into()).await.unwrap());
+}
+
+/// Store `text` as the downloaded body of each thread's message.
+async fn store_bodies(db: &Db, bodies: Vec<(i64, &'static str)>) {
+    db.write(move |conn| {
+        for (thread, text) in bodies {
+            let message: i64 = conn.query_row(
+                "SELECT id FROM messages WHERE thread_id = ?1",
+                [thread],
+                |r| r.get(0),
+            )?;
+            repo::messages::store_body(conn, message, Some(text), None, None, false, None)?;
+        }
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+/// A rule that reads the full email sends the downloaded text to the decision
+/// model in place of the preview; a rule that doesn't keeps to the preview,
+/// even on an email another rule reads in full.
+#[tokio::test(flavor = "multi_thread")]
+async fn ai_check_reads_the_body_only_when_its_rule_asks() {
+    if !support::in_test_process(ai_check_reads_the_body_only_when_its_rule_asks, false) {
+        return;
+    }
+    let (port, seen) = fake_decisions(0.9).await;
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = Paths::for_tests(tmp.path());
+    paths.ensure().unwrap();
+    let db = Db::open(&paths.db_file()).unwrap();
+
+    let mut reader = rule(
+        "reader",
+        "It asks to pay by a date",
+        Some(vendor_condition()),
+        "[R] ",
+    );
+    reader.read_body = true;
+    // Same email as `reader`, preview only.
+    let skimmer = rule(
+        "skimmer",
+        "It is a reminder",
+        Some(vendor_condition()),
+        "[S] ",
+    );
+    let friends = RuleCondition::Sender {
+        op: TextOp::EndsWith,
+        value: "@pals.test".into(),
+    };
+    let preview = rule("preview", "It is an invitation", Some(friends), "[P] ");
+    let settings = Settings {
+        decision_provider: "custom".into(),
+        decision_base_url: format!("http://127.0.0.1:{port}/api/alpha/decisions"),
+        decision_model: "typesafe/jev-1.14".into(),
+        ai_automation_rules: vec![reader, skimmer, preview],
+        ..Default::default()
+    };
+    let threads = seed(&db, settings).await;
+    skip_backfill(&db).await;
+    store_bodies(
+        &db,
+        vec![
+            (threads[0], "Amount due: $40.\nPay by Friday."),
+            (threads[1], "Dinner at eight, my place."),
+        ],
+    )
+    .await;
+
+    let core = Core::start(Paths::for_tests(tmp.path())).await.unwrap();
+    while core.run_automations(50).await.unwrap() > 0 {}
+
+    let s = state(&db, &threads).await;
+    assert_eq!(s[0].0, "[R] [S] ");
+    assert_eq!(s[1].0, "[P] ");
+    // (state, question ids) of every decision call, in no particular order.
+    let mut calls: Vec<(String, Vec<String>)> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|body| {
+            let request: serde_json::Value = serde_json::from_str(body).unwrap();
+            let questions = request["questions"].as_object().unwrap();
+            (
+                request["state"].as_str().unwrap().to_string(),
+                questions.keys().cloned().collect(),
+            )
+        })
+        .collect();
+    calls.sort();
+    assert_eq!(
+        calls,
+        vec![
+            (
+                "From: billing@vendor.test\nSubject: Invoice 1042\n\nAmount due: $40.\nPay by Friday."
+                    .to_string(),
+                vec!["reader".to_string()],
+            ),
+            (
+                "From: billing@vendor.test\nSubject: Invoice 1042\n\namount due".to_string(),
+                vec!["skimmer".to_string()],
+            ),
+            (
+                "From: friend@pals.test\nSubject: Dinner?\n\namount due".to_string(),
+                vec!["preview".to_string()],
+            ),
+        ],
+        "each check sees what its own rule asked for; bodies stay out of preview-only checks"
+    );
+}
+
+/// The rule editor's Test button posts a made-up message once, with the token
+/// typed in the form, or the rule's saved token only to the origin the saved
+/// rule posts to, and reports what the receiver answered.
+#[tokio::test(flavor = "multi_thread")]
+async fn webhook_test_sends_a_sample_and_keeps_the_token_to_its_origin() {
+    if !support::in_test_process(
+        webhook_test_sends_a_sample_and_keeps_the_token_to_its_origin,
+        false,
+    ) {
+        return;
+    }
+    let (port, seen) = fake_webhook().await;
+    let (other_port, other_seen) = fake_webhook().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = Paths::for_tests(tmp.path());
+    paths.ensure().unwrap();
+    let db = Db::open(&paths.db_file()).unwrap();
+
+    let id = "vendor-hook";
+    let url = format!("http://127.0.0.1:{port}/hooks/mail");
+    let mut hook = rule(id, "", Some(vendor_condition()), "[V] ");
+    hook.actions.push(AiAutomationAction {
+        kind: "webhook".into(),
+        value: url.clone(),
+    });
+    let settings = Settings {
+        ai_automation_rules: vec![hook],
+        ..Default::default()
+    };
+    // No mail, so only the tests reach the endpoints.
+    seed_mail(&db, settings, vec![]).await;
+    skip_backfill(&db).await;
+    credentials::store(0, Slot::WebhookToken(id.into()), "s3cret-key").unwrap();
+    let core = Core::start(Paths::for_tests(tmp.path())).await.unwrap();
+    let test = |url: String, token: &str, saved: bool| {
+        core.test_rule_webhook(id.into(), "Vendor mail".into(), url, token.into(), saved)
+    };
+
+    // The saved token, to the origin the saved rule posts to.
+    let result = test(format!("{url}?v=2"), "", true).await.unwrap();
+    assert!(result.ok && result.sent_token, "{result:?}");
+    assert_eq!(result.status, Some(200));
+    let posts = received(&seen, 1).await;
+    let (head, body) = &posts[0];
+    assert!(head.starts_with("POST /hooks/mail?v=2 HTTP/1.1"), "{head}");
+    assert!(
+        head.to_ascii_lowercase()
+            .contains("authorization: bearer s3cret-key"),
+        "{head}"
+    );
+    let sent: serde_json::Value = serde_json::from_str(body).unwrap();
+    assert_eq!(sent["event"], "rule.test");
+    assert_eq!(
+        sent["rule"],
+        serde_json::json!({ "id": id, "name": "Vendor mail" })
+    );
+    // Made up down to the account: no real address leaves the device.
+    assert_eq!(sent["message"]["account"], "you@example.invalid");
+    assert_eq!(sent["message"]["subject"], "Comail webhook test");
+
+    // Another origin never gets the saved token, even when asked to use it.
+    let other = format!("http://127.0.0.1:{other_port}/in");
+    let result = test(other.clone(), "", true).await.unwrap();
+    assert!(result.ok && !result.sent_token, "{result:?}");
+    let posts = received(&other_seen, 1).await;
+    assert!(
+        !posts[0].0.to_ascii_lowercase().contains("authorization:"),
+        "{}",
+        posts[0].0
+    );
+
+    // A token typed in the form goes where the form points.
+    let result = test(other, "typed-key", false).await.unwrap();
+    assert!(result.sent_token, "{result:?}");
+    let posts = received(&other_seen, 2).await;
+    assert!(
+        posts[1]
+            .0
+            .to_ascii_lowercase()
+            .contains("authorization: bearer typed-key"),
+        "{}",
+        posts[1].0
+    );
+
+    // Nothing listening: reported, not an error.
+    let result = test(format!("http://127.0.0.1:{}/in", dead_port()), "", false)
+        .await
+        .unwrap();
+    assert!(!result.ok && result.status.is_none(), "{result:?}");
+    assert_eq!(result.failure.as_deref(), Some("connect"));
+
+    // What could never be saved is refused before anything is sent.
+    assert!(test(url.clone(), "two words", false).await.is_err());
+    assert!(
+        test("http://hooks.example.com/in".into(), "", false)
+            .await
+            .is_err()
+    );
+    assert_eq!(seen.lock().unwrap().len(), 1);
 }

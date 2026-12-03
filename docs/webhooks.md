@@ -26,13 +26,45 @@ narrow on purpose:
 4. If the receiver needs a key, enter it as the bearer token. Comail sends it as
    `Authorization: Bearer <token>`. It is kept in the system keychain, not in
    the rule, and is never shown again.
+5. Press **Test** to send one made-up email to the URL now (see
+   [Testing a webhook](#testing-a-webhook)), then save the rule.
+
+Enter the token alone. If the receiver's instructions show the header
+`Authorization: Bearer a1B2c3D4e5f6`, the token is `a1B2c3D4e5f6`. A
+`Bearer ` pasted in front of it is removed. A token is visible ASCII with no
+spaces, up to 4,096 characters.
 
 The token belongs to the URL's host. Point the rule at another host (or a
 different scheme or port) and Comail removes the saved token, so it never
 reaches the new host; enter it again if the new one needs it. A new path or
 query on the same host keeps it.
 
-A rule sends to one webhook. To notify two endpoints, make two rules.
+A rule sends to one webhook, so its token can never reach a second host. Once
+a rule has a **Send to webhook** action, its other actions cannot become one.
+To notify two endpoints, make two rules with the same condition and AI check.
+The AI checks for one email are asked together, so a second rule with the same
+**Read the full email** setting adds a question to the same call, not a
+second call.
+
+## Testing a webhook
+
+**Test**, next to the token, sends one `POST` to the URL as it is in the form,
+before the rule is saved, and shows what the receiver answered:
+
+- A `2xx` answer means it works. Comail also says when no token was sent.
+- `401` or `403` usually means a wrong or missing token, `404` or `405` a wrong
+  URL. A redirect (`3xx`) is reported as one, because deliveries never follow
+  redirects: enter the URL it points to.
+- No answer within 15 seconds, or no connection at all, is reported with the
+  reason.
+
+The test sends a made-up email, never one of yours, in the same shape as a real
+delivery, with `"event": "rule.test"`. A receiver that should not act on tests
+can skip that event. It goes once, with no retry.
+
+The token typed in the form goes with the test. With the field left empty, the
+saved token goes only if the saved rule already posts to the same scheme, host
+and port, the same rule a real delivery follows.
 
 ## What is sent
 
@@ -67,7 +99,7 @@ User-Agent: comail/<version>
 
 | Field | Meaning |
 |---|---|
-| `event` | Always `rule.matched`. |
+| `event` | `rule.matched` for an email, `rule.test` for the made-up email **Test** sends. |
 | `rule.id`, `rule.name` | The rule that matched. |
 | `message.id`, `message.threadId` | Comail's local ids. They are the ids the [MCP server](../README.md#use-your-mail-from-claude-chatgpt-cursor-and-other-ai-apps)'s `get_message` and `get_thread` tools take, so a receiver that also talks to the MCP server can read the full message. |
 | `message.account` | Address of the account that received the email. |

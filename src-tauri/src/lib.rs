@@ -529,6 +529,7 @@ pub fn run() {
             commands::ai_plan_automation,
             commands::set_rule_webhook_token,
             commands::has_rule_webhook_token,
+            commands::test_rule_webhook,
             commands::set_ai_key,
             commands::set_decision_key,
             commands::test_decision_provider,

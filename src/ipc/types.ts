@@ -484,6 +484,25 @@ export interface AiAutomationRule {
   condition?: RuleCondition | null;
   /** Overrides Settings.decisionMinConfidence for the AI check. */
   minConfidence?: number | null;
+  /** The AI check reads the email's text (up to 4,000 characters) instead of
+   *  only its sender, subject and preview. New mail then waits for its body
+   *  to download, and the check costs more tokens. */
+  readBody?: boolean;
+}
+
+/** What a webhook answered to a test POST from the rule editor. */
+export interface WebhookTestResult {
+  /** The receiver answered 2xx. */
+  ok: boolean;
+  /** HTTP status, or null when no answer came. */
+  status: number | null;
+  latencyMs: number;
+  /** Why no answer came. */
+  failure: "timeout" | "connect" | "network" | null;
+  /** The transport error, without the URL. */
+  detail: string | null;
+  /** An Authorization: Bearer token went with the request. */
+  sentToken: boolean;
 }
 
 /** One decision model endpoint in the provider chain. */
@@ -1554,6 +1573,17 @@ export interface Commands {
   set_rule_webhook_token(args: { ruleId: string; token: string }): Promise<void>;
   /** Whether a rule's webhook has a stored token. The token never comes back. */
   has_rule_webhook_token(args: { ruleId: string }): Promise<boolean>;
+  /** POST a made-up message (event "rule.test") to a webhook once, before the
+   *  rule is saved. `token` is the one typed in the form; without one, the
+   *  rule's saved token goes along only with `useSavedToken` and only to the
+   *  origin the saved rule posts to. */
+  test_rule_webhook(args: {
+    ruleId: string;
+    ruleName: string;
+    url: string;
+    token: string;
+    useSavedToken: boolean;
+  }): Promise<WebhookTestResult>;
   set_ai_key(args: { apiKey: string }): Promise<void>;
   set_decision_key(args: {
     provider: Exclude<DecisionProvider, "off">;

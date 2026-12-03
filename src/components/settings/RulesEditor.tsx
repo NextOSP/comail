@@ -10,13 +10,16 @@ import type {
   AiAutomationRule,
   RuleCondition,
   Settings,
+  WebhookTestResult,
 } from "../../ipc/types";
 import { conditionProblems, simplify } from "../../lib/ruleCondition";
 import {
   isWebhookToken,
   isWebhookUrl,
+  normalizeWebhookToken,
   webhookHost,
   webhookOrigin,
+  webhookTestOutcome,
 } from "../../lib/webhook";
 import { useAiStatus, useLabels, useSplits } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
@@ -219,7 +222,12 @@ export function ruleSummary(
   if (rule.condition) parts.push(describeCondition(rule.condition, t, labels));
   if (rule.instruction.trim())
     parts.push(
-      t("settings:rules.aiCheckSummary", { text: rule.instruction.trim() }),
+      t(
+        rule.readBody
+          ? "settings:rules.aiCheckSummaryBody"
+          : "settings:rules.aiCheckSummary",
+        { text: rule.instruction.trim() },
+      ),
     );
   return parts.join(" · ") || rule.sourcePrompt;
 }
@@ -256,10 +264,20 @@ export function RuleForm({
   // form only learns whether one is stored, and sends a new one on save.
   const [token, setToken] = useState("");
   const [forgetToken, setForgetToken] = useState(false);
+  // The last Test answer, kept with the URL and token it was for.
+  const [test, setTest] = useState<{
+    key: string;
+    result: WebhookTestResult;
+  } | null>(null);
+  const [testing, setTesting] = useState(false);
   const patch = (p: Partial<AiAutomationRule>) =>
     setRule((r) => ({ ...r, ...p }));
   const hooks = rule.actions.filter((a) => a.kind === "webhook");
-  const { data: storedToken } = useQuery({
+  // A rule posts to one webhook (its token must never reach a second host):
+  // the token field and Test belong to the first one, and no other action
+  // can become a webhook.
+  const firstHook = rule.actions.findIndex((a) => a.kind === "webhook");
+  const { data: storedToken, isLoading: tokenLoading } = useQuery({
     queryKey: ["ruleWebhookToken", rule.id],
     queryFn: () => call("has_rule_webhook_token", { ruleId: rule.id }),
     enabled: hooks.length > 0,
@@ -278,7 +296,17 @@ export function RuleForm({
     webhookOrigin(hooks[0].value) !== webhookOrigin(savedHook.value);
   const hasToken = storedToken === true && !forgetToken && !moved;
   const tokenLeftBehind = storedToken === true && !forgetToken && moved;
-  const newToken = token.trim();
+  const newToken = normalizeWebhookToken(token);
+  const hookUrl = hooks[0]?.value.trim() ?? "";
+  // Everything the test POST carries: a result for anything else is stale.
+  const testKey = [hookUrl, newToken, hasToken, rule.name.trim()].join("\n");
+  const testShown = test?.key === testKey ? test.result : null;
+  // Not before the saved-token lookup answers: until then an empty field
+  // would test without the token real deliveries send.
+  const canTest =
+    !tokenLoading &&
+    isWebhookUrl(hookUrl) &&
+    (newToken === "" || isWebhookToken(newToken));
 
   const condition: RuleCondition | null = useCondition ? simplify(tree) : null;
   const problems = condition ? conditionProblems(condition) : [];
@@ -338,13 +366,35 @@ export function RuleForm({
     }
   };
 
+  const testHook = async () => {
+    if (!canTest || testing) return;
+    const key = testKey;
+    setTesting(true);
+    try {
+      const result = await call("test_rule_webhook", {
+        ruleId: rule.id,
+        ruleName: rule.name.trim(),
+        url: hookUrl,
+        token: newToken,
+        useSavedToken: hasToken && newToken === "",
+      });
+      setTest({ key, result });
+    } catch (err) {
+      pushToast({ kind: "error", message: errorMessage(err) });
+    } finally {
+      setTesting(false);
+    }
+  };
+
   const save = async () => {
     if (!valid || saving) return;
+    const instruction = rule.instruction.trim();
     const saved: AiAutomationRule = {
       ...rule,
       name: rule.name.trim(),
-      instruction: rule.instruction.trim(),
+      instruction,
       condition,
+      readBody: instruction !== "" && rule.readBody === true,
     };
     const next = exists
       ? rules.map((r) => (r.id === saved.id ? saved : r))
@@ -522,6 +572,14 @@ export function RuleForm({
             hasCondition={useCondition}
             feature="rules"
           />
+          {hasInstruction && (
+            <Checkbox
+              checked={rule.readBody === true}
+              onChange={(readBody) => patch({ readBody })}
+              label={t("settings:rules.readBody")}
+              hint={t("settings:rules.readBodyHint")}
+            />
+          )}
         </section>
 
         <section className="flex flex-col gap-2">
@@ -543,11 +601,17 @@ export function RuleForm({
                   })
                 }
               >
-                {ACTION_KINDS.map((k) => (
-                  <option key={k} value={k}>
-                    {t(`settings:ai.actions.${k}`)}
-                  </option>
-                ))}
+                {ACTION_KINDS.map((k) => {
+                  const taken =
+                    k === "webhook" && firstHook !== -1 && firstHook !== i;
+                  return (
+                    <option key={k} value={k} disabled={taken}>
+                      {taken
+                        ? t("settings:rules.webhookOnePerRule")
+                        : t(`settings:ai.actions.${k}`)}
+                    </option>
+                  );
+                })}
               </Select>
               {LABEL_ACTIONS.has(action.kind) && (
                 <Select
@@ -635,8 +699,8 @@ export function RuleForm({
                   patch({ actions: rule.actions.filter((_, j) => j !== i) })
                 }
               />
-              {action.kind === "webhook" && (
-                <div className="flex basis-full items-center gap-2 pl-7">
+              {i === firstHook && (
+                <div className="flex basis-full flex-wrap items-center gap-2 pl-7">
                   <FxInput
                     fxClassName="w-[260px]"
                     aria-label={t("settings:rules.webhookToken")}
@@ -655,6 +719,16 @@ export function RuleForm({
                     autoComplete="off"
                     spellCheck={false}
                   />
+                  <Button
+                    size="sm"
+                    busy={testing}
+                    disabled={!canTest}
+                    onClick={() => void testHook()}
+                  >
+                    {testing
+                      ? t("settings:rules.webhookTesting")
+                      : t("settings:rules.webhookTest")}
+                  </Button>
                   {hasToken && token === "" && (
                     <Button
                       size="sm"
@@ -669,6 +743,7 @@ export function RuleForm({
                       {t("settings:rules.webhookTokenMoved")}
                     </span>
                   )}
+                  {testShown && <WebhookTestLine result={testShown} />}
                 </div>
               )}
             </div>
@@ -719,5 +794,20 @@ export function RuleForm({
         </div>
       </div>
     </div>
+  );
+}
+
+/** What the receiver answered to Test, under the webhook's token field. */
+function WebhookTestLine({ result }: { result: WebhookTestResult }) {
+  const { t } = useTranslation();
+  const outcome = webhookTestOutcome(result);
+  return (
+    <p
+      role="status"
+      className={`basis-full text-xs leading-relaxed ${outcome.ok ? "text-ok" : "text-danger"}`}
+    >
+      {t(`settings:rules.${outcome.key}`, outcome.values)}
+      {outcome.withoutToken && ` ${t("settings:rules.webhookTestNoToken")}`}
+    </p>
   );
 }

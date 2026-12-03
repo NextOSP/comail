@@ -74,16 +74,18 @@ impl Deciders {
     /// Yes/no checks `(id, instruction, min confidence)`; returns the ids that
     /// held. Each decision endpoint is tried in order, then the chat model. An
     /// error means every configured answerer failed (retry later); with none
-    /// configured, nothing holds.
+    /// configured, nothing holds. With `body`, every check reads the email's
+    /// text instead of its preview ([`route::check_state`]).
     async fn checks(
         &self,
         facts: &route::ThreadFacts,
+        body: Option<&str>,
         checks: &[(String, String, f64)],
     ) -> Result<HashSet<String>> {
         if checks.is_empty() || !self.any() {
             return Ok(HashSet::new());
         }
-        let state = route::decision_state(&facts.from_addr, &facts.subject, &facts.snippet);
+        let state = route::check_state(facts, body);
         let questions: Vec<(String, ai::decisions::Question)> = checks
             .iter()
             .map(|(id, instr, _)| (id.clone(), route::check_question(instr)))
@@ -109,8 +111,7 @@ impl Deciders {
                 .iter()
                 .map(|(id, instr, _)| (id.clone(), instr.clone()))
                 .collect();
-            let (msgs, schema) =
-                route::predicate_prompt(&pairs, &facts.from_addr, &facts.subject, &facts.snippet);
+            let (msgs, schema) = route::predicate_prompt(&pairs, &state);
             match ai::chat_structured(cfg, msgs, "checks", schema).await {
                 Ok(out) => match route::parse_predicates(&out) {
                     Some(yes) => return Ok(yes),
@@ -120,6 +121,34 @@ impl Deciders {
             }
         }
         Err(last_err.unwrap_or_else(|| CoreError::Other("ai checks: no answer".into())))
+    }
+
+    /// Rule checks `(id, instruction, min confidence, reads the body)`: each
+    /// is asked about what its own rule chose to show the model. With a
+    /// `body`, the checks that read it go in one call and the others in
+    /// another, on the preview; without one, all go in one call on the
+    /// preview.
+    async fn rule_checks(
+        &self,
+        facts: &route::ThreadFacts,
+        body: Option<&str>,
+        checks: &[(String, String, f64, bool)],
+    ) -> Result<HashSet<String>> {
+        let plain = |checks: Vec<&(String, String, f64, bool)>| -> Vec<(String, String, f64)> {
+            checks
+                .into_iter()
+                .map(|(id, instruction, min, _)| (id.clone(), instruction.clone(), *min))
+                .collect()
+        };
+        let Some(body) = body else {
+            return self
+                .checks(facts, None, &plain(checks.iter().collect()))
+                .await;
+        };
+        let (full, preview): (Vec<_>, Vec<_>) = checks.iter().partition(|check| check.3);
+        let mut yes = self.checks(facts, None, &plain(preview)).await?;
+        yes.extend(self.checks(facts, Some(body), &plain(full)).await?);
+        Ok(yes)
     }
 
     /// The category keyword for an email (`None` = no category).
@@ -5039,7 +5068,7 @@ impl Core {
                             ))
                         })
                         .collect();
-                    match split_ai.checks(facts, &checks).await {
+                    match split_ai.checks(facts, None, &checks).await {
                         Ok(ids) => {
                             yes = candidates
                                 .iter()
@@ -5280,22 +5309,29 @@ impl Core {
             }
         };
 
+        // Deterministic gate first; only survivors with an AI check cost a
+        // model call.
+        let gated: Vec<Vec<&AiAutomationRule>> = jobs
+            .iter()
+            .map(|(_, _, subject, _)| {
+                rules
+                    .iter()
+                    .filter(|r| {
+                        r.condition
+                            .as_ref()
+                            .is_none_or(|c| route::decide::matches(c, subject))
+                    })
+                    .collect()
+            })
+            .collect();
+        let bodies = self.check_bodies(&jobs, &gated, &ai, only_new).await?;
+
         // (thread id, newest message id, actions to run in rule order)
         let mut plans: Vec<(i64, i64, Vec<AiAutomationAction>)> = Vec::new();
         let mut hooks: Vec<PendingWebhook> = Vec::new();
         let mut failures = 0usize;
-        for (tid, mid, subject, facts) in jobs {
-            // Deterministic gate first; only survivors with an AI check cost a
-            // model call.
-            let gated: Vec<&AiAutomationRule> = rules
-                .iter()
-                .filter(|r| {
-                    r.condition
-                        .as_ref()
-                        .is_none_or(|c| route::decide::matches(c, &subject))
-                })
-                .collect();
-            let checks: Vec<(String, String, f64)> = gated
+        for ((tid, mid, _, facts), gated) in jobs.into_iter().zip(gated) {
+            let checks: Vec<(String, String, f64, bool)> = gated
                 .iter()
                 .filter(|r| !r.instruction.trim().is_empty())
                 .map(|r| {
@@ -5303,12 +5339,14 @@ impl Core {
                         r.id.clone(),
                         r.instruction.clone(),
                         r.min_confidence.unwrap_or(ai.min_confidence),
+                        r.read_body,
                     )
                 })
                 .collect();
             let mut yes: HashSet<String> = HashSet::new();
             if let (false, Some(facts)) = (checks.is_empty(), &facts) {
-                match ai.checks(facts, &checks).await {
+                let body = bodies.get(&facts.message_id).map(String::as_str);
+                match ai.rule_checks(facts, body, &checks).await {
                     Ok(ids) => yes = ids,
                     // A configured model that failed: retry this message on a
                     // later pass rather than silently dropping its AI rules.
@@ -5448,7 +5486,8 @@ impl Core {
         tokens: &mut HashMap<String, Option<String>>,
     ) -> Result<()> {
         let (thread_id, message_id) = (hook.thread_id, hook.message_id);
-        self.await_body(message_id, webhook::BODY_WAIT).await;
+        self.await_bodies(vec![message_id], webhook::BODY_WAIT)
+            .await;
         let message = self
             .db
             .read(move |conn| webhook::load_message(conn, thread_id, message_id))
@@ -5488,43 +5527,121 @@ impl Core {
         webhook::deliver(&delivery).await
     }
 
-    /// Ask for a message's body unless it is already downloaded, and wait for
-    /// it for at most `limit`. Returns whether it is there.
-    async fn await_body(&self, message_id: i64, limit: std::time::Duration) -> bool {
+    /// Ask once for each listed message body not downloaded yet, and wait at
+    /// most `limit` for them all. Messages that are gone are not waited for.
+    async fn await_bodies(&self, message_ids: Vec<i64>, limit: std::time::Duration) {
         let deadline = tokio::time::Instant::now() + limit;
-        let mut asked = false;
+        let mut asked: HashSet<i64> = HashSet::new();
         loop {
-            let state = self
+            let ids = message_ids.clone();
+            let pending = self
                 .db
                 .read(move |conn| {
-                    let row = conn
-                        .query_row(
-                            "SELECT account_id, body_state FROM messages WHERE id = ?1",
-                            rusqlite::params![message_id],
-                            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
-                        )
-                        .optional()?;
-                    Ok(row)
+                    let mut pending = Vec::new();
+                    for id in ids {
+                        let row = conn
+                            .query_row(
+                                "SELECT account_id, body_state FROM messages WHERE id = ?1",
+                                rusqlite::params![id],
+                                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+                            )
+                            .optional()?;
+                        if let Some((account_id, state)) = row
+                            && state != "cached"
+                        {
+                            pending.push((id, account_id));
+                        }
+                    }
+                    Ok(pending)
                 })
                 .await;
-            let Ok(Some((account_id, state))) = state else {
-                return false;
+            let Ok(pending) = pending else {
+                return;
             };
-            if state == "cached" {
-                return true;
+            if pending.is_empty() {
+                return;
             }
-            // A fetch that didn't land rolls the state back to "none": ask
-            // again. "fetching" is asked for once too, as a stale fetch may
-            // never report back.
-            if state == "none" || !asked {
-                self.request_body(account_id, message_id).await;
-                asked = true;
+            // Each body is asked for once: a fetch that fails is the sync
+            // worker's to retry, on its own schedule.
+            for (id, account_id) in pending {
+                if asked.insert(id) {
+                    self.request_uncached_body(account_id, id).await;
+                }
             }
             if tokio::time::Instant::now() >= deadline {
-                return false;
+                return;
             }
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         }
+    }
+
+    /// Like [`Self::request_body`], but a body that is downloaded by now is
+    /// left alone: marking it as fetching again would let a failed fetch hide
+    /// text that is already on disk.
+    async fn request_uncached_body(&self, account_id: i64, message_id: i64) {
+        let claimed = self
+            .db
+            .write(move |conn| {
+                let changed = conn.execute(
+                    "UPDATE messages SET body_state = 'fetching'
+                     WHERE id = ?1 AND body_state <> 'cached'",
+                    rusqlite::params![message_id],
+                )?;
+                Ok(changed > 0)
+            })
+            .await;
+        if matches!(claimed, Ok(true)) {
+            self.nudge(Some(account_id), || SyncCmd::FetchBody { message_id })
+                .await;
+        }
+    }
+
+    /// The text of each message an AI check that reads the whole email is
+    /// asked about (a gated rule with `read_body`), keyed by the id of the
+    /// message its facts describe, so headers and body always belong to one
+    /// message. New mail waits once per pass, at most 20 seconds, for its
+    /// bodies to download; mail already in the inbox uses what is downloaded.
+    /// A message without its body is checked on its preview.
+    async fn check_bodies(
+        &self,
+        jobs: &[(i64, i64, route::RuleSubject, Option<route::ThreadFacts>)],
+        gated: &[Vec<&AiAutomationRule>],
+        ai: &Deciders,
+        only_new: bool,
+    ) -> Result<HashMap<i64, String>> {
+        /// How long new mail waits for its bodies before its checks read the
+        /// preview instead.
+        const CHECK_BODY_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+        if !ai.any() {
+            return Ok(HashMap::new());
+        }
+        let wanted: Vec<i64> = jobs
+            .iter()
+            .zip(gated)
+            .filter_map(|((_, _, _, facts), gated)| {
+                let reads = gated
+                    .iter()
+                    .any(|r| r.read_body && !r.instruction.trim().is_empty());
+                facts.as_ref().filter(|_| reads).map(|f| f.message_id)
+            })
+            .collect();
+        if wanted.is_empty() {
+            return Ok(HashMap::new());
+        }
+        if only_new {
+            self.await_bodies(wanted.clone(), CHECK_BODY_WAIT).await;
+        }
+        self.db
+            .read(move |conn| {
+                let mut bodies = HashMap::new();
+                for mid in wanted {
+                    if let Some(text) = route::check_body(conn, mid)? {
+                        bodies.insert(mid, text);
+                    }
+                }
+                Ok(bodies)
+            })
+            .await
     }
 
     /// Store (or, when empty, forget) the bearer token a rule's webhook sends
@@ -5549,6 +5666,63 @@ impl Core {
             ));
         }
         credentials::store_async(0, Slot::WebhookToken(rule_id), token).await
+    }
+
+    /// Send one made-up message ([`webhook::sample_message`]) to a webhook from
+    /// the rule editor, before the rule is saved, and report what the receiver
+    /// answered. `token` is the one typed in the form. Without one, the rule's
+    /// saved token goes along only when `use_saved_token` is set and the saved
+    /// rule already posts to this URL's origin, so the test cannot carry it to
+    /// another host either.
+    pub async fn test_rule_webhook(
+        &self,
+        rule_id: String,
+        rule_name: String,
+        url: String,
+        token: String,
+        use_saved_token: bool,
+    ) -> Result<WebhookTestResult> {
+        let Some(url) = webhook::parse_url(&url) else {
+            return Err(CoreError::Other(
+                "enter the full webhook URL, starting with https:// (http:// for this computer only)"
+                    .into(),
+            ));
+        };
+        let token = token.trim();
+        let token = if !token.is_empty() {
+            if !webhook::valid_token(token) {
+                return Err(CoreError::Other(
+                    "a webhook token cannot contain spaces or non-ASCII characters".into(),
+                ));
+            }
+            Some(token.to_string())
+        } else if use_saved_token {
+            let rules = self
+                .db
+                .read(|conn| repo::settings::get(conn))
+                .await?
+                .ai_automation_rules;
+            if webhook::token_goes_to(&rules, &rule_id, &url) {
+                Self::rule_webhook_token(&rule_id).await
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let delivery = webhook::Delivery {
+            url,
+            token,
+            payload: webhook::Payload {
+                event: webhook::TEST_EVENT,
+                rule: webhook::RuleRef {
+                    id: rule_id,
+                    name: rule_name,
+                },
+                message: webhook::sample_message(),
+            },
+        };
+        Ok(webhook::try_delivery(&delivery).await)
     }
 
     /// Whether a rule's webhook has a stored bearer token. The token itself

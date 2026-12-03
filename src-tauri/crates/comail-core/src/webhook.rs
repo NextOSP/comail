@@ -13,7 +13,7 @@
 //! programs see its host only ([`redacted_rules`]).
 
 use crate::error::{CoreError, Result};
-use crate::models::{Address, AiAutomationRule};
+use crate::models::{Address, AiAutomationRule, WebhookTestResult};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use std::time::Duration;
@@ -166,7 +166,7 @@ pub fn redacted_rules(rules: &[AiAutomationRule]) -> Vec<AiAutomationRule> {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Payload {
-    /// Always [`EVENT`].
+    /// [`EVENT`] for an email, [`TEST_EVENT`] for the rule editor's sample.
     pub event: &'static str,
     pub rule: RuleRef,
     pub message: Message,
@@ -208,17 +208,10 @@ pub struct Message {
     pub body_truncated: bool,
 }
 
-/// Readable text of a downloaded body, as the MCP server gives it to AI
-/// clients: the text part, else the HTML with its markup stripped, minus the
-/// invisible characters used to hide text from a human reader. Returns the
-/// text and whether it was cut at [`BODY_LIMIT`].
+/// Readable text of a downloaded body ([`crate::ai::readable_body`]), and
+/// whether it was cut at [`BODY_LIMIT`].
 fn body_text(text: Option<&str>, html: Option<&str>) -> (String, bool) {
-    let raw = match (text, html) {
-        (Some(text), _) if !text.trim().is_empty() => text.to_string(),
-        (_, Some(html)) => crate::mcp::tools::strip_html(html),
-        _ => String::new(),
-    };
-    let clean = crate::ai::clean_untrusted(&raw);
+    let clean = crate::ai::readable_body(text, html);
     let truncated = clean.chars().count() > BODY_LIMIT;
     (clean.chars().take(BODY_LIMIT).collect(), truncated)
 }
@@ -289,30 +282,43 @@ fn transient(status: reqwest::StatusCode) -> bool {
         || status == reqwest::StatusCode::REQUEST_TIMEOUT
 }
 
-/// POST one payload, retrying transient failures. Success is a 2xx only: no
-/// redirect is followed, so the payload and the token reach the host the user
-/// typed and no other. The error never carries the URL (often a secret
-/// itself) or anything from the response.
-pub async fn deliver(delivery: &Delivery) -> Result<()> {
-    let client = reqwest::Client::builder()
+/// The client every POST goes through. No redirect is followed, so the
+/// payload and the token reach the host the user typed and no other.
+fn client() -> Result<reqwest::Client> {
+    reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(TIMEOUT)
         .user_agent(concat!("comail/", env!("CARGO_PKG_VERSION")))
         .build()
-        .map_err(|e| CoreError::Network(e.to_string()))?;
+        .map_err(|e| CoreError::Network(e.to_string()))
+}
+
+/// One attempt at sending `body` to the delivery's URL.
+async fn post(
+    client: &reqwest::Client,
+    delivery: &Delivery,
+    body: &[u8],
+) -> std::result::Result<reqwest::StatusCode, reqwest::Error> {
+    let mut request = client
+        .post(delivery.url.as_str())
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(body.to_vec());
+    if let Some(token) = &delivery.token {
+        request = request.bearer_auth(token);
+    }
+    request.send().await.map(|response| response.status())
+}
+
+/// POST one payload, retrying transient failures. Success is a 2xx only. The
+/// error never carries the URL (often a secret itself) or anything from the
+/// response.
+pub async fn deliver(delivery: &Delivery) -> Result<()> {
+    let client = client()?;
     let body = serde_json::to_vec(&delivery.payload)?;
     let mut delays = RETRY_DELAYS.iter();
     loop {
-        let mut request = client
-            .post(delivery.url.as_str())
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(body.clone());
-        if let Some(token) = &delivery.token {
-            request = request.bearer_auth(token);
-        }
-        let failure = match request.send().await {
-            Ok(response) => {
-                let status = response.status();
+        let failure = match post(&client, delivery, &body).await {
+            Ok(status) => {
                 if status.is_success() {
                     return Ok(());
                 }
@@ -329,6 +335,95 @@ pub async fn deliver(delivery: &Delivery) -> Result<()> {
             None => return Err(failure),
         }
     }
+}
+
+/// The `event` of the sample a rule editor's Test button sends.
+pub const TEST_EVENT: &str = "rule.test";
+
+/// The message a test POST carries: made up, down to the account, so nothing
+/// about the user's mail leaves the device, and in the shape of a real one, so
+/// a receiver can be tried on it.
+pub fn sample_message() -> Message {
+    let text = "This is a test from a Comail rule. No email was received.";
+    Message {
+        id: 0,
+        thread_id: 0,
+        account: "you@example.invalid".into(),
+        message_id: None,
+        from: Some(Address {
+            name: Some("Comail".into()),
+            email: "test@example.invalid".into(),
+        }),
+        to: Vec::new(),
+        cc: Vec::new(),
+        subject: "Comail webhook test".into(),
+        snippet: text.into(),
+        date: rfc3339(crate::models::now_ms()),
+        has_attachments: false,
+        body: Some(text.into()),
+        body_truncated: false,
+    }
+}
+
+/// POST a delivery once, with no retry, and report what came back: the rule
+/// editor's Test button. Like [`deliver`], the result never carries the URL
+/// or anything the receiver wrote.
+pub async fn try_delivery(delivery: &Delivery) -> WebhookTestResult {
+    let sent_token = delivery.token.is_some();
+    let failed = |failure: &str, detail: String| WebhookTestResult {
+        ok: false,
+        status: None,
+        latency_ms: 0,
+        failure: Some(failure.into()),
+        detail: Some(detail),
+        sent_token,
+    };
+    let (client, body) = match (client(), serde_json::to_vec(&delivery.payload)) {
+        (Ok(client), Ok(body)) => (client, body),
+        (Err(e), _) => return failed("network", e.to_string()),
+        (_, Err(e)) => return failed("network", e.to_string()),
+    };
+    let started = std::time::Instant::now();
+    let outcome = post(&client, delivery, &body).await;
+    let latency_ms = started.elapsed().as_millis() as u64;
+    match outcome {
+        Ok(status) => WebhookTestResult {
+            ok: status.is_success(),
+            status: Some(status.as_u16()),
+            latency_ms,
+            failure: None,
+            detail: None,
+            sent_token,
+        },
+        Err(e) => {
+            let kind = if e.is_timeout() {
+                "timeout"
+            } else if e.is_connect() {
+                "connect"
+            } else {
+                "network"
+            };
+            WebhookTestResult {
+                latency_ms,
+                ..failed(kind, error_chain(&e.without_url()))
+            }
+        }
+    }
+}
+
+/// An error and its causes on one line ("error sending request: tcp connect
+/// error: Connection refused"), as reqwest's own message names no cause.
+fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut parts = vec![error.to_string()];
+    let mut source = error.source();
+    while let Some(cause) = source {
+        let text = cause.to_string();
+        if !parts.contains(&text) {
+            parts.push(text);
+        }
+        source = cause.source();
+    }
+    parts.join(": ")
 }
 
 #[cfg(test)]
@@ -352,6 +447,7 @@ mod tests {
                 .collect(),
             condition: None,
             min_confidence: None,
+            read_body: false,
         }
     }
 
