@@ -7,7 +7,7 @@ import { errorMessage } from "../../ipc/errors";
 import { call } from "../../ipc/commands";
 import { MOCK_MODE } from "../../ipc/mock";
 import { subscribeEvent } from "../../ipc/events";
-import type { Address, AiDraftAction, DraftAttachment, MessageDetail, QueueSendResult, Snippet } from "../../ipc/types";
+import type { Account, Address, AiDraftAction,DraftAttachment, MessageDetail, QueueSendResult, Snippet } from "../../ipc/types";
 import { RecipientField } from "./RecipientField";
 import { Checkbox } from "../ui/Field";
 import { onComposerAction } from "../../keyboard/commands";
@@ -15,7 +15,7 @@ import { advanceAfter, buildCommandContext } from "../../keyboard/context";
 import { shortcutHint, useShortcutHint, withShortcut } from "../../keyboard/registry";
 import { DraftSaves } from "../../lib/draftSaves";
 import { calendarPrefill } from "../../lib/calendarSuggestion";
-import { addressName, longTime, MOD_LABEL } from "../../lib/format";
+import { accountColor, accountShortName, addressName, longTime, MOD_LABEL } from "../../lib/format";
 import { forwardBlock, forwardHtml, replyRecipients } from "../../lib/composeSource";
 import { restoreDraftBody, stripQuoteMarkers } from "../../lib/quotes";
 import { decodeEntities, escapeHtml, htmlToText, isHtmlEmpty, textToHtml } from "../../lib/richtext";
@@ -41,6 +41,7 @@ import { MenuDivider, MenuItem, Popover } from "../ui/Menu";
 import { Spinner } from "../ui/Spinner";
 import { useBetaUi } from "../../lib/betaUi";
 import { overlayExit } from "../../lib/exitAnimation";
+import { Avatar } from "../kit/avatar/avatar";
 import { Input as KitInput } from "../kit/input/input";
 import { Kbd } from "../kit/kbd/kbd";
 import { SearchField } from "../kit/search-field/search-field";
@@ -967,21 +968,47 @@ function ComposerSession({ state, inline }: ComposerProps) {
     }
   };
 
+  // From: the account's name and color (as in the account switcher), with the
+  // address in the tooltip and the list.
+  const fromName = (a: Account) => accountShortName(a, aiSettings?.accountShortNames);
+  const fromColor = (a: Account) => accountColor(a, aiSettings?.accountColors);
+  const fromAccount = accounts?.find((a) => a.id === accountId);
+  const fromTitle = fromAccount
+    ? `${t("compose:fromAccount")}: ${fromName(fromAccount)} <${fromAccount.email}>`
+    : t("compose:fromAccount");
+
+  // The native select stays (keyboard, a11y, OS list) but sits invisibly over
+  // the name + color dot it would otherwise render as a bare address.
   const accountSelect = (
-    <select
-      value={accountId}
-      onChange={(e) => {
-        setAccountId(Number(e.target.value));
-        markDirty();
-      }}
-      className="shrink-0 cursor-pointer bg-transparent text-right text-sm text-ink-faint outline-none hover:text-ink-muted"
+    <label
+      title={fromTitle}
+      data-testid="from-account"
+      className="relative flex min-w-0 shrink cursor-pointer items-center gap-1.5 rounded-control px-1 text-sm text-ink-faint hover:text-ink-muted has-[select:focus-visible]:text-ink has-[select:focus-visible]:ring-2 has-[select:focus-visible]:ring-accent/40"
     >
-      {(accounts ?? []).map((a) => (
-        <option key={a.id} value={a.id}>
-          {a.email}
-        </option>
-      ))}
-    </select>
+      {fromAccount && (
+        <span className="size-2 shrink-0 rounded-full" style={{ background: fromColor(fromAccount) }} aria-hidden />
+      )}
+      <span className="min-w-0 truncate">{fromAccount ? fromName(fromAccount) : ""}</span>
+      <Icon name="chevronDown" size={12} className="shrink-0" />
+      <select
+        aria-label={t("compose:fromAccount")}
+        value={accountId}
+        onChange={(e) => {
+          setAccountId(Number(e.target.value));
+          markDirty();
+        }}
+        className="absolute inset-0 size-full cursor-pointer opacity-0"
+      >
+        {(accounts ?? []).map((a) => {
+          const name = fromName(a);
+          return (
+            <option key={a.id} value={a.id}>
+              {name === a.email ? a.email : `${name} (${a.email})`}
+            </option>
+          );
+        })}
+      </select>
+    </label>
   );
 
   if (beta) {
@@ -999,7 +1026,27 @@ function ComposerSession({ state, inline }: ComposerProps) {
         <KitSelect
           label={t("compose:fromAccount")}
           value={String(accountId)}
-          options={(accounts ?? []).map((a) => ({ value: String(a.id), label: a.email }))}
+          triggerTitle={fromTitle}
+          options={(accounts ?? []).map((a) => {
+            const name = fromName(a);
+            const color = fromColor(a);
+            return {
+              value: String(a.id),
+              label: name,
+              detail: name === a.email ? undefined : a.email,
+              icon: (
+                <Avatar
+                  size="sm"
+                  name={name}
+                  className={c.fromAvatar}
+                  style={{
+                    background: `color-mix(in oklab, ${color} 18%, var(--surface-muted))`,
+                    borderColor: `color-mix(in oklab, ${color} 32%, var(--border))`,
+                  }}
+                />
+              ),
+            };
+          })}
           onOpenChange={(open) => {
             // Radix reports the Esc close from a capture listener, before the
             // key bubbles to the wrapper above, so the "open" flag lingers a tick.

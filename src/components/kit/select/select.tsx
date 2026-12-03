@@ -1,7 +1,7 @@
 "use client";
 
 import { forwardRef, useId, useState } from "react";
-import type { ComponentPropsWithoutRef } from "react";
+import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import * as SelectPrimitive from "@radix-ui/react-select";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { Variants } from "motion/react";
@@ -15,7 +15,10 @@ export interface SelectProps extends Omit<ComponentPropsWithoutRef<typeof Select
   placeholder?: string;
   id?: string;
   className?: string;
-  options: { value: string; label: string; disabled?: boolean }[];
+  /** comail: `icon` leads the option in the list and the trigger; `detail` is a muted second line in the list. */
+  options: { value: string; label: string; disabled?: boolean; icon?: ReactNode; detail?: string }[];
+  /** comail: tooltip for the trigger (e.g. the full value behind a short label). */
+  triggerTitle?: string;
 }
 
 /** The shown value rolls in the direction of the list: a later option rises from below, an earlier one drops from above. */
@@ -28,7 +31,7 @@ const valueRoll: Variants = {
 const valueFade: Variants = { enter: { opacity: 0 }, center: { opacity: 1, y: 0, filter: "blur(0px)", transition: { duration: motionTokens.duration.instant } }, exit: { opacity: 0, transition: { duration: motionTokens.duration.instant } } };
 
 export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select(
-  { label, description, placeholder = "Select an option", options, id, className, disabled, onValueChange, ...rootProps },
+  { label, description, placeholder = "Select an option", options, id, className, disabled, onValueChange, triggerTitle, ...rootProps },
   ref,
 ) {
   const generatedId = useId();
@@ -39,6 +42,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
   const currentValue = rootProps.value ?? uncontrolledValue;
   const index = options.findIndex((option) => option.value === currentValue);
   const shown = currentValue ? options[index]?.label ?? "" : placeholder;
+  const shownIcon = currentValue ? options[index]?.icon : undefined;
   const [previousIndex, setPreviousIndex] = useState(index);
   const [direction, setDirection] = useState(1);
   if (previousIndex !== index) { setPreviousIndex(index); setDirection(index > previousIndex ? 1 : -1); }
@@ -51,13 +55,14 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
           ref={ref}
           id={controlId}
           aria-describedby={hintId}
+          title={triggerTitle}
           className={[styles.trigger, className].filter(Boolean).join(" ")}
         >
           {/* Radix keeps the real value for assistive tech; the visible copy below animates between values. */}
           <span className={styles.srOnly}><SelectPrimitive.Value placeholder={placeholder} /></span>
           <span className={styles.valueText} aria-hidden="true">
             <AnimatePresence initial={false} custom={direction}>
-              <motion.span key={currentValue ? `value-${currentValue}` : "placeholder"} data-placeholder={currentValue ? undefined : ""} custom={direction} variants={reduceMotion ? valueFade : valueRoll} initial="enter" animate="center" exit="exit">{shown}</motion.span>
+              <motion.span key={currentValue ? `value-${currentValue}` : "placeholder"} data-placeholder={currentValue ? undefined : ""} custom={direction} variants={reduceMotion ? valueFade : valueRoll} initial="enter" animate="center" exit="exit" data-icon={shownIcon ? "" : undefined}>{shownIcon ? <><span className={styles.optionIcon}>{shownIcon}</span><span className={styles.optionLabel}>{shown}</span></> : shown}</motion.span>
             </AnimatePresence>
           </span>
           <SelectPrimitive.Icon className={styles.chevron}>
@@ -72,7 +77,13 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
             <SelectPrimitive.Viewport className={styles.viewport}>
               {options.map((option) => (
                 <SelectPrimitive.Item key={option.value} value={option.value} disabled={option.disabled} className={styles.item}>
-                  <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
+                  {option.icon && <span className={styles.optionIcon} aria-hidden="true">{option.icon}</span>}
+                  {option.detail ? (
+                    <span className={styles.itemText}>
+                      <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
+                      <span className={styles.itemDetail}>{option.detail}</span>
+                    </span>
+                  ) : <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>}
                   <SelectPrimitive.ItemIndicator className={styles.indicator}>
                     <Check size={16} strokeWidth={1.75} aria-hidden="true" />
                   </SelectPrimitive.ItemIndicator>

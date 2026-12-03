@@ -74,6 +74,13 @@
   min-height: var(--control-height-sm);
   color: var(--text-secondary);
 }
+/* The From account's color avatar, sized for the small trigger and list.
+   (span. lifts it over the kit avatar's own size class.) */
+span.fromAvatar {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+}
 
 .draftHead {
   display: flex;
