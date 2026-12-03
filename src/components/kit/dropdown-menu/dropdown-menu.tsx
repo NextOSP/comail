@@ -105,9 +105,10 @@ export function DropdownMenu({ label, items, icon, open, onOpenChange, accessory
     const glide = pointer.current;
     setHighlight(current => ({ ...next, glide: glide && current !== null }));
   }
+  // comail: closing hands the keyboard back to the mail list, not the trigger, where ↓ and Enter would reopen the menu.
   return <DropdownPrimitive.Root open={open} onOpenChange={next => { if (next) { window.clearTimeout(clearTimer.current); setHighlight(null); setQuery(""); } onOpenChange?.(next); }}>
     <DropdownPrimitive.Trigger className={styles.trigger} type="button" data-icon-only={iconOnly || undefined} aria-label={iconOnly ? label : undefined} title={iconOnly ? label : undefined}>{icon && <span className={styles.triggerIcon} aria-hidden="true">{icon}</span>}{!iconOnly && <><TriggerLabel text={label}/>{accessory}<ChevronDown className={styles.chevron} size={15} strokeWidth={1.8} aria-hidden="true"/></>}</DropdownPrimitive.Trigger>
-    <DropdownPrimitive.Portal><DropdownPrimitive.Content ref={contentRef} className={styles.menu} data-dense={dense || undefined} sideOffset={6} align={align} collisionPadding={12} loop onFocus={onMenuFocus} onPointerMoveCapture={() => { pointer.current = true; }}
+    <DropdownPrimitive.Portal><DropdownPrimitive.Content ref={contentRef} className={styles.menu} data-dense={dense || undefined} sideOffset={6} align={align} collisionPadding={12} loop onCloseAutoFocus={event => event.preventDefault()} onFocus={onMenuFocus} onPointerMoveCapture={() => { pointer.current = true; }}
       onKeyDownCapture={event => {
         pointer.current = false;
         // Typing on a row goes to the filter instead of jumping by first letter.

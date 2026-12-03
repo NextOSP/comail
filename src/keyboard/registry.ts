@@ -243,6 +243,13 @@ export function dispatchKeyboardEvent(e: KeyboardEvent) {
     return;
   }
 
+  // A focused menu handles its own arrows, letters (typeahead), Enter and Esc;
+  // without this the mail list behind it moves and acts in lockstep.
+  if (!token.startsWith("mod+") && e.target instanceof HTMLElement && e.target.closest("[role='menu']")) {
+    pendingSeq = "";
+    return;
+  }
+
   // Let the browser activate focused controls, even with rebound mail shortcuts.
   if (token === "space" && e.target instanceof HTMLElement && e.target.closest("button")) return;
   if (token === "enter" && e.target instanceof HTMLElement && e.target.closest("a, button, [role='button'], summary")) {
