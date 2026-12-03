@@ -34,7 +34,17 @@ pub struct RuleSubject {
 }
 
 impl RuleSubject {
+    /// The thread's messages outside the Bin/Trash and Spam/Junk (see
+    /// [`crate::automation_ledger::is_skipped_folder`]): a spam reply's sender
+    /// doesn't route the conversation.
     pub fn load(conn: &Connection, thread_id: i64) -> Result<Self> {
+        let skipped = crate::automation_ledger::skipped_folder_ids(conn)?;
+        Self::load_outside(conn, thread_id, &skipped)
+    }
+
+    /// The thread's messages outside the `skipped` folders.
+    pub fn load_outside(conn: &Connection, thread_id: i64, skipped: &[i64]) -> Result<Self> {
+        let skipped = serde_json::to_string(skipped)?;
         let mut s = RuleSubject::default();
         let mut stmt = conn.prepare_cached(
             "SELECT COALESCE(from_addr,''), COALESCE(to_json,'[]'),
@@ -42,9 +52,10 @@ impl RuleSubject {
                     COALESCE(local_subject_prefix,'') || COALESCE(subject,''),
                     is_draft, is_outgoing, is_automated, has_attachments
              FROM messages WHERE thread_id = ?1
+               AND (folder_id IS NULL OR folder_id NOT IN (SELECT value FROM json_each(?2)))
              ORDER BY date DESC, id DESC",
         )?;
-        let mut rows = stmt.query(params![thread_id])?;
+        let mut rows = stmt.query(params![thread_id, skipped])?;
         while let Some(r) = rows.next()? {
             let from: String = r.get(0)?;
             let to: String = r.get(1)?;
@@ -77,10 +88,11 @@ impl RuleSubject {
         }
         let mut stmt = conn.prepare_cached(
             "SELECT DISTINCT ml.label_id FROM message_labels ml
-             JOIN messages m ON m.id = ml.message_id WHERE m.thread_id = ?1",
+             JOIN messages m ON m.id = ml.message_id WHERE m.thread_id = ?1
+               AND (m.folder_id IS NULL OR m.folder_id NOT IN (SELECT value FROM json_each(?2)))",
         )?;
         s.label_ids = stmt
-            .query_map(params![thread_id], |r| r.get(0))?
+            .query_map(params![thread_id, skipped], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(s)
     }

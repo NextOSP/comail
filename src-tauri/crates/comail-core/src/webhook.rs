@@ -311,12 +311,20 @@ async fn post(
 
 /// POST one payload, retrying transient failures. Success is a 2xx only. The
 /// error never carries the URL (often a secret itself) or anything from the
-/// response.
-pub async fn deliver(delivery: &Delivery) -> Result<()> {
+/// response. \still_wanted\ is asked before every attempt, the first included;
+/// once it says no, nothing more is sent.
+pub async fn deliver<F, Fut>(delivery: &Delivery, mut still_wanted: F) -> Result<()>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<bool>>,
+{
     let client = client()?;
     let body = serde_json::to_vec(&delivery.payload)?;
     let mut delays = RETRY_DELAYS.iter();
     loop {
+        if !still_wanted().await? {
+            return Ok(());
+        }
         let failure = match post(&client, delivery, &body).await {
             Ok(status) => {
                 if status.is_success() {

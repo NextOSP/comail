@@ -139,9 +139,21 @@ A rule sends mail only to a URL that was typed on this computer.
 
 - Once per conversation with new mail, for its newest incoming message, like
   every other rule action. Mail older than 3 days is never sent.
+- Never for mail in Bin/Trash or Spam/Junk, including mail you move there
+  while the rule is still deciding or before the post goes out (each retry
+  checks again). A reply in Bin or Spam doesn't count
+  toward the rest of its conversation either. Your own labels, such as
+  `Research/Spam`, are not the Spam folder.
+- Once per email in each account. If the same email (same Message-ID) shows
+  up again in that account, for example synced again or in All Mail, the
+  rule does not fire again. A new reply in that conversation still fires.
+  Each account's copy fires on its own.
 - Never for mail already in your inbox. **Run automations** re-applies your
   other actions to existing mail but skips webhooks, so editing a rule cannot
-  replay your inbox to an endpoint.
+  replay your inbox to an endpoint. That holds even if a rule's AI check fails
+  during the run, and for that account's other stored copies of the same
+  email, such as one in Archive. Mail that arrives during the run is new and
+  fires.
 - Only while Comail is running and syncing.
 
 ## Delivery

@@ -5,6 +5,7 @@ pub mod accounts;
 pub mod addr;
 pub mod ai;
 pub mod autolabel;
+pub mod automation_ledger;
 pub mod avatars;
 pub mod caldav;
 pub mod calendar;
@@ -4918,11 +4919,28 @@ impl Core {
     /// run, as for [`Core::relabel_auto`] and the one-shot startup backfill,
     /// which must never archive or relabel old mail on its own.
     async fn resort(&self, automations: bool) -> Result<i64> {
+        // "Run automations" holds the background router, which the re-route
+        // wakes, until its own pass has settled the inbox, so the new-mail
+        // pass can't announce mail already there.
+        let router = if automations {
+            let guard = self.ai_router_lock.lock().await;
+            // The inbox is existing mail: settled before the re-route wakes
+            // the new-mail pass, so it stays quiet even where a rule's AI
+            // check fails below. Mail stored after this is new.
+            let existing = self
+                .db
+                .write(|conn| automation_ledger::settle_inbox(conn))
+                .await?;
+            Some((guard, existing))
+        } else {
+            None
+        };
         let n = self.reroute_all_sync().await?;
         // Automations before the AI categories, as for new mail (see
         // ai_router_loop), so a rule's route_to wins over the category.
-        if automations {
-            self.run_automations_on_inbox().await?;
+        if let Some((guard, existing)) = router {
+            self.run_automations_on_inbox(existing).await?;
+            drop(guard);
         }
         // Drain the AI queue now so the caller sees the final state. A failing
         // model leaves the rest 'pending' for the background router.
@@ -5197,9 +5215,12 @@ impl Core {
     /// message. A rule matches when its condition (the rule decision API) holds
     /// and, if it has an AI instruction, the decision model (or the chat
     /// classifier as fallback) says yes. Only the rule's own action allow-list
-    /// runs. This is the only pass that fires `webhook` actions. Returns the
-    /// number of threads processed.
+    /// runs. This is the only pass that fires `webhook` actions. Mail in
+    /// Bin/Trash or Spam/Junk is never automated, and a rule acts on an email
+    /// once per account, whichever row it arrives as (see
+    /// [`automation_ledger`]). Returns the number of threads processed.
     pub async fn run_automations(&self, limit: i64) -> Result<i64> {
+        let _guard = self.ai_router_lock.lock().await;
         self.run_automations_on(AutomationScope::New(limit)).await
     }
 
@@ -5207,17 +5228,21 @@ impl Core {
     /// whatever its age and whether they ran on it before: the explicit "Run
     /// automations" action, so a rule also files the mail that arrived before
     /// it was made. Webhooks stay quiet here: they announce new mail, once.
-    /// In chunks, so sync and the background router interleave.
-    async fn run_automations_on_inbox(&self) -> Result<i64> {
+    /// Only the `existing` messages ([`automation_ledger::settle_inbox`]) are
+    /// targets, so mail that arrives meanwhile stays for the new-mail pass.
+    /// In chunks, so sync interleaves. The caller holds `ai_router_lock`, so
+    /// the new-mail pass waits until the inbox is settled.
+    async fn run_automations_on_inbox(&self, existing: HashSet<i64>) -> Result<i64> {
         let ids = self
             .db
             .read(|conn| route::reroute::inbox_thread_ids(conn))
             .await?;
+        let existing = Arc::new(existing);
         let mut processed = 0;
         let mut first_error = None;
         for chunk in ids.chunks(50) {
             match self
-                .run_automations_on(AutomationScope::Threads(chunk.to_vec()))
+                .run_automations_on(AutomationScope::Threads(chunk.to_vec(), existing.clone()))
                 .await
             {
                 Ok(n) => processed += n,
@@ -5233,11 +5258,11 @@ impl Core {
         Ok(processed)
     }
 
+    /// The caller holds `ai_router_lock`.
     async fn run_automations_on(&self, scope: AutomationScope) -> Result<i64> {
         /// Mail older than this is never automated, so a fresh account's
         /// backfill or a long outage can't archive history.
         const MAX_AGE_MS: i64 = 3 * 24 * 60 * 60 * 1000;
-        let _guard = self.ai_router_lock.lock().await;
         let settings = self.db.read(|conn| repo::settings::get(conn)).await?;
         let rules: Vec<AiAutomationRule> = settings
             .ai_automation_rules
@@ -5252,7 +5277,7 @@ impl Core {
         let cutoff = now_ms() - MAX_AGE_MS;
         let no_rules = rules.is_empty();
         let only_new = matches!(scope, AutomationScope::New(_));
-        if no_rules && matches!(scope, AutomationScope::Threads(_)) {
+        if no_rules && matches!(scope, AutomationScope::Threads(..)) {
             return Ok(0);
         }
 
@@ -5269,6 +5294,7 @@ impl Core {
                     )?;
                     return Ok(Vec::new());
                 }
+                let skipped = automation_ledger::skipped_folder_ids(conn)?;
                 let rows = match &scope {
                     AutomationScope::New(limit) => {
                         conn.execute(
@@ -5277,6 +5303,9 @@ impl Core {
                                AND (date < ?1 OR is_outgoing = 1 OR is_draft = 1)",
                             rusqlite::params![cutoff],
                         )?;
+                        // Nor Bin and Spam: mail deleted elsewhere comes back
+                        // as a new Bin row.
+                        automation_ledger::settle_skipped(conn, &skipped)?;
                         let mut stmt = conn.prepare(
                             "SELECT thread_id, MAX(id) FROM messages
                              WHERE automations_applied = 0 AND is_outgoing = 0 AND is_draft = 0
@@ -5287,24 +5316,35 @@ impl Core {
                         })?
                         .collect::<rusqlite::Result<Vec<_>>>()?
                     }
-                    AutomationScope::Threads(ids) => {
+                    AutomationScope::Threads(ids, existing) => {
+                        let mut stmt = conn.prepare(
+                            "SELECT id, folder_id FROM messages
+                             WHERE thread_id = ?1 AND is_outgoing = 0 AND is_draft = 0
+                             ORDER BY id DESC",
+                        )?;
                         let mut rows = Vec::new();
                         for &tid in ids {
-                            let mid: Option<i64> = conn.query_row(
-                                "SELECT MAX(id) FROM messages
-                                 WHERE thread_id = ?1 AND is_outgoing = 0 AND is_draft = 0",
-                                rusqlite::params![tid],
-                                |r| r.get(0),
-                            )?;
-                            rows.extend(mid.map(|mid| (tid, mid)));
+                            // The newest existing incoming message outside Bin
+                            // and Spam.
+                            let messages = stmt
+                                .query_map(rusqlite::params![tid], |r| {
+                                    Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?))
+                                })?
+                                .collect::<rusqlite::Result<Vec<_>>>()?;
+                            let mid = messages.into_iter().find(|(id, folder)| {
+                                existing.contains(id)
+                                    && !folder.is_some_and(|folder| skipped.contains(&folder))
+                            });
+                            rows.extend(mid.map(|(mid, _)| (tid, mid)));
                         }
                         rows
                     }
                 };
                 let mut out = Vec::new();
                 for (tid, mid) in rows {
-                    let subject = route::RuleSubject::load(conn, tid)?;
-                    let facts = route::thread_facts(conn, tid)?;
+                    // A Bin or Spam reply in the conversation doesn't count.
+                    let subject = route::RuleSubject::load_outside(conn, tid, &skipped)?;
+                    let facts = route::thread_facts_outside(conn, tid, &skipped)?;
                     out.push((tid, mid, subject, facts));
                 }
                 Ok(out)
@@ -5342,9 +5382,8 @@ impl Core {
             .collect();
         let (bodies, deferred) = self.check_bodies(&jobs, &gated, &ai, only_new).await?;
 
-        // (thread id, newest message id, actions to run in rule order)
-        let mut plans: Vec<(i64, i64, Vec<AiAutomationAction>)> = Vec::new();
-        let mut hooks: Vec<PendingWebhook> = Vec::new();
+        // (thread id, newest message id, matched rules in rule order)
+        let mut plans: Vec<(i64, i64, Vec<AiAutomationRule>)> = Vec::new();
         let mut failures = 0usize;
         for ((tid, mid, _, facts), gated) in jobs.into_iter().zip(gated) {
             // Its body is still downloading: leave it unautomated; the
@@ -5382,33 +5421,22 @@ impl Core {
                 }
             }
             let ai_yes: HashSet<&str> = yes.iter().map(String::as_str).collect();
-            plans.push((tid, mid, actions_for(&gated, &ai_yes)));
-            if only_new {
-                hooks.extend(webhooks_for(&gated, &ai_yes, tid, mid));
-            }
-        }
-
-        fn actions_for(
-            gated: &[&AiAutomationRule],
-            ai_yes: &std::collections::HashSet<&str>,
-        ) -> Vec<AiAutomationAction> {
             // The user's rule/action order, so compound behavior is deterministic.
-            gated
-                .iter()
+            let matched = gated
+                .into_iter()
                 .filter(|r| r.instruction.trim().is_empty() || ai_yes.contains(r.id.as_str()))
-                .flat_map(|r| r.actions.iter().cloned())
-                .collect()
+                .cloned()
+                .collect();
+            plans.push((tid, mid, matched));
         }
 
         fn webhooks_for(
-            gated: &[&AiAutomationRule],
-            ai_yes: &std::collections::HashSet<&str>,
+            rules: &[AiAutomationRule],
             thread_id: i64,
             message_id: i64,
         ) -> Vec<PendingWebhook> {
-            gated
+            rules
                 .iter()
-                .filter(|r| r.instruction.trim().is_empty() || ai_yes.contains(r.id.as_str()))
                 .filter_map(|r| {
                     Some(PendingWebhook {
                         thread_id,
@@ -5431,15 +5459,16 @@ impl Core {
         let mut touched_accounts = HashSet::new();
         let mut changed = false;
         let mut first_error = None;
-        // Messages this pass settled; only these are announced to webhooks,
-        // so each new message reaches a webhook once.
-        let mut announced = HashSet::new();
-        for (tid, mid, actions) in plans {
-            let matched = !actions.is_empty();
+        // Only rules whose actions committed post, so each new message reaches
+        // a webhook once.
+        let mut hooks: Vec<PendingWebhook> = Vec::new();
+        for (tid, mid, matched) in plans {
             let result = self
                 .db
                 .write(move |conn| {
                     let tx = conn.transaction()?;
+                    let mut rules = matched;
+                    let mut lost = false;
                     if only_new {
                         let claimed = tx.execute(
                             "UPDATE messages SET automations_applied = 1
@@ -5450,17 +5479,59 @@ impl Core {
                             return Ok(None);
                         }
                     }
-                    let accounts = apply_automation_plan(&tx, tid, mid, &actions)?;
+                    // Gone, or moved to Bin or Spam, while the rules were
+                    // checked: nothing runs or posts, and the decision isn't
+                    // applied to the rest of the thread. New mail stays settled.
+                    let skipped = automation_ledger::skipped_folder_ids(&tx)?;
+                    if !automation_ledger::eligible(&tx, &skipped, mid)? {
+                        tx.commit()?;
+                        return Ok(None);
+                    }
+                    if only_new {
+                        // Once per email and account: not again for a new row
+                        // of it (synced again, or its copy in All Mail).
+                        let mut won = Vec::with_capacity(rules.len());
+                        for rule in rules {
+                            if automation_ledger::claim(&tx, &rule.id, mid)? {
+                                won.push(rule);
+                            } else {
+                                lost = true;
+                                tracing::info!(
+                                    rule = %rule.id,
+                                    message = mid,
+                                    "automation rule already ran on this email, skipped"
+                                );
+                            }
+                        }
+                        rules = won;
+                    }
+                    let actions: Vec<AiAutomationAction> = rules
+                        .iter()
+                        .flat_map(|r| r.actions.iter().cloned())
+                        .collect();
+                    // A copy of mail a rule already ran on settles alone, so a
+                    // distinct reply still waiting in the thread gets its pass.
+                    // "Run automations" settles nothing more either: its mail
+                    // is settled already, and newer mail stays new.
+                    let settle_older = only_new && !lost;
+                    let accounts =
+                        apply_automation_plan(&tx, tid, mid, &actions, &skipped, settle_older)?;
                     tx.commit()?;
-                    Ok(Some(accounts))
+                    // Webhooks announce new mail only.
+                    let hooks = if only_new {
+                        webhooks_for(&rules, tid, mid)
+                    } else {
+                        Vec::new()
+                    };
+                    Ok(Some((accounts, !actions.is_empty(), hooks)))
                 })
                 .await;
             match result {
                 Ok(None) => {}
-                Ok(Some(accounts)) => {
-                    changed |= matched;
+                Ok(Some((accounts, acted, posts))) => {
+                    changed |= acted;
                     touched_accounts.extend(accounts);
-                    announced.insert(mid);
+                    hooks.extend(posts);
                 }
                 Err(error) => {
                     tracing::warn!("automation failed for thread {tid}: {error}");
@@ -5468,7 +5539,6 @@ impl Core {
                 }
             }
         }
-        hooks.retain(|hook| announced.contains(&hook.message_id));
         if !hooks.is_empty() {
             self.send_webhooks(hooks);
         }
@@ -5503,7 +5573,8 @@ impl Core {
 
     /// POST one message to its rule's webhook. The receiver acts on the text,
     /// so the body gets a moment to download first; if it doesn't arrive the
-    /// message is still announced, with a null body.
+    /// message is still announced, with a null body. Not once it is gone or in
+    /// the Bin or Spam (see [`Core::webhook_still_wanted`]).
     async fn send_webhook(
         &self,
         hook: PendingWebhook,
@@ -5548,7 +5619,29 @@ impl Core {
                 message,
             },
         };
-        webhook::deliver(&delivery).await
+        webhook::deliver(&delivery, move || self.webhook_still_wanted(message_id)).await
+    }
+
+    /// Whether a queued webhook's message is still there, outside the Bin and
+    /// Spam. Asked before every attempt: while the post waited for the body or
+    /// a retry, the row may have moved to the Bin, or its id may now belong to
+    /// a Bin copy stored after an expunge. Such a row is never posted; the
+    /// next new-mail pass settles it like any Bin mail.
+    async fn webhook_still_wanted(&self, message_id: i64) -> Result<bool> {
+        let wanted = self
+            .db
+            .read(move |conn| {
+                let skipped = automation_ledger::skipped_folder_ids(conn)?;
+                automation_ledger::eligible(conn, &skipped, message_id)
+            })
+            .await?;
+        if !wanted {
+            tracing::info!(
+                message = message_id,
+                "webhook dropped: the message is gone or in the Bin or Spam"
+            );
+        }
+        Ok(wanted)
     }
 
     /// Ask once for each listed message body not downloaded yet, and wait at
@@ -6879,9 +6972,9 @@ enum AutomationScope {
     /// Newly received mail the rules haven't handled yet, up to this many
     /// threads.
     New(i64),
-    /// These threads as of their newest incoming message, however old and
-    /// whether or not the rules ran on them before.
-    Threads(Vec<i64>),
+    /// These threads as of their newest incoming message among the given
+    /// messages, however old and whether or not the rules ran on them before.
+    Threads(Vec<i64>, Arc<HashSet<i64>>),
 }
 
 /// Whether two URLs share scheme, host and port.
@@ -7281,11 +7374,16 @@ mod trash_regression_tests {
 
 /// Routing, annotations, mailbox changes, remote queue entries and the processed
 /// marker must share a commit. Retrying a failed plan replays it from the start.
+/// Mailbox actions leave the thread's messages in the `skipped` folders (Bin
+/// and Spam) alone. With `settle_older`, the thread's older messages count as
+/// handled too, not only `mid`.
 fn apply_automation_plan(
     tx: &rusqlite::Transaction<'_>,
     tid: i64,
     mid: i64,
     actions: &[AiAutomationAction],
+    skipped: &[i64],
+    settle_older: bool,
 ) -> Result<Vec<i64>> {
     let mut prefixes = Vec::new();
     let mut notes = Vec::new();
@@ -7336,7 +7434,7 @@ fn apply_automation_plan(
             _ => continue,
         };
         accounts.extend(
-            apply_thread_action_tx(tx, tid, kind, params.as_ref())?
+            apply_thread_action_outside(tx, tid, kind, params.as_ref(), skipped)?
                 .into_iter()
                 .map(|(_, account)| account),
         );
@@ -7346,8 +7444,9 @@ fn apply_automation_plan(
     }
     tx.execute(
         "UPDATE messages SET automations_applied = 1
-         WHERE thread_id = ?1 AND id <= ?2 AND automations_applied = 0",
-        (tid, mid),
+         WHERE thread_id = ?1 AND id <= ?2 AND automations_applied = 0
+           AND (?3 OR id = ?2)",
+        (tid, mid, settle_older),
     )?;
     Ok(accounts)
 }
@@ -7496,6 +7595,18 @@ fn apply_thread_action_tx(
     kind: ActionKind,
     params: Option<&ActionParams>,
 ) -> Result<Vec<(i64, i64)>> {
+    apply_thread_action_outside(tx, thread_id, kind, params, &[])
+}
+
+/// [`apply_thread_action_tx`], leaving the thread's messages in the `skipped`
+/// folders alone.
+fn apply_thread_action_outside(
+    tx: &rusqlite::Transaction<'_>,
+    thread_id: i64,
+    kind: ActionKind,
+    params: Option<&ActionParams>,
+    skipped: &[i64],
+) -> Result<Vec<(i64, i64)>> {
     trash::ensure_not_deleting(tx, thread_id)?;
     let mut out: Vec<(i64, i64)> = Vec::new();
 
@@ -7516,7 +7627,7 @@ fn apply_thread_action_tx(
            AND NOT EXISTS(SELECT 1 FROM unverified_remote_mutations WHERE message_id=m.id)",
     )?;
     #[allow(clippy::type_complexity)]
-    let msgs: Vec<(i64, Option<i64>, Option<i64>, bool, bool, String)> = stmt
+    let mut msgs: Vec<(i64, Option<i64>, Option<i64>, bool, bool, String)> = stmt
         .query_map(rusqlite::params![thread_id, include_drafts as i64], |r| {
             Ok((
                 r.get(0)?,
@@ -7535,6 +7646,7 @@ fn apply_thread_action_tx(
     )? {
         return Err(CoreError::ActionRejected("This saved message has no verified server location".into()).localized("move_location_unknown"));
     }
+    msgs.retain(|(_, folder, ..)| !folder.is_some_and(|f| skipped.contains(&f)));
 
     fn folder_of(tx: &rusqlite::Transaction, account_id: i64, role: &str) -> Result<Option<i64>> {
         Ok(repo::folders::by_role(tx, account_id, role)?.map(|f| f.id))

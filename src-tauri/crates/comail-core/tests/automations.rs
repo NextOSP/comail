@@ -31,6 +31,16 @@ async fn fake_decisions_with(
     probability: f64,
     choice: Option<&'static str>,
 ) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    fake_decisions_gated(probability, choice, None).await
+}
+
+/// [`fake_decisions_with`] that records each request at once but answers it
+/// only while `gate` is free.
+async fn fake_decisions_gated(
+    probability: f64,
+    choice: Option<&'static str>,
+    gate: Option<std::sync::Arc<tokio::sync::Mutex<()>>>,
+) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -41,6 +51,7 @@ async fn fake_decisions_with(
                 return;
             };
             let log = log.clone();
+            let gate = gate.clone();
             tokio::spawn(async move {
                 let mut buf = Vec::new();
                 let mut chunk = [0u8; 4096];
@@ -103,6 +114,9 @@ async fn fake_decisions_with(
                     "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{out}",
                     out.len()
                 );
+                if let Some(gate) = gate {
+                    drop(gate.lock().await);
+                }
                 let _ = sock.write_all(resp.as_bytes()).await;
             });
         }
@@ -815,6 +829,12 @@ type Posts = std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>;
 
 /// A local endpoint that records every request and answers 200.
 async fn fake_webhook() -> (u16, Posts) {
+    fake_webhook_failing(0).await
+}
+
+/// [`fake_webhook`] that answers its first `failures` requests with a 503,
+/// which the sender retries.
+async fn fake_webhook_failing(failures: usize) -> (u16, Posts) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let seen = Posts::default();
@@ -853,10 +873,18 @@ async fn fake_webhook() -> (u16, Posts) {
                         break (head, body);
                     }
                 };
-                log.lock().unwrap().push((head, body));
-                let _ = sock
-                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-                    .await;
+                let status = {
+                    let mut log = log.lock().unwrap();
+                    log.push((head, body));
+                    if log.len() <= failures {
+                        "503 Service Unavailable"
+                    } else {
+                        "200 OK"
+                    }
+                };
+                let response =
+                    format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                let _ = sock.write_all(response.as_bytes()).await;
             });
         }
     });
@@ -998,7 +1026,6 @@ async fn webhook_announces_new_mail_once_with_the_rule_token() {
     set(id, "").await.unwrap();
     assert!(!core.has_rule_webhook_token(id.into()).await.unwrap());
 }
-
 /// Store `text` as the downloaded body of each thread's message.
 async fn store_bodies(db: &Db, bodies: Vec<(i64, &'static str)>) {
     db.write(move |conn| {
@@ -1257,4 +1284,1100 @@ async fn a_full_email_check_does_not_hold_up_the_pass() {
     let s = state(&db, &threads).await;
     assert_eq!(s[0], (String::new(), false), "waits for its body");
     assert_eq!(s[1], ("[P] ".to_string(), true));
+}
+const DAILY: &str = "daily@example.com";
+const WORK: &str = "work@example.com";
+
+/// One stored copy of an email: the account and folder that hold it, and the
+/// headers the rules look at.
+#[derive(Clone, Copy)]
+struct Mail {
+    account: &'static str,
+    folder: &'static str,
+    role: Option<&'static str>,
+    from: &'static str,
+    subject: &'static str,
+    /// Empty for mail without one.
+    message_id: &'static str,
+    date: i64,
+}
+
+/// A copy in `account`'s inbox.
+fn inbox(
+    account: &'static str,
+    from: &'static str,
+    subject: &'static str,
+    message_id: &'static str,
+    date: i64,
+) -> Mail {
+    Mail {
+        account,
+        folder: "INBOX",
+        role: Some(roles::INBOX),
+        from,
+        subject,
+        message_id,
+        date,
+    }
+}
+
+/// Store `mail` (its account and folder made on first use) in `thread`, or in
+/// a thread of its own, with its body downloaded so a webhook never waits for
+/// it. Folders get no delimiter, so only the name tells a label from a special
+/// folder. Returns (thread id, message id).
+fn insert_mail(
+    conn: &rusqlite::Connection,
+    mail: Mail,
+    thread: Option<i64>,
+) -> comail_core::error::Result<(i64, i64)> {
+    use rusqlite::OptionalExtension;
+    let existing: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM accounts WHERE email = ?1",
+            [mail.account],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let account_id = match existing {
+        Some(id) => id,
+        None => {
+            let port = dead_port();
+            repo::accounts::insert(
+                conn,
+                &repo::accounts::NewAccount {
+                    email: mail.account,
+                    display_name: None,
+                    provider: Provider::Imap,
+                    auth_kind: AuthKind::Password,
+                    username: mail.account,
+                    imap_host: "127.0.0.1",
+                    imap_port: port,
+                    smtp_host: "127.0.0.1",
+                    smtp_port: port,
+                    imap_security: Default::default(),
+                    trusted_certificate: None,
+                },
+            )?
+        }
+    };
+    let folder_id = repo::folders::upsert(conn, account_id, mail.folder, None, mail.role)?;
+    let thread_id = match thread {
+        Some(id) => id,
+        None => repo::threads::create(conn, account_id, None, mail.subject)?,
+    };
+    let uid: i64 = conn.query_row("SELECT COALESCE(MAX(uid), 0) + 1 FROM messages", [], |r| {
+        r.get(0)
+    })?;
+    let msg = repo::messages::NewMessage {
+        account_id,
+        folder_id,
+        uid: Some(uid),
+        message_id: (!mail.message_id.is_empty()).then(|| mail.message_id.into()),
+        gm_msgid: None,
+        gm_thrid: None,
+        subject: mail.subject.into(),
+        from: Some(Address {
+            name: None,
+            email: mail.from.into(),
+        }),
+        to: vec![Address {
+            name: None,
+            email: mail.account.into(),
+        }],
+        cc: vec![],
+        bcc: vec![],
+        date: mail.date,
+        internal_date: None,
+        is_read: false,
+        is_starred: false,
+        is_draft: false,
+        is_outgoing: false,
+        is_automated: true,
+        has_attachments: false,
+        size: None,
+        snippet: "notice".into(),
+        references: vec![],
+        list_unsubscribe: None,
+        list_unsubscribe_post: None,
+        sender_addr: None,
+    };
+    let id = repo::messages::insert(conn, &msg, thread_id)?;
+    repo::messages::store_body(conn, id, Some("notice"), None, None, false, None)?;
+    repo::threads::recompute(conn, thread_id)?;
+    Ok((thread_id, id))
+}
+
+/// Store `mail`, each in a thread of its own; returns their message ids.
+async fn store(db: &Db, mail: Vec<Mail>) -> Vec<i64> {
+    db.write(move |conn| {
+        let mut ids = Vec::new();
+        for mail in mail {
+            ids.push(insert_mail(conn, mail, None)?.1);
+        }
+        Ok(ids)
+    })
+    .await
+    .expect("store mail")
+}
+
+fn thread_of(conn: &rusqlite::Connection, message: i64) -> comail_core::error::Result<i64> {
+    Ok(conn.query_row(
+        "SELECT thread_id FROM messages WHERE id = ?1",
+        [message],
+        |r| r.get(0),
+    )?)
+}
+
+/// A rule that marks any mail "[H] " and posts it to the local endpoint on
+/// `port`.
+fn hook_rule(port: u16) -> AiAutomationRule {
+    let mut hook = rule(
+        "any-hook",
+        "",
+        Some(RuleCondition::Sender {
+            op: TextOp::Contains,
+            value: "@".into(),
+        }),
+        "[H] ",
+    );
+    hook.actions.push(AiAutomationAction {
+        kind: "webhook".into(),
+        value: format!("http://127.0.0.1:{port}/hooks/mail"),
+    });
+    hook
+}
+
+/// A fresh database in `tmp` holding `mail` with `rule` as the only rule, and
+/// the core started over it once each message has had its turn. Returns the
+/// message ids.
+async fn start_with(
+    tmp: &tempfile::TempDir,
+    rule: AiAutomationRule,
+    mail: Vec<Mail>,
+) -> (Core, Db, Vec<i64>) {
+    let paths = Paths::for_tests(tmp.path());
+    paths.ensure().unwrap();
+    let db = Db::open(&paths.db_file()).unwrap();
+    let ids = store(&db, mail).await;
+    let settings = Settings {
+        ai_automation_rules: vec![rule],
+        ..Settings::default()
+    };
+    db.write(move |conn| repo::settings::set(conn, &settings))
+        .await
+        .unwrap();
+    skip_backfill(&db).await;
+    let core = Core::start(paths).await.unwrap();
+    // The background router may race us; either pass handles each row once.
+    while core.run_automations(50).await.unwrap() > 0 {}
+    (core, db, ids)
+}
+
+/// Local message ids the webhook was told about, sorted, once `count` posts
+/// arrived and a moment more has shown there is no extra one.
+async fn announced(seen: &Posts, count: usize) -> Vec<i64> {
+    received(seen, count).await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let mut ids: Vec<i64> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(_, body)| {
+            let sent: serde_json::Value = serde_json::from_str(body).unwrap();
+            sent["message"]["id"].as_i64().unwrap()
+        })
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// (local subject prefix, automations_applied) of each message.
+async fn rows(db: &Db, ids: &[i64]) -> Vec<(String, bool)> {
+    let ids = ids.to_vec();
+    db.read(move |conn| {
+        let mut out = Vec::new();
+        for id in ids {
+            out.push(conn.query_row(
+                "SELECT COALESCE(local_subject_prefix, ''), automations_applied
+                 FROM messages WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?);
+        }
+        Ok(out)
+    })
+    .await
+    .unwrap()
+}
+
+/// Bin/Trash and Spam/Junk mail never runs a rule or its webhook, whether its
+/// folder has the role or only the name, and is settled so no pass retries
+/// it. Inbox, All Mail and custom labels still fire, also labels whose name
+/// only ends in "Spam".
+#[tokio::test(flavor = "multi_thread")]
+async fn bin_and_spam_mail_never_fires_rules_or_webhooks() {
+    if !support::in_test_process(bin_and_spam_mail_never_fires_rules_or_webhooks, false) {
+        return;
+    }
+    let (port, seen) = fake_webhook().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let alert = inbox(DAILY, "alerts@service.test", "", "", now_ms() - 60_000);
+    let fires = [
+        ("INBOX", Some(roles::INBOX), "inbox@service.test"),
+        ("[Gmail]/All Mail", Some(roles::ALL), "all@service.test"),
+        ("Receipts", None, "label@service.test"),
+        ("[Gmail]/Research/Spam", None, "gmail-label@service.test"),
+        ("Research/Spam", None, "nested-label@service.test"),
+    ];
+    let skipped = [
+        ("[Gmail]/Bin", Some(roles::TRASH), "bin@service.test"),
+        ("[Gmail]/Spam", Some(roles::SPAM), "spam@service.test"),
+        ("[Gmail]/Trash", None, "gmail-trash@service.test"),
+        ("Trash", None, "trash@service.test"),
+        ("Bin", None, "plain-bin@service.test"),
+        ("Spam", None, "plain-spam@service.test"),
+        ("Junk", None, "junk@service.test"),
+    ];
+    let folders: Vec<_> = fires.iter().chain(&skipped).copied().collect();
+    let mail = folders
+        .iter()
+        .map(|&(folder, role, message_id)| Mail {
+            folder,
+            role,
+            subject: folder,
+            message_id,
+            ..alert
+        })
+        .collect();
+    let (core, db, ids) = start_with(&tmp, hook_rule(port), mail).await;
+
+    assert_eq!(
+        announced(&seen, fires.len()).await,
+        ids[..fires.len()].to_vec()
+    );
+    for (i, row) in rows(&db, &ids).await.into_iter().enumerate() {
+        let prefix = if i < fires.len() { "[H] " } else { "" };
+        assert_eq!(row, (prefix.to_string(), true), "{}", folders[i].0);
+    }
+    assert_eq!(core.run_automations(50).await.unwrap(), 0);
+}
+
+/// With `/` as the delimiter, folder discovery stores the `spam` role for
+/// `Research/Spam` and `[Gmail]/Research/Spam`, guessed from the last part of
+/// the name. They are still labels and their mail fires. The real
+/// `[Gmail]/Spam`, stored the same way, doesn't.
+#[tokio::test(flavor = "multi_thread")]
+async fn custom_spam_labels_fire_despite_the_role_discovery_guesses() {
+    if !support::in_test_process(
+        custom_spam_labels_fire_despite_the_role_discovery_guesses,
+        false,
+    ) {
+        return;
+    }
+    use comail_core::imap::RemoteFolder;
+    use comail_core::sync::folder_map;
+    let (port, seen) = fake_webhook().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let (core, db, _) = start_with(&tmp, hook_rule(port), Vec::new()).await;
+    let alert = inbox(DAILY, "alerts@service.test", "", "", now_ms() - 60_000);
+    let ids = db
+        .write(move |conn| {
+            let mut ids = Vec::new();
+            for (folder, message_id) in [
+                ("Research/Spam", "<nested@service.test>"),
+                ("[Gmail]/Research/Spam", "<gmail-label@service.test>"),
+                ("[Gmail]/Spam", "<spam@service.test>"),
+            ] {
+                let mail = Mail {
+                    folder,
+                    role: None,
+                    subject: folder,
+                    message_id,
+                    ..alert
+                };
+                let (_, id) = insert_mail(conn, mail, None)?;
+                // Then discovered, as the sync stores it.
+                let remote = RemoteFolder {
+                    name: folder.into(),
+                    delimiter: Some("/".into()),
+                    attributes: Vec::new(),
+                };
+                let detected = folder_map::detect_role_with_source(&remote);
+                assert_eq!(detected.map(|d| d.role), Some(roles::SPAM), "{folder}");
+                let account: i64 =
+                    conn.query_row("SELECT account_id FROM messages WHERE id = ?1", [id], |r| {
+                        r.get(0)
+                    })?;
+                repo::folders::upsert_detected(conn, account, folder, Some("/"), detected)?;
+                ids.push(id);
+            }
+            Ok(ids)
+        })
+        .await
+        .unwrap();
+    while core.run_automations(50).await.unwrap() > 0 {}
+
+    assert_eq!(announced(&seen, 2).await, ids[..2].to_vec());
+    let fired = ("[H] ".to_string(), true);
+    assert_eq!(
+        rows(&db, &ids).await,
+        vec![fired.clone(), fired, (String::new(), true)]
+    );
+}
+
+/// Mail deleted outside Comail: the sync drops the Inbox row and stores the
+/// Bin copy as a new, never-automated row. Neither it nor a role-less "Trash"
+/// copy, whose other Message-ID leaves only its folder to stop it, announces
+/// the mail again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bin_copy_left_by_a_delete_elsewhere_never_fires() {
+    if !support::in_test_process(a_bin_copy_left_by_a_delete_elsewhere_never_fires, false) {
+        return;
+    }
+    let (port, seen) = fake_webhook().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let original = inbox(
+        DAILY,
+        "no-reply@yahoo.test",
+        "New sign-in to your account",
+        "<2100231957.8264@member.yahoo.test>",
+        now_ms() - 60_000,
+    );
+    let (core, db, ids) = start_with(&tmp, hook_rule(port), vec![original]).await;
+    assert_eq!(announced(&seen, 1).await, ids);
+
+    let first = ids[0];
+    let copies = db
+        .write(move |conn| {
+            let thread = thread_of(conn, first)?;
+            repo::messages::delete(conn, first)?;
+            let bin = Mail {
+                folder: "[Gmail]/Bin",
+                role: Some(roles::TRASH),
+                ..original
+            };
+            let trash = Mail {
+                folder: "Trash",
+                role: None,
+                message_id: "<other@member.yahoo.test>",
+                ..original
+            };
+            Ok(vec![
+                insert_mail(conn, bin, Some(thread))?.1,
+                insert_mail(conn, trash, Some(thread))?.1,
+            ])
+        })
+        .await
+        .unwrap();
+    while core.run_automations(50).await.unwrap() > 0 {}
+    assert_eq!(rows(&db, &copies).await, vec![(String::new(), true); 2]);
+    assert_eq!(announced(&seen, 1).await, ids, "announced once only");
+}
+
+/// The same email back in the same account as a new row, synced again or as
+/// its All Mail copy, doesn't fire the rule again, and its other actions don't
+/// run either. A Message-ID that differs by case is another email, and mail
+/// without a Message-ID relies on its own row: each fires.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_email_fires_a_rule_once_per_account() {
+    if !support::in_test_process(an_email_fires_a_rule_once_per_account, false) {
+        return;
+    }
+    let (port, seen) = fake_webhook().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let code = inbox(
+        DAILY,
+        "alerts@service.test",
+        "Your code",
+        "<Code-1@service.test>",
+        now_ms() - 60_000,
+    );
+    let (core, db, ids) = start_with(&tmp, hook_rule(port), vec![code]).await;
+    assert_eq!(announced(&seen, 1).await, ids);
+
+    let first = ids[0];
+    let later = db
+        .write(move |conn| {
+            let thread = thread_of(conn, first)?;
+            let all_mail = Mail {
+                folder: "[Gmail]/All Mail",
+                role: Some(roles::ALL),
+                message_id: "Code-1@service.test",
+                ..code
+            };
+            let resynced = Mail {
+                message_id: " <Code-1@service.test> ",
+                ..code
+            };
+            let other_case = Mail {
+                message_id: "<code-1@service.test>",
+                ..code
+            };
+            let no_id = |subject| Mail {
+                subject,
+                message_id: "",
+                ..code
+            };
+            Ok(vec![
+                insert_mail(conn, all_mail, Some(thread))?.1,
+                insert_mail(conn, resynced, None)?.1,
+                insert_mail(conn, other_case, None)?.1,
+                insert_mail(conn, no_id("Your code (1)"), None)?.1,
+                insert_mail(conn, no_id("Your code (2)"), None)?.1,
+            ])
+        })
+        .await
+        .unwrap();
+    while core.run_automations(50).await.unwrap() > 0 {}
+
+    let quiet = (String::new(), true);
+    let fired = ("[H] ".to_string(), true);
+    assert_eq!(
+        rows(&db, &later).await,
+        vec![quiet.clone(), quiet, fired.clone(), fired.clone(), fired]
+    );
+    let mut expected = vec![first];
+    expected.extend(&later[2..]);
+    assert_eq!(announced(&seen, 4).await, expected);
+}
+
+/// Daily Life and Work each get their copy of an email: with one Message-ID
+/// for both, or each its own with the same sender and subject a second apart.
+/// There is no dedup across accounts: every copy fires.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_account_fires_its_own_copy() {
+    if !support::in_test_process(each_account_fires_its_own_copy, false) {
+        return;
+    }
+    let (port, seen) = fake_webhook().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let date = now_ms() - 60_000;
+    let mail = vec![
+        inbox(
+            DAILY,
+            "news@kit.test",
+            "Weekly digest",
+            "<digest-7@kit.test>",
+            date,
+        ),
+        inbox(
+            WORK,
+            "news@kit.test",
+            "Weekly digest",
+            "<digest-7@kit.test>",
+            date,
+        ),
+        inbox(
+            DAILY,
+            "no-reply@yahoo.test",
+            "New sign-in",
+            "<a1@yahoo.test>",
+            date,
+        ),
+        inbox(
+            WORK,
+            "no-reply@yahoo.test",
+            "New sign-in",
+            "<b2@yahoo.test>",
+            date + 1_000,
+        ),
+    ];
+    let (_core, db, ids) = start_with(&tmp, hook_rule(port), mail).await;
+
+    assert_eq!(announced(&seen, 4).await, ids);
+    assert_eq!(rows(&db, &ids).await, vec![("[H] ".to_string(), true); 4]);
+}
+
+/// Distinct alerts from one sender a minute apart (Meetup: an event, its
+/// waitlist, a reminder) each fire.
+#[tokio::test(flavor = "multi_thread")]
+async fn distinct_alerts_from_one_sender_all_fire() {
+    if !support::in_test_process(distinct_alerts_from_one_sender_all_fire, false) {
+        return;
+    }
+    let (port, seen) = fake_webhook().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let date = now_ms() - 10 * 60_000;
+    let from = "info@meetup.test";
+    let mail = vec![
+        inbox(
+            DAILY,
+            from,
+            "New event: Rust night",
+            "<e1@meetup.test>",
+            date,
+        ),
+        inbox(
+            DAILY,
+            from,
+            "Waitlisted: Rust night",
+            "<e2@meetup.test>",
+            date + 60_000,
+        ),
+        inbox(
+            DAILY,
+            from,
+            "Reminder: Rust night",
+            "<e3@meetup.test>",
+            date + 120_000,
+        ),
+    ];
+    let (_core, _db, ids) = start_with(&tmp, hook_rule(port), mail).await;
+
+    assert_eq!(announced(&seen, 3).await, ids);
+}
+
+/// "Run automations" re-sorts the inbox, which wakes the background new-mail
+/// pass. The run settles the inbox first, so mail already there gets the
+/// rule's other actions and never its webhook, even when the rule's AI check
+/// fails during the run and the model is back for the next new-mail pass.
+#[tokio::test(flavor = "multi_thread")]
+async fn run_automations_never_lets_the_new_mail_pass_announce_the_inbox() {
+    if !support::in_test_process(
+        run_automations_never_lets_the_new_mail_pass_announce_the_inbox,
+        false,
+    ) {
+        return;
+    }
+    let (port, seen) = fake_webhook().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let (core, db, _) = start_with(&tmp, hook_rule(port), Vec::new()).await;
+    // Stored behind the core's back: no event wakes the new-mail pass for it
+    // before the user runs the rules.
+    let invoice = inbox(
+        DAILY,
+        "billing@vendor.test",
+        "Invoice 1042",
+        "<inv-1042@vendor.test>",
+        now_ms() - 60_000,
+    );
+    let ids = store(&db, vec![invoice]).await;
+
+    core.reroute_all().await.unwrap();
+    assert_eq!(rows(&db, &ids).await, vec![("[H] ".to_string(), true)]);
+    assert_eq!(core.run_automations(50).await.unwrap(), 0);
+    assert!(
+        announced(&seen, 0).await.is_empty(),
+        "mail already in the inbox stays quiet"
+    );
+
+    // The rule now asks the AI, which is down during the run.
+    let (ai_port, _) = fake_decisions(0.9).await;
+    let mut settings = core.get_settings().await.unwrap();
+    settings.ai_automation_rules[0].instruction = "It is a receipt".into();
+    settings.decision_provider = "custom".into();
+    settings.decision_base_url = format!("http://127.0.0.1:{}/api/alpha/decisions", dead_port());
+    core.set_settings(settings.clone()).await.unwrap();
+    let receipt = inbox(
+        DAILY,
+        "billing@vendor.test",
+        "Receipt 1043",
+        "<rcpt-1043@vendor.test>",
+        now_ms() - 60_000,
+    );
+    let later = store(&db, vec![receipt]).await;
+    assert!(core.reroute_all().await.is_err(), "the AI check failed");
+    // The model is back.
+    settings.decision_base_url = format!("http://127.0.0.1:{ai_port}/api/alpha/decisions");
+    core.set_settings(settings).await.unwrap();
+    while core.run_automations(50).await.unwrap() > 0 {}
+    assert_eq!(rows(&db, &later).await, vec![(String::new(), true)]);
+    assert!(
+        announced(&seen, 0).await.is_empty(),
+        "a failed run leaves the inbox quiet too"
+    );
+}
+
+/// "Run automations" acts on an inbox conversation's newest message outside
+/// the Bin, never on a newer one deleted from it.
+#[tokio::test(flavor = "multi_thread")]
+async fn run_automations_passes_over_binned_mail_in_an_inbox_conversation() {
+    if !support::in_test_process(
+        run_automations_passes_over_binned_mail_in_an_inbox_conversation,
+        false,
+    ) {
+        return;
+    }
+    let (port, _seen) = fake_webhook().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let date = now_ms() - 60 * 60_000;
+    let question = inbox(DAILY, "pat@pals.test", "Lunch?", "<q@pals.test>", date);
+    let reply = Mail {
+        folder: "[Gmail]/Bin",
+        role: Some(roles::TRASH),
+        message_id: "<r@pals.test>",
+        date: date + 60_000,
+        ..question
+    };
+    let (core, db, _) = start_with(&tmp, hook_rule(port), Vec::new()).await;
+    let ids = db
+        .write(move |conn| {
+            let (thread, question) = insert_mail(conn, question, None)?;
+            Ok(vec![question, insert_mail(conn, reply, Some(thread))?.1])
+        })
+        .await
+        .unwrap();
+
+    core.reroute_all().await.unwrap();
+    core.run_automations(50).await.unwrap();
+    assert_eq!(
+        rows(&db, &ids).await,
+        vec![("[H] ".to_string(), true), (String::new(), true)]
+    );
+}
+
+/// (starred, read) of each message.
+async fn flags(db: &Db, ids: &[i64]) -> Vec<(bool, bool)> {
+    let ids = ids.to_vec();
+    db.read(move |conn| {
+        let mut out = Vec::new();
+        for id in ids {
+            out.push(conn.query_row(
+                "SELECT is_starred, is_read FROM messages WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?);
+        }
+        Ok(out)
+    })
+    .await
+    .unwrap()
+}
+
+/// An Inbox message with a newer reply in Spam from another sender: the Spam
+/// sender doesn't make a rule fire or post for the Inbox message, and a rule
+/// that does fire stars and reads the Inbox message, never the Spam reply.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spam_reply_neither_triggers_nor_receives_a_rule() {
+    if !support::in_test_process(a_spam_reply_neither_triggers_nor_receives_a_rule, false) {
+        return;
+    }
+    let (port, seen) = fake_webhook().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut spam_hook = hook_rule(port);
+    spam_hook.id = "spammer-hook".into();
+    spam_hook.condition = Some(RuleCondition::Sender {
+        op: TextOp::Contains,
+        value: "spammer@".into(),
+    });
+    let (core, db, _) = start_with(&tmp, spam_hook, Vec::new()).await;
+    let mut star = rule(
+        "star-all",
+        "",
+        Some(RuleCondition::Sender {
+            op: TextOp::Contains,
+            value: "@".into(),
+        }),
+        "",
+    );
+    star.actions = ["star", "mark_read"]
+        .map(|kind| AiAutomationAction {
+            kind: kind.into(),
+            value: String::new(),
+        })
+        .to_vec();
+    let mut settings = core.get_settings().await.unwrap();
+    settings.ai_automation_rules.push(star);
+    core.set_settings(settings).await.unwrap();
+
+    let date = now_ms() - 60 * 60_000;
+    let question = inbox(DAILY, "pat@pals.test", "Lunch?", "<q@pals.test>", date);
+    let junk = Mail {
+        folder: "[Gmail]/Spam",
+        role: Some(roles::SPAM),
+        from: "spammer@junk.test",
+        message_id: "<s@junk.test>",
+        date: date + 60_000,
+        ..question
+    };
+    let ids = db
+        .write(move |conn| {
+            let (thread, question) = insert_mail(conn, question, None)?;
+            Ok(vec![question, insert_mail(conn, junk, Some(thread))?.1])
+        })
+        .await
+        .unwrap();
+    while core.run_automations(50).await.unwrap() > 0 {}
+
+    assert_eq!(rows(&db, &ids).await, vec![(String::new(), true); 2]);
+    assert_eq!(flags(&db, &ids).await, vec![(true, true), (false, false)]);
+    assert!(announced(&seen, 0).await.is_empty(), "nothing posted");
+}
+
+/// The user moves new mail to the Bin while a rule's AI check on it runs. The
+/// mail is settled, gets no action and isn't posted.
+#[tokio::test(flavor = "multi_thread")]
+async fn mail_binned_during_the_ai_check_never_fires() {
+    if !support::in_test_process(mail_binned_during_the_ai_check_never_fires, false) {
+        return;
+    }
+    let gate = std::sync::Arc::new(tokio::sync::Mutex::new(()));
+    let held = gate.clone().lock_owned().await;
+    let (ai_port, asked) = fake_decisions_gated(0.9, None, Some(gate)).await;
+    let (port, seen) = fake_webhook().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut ai_hook = hook_rule(port);
+    ai_hook.instruction = "It is a sign-in code".into();
+    let (core, db, _) = start_with(&tmp, ai_hook, Vec::new()).await;
+    let mut settings = core.get_settings().await.unwrap();
+    settings.decision_provider = "custom".into();
+    settings.decision_base_url = format!("http://127.0.0.1:{ai_port}/api/alpha/decisions");
+    core.set_settings(settings).await.unwrap();
+    let code = inbox(
+        DAILY,
+        "alerts@service.test",
+        "Your code",
+        "<code-9@service.test>",
+        now_ms() - 60_000,
+    );
+    let ids = store(&db, vec![code]).await;
+
+    let pass = tokio::spawn({
+        let core = core.clone();
+        async move { core.run_automations(50).await }
+    });
+    for _ in 0..500 {
+        if !asked.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(!asked.lock().unwrap().is_empty(), "the AI was asked");
+    let id = ids[0];
+    db.write(move |conn| {
+        let account: i64 =
+            conn.query_row("SELECT account_id FROM messages WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })?;
+        let bin = repo::folders::upsert(conn, account, "[Gmail]/Bin", None, Some(roles::TRASH))?;
+        conn.execute(
+            "UPDATE messages SET folder_id = ?2 WHERE id = ?1",
+            (id, bin),
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    drop(held);
+    pass.await.unwrap().unwrap();
+    while core.run_automations(50).await.unwrap() > 0 {}
+
+    assert_eq!(rows(&db, &ids).await, vec![(String::new(), true)]);
+    assert!(announced(&seen, 0).await.is_empty(), "nothing posted");
+}
+
+/// A thread holds a fresh reply and, on a later row, a copy of mail the rule
+/// already announced. The copy loses its claim and settles alone; the reply
+/// still fires.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_duplicate_copy_does_not_swallow_a_fresh_reply() {
+    if !support::in_test_process(a_duplicate_copy_does_not_swallow_a_fresh_reply, false) {
+        return;
+    }
+    let (port, seen) = fake_webhook().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let date = now_ms() - 60 * 60_000;
+    let question = inbox(DAILY, "pat@pals.test", "Lunch?", "<q@pals.test>", date);
+    let (core, db, ids) = start_with(&tmp, hook_rule(port), vec![question]).await;
+    assert_eq!(announced(&seen, 1).await, ids);
+
+    let first = ids[0];
+    let later = db
+        .write(move |conn| {
+            let thread = thread_of(conn, first)?;
+            let reply = Mail {
+                subject: "Re: Lunch?",
+                message_id: "<r@pals.test>",
+                date: date + 60_000,
+                ..question
+            };
+            let copy = Mail {
+                folder: "[Gmail]/All Mail",
+                role: Some(roles::ALL),
+                ..question
+            };
+            Ok(vec![
+                insert_mail(conn, reply, Some(thread))?.1,
+                insert_mail(conn, copy, Some(thread))?.1,
+            ])
+        })
+        .await
+        .unwrap();
+    while core.run_automations(50).await.unwrap() > 0 {}
+
+    assert_eq!(
+        rows(&db, &later).await,
+        vec![("[H] ".to_string(), true), (String::new(), true)]
+    );
+    assert_eq!(announced(&seen, 2).await, vec![first, later[0]]);
+}
+
+/// A webhook waits for its message's body and retries a failed post. Mail that
+/// went to the Bin meanwhile is not posted: not on the retry after it moved
+/// there, and not when the sync expunged its Inbox row and stored the Bin copy,
+/// which took over the row id, while the body was still downloading.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_queued_webhook_never_posts_mail_that_went_to_the_bin() {
+    if !support::in_test_process(
+        a_queued_webhook_never_posts_mail_that_went_to_the_bin,
+        false,
+    ) {
+        return;
+    }
+    let (port, seen) = fake_webhook_failing(1).await;
+    let tmp = tempfile::tempdir().unwrap();
+    let (core, db, _) = start_with(&tmp, hook_rule(port), Vec::new()).await;
+    let bin = |mail: Mail| Mail {
+        folder: "[Gmail]/Bin",
+        role: Some(roles::TRASH),
+        ..mail
+    };
+
+    // The first post fails; the mail is moved to the Bin before the retry.
+    let code = inbox(
+        DAILY,
+        "alerts@service.test",
+        "Your code",
+        "<code-1@service.test>",
+        now_ms() - 60_000,
+    );
+    let ids = store(&db, vec![code]).await;
+    while core.run_automations(50).await.unwrap() > 0 {}
+    assert_eq!(received(&seen, 1).await.len(), 1, "the first attempt");
+    let id = ids[0];
+    db.write(move |conn| {
+        let account: i64 =
+            conn.query_row("SELECT account_id FROM messages WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })?;
+        let bin = repo::folders::upsert(conn, account, "[Gmail]/Bin", None, Some(roles::TRASH))?;
+        conn.execute(
+            "UPDATE messages SET folder_id = ?2 WHERE id = ?1",
+            (id, bin),
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    // The retry would follow 2 s after the failure.
+    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+    assert_eq!(seen.lock().unwrap().len(), 1, "no retry for Bin mail");
+
+    // New mail whose body isn't downloaded yet.
+    let alert = inbox(
+        DAILY,
+        "alerts@service.test",
+        "New sign-in",
+        "<signin-2@service.test>",
+        now_ms() - 60_000,
+    );
+    let first = db
+        .write(move |conn| {
+            let (_, id) = insert_mail(conn, alert, None)?;
+            conn.execute("DELETE FROM message_bodies WHERE message_id = ?1", [id])?;
+            repo::messages::set_body_state(conn, id, "none")?;
+            Ok(id)
+        })
+        .await
+        .unwrap();
+    while core.run_automations(50).await.unwrap() > 0 {}
+    // The webhook asked for the body and waits for it.
+    for _ in 0..500 {
+        let state = db
+            .read(move |conn| Ok(repo::messages::get_row(conn, first)?.unwrap().body_state))
+            .await
+            .unwrap();
+        if state == "fetching" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let copy = db
+        .write(move |conn| {
+            let thread = thread_of(conn, first)?;
+            repo::messages::delete(conn, first)?;
+            Ok(insert_mail(conn, bin(alert), Some(thread))?.1)
+        })
+        .await
+        .unwrap();
+    assert_eq!(copy, first, "the Bin copy took over the expunged row's id");
+    // The copy's body is there: the webhook stops waiting within half a second.
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    assert_eq!(seen.lock().unwrap().len(), 1, "the Bin copy isn't posted");
+}
+
+/// "Run automations" settles the account's other rows of the inbox mail it
+/// handles, whatever their folder or conversation, so the new-mail pass can't
+/// announce that mail through its Archive copy. Another account's copy is its
+/// own and still fires, and new mail with one Message-ID fires for both
+/// accounts.
+#[tokio::test(flavor = "multi_thread")]
+async fn run_automations_settles_the_accounts_own_copies_of_inbox_mail() {
+    if !support::in_test_process(
+        run_automations_settles_the_accounts_own_copies_of_inbox_mail,
+        false,
+    ) {
+        return;
+    }
+    let (port, seen) = fake_webhook().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let (core, db, _) = start_with(&tmp, hook_rule(port), Vec::new()).await;
+    let date = now_ms() - 60_000;
+    let digest = inbox(
+        DAILY,
+        "news@kit.test",
+        "Weekly digest",
+        "<digest-8@kit.test>",
+        date,
+    );
+    let archived = Mail {
+        folder: "Archive",
+        role: Some(roles::ARCHIVE),
+        ..digest
+    };
+    let work = Mail {
+        account: WORK,
+        ..archived
+    };
+    // Each in a conversation of its own, stored behind the core's back.
+    let ids = store(&db, vec![digest, archived, work]).await;
+
+    core.reroute_all().await.unwrap();
+    while core.run_automations(50).await.unwrap() > 0 {}
+    let fired = ("[H] ".to_string(), true);
+    assert_eq!(
+        rows(&db, &ids).await,
+        vec![fired.clone(), (String::new(), true), fired]
+    );
+    assert_eq!(
+        announced(&seen, 1).await,
+        vec![ids[2]],
+        "only Work's copy is announced"
+    );
+
+    let fresh = Mail {
+        message_id: "<digest-9@kit.test>",
+        ..digest
+    };
+    let later = store(
+        &db,
+        vec![
+            fresh,
+            Mail {
+                account: WORK,
+                ..fresh
+            },
+        ],
+    )
+    .await;
+    while core.run_automations(50).await.unwrap() > 0 {}
+    assert_eq!(announced(&seen, 3).await, vec![ids[2], later[0], later[1]]);
+}
+
+/// "Run automations" works on the mail that was there when it started. A
+/// reply stored while it runs stays new: the run doesn't make it its target,
+/// and the new-mail pass then posts it. A target expunged while its rule's AI
+/// check runs gets nothing, and neither does the rest of its conversation.
+#[tokio::test(flavor = "multi_thread")]
+async fn run_automations_acts_only_on_the_mail_it_started_with() {
+    if !support::in_test_process(run_automations_acts_only_on_the_mail_it_started_with, false) {
+        return;
+    }
+    let gate = std::sync::Arc::new(tokio::sync::Mutex::new(()));
+    let held = gate.clone().lock_owned().await;
+    let (ai_port, asked) = fake_decisions_gated(0.9, None, Some(gate)).await;
+    let (port, seen) = fake_webhook().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut ai_hook = hook_rule(port);
+    ai_hook.instruction = "It is a notice".into();
+    ai_hook.actions.push(AiAutomationAction {
+        kind: "star".into(),
+        value: String::new(),
+    });
+    let (core, db, _) = start_with(&tmp, ai_hook, Vec::new()).await;
+    let mut settings = core.get_settings().await.unwrap();
+    settings.decision_provider = "custom".into();
+    settings.decision_base_url = format!("http://127.0.0.1:{ai_port}/api/alpha/decisions");
+    core.set_settings(settings).await.unwrap();
+
+    // Inbox conversations, newest first: the one the run checks first (an
+    // older message and the target), 50 more that fill the run's first batch
+    // of conversations, and an old one in its second batch.
+    let now = now_ms();
+    let lunch = inbox(
+        DAILY,
+        "pat@pals.test",
+        "Lunch?",
+        "<q@pals.test>",
+        now - 50 * 60_000,
+    );
+    let filler = inbox(DAILY, "news@kit.test", "Digest", "", now - 60 * 60_000);
+    let invoice = inbox(
+        DAILY,
+        "billing@vendor.test",
+        "Invoice",
+        "<inv@vendor.test>",
+        now - 120 * 60_000,
+    );
+    let (sibling, target, original) = db
+        .write(move |conn| {
+            let (thread, sibling) = insert_mail(conn, lunch, None)?;
+            let answer = Mail {
+                subject: "Re: Lunch?",
+                message_id: "<a@pals.test>",
+                date: now - 40 * 60_000,
+                ..lunch
+            };
+            let target = insert_mail(conn, answer, Some(thread))?.1;
+            for _ in 0..50 {
+                insert_mail(conn, filler, None)?;
+            }
+            let original = insert_mail(conn, invoice, None)?.1;
+            // Handled when it arrived, like most mail already in the inbox.
+            conn.execute("UPDATE messages SET automations_applied = 1", [])?;
+            Ok((sibling, target, original))
+        })
+        .await
+        .unwrap();
+
+    let run = tokio::spawn({
+        let core = core.clone();
+        async move { core.reroute_all().await }
+    });
+    for _ in 0..500 {
+        if !asked.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(!asked.lock().unwrap().is_empty(), "the run asked the AI");
+    let reply = db
+        .write(move |conn| {
+            repo::messages::delete(conn, target)?;
+            let reply = Mail {
+                subject: "Re: Invoice",
+                message_id: "<inv-r@vendor.test>",
+                date: now - 60_000,
+                ..invoice
+            };
+            Ok(insert_mail(conn, reply, Some(thread_of(conn, original)?))?.1)
+        })
+        .await
+        .unwrap();
+    drop(held);
+    run.await.unwrap().unwrap();
+    while core.run_automations(50).await.unwrap() > 0 {}
+
+    assert_eq!(
+        (rows(&db, &[sibling]).await, flags(&db, &[sibling]).await),
+        (vec![(String::new(), true)], vec![(false, false)]),
+        "the expunged target's conversation is left alone"
+    );
+    let fired = ("[H] ".to_string(), true);
+    assert_eq!(
+        rows(&db, &[original, reply]).await,
+        vec![fired.clone(), fired],
+        "the run took the invoice, the new-mail pass its reply"
+    );
+    assert_eq!(announced(&seen, 1).await, vec![reply]);
 }

@@ -67,12 +67,16 @@ fn parse_label_key(key: &str) -> Option<i64> {
     key.strip_prefix("label:").and_then(|s| s.parse().ok())
 }
 
+/// The newest incoming message outside the Bin and Spam, which carries the
+/// thread's category chip.
 fn newest_inbound_id(conn: &Connection, thread_id: i64) -> Result<Option<i64>> {
+    let skipped = crate::automation_ledger::skipped_folder_ids(conn)?;
     Ok(conn
         .query_row(
             "SELECT id FROM messages WHERE thread_id = ?1 AND is_outgoing = 0 AND is_draft = 0
+               AND (folder_id IS NULL OR folder_id NOT IN (SELECT value FROM json_each(?2)))
              ORDER BY date DESC, id DESC LIMIT 1",
-            params![thread_id],
+            params![thread_id, serde_json::to_string(&skipped)?],
             |r| r.get(0),
         )
         .optional()?)
@@ -81,14 +85,25 @@ fn newest_inbound_id(conn: &Connection, thread_id: i64) -> Result<Option<i64>> {
 /// Facts from a thread's newest incoming message, or `None` when it has no
 /// incoming message (all outgoing/draft).
 pub fn thread_facts(conn: &Connection, thread_id: i64) -> Result<Option<ThreadFacts>> {
+    thread_facts_outside(conn, thread_id, &[])
+}
+
+/// [`thread_facts`] from the newest incoming message outside the `skipped`
+/// folders.
+pub fn thread_facts_outside(
+    conn: &Connection,
+    thread_id: i64,
+    skipped: &[i64],
+) -> Result<Option<ThreadFacts>> {
     let row = conn
         .query_row(
             "SELECT COALESCE(m.from_addr,''), COALESCE(m.subject,''), m.is_automated,
                     m.list_unsubscribe, COALESCE(m.snippet,''), m.id
              FROM messages m
              WHERE m.thread_id = ?1 AND m.is_outgoing = 0 AND m.is_draft = 0
+               AND (m.folder_id IS NULL OR m.folder_id NOT IN (SELECT value FROM json_each(?2)))
              ORDER BY m.date DESC, m.id DESC LIMIT 1",
-            params![thread_id],
+            params![thread_id, serde_json::to_string(skipped)?],
             |r| {
                 Ok((
                     r.get::<_, String>(0)?,
@@ -1380,6 +1395,71 @@ mod tests {
             )
             .unwrap();
         assert_eq!(key, Some(format!("label:{news}")));
+    }
+
+    /// A Spam reply's sender doesn't route its conversation, and the category
+    /// chip goes on the Inbox message, never on a newer Spam reply. Otherwise
+    /// a label-based automation could fire for the Inbox message because of
+    /// the Spam one.
+    #[test]
+    fn spam_replies_neither_route_a_thread_nor_carry_its_category() {
+        let c = testutil::conn();
+        testutil::seed_account(&c);
+        c.execute(
+            "INSERT INTO folders (id, account_id, imap_name, role, role_source)
+             VALUES (2, 1, '[Gmail]/Spam', 'spam', 'special_use')",
+            [],
+        )
+        .unwrap();
+        let news = label_id(&c, "ComailAutoNews");
+        let split = SplitRule {
+            id: 1,
+            name: "spammer".into(),
+            position: 0,
+            query: SplitRuleQuery {
+                senders: Some(vec!["spammer@junk.test".into()]),
+                ..Default::default()
+            },
+            condition: None,
+            target: Some(crate::models::RouteKey::Label(news)),
+            ai: None,
+            count_all: false,
+            color: None,
+        };
+        let (t, question) = testutil::seed_message(&c, "pat@pals.test", "Lunch?", false);
+        let to_spam = |id: i64| {
+            c.execute("UPDATE messages SET folder_id = 2 WHERE id = ?1", [id])
+                .unwrap()
+        };
+        // An older Spam reply from the sender the split looks for.
+        to_spam(append_incoming(
+            &c,
+            t,
+            "spammer@junk.test",
+            "Re: Lunch?",
+            500,
+            false,
+        ));
+        route_thread_deterministic(&c, &[split], Fallback::Off, t).unwrap();
+        assert_eq!(routed(&c, t), None);
+        assert!(
+            crate::db::repo::labels::for_thread(&c, t)
+                .unwrap()
+                .is_empty()
+        );
+
+        // A newer Spam reply: the category still goes on the Inbox message.
+        let newer = append_incoming(&c, t, "spammer@junk.test", "Re: Lunch?", 2000, false);
+        to_spam(newer);
+        apply_tab(&c, t, Some(&format!("label:{news}"))).unwrap();
+        let carriers: Vec<i64> = c
+            .prepare("SELECT message_id FROM message_labels WHERE label_id = ?1")
+            .unwrap()
+            .query_map([news], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(carriers, vec![question]);
     }
 
     #[test]
