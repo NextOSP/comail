@@ -6,7 +6,6 @@ import { errorMessage, isAiKeyRejected } from "../../ipc/errors";
 import type { AiFilterTurn } from "../../ipc/types";
 import {
   useAccounts,
-  useAsk,
   useContactSuggestions,
   useLabels,
   useSearch,
@@ -25,10 +24,10 @@ import { Kbd } from "../kit/kbd/kbd";
 import SegmentedControl from "../kit/segmented-control/segmented-control";
 import { Popover, PopoverContent, PopoverTrigger } from "../kit/popover/popover";
 import { ThreadList } from "../inbox/ThreadList";
-import { Markdown } from "../common/Markdown";
 import { AiBadge, AiSparkle, AiSurface } from "../ui/Ai";
-import { SectionLabel, Segmented } from "../ui/Field";
+import { Segmented } from "../ui/Field";
 import { Spinner } from "../ui/Spinner";
+import { AssistantChat, AssistantTitle } from "../assistant/AssistantChat";
 import { SearchResults } from "./SearchResults";
 import { SourcePreview } from "./SourcePreview";
 import css from "./search.module.css";
@@ -69,12 +68,6 @@ type AiFilterState = {
   keyRejected?: boolean;
 };
 
-// The most recent line of the model's reasoning, for the clipped one-line trace.
-function lastLine(text: string): string {
-  const lines = text.split("\n").filter((l) => l.trim() !== "");
-  return lines.length > 0 ? lines[lines.length - 1] : text;
-}
-
 export function SearchScreen() {
   const { t, i18n } = useTranslation();
   const storedQuery = useUi((s) => s.searchQuery);
@@ -94,8 +87,6 @@ export function SearchScreen() {
   // Source citation opened in a preview modal (keeps the Ask mounted).
   const [previewThreadId, setPreviewThreadId] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const ask = useAsk();
-  const resetAsk = ask.reset;
   const [aiFilter, setAiFilter] = useState<AiFilterState | null>(null);
   // Bumped per request so a cancelled or superseded reply is ignored.
   const aiFilterSeq = useRef(0);
@@ -104,7 +95,6 @@ export function SearchScreen() {
     const unsubscribe = useUi.subscribe((state, previous) => {
       if (state.accountFilter === previous.accountFilter) return;
       aiFilterSeq.current++;
-      resetAsk();
       setPreviewThreadId(null);
       setAiFilter(null);
     });
@@ -112,7 +102,7 @@ export function SearchScreen() {
       aiFilterSeq.current++;
       unsubscribe();
     };
-  }, [resetAsk]);
+  }, []);
   const aiAnswerRef = useRef<HTMLInputElement>(null);
   const aiOptionsRef = useRef<HTMLDivElement>(null);
   // ⌘/Ctrl held: reveal each result's jump-to number (⌘/Ctrl+1..9 opens it).
@@ -413,13 +403,8 @@ export function SearchScreen() {
         return;
       }
     }
-    if (e.key !== "Enter") return;
-    // Ask mode: Enter runs the question. Search mode with no
-    // highlight: nothing - never yank into an email while typing.
-    if (mode === "ask") {
-      e.preventDefault();
-      if (input.trim()) ask.run(input.trim(), accountFilter);
-    }
+    // Search mode with no highlight: Enter does nothing - never yank into
+    // an email while typing. (Ask mode has its own composer.)
   };
 
   const onAiFilterKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -441,7 +426,7 @@ export function SearchScreen() {
     }
   };
 
-  const busy = isFetching || ask.status === "pending" || ask.status === "streaming";
+  const busy = isFetching && mode === "search";
   const focusInput = () => inputRef.current?.focus();
   const sourcePreview =
     previewThreadId != null ? (
@@ -455,6 +440,22 @@ export function SearchScreen() {
         }}
       />
     ) : null;
+
+  // Ask mode is the assistant chat; it brings its own composer and keeps the
+  // text typed in the search field, so ⌘J carries it back and forth.
+  const toggleMode = () => {
+    set({ searchMode: mode === "search" ? "ask" : "search" });
+    if (mode === "ask") requestAnimationFrame(focusInput);
+  };
+  const assistant = (
+    <AssistantChat
+      accountId={accountFilter}
+      draft={input}
+      onDraftChange={setInput}
+      onOpenSource={setPreviewThreadId}
+      onToggleMode={toggleMode}
+    />
+  );
 
   if (beta) {
     // BETA (kit): same state, keys and flows as the classic screen below,
@@ -474,43 +475,47 @@ export function SearchScreen() {
       <div className={css.screen}>
         <div className={css.head}>
           <div className={css.bar}>
-            <div className={css.field} data-filled={input ? "" : undefined}>
-              <SearchIcon size={18} className={css.fieldIcon} aria-hidden="true" />
-              <input
-                ref={inputRef}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={onQueryKey}
-                placeholder={mode === "ask" ? t("common:search.askPlaceholder") : t("common:search.placeholder")}
-                aria-label={mode === "ask" ? t("common:search.modeAsk") : t("common:search.modeSearch")}
-                className={css.input}
-                spellCheck={false}
-              />
-              {mode === "search" && input.trim() !== "" && aiFilter == null && (
-                <KitButton
-                  variant="ghost"
-                  size="sm"
-                  className={css.inlineButton}
-                  title={t("common:search.aiFilterHint", { shortcut: `${MOD_LABEL}O` })}
-                  onClick={() => runAiFilter(input.trim(), [])}
-                >
-                  <AiBadge label={t("common:search.aiFilter")} />
-                  <Kbd keys="mod+o" size="sm" />
-                </KitButton>
-              )}
-              {mode === "search" && storedQuery.trim() !== "" && rows.length > 0 && (
-                <Badge
-                  size="sm"
-                  pill
-                  title={`${rows.length}${rows.length >= 60 ? "+" : ""} result${rows.length === 1 ? "" : "s"}`}
-                >
-                  {`${rows.length}${rows.length >= 60 ? "+" : ""}`}
-                </Badge>
-              )}
-              <span className={css.spinnerSlot}>
-                {busy && <Spinner className={mode === "ask" ? "co-ai-icon" : undefined} />}
-              </span>
-            </div>
+            {mode === "ask" ? (
+              <AssistantTitle className={css.askTitle} />
+            ) : (
+              <div className={css.field} data-filled={input ? "" : undefined}>
+                <SearchIcon size={18} className={css.fieldIcon} aria-hidden="true" />
+                <input
+                  ref={inputRef}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={onQueryKey}
+                  placeholder={t("common:search.placeholder")}
+                  aria-label={t("common:search.modeSearch")}
+                  className={css.input}
+                  spellCheck={false}
+                />
+                {mode === "search" && input.trim() !== "" && aiFilter == null && (
+                  <KitButton
+                    variant="ghost"
+                    size="sm"
+                    className={css.inlineButton}
+                    title={t("common:search.aiFilterHint", { shortcut: `${MOD_LABEL}O` })}
+                    onClick={() => runAiFilter(input.trim(), [])}
+                  >
+                    <AiBadge label={t("common:search.aiFilter")} />
+                    <Kbd keys="mod+o" size="sm" />
+                  </KitButton>
+                )}
+                {mode === "search" && storedQuery.trim() !== "" && rows.length > 0 && (
+                  <Badge
+                    size="sm"
+                    pill
+                    title={`${rows.length}${rows.length >= 60 ? "+" : ""} result${rows.length === 1 ? "" : "s"}`}
+                  >
+                    {`${rows.length}${rows.length >= 60 ? "+" : ""}`}
+                  </Badge>
+                )}
+                <span className={css.spinnerSlot}>
+                  {busy && <Spinner />}
+                </span>
+              </div>
+            )}
             {mode === "search" && (
               <Popover open={showHelp} onOpenChange={setShowHelp}>
                 <PopoverTrigger className={css.helpTrigger} title="Search syntax" aria-label="Search syntax">
@@ -751,62 +756,7 @@ export function SearchScreen() {
         </div>
 
         {mode === "ask" ? (
-          ask.status === "idle" ? (
-            <p className={css.askIntro}>{t("common:search.askIntro")}</p>
-          ) : (
-            <div className={css.ask}>
-              <aside className={css.sources}>
-                <h3 className={css.sideTitle}>{t("common:search.sources")}</h3>
-                {ask.citations.length > 0 ? (
-                  ask.citations.map((c, i) => (
-                    <button
-                      key={c.messageId}
-                      type="button"
-                      className={css.source}
-                      onClick={() => setPreviewThreadId(c.threadId)}
-                    >
-                      <span className={css.sourceIndex}>[{i + 1}]</span>
-                      <span className={css.sourceSubject}>{c.subject}</span>
-                      <span className={css.sourceFrom}>{c.from}</span>
-                    </button>
-                  ))
-                ) : ask.status === "pending" ? (
-                  <p className={css.sideNote}>{t("common:search.searchingMailbox")}</p>
-                ) : null}
-              </aside>
-              <div className={css.answerPane}>
-                {ask.reasoning && (
-                  <p className={css.reasoning} title={ask.reasoning}>
-                    {(ask.status === "streaming" || ask.status === "pending") && <Spinner />}
-                    <span>{lastLine(ask.reasoning)}</span>
-                  </p>
-                )}
-                {ask.status === "error" && (
-                  <p role="alert" className={css.error}>
-                    {ask.answer && t("common:search.askInterrupted") + " "}
-                    {ask.error || t("common:search.askFailed")}
-                  </p>
-                )}
-                {(ask.answer || ask.status !== "error") && (
-                  <div className={css.answer}>
-                    <AiBadge className={css.answerBadge} />
-                    {ask.answer ? (
-                      <div className={css.answerText}>
-                        <Markdown text={ask.answer} />
-                        {ask.status === "streaming" && <span className={css.caret}>▍</span>}
-                      </div>
-                    ) : (
-                      <p className={css.answerWait}>
-                        {ask.citations.length > 0
-                          ? t("common:search.readingSources", { count: ask.citations.length })
-                          : t("common:search.searchingMailbox")}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          )
+          assistant
         ) : (
           <div className={css.results}>
             {(contactHits?.length ?? 0) > 0 && contactQuery.trim() !== "" && (
@@ -885,53 +835,55 @@ export function SearchScreen() {
           <div className="flex items-center gap-3">
             {/* The field: icon, input and the in-field extras share one box
                 that takes all the width the controls on the right leave. */}
-            <div className="co-search-field flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-control border border-hairline bg-bg1 px-3 transition-colors duration-100 focus-within:border-accent/60">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="shrink-0 text-ink-faint">
-                <circle cx="11" cy="11" r="7" />
-                <path d="M21 21l-4.35-4.35" />
-              </svg>
-              <input
-                ref={inputRef}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={onQueryKey}
-                placeholder={mode === "ask" ? t("common:search.askPlaceholder") : t("common:search.placeholder")}
-                className="h-full min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-ink-faint"
-                spellCheck={false}
-              />
-              {/* Mounted only when shown: they sit after the left-aligned text,
-                  so appearing never moves what's typed, and an empty field
-                  keeps its full width instead of reserving blank space. */}
-              {mode === "search" && input.trim() !== "" && aiFilter == null && (
-                <button
-                  type="button"
-                  title={t("common:search.aiFilterHint", { shortcut: `${MOD_LABEL}O` })}
-                  onClick={() => runAiFilter(input.trim(), [])}
-                  className="co-chip shrink-0 !py-0.5 !text-xs text-ink-muted hover:bg-bg2"
-                >
-                  <AiBadge label={t("common:search.aiFilter")} className="!text-xs" />
-                  <kbd className="co-kbd !text-2xs">{MOD_LABEL}O</kbd>
-                </button>
-              )}
-              {mode === "search" && storedQuery.trim() !== "" && rows.length > 0 && (
-                <span
-                  className="co-chip min-w-[3rem] shrink-0 justify-center !py-0.5 !text-xs tabular-nums text-ink-muted"
-                  title={`${rows.length}${rows.length >= 60 ? "+" : ""} result${
-                    rows.length === 1 ? "" : "s"
-                  }`}
-                >
-                  {rows.length}
-                  {rows.length >= 60 ? "+" : ""}
-                </span>
-              )}
-              {/* Fixed slot at the end: the spinner blinks on every keystroke's
-                  refetch, and mounting it would shove the chips sideways. */}
-              <span className="flex size-4 shrink-0 items-center justify-center">
-                {(isFetching || ask.status === "pending" || ask.status === "streaming") && (
-                  <Spinner className={mode === "ask" ? "co-ai-icon" : "text-ink-faint"} />
+            {mode === "ask" ? (
+              <AssistantTitle className="min-w-0 flex-1 truncate text-base text-ink" />
+            ) : (
+              <div className="co-search-field flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-control border border-hairline bg-bg1 px-3 transition-colors duration-100 focus-within:border-accent/60">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="shrink-0 text-ink-faint">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M21 21l-4.35-4.35" />
+                </svg>
+                <input
+                  ref={inputRef}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={onQueryKey}
+                  placeholder={t("common:search.placeholder")}
+                  className="h-full min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-ink-faint"
+                  spellCheck={false}
+                />
+                {/* Mounted only when shown: they sit after the left-aligned text,
+                    so appearing never moves what's typed, and an empty field
+                    keeps its full width instead of reserving blank space. */}
+                {mode === "search" && input.trim() !== "" && aiFilter == null && (
+                  <button
+                    type="button"
+                    title={t("common:search.aiFilterHint", { shortcut: `${MOD_LABEL}O` })}
+                    onClick={() => runAiFilter(input.trim(), [])}
+                    className="co-chip shrink-0 !py-0.5 !text-xs text-ink-muted hover:bg-bg2"
+                  >
+                    <AiBadge label={t("common:search.aiFilter")} className="!text-xs" />
+                    <kbd className="co-kbd !text-2xs">{MOD_LABEL}O</kbd>
+                  </button>
                 )}
-              </span>
-            </div>
+                {mode === "search" && storedQuery.trim() !== "" && rows.length > 0 && (
+                  <span
+                    className="co-chip min-w-[3rem] shrink-0 justify-center !py-0.5 !text-xs tabular-nums text-ink-muted"
+                    title={`${rows.length}${rows.length >= 60 ? "+" : ""} result${
+                      rows.length === 1 ? "" : "s"
+                    }`}
+                  >
+                    {rows.length}
+                    {rows.length >= 60 ? "+" : ""}
+                  </span>
+                )}
+                {/* Fixed slot at the end: the spinner blinks on every keystroke's
+                    refetch, and mounting it would shove the chips sideways. */}
+                <span className="flex size-4 shrink-0 items-center justify-center">
+                  {busy && <Spinner className="text-ink-faint" />}
+                </span>
+              </div>
+            )}
             {mode === "search" && (
               <div className="relative shrink-0">
                 <button
@@ -1239,75 +1191,7 @@ export function SearchScreen() {
       </div>
 
       {mode === "ask" ? (
-        ask.status === "idle" ? (
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <div className="mx-auto max-w-[760px] px-6 py-6">
-              <p className="text-base text-ink-faint">{t("common:search.askIntro")}</p>
-            </div>
-          </div>
-        ) : (
-          <div className="flex min-h-0 flex-1">
-            {/* Sources - left rail */}
-            <aside className="co-hairline-r flex w-[300px] shrink-0 flex-col gap-1 overflow-y-auto px-3 py-5">
-              <SectionLabel className="px-2">{t("common:search.sources")}</SectionLabel>
-              {ask.citations.length > 0 ? (
-                ask.citations.map((c, i) => (
-                  <button
-                    key={c.messageId}
-                    onClick={() => setPreviewThreadId(c.threadId)}
-                    className="flex items-baseline gap-2 rounded-control px-2 py-1.5 text-left hover:bg-bg2"
-                  >
-                    <span className="text-xs text-ink-faint">[{i + 1}]</span>
-                    <span className="min-w-0 flex-1 truncate text-base text-ink">{c.subject}</span>
-                    <span className="shrink-0 text-xs text-ink-faint">{c.from}</span>
-                  </button>
-                ))
-              ) : ask.status === "pending" ? (
-                <p className="px-2 text-sm text-ink-faint">{t("common:search.searchingMailbox")}</p>
-              ) : null}
-            </aside>
-
-            {/* Answer - main pane */}
-            <div className="min-w-0 flex-1 overflow-y-auto px-8 py-6">
-              <div className="mx-auto max-w-[760px]">
-                {ask.reasoning && (
-                  <p
-                    title={ask.reasoning}
-                    className="mb-4 flex items-center gap-2 overflow-hidden text-sm text-ink-faint"
-                  >
-                    {(ask.status === "streaming" || ask.status === "pending") && <Spinner />}
-                    <span className="truncate">{lastLine(ask.reasoning)}</span>
-                  </p>
-                )}
-                {ask.status === "error" && (
-                  <p role="alert" className="text-base text-danger">
-                    {ask.answer && t("common:search.askInterrupted") + " "}
-                    {ask.error || t("common:search.askFailed")}
-                  </p>
-                )}
-                {(ask.answer || ask.status !== "error") && (
-                  <AiSurface className="px-5 py-4">
-                    <AiBadge className="mb-2" />
-                    {ask.answer ? (
-                      <div className="text-md leading-relaxed text-ink">
-                        <Markdown text={ask.answer} />
-                        {ask.status === "streaming" && (
-                          <span className="ml-0.5 inline-block animate-pulse text-ink-faint">▍</span>
-                        )}
-                      </div>
-                    ) : (
-                      <p className="text-base text-ink-faint">
-                        {ask.citations.length > 0
-                          ? t("common:search.readingSources", { count: ask.citations.length })
-                          : t("common:search.searchingMailbox")}
-                      </p>
-                    )}
-                  </AiSurface>
-                )}
-              </div>
-            </div>
-          </div>
-        )
+        <div className="flex min-h-0 flex-1 px-6 pt-4">{assistant}</div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
           {(contactHits?.length ?? 0) > 0 && contactQuery.trim() !== "" && (

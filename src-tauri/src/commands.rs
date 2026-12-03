@@ -1,6 +1,7 @@
 //! Thin Tauri command handlers: deserialize, call Core, serialize.
 
 use crate::AppState;
+use comail_core::assistant::{AssistantChat, AssistantChatDetail, AssistantStarted};
 use comail_core::models::*;
 use tauri::State;
 use tauri_plugin_opener::OpenerExt;
@@ -1027,18 +1028,71 @@ pub async fn ai_learn_voice(state: State<'_, AppState>) -> CmdResult<String> {
     state.core.ai_learn_voice().await.map_err(err)
 }
 
+// ---------- assistant chat ----------
+
 #[tauri::command]
-pub async fn ai_ask(
+pub async fn assistant_send(
     state: State<'_, AppState>,
-    question: String,
-    request_id: String,
+    chat_id: Option<String>,
+    text: String,
     account_id: Option<i64>,
-) -> CmdResult<AskResult> {
+) -> CmdResult<AssistantStarted> {
     state
         .core
-        .ai_ask_scoped(question, request_id, account_id)
+        .assistant_send(chat_id, text, account_id)
         .await
         .map_err(err)
+}
+
+#[tauri::command]
+pub async fn assistant_stop(state: State<'_, AppState>, turn_id: String) -> CmdResult<()> {
+    state.core.assistant_stop(turn_id).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn assistant_decide(
+    state: State<'_, AppState>,
+    turn_id: String,
+    step_id: String,
+    approve: bool,
+    note: Option<String>,
+) -> CmdResult<()> {
+    state
+        .core
+        .assistant_decide(turn_id, step_id, approve, note)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn assistant_list(state: State<'_, AppState>) -> CmdResult<Vec<AssistantChat>> {
+    state.core.assistant_list().await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn assistant_get(
+    state: State<'_, AppState>,
+    chat_id: String,
+) -> CmdResult<AssistantChatDetail> {
+    state.core.assistant_get(chat_id).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn assistant_rename(
+    state: State<'_, AppState>,
+    chat_id: String,
+    title: String,
+) -> CmdResult<()> {
+    state
+        .core
+        .assistant_rename(chat_id, title)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn assistant_delete(state: State<'_, AppState>, chat_id: String) -> CmdResult<()> {
+    state.core.assistant_delete(chat_id).await.map_err(err)
 }
 
 // ---------- semantic search / RAG index ----------

@@ -119,13 +119,6 @@
     "modeSearch": "搜索",
     "modeAsk": "询问 AI",
     "askPlaceholder": "询问关于你邮箱的任何问题…",
-    "askIntro": "提出类似“Alice 关于第三季度预算说了什么？”的问题，获取基于你邮件的回答，并附带来源。",
-    "sources": "来源",
-    "searchingMailbox": "正在搜索你的邮箱…",
-    "readingSources_one": "正在阅读 {{count}} 个来源…",
-    "readingSources_other": "正在阅读 {{count}} 个来源…",
-    "askInterrupted": "回答已中断。",
-    "askFailed": "提问失败。请确认已在设置中配置 AI。",
     "previewFallbackTitle": "会话",
     "openFull": "完整打开",
     "closePreview": "关闭预览",
@@ -429,5 +422,171 @@
     "body": "更简洁的单栏布局，配有 ⌘K 命令栏。你可以随时在设置中切换回来。",
     "try": "试一试",
     "later": "以后再说"
+  },
+  "assistant": {
+    "newChat": "新对话",
+    "chats": "对话",
+    "noChats": "还没有对话",
+    "deleteChat": "删除对话",
+    "rename": "重命名对话",
+    "placeholder": "询问你的邮件，或告诉我要做什么",
+    "placeholderFollowUp": "回复助手",
+    "send": "发送",
+    "stop": "停止",
+    "thinking": "思考中",
+    "introTitle": "需要我帮什么忙？",
+    "intro": "我可以查找和总结邮件、带来源回答问题、起草回复并整理收件箱。任何会改动你邮件的操作都会先等你批准。",
+    "suggestions": {
+      "s1": "今天有哪些邮件需要我回复？",
+      "s2": "总结本周的未读邮件",
+      "s3": "找到最新的发票并告诉我金额",
+      "s4": "我这周的日程有哪些？"
+    },
+    "disclaimer": "助手可能会出错。请核对它引用的内容。",
+    "status": {
+      "working": "处理中",
+      "waiting": "等你处理",
+      "done": "完成",
+      "stopped": "已停止",
+      "error": "未完成"
+    },
+    "failed": "助手没能完成这项请求。",
+    "results_one": "{{count}} 个结果",
+    "results_other": "{{count}} 个结果",
+    "sentBack": "已退回",
+    "sentBackNote": "已退回：{{note}}",
+    "summary": {
+      "searched_one": "搜索 1 次",
+      "searched_other": "搜索 {{count}} 次",
+      "read_one": "阅读 1 封邮件",
+      "read_other": "阅读 {{count}} 封邮件",
+      "actions_one": "1 项操作",
+      "actions_other": "{{count}} 项操作",
+      "other_one": "另有 1 步",
+      "other_other": "另有 {{count}} 步"
+    },
+    "sources": "来源",
+    "openDraft": "打开草稿",
+    "copy": "复制",
+    "retry": "重新提问",
+    "tool": {
+      "search_inbox": {
+        "running": "正在搜索“{{target}}”",
+        "done": "已搜索“{{target}}”",
+        "runningPlain": "正在搜索邮件",
+        "donePlain": "已搜索邮件"
+      },
+      "read_email": {
+        "running": "正在阅读“{{target}}”",
+        "done": "已阅读“{{target}}”",
+        "runningPlain": "正在阅读邮件",
+        "donePlain": "已阅读邮件"
+      },
+      "list_threads": {
+        "running": "正在列出会话",
+        "done": "已列出会话"
+      },
+      "list_events": {
+        "running": "正在查看日历",
+        "done": "已查看日历"
+      },
+      "unread_counts": {
+        "running": "正在统计未读邮件",
+        "done": "已统计未读邮件"
+      },
+      "inbox_brief": {
+        "running": "正在浏览收件箱",
+        "done": "已浏览收件箱"
+      },
+      "search_contacts": {
+        "running": "正在查找联系人",
+        "done": "已查找联系人"
+      },
+      "list_labels": {
+        "running": "正在列出标签",
+        "done": "已列出标签"
+      },
+      "list_folders": {
+        "running": "正在列出文件夹",
+        "done": "已列出文件夹"
+      },
+      "list_accounts": {
+        "running": "正在查看账户",
+        "done": "已查看账户"
+      },
+      "create_draft": {
+        "running": "保存草稿",
+        "done": "已保存草稿"
+      },
+      "create_reply_draft": {
+        "running": "保存回复",
+        "done": "已保存回复"
+      },
+      "update_draft": {
+        "running": "更新草稿",
+        "done": "已更新草稿"
+      },
+      "send_draft": {
+        "running": "发送这封邮件",
+        "done": "已排队发送"
+      },
+      "modify_threads": {
+        "running": "更改这些会话",
+        "done": "已更改会话"
+      },
+      "create_event": {
+        "running": "创建日程",
+        "done": "已创建日程"
+      },
+      "rsvp_event": {
+        "running": "回复邀请",
+        "done": "已回复邀请"
+      },
+      "generic": {
+        "running": "正在使用 {{tool}}",
+        "done": "已使用 {{tool}}"
+      }
+    },
+    "threadAction": {
+      "archive": "归档",
+      "unarchive": "移回收件箱",
+      "mark_read": "标为已读",
+      "mark_unread": "标为未读",
+      "star": "加星标",
+      "unstar": "取消星标",
+      "trash": "移到废纸篓",
+      "spam": "标为垃圾邮件",
+      "not_spam": "不是垃圾邮件",
+      "move": "移到 {{target}}",
+      "snooze": "暂缓到 {{until}}",
+      "unsnooze": "取消暂缓",
+      "add_label": "添加标签 {{target}}",
+      "remove_label": "移除标签 {{target}}"
+    },
+    "rsvp": {
+      "accepted": "接受",
+      "tentative": "待定",
+      "declined": "拒绝"
+    },
+    "approval": {
+      "to": "收件人",
+      "cc": "抄送",
+      "subject": "主题",
+      "noSubject": "（无主题）",
+      "title": "标题",
+      "when": "时间",
+      "where": "地点",
+      "invites": "邀请",
+      "response": "答复",
+      "draftNote": "保存到草稿，不会发送。",
+      "sendNote": "批准后 {{seconds}} 秒发出，期间仍可取消。",
+      "inviteNote": "参与者会收到邀请邮件。",
+      "approve": "批准",
+      "approveSend": "发送",
+      "reject": "退回",
+      "notePlaceholder": "需要改什么？（可选）",
+      "sendBack": "退回",
+      "cancel": "取消"
+    }
   }
 }

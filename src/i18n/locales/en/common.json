@@ -119,13 +119,6 @@
     "modeSearch": "Search",
     "modeAsk": "Ask AI",
     "askPlaceholder": "Ask anything about your mailbox…",
-    "askIntro": "Ask a question like “what did Alice say about the Q3 budget?” and get an answer grounded in your mail, with sources.",
-    "sources": "Sources",
-    "searchingMailbox": "Searching your mailbox…",
-    "readingSources_one": "Reading {{count}} source…",
-    "readingSources_other": "Reading {{count}} sources…",
-    "askInterrupted": "This answer was interrupted.",
-    "askFailed": "Ask failed. Make sure AI is configured in Settings.",
     "previewFallbackTitle": "Conversation",
     "openFull": "Open full",
     "closePreview": "Close preview",
@@ -429,5 +422,171 @@
     "body": "A calmer layout with one column and a ⌘K command bar. You can switch back any time in Settings.",
     "try": "Try it",
     "later": "Not now"
+  },
+  "assistant": {
+    "newChat": "New chat",
+    "chats": "Chats",
+    "noChats": "No chats yet",
+    "deleteChat": "Delete chat",
+    "rename": "Rename chat",
+    "placeholder": "Ask about your mail, or tell me what to do",
+    "placeholderFollowUp": "Reply to the assistant",
+    "send": "Send",
+    "stop": "Stop",
+    "thinking": "Thinking",
+    "introTitle": "What can I help with?",
+    "intro": "I can find and summarize mail, answer questions with sources, draft replies and tidy your inbox. Anything that changes your mail waits for your approval.",
+    "suggestions": {
+      "s1": "What needs a reply from me today?",
+      "s2": "Summarize this week's unread mail",
+      "s3": "Find the latest invoice and tell me the amount",
+      "s4": "What's on my calendar this week?"
+    },
+    "disclaimer": "The assistant can make mistakes. Check what it cites.",
+    "status": {
+      "working": "Working",
+      "waiting": "Waiting for you",
+      "done": "Done",
+      "stopped": "Stopped",
+      "error": "Didn't finish"
+    },
+    "failed": "The assistant couldn't finish this.",
+    "results_one": "{{count}} result",
+    "results_other": "{{count}} results",
+    "sentBack": "Sent back",
+    "sentBackNote": "Sent back: {{note}}",
+    "summary": {
+      "searched_one": "Searched once",
+      "searched_other": "Searched {{count}} times",
+      "read_one": "read 1 email",
+      "read_other": "read {{count}} emails",
+      "actions_one": "1 action",
+      "actions_other": "{{count}} actions",
+      "other_one": "1 more step",
+      "other_other": "{{count}} more steps"
+    },
+    "sources": "Sources",
+    "openDraft": "Open draft",
+    "copy": "Copy",
+    "retry": "Ask again",
+    "tool": {
+      "search_inbox": {
+        "running": "Searching mail for “{{target}}”",
+        "done": "Searched mail for “{{target}}”",
+        "runningPlain": "Searching mail",
+        "donePlain": "Searched mail"
+      },
+      "read_email": {
+        "running": "Reading “{{target}}”",
+        "done": "Read “{{target}}”",
+        "runningPlain": "Reading an email",
+        "donePlain": "Read an email"
+      },
+      "list_threads": {
+        "running": "Listing conversations",
+        "done": "Listed conversations"
+      },
+      "list_events": {
+        "running": "Checking your calendar",
+        "done": "Checked your calendar"
+      },
+      "unread_counts": {
+        "running": "Counting unread mail",
+        "done": "Counted unread mail"
+      },
+      "inbox_brief": {
+        "running": "Looking over your inbox",
+        "done": "Looked over your inbox"
+      },
+      "search_contacts": {
+        "running": "Looking up contacts",
+        "done": "Looked up contacts"
+      },
+      "list_labels": {
+        "running": "Listing labels",
+        "done": "Listed labels"
+      },
+      "list_folders": {
+        "running": "Listing folders",
+        "done": "Listed folders"
+      },
+      "list_accounts": {
+        "running": "Checking your accounts",
+        "done": "Checked your accounts"
+      },
+      "create_draft": {
+        "running": "Save a draft",
+        "done": "Saved a draft"
+      },
+      "create_reply_draft": {
+        "running": "Save a reply",
+        "done": "Saved a reply"
+      },
+      "update_draft": {
+        "running": "Update the draft",
+        "done": "Updated the draft"
+      },
+      "send_draft": {
+        "running": "Send this email",
+        "done": "Queued to send"
+      },
+      "modify_threads": {
+        "running": "Change these conversations",
+        "done": "Changed conversations"
+      },
+      "create_event": {
+        "running": "Create an event",
+        "done": "Created an event"
+      },
+      "rsvp_event": {
+        "running": "Answer the invitation",
+        "done": "Answered the invitation"
+      },
+      "generic": {
+        "running": "Using {{tool}}",
+        "done": "Used {{tool}}"
+      }
+    },
+    "threadAction": {
+      "archive": "Archive",
+      "unarchive": "Move back to the inbox",
+      "mark_read": "Mark as read",
+      "mark_unread": "Mark as unread",
+      "star": "Star",
+      "unstar": "Remove the star",
+      "trash": "Move to trash",
+      "spam": "Mark as spam",
+      "not_spam": "Not spam",
+      "move": "Move to {{target}}",
+      "snooze": "Snooze until {{until}}",
+      "unsnooze": "Unsnooze",
+      "add_label": "Add the label {{target}}",
+      "remove_label": "Remove the label {{target}}"
+    },
+    "rsvp": {
+      "accepted": "Accept",
+      "tentative": "Maybe",
+      "declined": "Decline"
+    },
+    "approval": {
+      "to": "To",
+      "cc": "Cc",
+      "subject": "Subject",
+      "noSubject": "(no subject)",
+      "title": "Title",
+      "when": "When",
+      "where": "Where",
+      "invites": "Invites",
+      "response": "Answer",
+      "draftNote": "Saved to Drafts. Nothing is sent.",
+      "sendNote": "Goes out {{seconds}}s after you approve. You can still cancel it.",
+      "inviteNote": "Attendees get an invitation email.",
+      "approve": "Approve",
+      "approveSend": "Send",
+      "reject": "Send back",
+      "notePlaceholder": "What should change? (optional)",
+      "sendBack": "Send back",
+      "cancel": "Cancel"
+    }
   }
 }

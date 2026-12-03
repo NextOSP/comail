@@ -9,20 +9,25 @@ vi.mock(import("./mock"), async (importOriginal) => ({
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-it("scopes mock Search and Ask to the selected account", async () => {
+it("scopes mock Search and the assistant to the selected account", async () => {
   const search = (accountId: number | null, limit = 100) =>
     call("search", { args: { query: "", accountId, limit } });
-  const ask = (accountId: number | null) =>
-    call("ai_ask", { question: "", requestId: "test", accountId });
+  // The assistant's first search: what the chat numbers as its sources.
+  const settle = async <T,>(p: Promise<T>) => {
+    await vi.advanceTimersByTimeAsync(100);
+    return p;
+  };
+  const ask = async (accountId?: number | null) => {
+    const started = await settle(call("assistant_send", { chatId: null, text: "anything", accountId }));
+    await vi.advanceTimersByTimeAsync(800);
+    const detail = await settle(call("assistant_get", { chatId: started.chatId }));
+    await settle(call("assistant_stop", { turnId: started.turnId }));
+    return detail;
+  };
 
-  const pending = Promise.all([
-    search(null), search(1), search(2), search(2, 1),
-    ask(null), ask(1), ask(2), ask(999),
-    call("ai_ask", { question: "", requestId: "test" }),
-  ]);
+  const pending = Promise.all([search(null), search(1), search(2), search(2, 1)]);
   await vi.advanceTimersByTimeAsync(1000);
-  const [global, first, second, limited, allSources, firstSources, secondSources, missing, omitted] =
-    await pending;
+  const [global, first, second, limited] = await pending;
   expect(new Set(global.threads.map((thread) => thread.accountId))).toEqual(new Set([1, 2]));
   expect(first.threads.length).toBeGreaterThan(0);
   expect(second.threads.length).toBeGreaterThan(0);
@@ -30,15 +35,15 @@ it("scopes mock Search and Ask to the selected account", async () => {
   expect(second.threads.every((thread) => thread.accountId === 2)).toBe(true);
   expect(limited.threads).toEqual(second.threads.slice(0, 1));
 
-  for (const [result, searchResult] of [
-    [allSources, global], [firstSources, first], [secondSources, second],
-  ] as const) {
-    expect(result.citations.map((source) => source.threadId)).toEqual(
+  for (const [accountId, searchResult] of [[null, global], [1, first], [2, second]] as const) {
+    const detail = await ask(accountId);
+    expect(detail.chat.accountId).toBe(accountId);
+    expect(detail.citations.map((source) => source.threadId)).toEqual(
       searchResult.threads.slice(0, 5).map((thread) => thread.id),
     );
   }
-  expect(missing.citations).toEqual([]);
-  expect(omitted).toEqual(allSources);
+  expect((await ask(999)).citations).toEqual([]);
+  expect((await ask()).citations).toEqual((await ask(null)).citations);
 });
 
 it("resolves filter contacts only in their own mailbox, and in All accounts", async () => {

@@ -119,13 +119,6 @@
     "modeSearch": "Rechercher",
     "modeAsk": "Demander à l’IA",
     "askPlaceholder": "Posez une question sur vos messages…",
-    "askIntro": "Posez une question comme « qu’a dit Alice à propos du budget du T3 ? » et obtenez une réponse fondée sur vos messages, avec les sources.",
-    "sources": "Sources",
-    "searchingMailbox": "Recherche dans vos messages…",
-    "readingSources_one": "Lecture de {{count}} source…",
-    "readingSources_other": "Lecture de {{count}} sources…",
-    "askInterrupted": "La réponse a été interrompue.",
-    "askFailed": "La question a échoué. Vérifiez que l’IA est configurée dans les Réglages.",
     "previewFallbackTitle": "Conversation",
     "openFull": "Ouvrir en entier",
     "closePreview": "Fermer l’aperçu",
@@ -429,5 +422,171 @@
     "body": "Une mise en page plus calme, sur une seule colonne, avec une barre de commandes ⌘K. Vous pouvez revenir à l'ancienne à tout moment dans les Réglages.",
     "try": "Essayer",
     "later": "Plus tard"
+  },
+  "assistant": {
+    "newChat": "Nouvelle discussion",
+    "chats": "Discussions",
+    "noChats": "Aucune discussion",
+    "deleteChat": "Supprimer la discussion",
+    "rename": "Renommer la discussion",
+    "placeholder": "Posez une question sur vos e-mails ou demandez-moi quelque chose",
+    "placeholderFollowUp": "Répondre à l’assistant",
+    "send": "Envoyer",
+    "stop": "Arrêter",
+    "thinking": "Réflexion",
+    "introTitle": "Comment puis-je vous aider ?",
+    "intro": "Je peux trouver et résumer vos e-mails, répondre avec des sources, rédiger des réponses et ranger votre boîte. Tout ce qui modifie vos e-mails attend votre accord.",
+    "suggestions": {
+      "s1": "À quoi dois-je répondre aujourd’hui ?",
+      "s2": "Résume les e-mails non lus de la semaine",
+      "s3": "Trouve la dernière facture et donne-moi le montant",
+      "s4": "Qu’y a-t-il dans mon agenda cette semaine ?"
+    },
+    "disclaimer": "L’assistant peut se tromper. Vérifiez ses sources.",
+    "status": {
+      "working": "En cours",
+      "waiting": "En attente de vous",
+      "done": "Terminé",
+      "stopped": "Arrêté",
+      "error": "Inachevé"
+    },
+    "failed": "L’assistant n’a pas pu terminer.",
+    "results_one": "{{count}} résultat",
+    "results_other": "{{count}} résultats",
+    "sentBack": "Renvoyé",
+    "sentBackNote": "Renvoyé : {{note}}",
+    "summary": {
+      "searched_one": "1 recherche",
+      "searched_other": "{{count}} recherches",
+      "read_one": "1 e-mail lu",
+      "read_other": "{{count}} e-mails lus",
+      "actions_one": "1 action",
+      "actions_other": "{{count}} actions",
+      "other_one": "1 autre étape",
+      "other_other": "{{count}} autres étapes"
+    },
+    "sources": "Sources",
+    "openDraft": "Ouvrir le brouillon",
+    "copy": "Copier",
+    "retry": "Redemander",
+    "tool": {
+      "search_inbox": {
+        "running": "Recherche de « {{target}} »",
+        "done": "Recherche de « {{target}} »",
+        "runningPlain": "Recherche dans les e-mails",
+        "donePlain": "Recherche effectuée"
+      },
+      "read_email": {
+        "running": "Lecture de « {{target}} »",
+        "done": "« {{target}} » lu",
+        "runningPlain": "Lecture d’un e-mail",
+        "donePlain": "E-mail lu"
+      },
+      "list_threads": {
+        "running": "Liste des conversations",
+        "done": "Conversations listées"
+      },
+      "list_events": {
+        "running": "Consultation de l’agenda",
+        "done": "Agenda consulté"
+      },
+      "unread_counts": {
+        "running": "Décompte des non lus",
+        "done": "Non lus comptés"
+      },
+      "inbox_brief": {
+        "running": "Survol de la boîte de réception",
+        "done": "Boîte de réception survolée"
+      },
+      "search_contacts": {
+        "running": "Recherche de contacts",
+        "done": "Contacts trouvés"
+      },
+      "list_labels": {
+        "running": "Liste des libellés",
+        "done": "Libellés listés"
+      },
+      "list_folders": {
+        "running": "Liste des dossiers",
+        "done": "Dossiers listés"
+      },
+      "list_accounts": {
+        "running": "Vérification des comptes",
+        "done": "Comptes vérifiés"
+      },
+      "create_draft": {
+        "running": "Enregistrer un brouillon",
+        "done": "Brouillon enregistré"
+      },
+      "create_reply_draft": {
+        "running": "Enregistrer une réponse",
+        "done": "Réponse enregistrée"
+      },
+      "update_draft": {
+        "running": "Modifier le brouillon",
+        "done": "Brouillon modifié"
+      },
+      "send_draft": {
+        "running": "Envoyer cet e-mail",
+        "done": "Envoi programmé"
+      },
+      "modify_threads": {
+        "running": "Modifier ces conversations",
+        "done": "Conversations modifiées"
+      },
+      "create_event": {
+        "running": "Créer un événement",
+        "done": "Événement créé"
+      },
+      "rsvp_event": {
+        "running": "Répondre à l’invitation",
+        "done": "Invitation répondue"
+      },
+      "generic": {
+        "running": "Utilisation de {{tool}}",
+        "done": "{{tool}} utilisé"
+      }
+    },
+    "threadAction": {
+      "archive": "Archiver",
+      "unarchive": "Remettre dans la boîte de réception",
+      "mark_read": "Marquer comme lu",
+      "mark_unread": "Marquer comme non lu",
+      "star": "Suivre",
+      "unstar": "Ne plus suivre",
+      "trash": "Mettre à la corbeille",
+      "spam": "Signaler comme spam",
+      "not_spam": "Pas un spam",
+      "move": "Déplacer vers {{target}}",
+      "snooze": "Mettre en attente jusqu’au {{until}}",
+      "unsnooze": "Annuler la mise en attente",
+      "add_label": "Ajouter le libellé {{target}}",
+      "remove_label": "Retirer le libellé {{target}}"
+    },
+    "rsvp": {
+      "accepted": "Accepter",
+      "tentative": "Peut-être",
+      "declined": "Refuser"
+    },
+    "approval": {
+      "to": "À",
+      "cc": "Cc",
+      "subject": "Objet",
+      "noSubject": "(sans objet)",
+      "title": "Titre",
+      "when": "Quand",
+      "where": "Où",
+      "invites": "Invités",
+      "response": "Réponse",
+      "draftNote": "Enregistré dans les brouillons. Rien n’est envoyé.",
+      "sendNote": "Part {{seconds}} s après votre accord. Vous pouvez encore l’annuler.",
+      "inviteNote": "Les participants reçoivent une invitation.",
+      "approve": "Approuver",
+      "approveSend": "Envoyer",
+      "reject": "Renvoyer",
+      "notePlaceholder": "Que faut-il changer ? (facultatif)",
+      "sendBack": "Renvoyer",
+      "cancel": "Annuler"
+    }
   }
 }

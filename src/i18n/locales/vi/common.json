@@ -119,13 +119,6 @@
     "modeSearch": "Tìm kiếm",
     "modeAsk": "Hỏi AI",
     "askPlaceholder": "Hỏi bất cứ điều gì về hộp thư của bạn…",
-    "askIntro": "Đặt câu hỏi như “Alice đã nói gì về ngân sách quý 3?” và nhận câu trả lời dựa trên thư của bạn, kèm nguồn.",
-    "sources": "Nguồn",
-    "searchingMailbox": "Đang tìm trong hộp thư…",
-    "readingSources_one": "Đang đọc {{count}} nguồn…",
-    "readingSources_other": "Đang đọc {{count}} nguồn…",
-    "askInterrupted": "Câu trả lời đã bị gián đoạn.",
-    "askFailed": "Hỏi thất bại. Hãy đảm bảo AI đã được cấu hình trong Cài đặt.",
     "previewFallbackTitle": "Cuộc hội thoại",
     "openFull": "Mở đầy đủ",
     "closePreview": "Đóng bản xem trước",
@@ -429,5 +422,171 @@
     "body": "Bố cục gọn gàng hơn với một cột và thanh lệnh ⌘K. Bạn có thể quay lại giao diện cũ bất cứ lúc nào trong Cài đặt.",
     "try": "Dùng thử",
     "later": "Để sau"
+  },
+  "assistant": {
+    "newChat": "Cuộc trò chuyện mới",
+    "chats": "Cuộc trò chuyện",
+    "noChats": "Chưa có cuộc trò chuyện nào",
+    "deleteChat": "Xoá cuộc trò chuyện",
+    "rename": "Đổi tên cuộc trò chuyện",
+    "placeholder": "Hỏi về thư của bạn, hoặc nhờ tôi làm gì đó",
+    "placeholderFollowUp": "Trả lời trợ lý",
+    "send": "Gửi",
+    "stop": "Dừng",
+    "thinking": "Đang suy nghĩ",
+    "introTitle": "Tôi có thể giúp gì?",
+    "intro": "Tôi có thể tìm và tóm tắt thư, trả lời câu hỏi kèm nguồn, soạn thư trả lời và dọn hộp thư. Mọi thay đổi với thư của bạn đều chờ bạn duyệt.",
+    "suggestions": {
+      "s1": "Hôm nay tôi cần trả lời thư nào?",
+      "s2": "Tóm tắt thư chưa đọc tuần này",
+      "s3": "Tìm hoá đơn mới nhất và cho tôi biết số tiền",
+      "s4": "Tuần này tôi có lịch gì?"
+    },
+    "disclaimer": "Trợ lý có thể nhầm. Hãy kiểm tra các nguồn được trích dẫn.",
+    "status": {
+      "working": "Đang làm",
+      "waiting": "Đang chờ bạn",
+      "done": "Xong",
+      "stopped": "Đã dừng",
+      "error": "Chưa xong"
+    },
+    "failed": "Trợ lý không hoàn thành được yêu cầu này.",
+    "results_one": "{{count}} kết quả",
+    "results_other": "{{count}} kết quả",
+    "sentBack": "Đã gửi lại",
+    "sentBackNote": "Đã gửi lại: {{note}}",
+    "summary": {
+      "searched_one": "Đã tìm 1 lần",
+      "searched_other": "Đã tìm {{count}} lần",
+      "read_one": "đọc 1 thư",
+      "read_other": "đọc {{count}} thư",
+      "actions_one": "1 thao tác",
+      "actions_other": "{{count}} thao tác",
+      "other_one": "thêm 1 bước",
+      "other_other": "thêm {{count}} bước"
+    },
+    "sources": "Nguồn",
+    "openDraft": "Mở thư nháp",
+    "copy": "Sao chép",
+    "retry": "Hỏi lại",
+    "tool": {
+      "search_inbox": {
+        "running": "Đang tìm thư về “{{target}}”",
+        "done": "Đã tìm thư về “{{target}}”",
+        "runningPlain": "Đang tìm thư",
+        "donePlain": "Đã tìm thư"
+      },
+      "read_email": {
+        "running": "Đang đọc “{{target}}”",
+        "done": "Đã đọc “{{target}}”",
+        "runningPlain": "Đang đọc một thư",
+        "donePlain": "Đã đọc một thư"
+      },
+      "list_threads": {
+        "running": "Đang liệt kê hội thoại",
+        "done": "Đã liệt kê hội thoại"
+      },
+      "list_events": {
+        "running": "Đang xem lịch",
+        "done": "Đã xem lịch"
+      },
+      "unread_counts": {
+        "running": "Đang đếm thư chưa đọc",
+        "done": "Đã đếm thư chưa đọc"
+      },
+      "inbox_brief": {
+        "running": "Đang xem qua hộp thư",
+        "done": "Đã xem qua hộp thư"
+      },
+      "search_contacts": {
+        "running": "Đang tra danh bạ",
+        "done": "Đã tra danh bạ"
+      },
+      "list_labels": {
+        "running": "Đang liệt kê nhãn",
+        "done": "Đã liệt kê nhãn"
+      },
+      "list_folders": {
+        "running": "Đang liệt kê thư mục",
+        "done": "Đã liệt kê thư mục"
+      },
+      "list_accounts": {
+        "running": "Đang xem tài khoản",
+        "done": "Đã xem tài khoản"
+      },
+      "create_draft": {
+        "running": "Lưu thư nháp",
+        "done": "Đã lưu thư nháp"
+      },
+      "create_reply_draft": {
+        "running": "Lưu thư trả lời",
+        "done": "Đã lưu thư trả lời"
+      },
+      "update_draft": {
+        "running": "Cập nhật thư nháp",
+        "done": "Đã cập nhật thư nháp"
+      },
+      "send_draft": {
+        "running": "Gửi thư này",
+        "done": "Đã xếp hàng để gửi"
+      },
+      "modify_threads": {
+        "running": "Thay đổi các hội thoại này",
+        "done": "Đã thay đổi hội thoại"
+      },
+      "create_event": {
+        "running": "Tạo sự kiện",
+        "done": "Đã tạo sự kiện"
+      },
+      "rsvp_event": {
+        "running": "Trả lời lời mời",
+        "done": "Đã trả lời lời mời"
+      },
+      "generic": {
+        "running": "Đang dùng {{tool}}",
+        "done": "Đã dùng {{tool}}"
+      }
+    },
+    "threadAction": {
+      "archive": "Lưu trữ",
+      "unarchive": "Đưa về hộp thư đến",
+      "mark_read": "Đánh dấu đã đọc",
+      "mark_unread": "Đánh dấu chưa đọc",
+      "star": "Gắn sao",
+      "unstar": "Bỏ sao",
+      "trash": "Chuyển vào thùng rác",
+      "spam": "Đánh dấu là thư rác",
+      "not_spam": "Không phải thư rác",
+      "move": "Chuyển đến {{target}}",
+      "snooze": "Tạm ẩn đến {{until}}",
+      "unsnooze": "Bỏ tạm ẩn",
+      "add_label": "Gắn nhãn {{target}}",
+      "remove_label": "Gỡ nhãn {{target}}"
+    },
+    "rsvp": {
+      "accepted": "Đồng ý",
+      "tentative": "Có thể",
+      "declined": "Từ chối"
+    },
+    "approval": {
+      "to": "Đến",
+      "cc": "Cc",
+      "subject": "Tiêu đề",
+      "noSubject": "(không có tiêu đề)",
+      "title": "Tên",
+      "when": "Thời gian",
+      "where": "Địa điểm",
+      "invites": "Mời",
+      "response": "Trả lời",
+      "draftNote": "Lưu vào Thư nháp. Chưa gửi gì cả.",
+      "sendNote": "Gửi đi {{seconds}} giây sau khi bạn duyệt. Bạn vẫn có thể huỷ.",
+      "inviteNote": "Người tham dự sẽ nhận thư mời.",
+      "approve": "Duyệt",
+      "approveSend": "Gửi",
+      "reject": "Gửi lại",
+      "notePlaceholder": "Cần sửa gì? (không bắt buộc)",
+      "sendBack": "Gửi lại",
+      "cancel": "Huỷ"
+    }
   }
 }

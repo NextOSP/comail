@@ -9,6 +9,7 @@ import { isWebhookUrl, webhookOrigin } from "../lib/webhook";
 import { DEFAULT_ZOOM_PERCENT } from "../lib/zoom";
 import { exportMockSettings, importMockSettings, inspectMockSettings } from "./mockTransfer";
 import { emitMockEvent } from "./mockEvents";
+import { createMockAssistant } from "./mockAssistant";
 import { mockAvatar, mockBanner, mockDocHtml, mockImage, mockSheet, mockText } from "./mockMedia";
 import { seedCorpus } from "./mockCorpus";
 import type {
@@ -31,7 +32,6 @@ import type {
   McpInstallResult,
   McpStatus,
   AskCitation,
-  AskResult,
   AttachmentMeta,
   AttachmentPreview,
   CalendarEvent,
@@ -3320,7 +3320,10 @@ function composeAskAnswer(
   return `${searched}\n\nHere's what your mail says about **${q}**:\n\n${points}`;
 }
 
-function askMailbox(question: string, accountId: number | null): AskResult {
+function askMailbox(
+  question: string,
+  accountId: number | null,
+): { answer: string; citations: AskCitation[]; query: string } {
   const query = buildAskQuery(question);
   const hits = searchThreads({ query, accountId, limit: 6 });
   const top = hits.slice(0, 5);
@@ -3329,6 +3332,7 @@ function askMailbox(question: string, accountId: number | null): AskResult {
       answer:
         "I couldn't find anything in your mailbox that matches that. Try naming a sender, a date range, or a distinctive keyword.",
       citations: [],
+      query,
     };
   }
   const keywords = questionKeywords(question);
@@ -3344,8 +3348,31 @@ function askMailbox(question: string, accountId: number | null): AskResult {
       snippet: bestSnippet(t, keywords),
     };
   });
-  return { answer: composeAskAnswer(question, citations, query), citations };
+  return { answer: composeAskAnswer(question, citations, query), citations, query };
 }
+
+const mockAssistant = createMockAssistant({
+  ask: askMailbox,
+  saveReply: (c, body) => {
+    const t = threads.find((x) => x.id === c.threadId);
+    const from = t ? threadSender(t) : { name: c.from, email: "" };
+    return saveDraft({
+      draftId: null,
+      accountId: t?.accountId ?? 1,
+      to: [from],
+      cc: [],
+      bcc: [],
+      subject: c.subject.startsWith("Re:") ? c.subject : `Re: ${c.subject}`,
+      bodyText: body,
+      mode: "reply",
+      inReplyToMessageId: c.messageId,
+      attachments: [],
+    }).draftId;
+  },
+  archive: (threadIds) => {
+    performAction({ kind: "archive", threadIds });
+  },
+});
 
 // ---------------------------------------------------------------------------
 // Contacts
@@ -5031,11 +5058,41 @@ export async function mockInvoke(
       );
     }
 
-    case "ai_ask": {
-      const question = (a.question as string) ?? "";
-      const accountId = (a.accountId as number | null | undefined) ?? null;
-      return delay(askMailbox(question, accountId), 900);
-    }
+    case "assistant_send":
+      return delay(
+        mockAssistant.send(
+          (a.chatId as string | null) ?? null,
+          (a.text as string) ?? "",
+          (a.accountId as number | null | undefined) ?? null,
+        ),
+      );
+
+    case "assistant_stop":
+      mockAssistant.stop(a.turnId as string);
+      return delay(undefined);
+
+    case "assistant_decide":
+      mockAssistant.decide(
+        a.turnId as string,
+        a.stepId as string,
+        a.approve as boolean,
+        (a.note as string | null | undefined) ?? null,
+      );
+      return delay(undefined);
+
+    case "assistant_list":
+      return delay(mockAssistant.list());
+
+    case "assistant_get":
+      return delay(mockAssistant.get(a.chatId as string));
+
+    case "assistant_rename":
+      mockAssistant.rename(a.chatId as string, a.title as string);
+      return delay(undefined);
+
+    case "assistant_delete":
+      mockAssistant.remove(a.chatId as string);
+      return delay(undefined);
 
     case "embedding_status": {
       // After a Rebuild, pretend to re-embed the mailbox over ~12s so the

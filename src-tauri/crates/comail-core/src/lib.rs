@@ -4,6 +4,7 @@
 pub mod accounts;
 pub mod addr;
 pub mod ai;
+pub mod assistant;
 pub mod autolabel;
 pub mod avatars;
 pub mod caldav;
@@ -286,6 +287,8 @@ pub struct Core {
     check_body_waits: Arc<std::sync::Mutex<HashMap<i64, std::time::Instant>>>,
     /// Local MCP server for AI clients (see `mcp`).
     mcp: Arc<mcp::McpManager>,
+    /// The built-in assistant's running turns and pending approvals.
+    assistant: Arc<assistant::AssistantState>,
 }
 
 impl Core {
@@ -328,6 +331,7 @@ impl Core {
             ai_router_lock: Arc::new(tokio::sync::Mutex::new(())),
             check_body_waits: Arc::new(std::sync::Mutex::new(HashMap::new())),
             mcp: Arc::new(mcp::McpManager::default()),
+            assistant: Arc::new(assistant::AssistantState::default()),
         };
 
         // Make saved OAuth app registrations available before any actor
@@ -4050,221 +4054,9 @@ impl Core {
         Ok(n as i64)
     }
 
-    /// RAG: answer a natural-language question grounded in the most relevant
-    /// messages, returning the answer plus its source citations.
-    /// Answer a question about the mailbox. Seeds with a semantic-search RAG
-    /// pass, then hands the model `search_inbox` / `read_email` tools so it can
-    /// reformulate queries and read whole threads before answering. Every round
-    /// streams. Falls back to a plain
-    /// one-shot RAG answer if the model/endpoint doesn't support tool calling.
-    pub async fn ai_ask(&self, question: String, request_id: String) -> Result<AskResult> {
-        self.ai_ask_scoped(question, request_id, None).await
-    }
-
-    pub async fn ai_ask_scoped(
-        &self,
-        question: String,
-        request_id: String,
-        account_id: Option<i64>,
-    ) -> Result<AskResult> {
-        const MAX_ROUNDS: usize = 6;
-        let cfg = self.ai_config(Scenario::Ask).await?;
-
-        // The on-device model has a small context window and no tool calling:
-        // it answers in one pass over fewer seed sources.
-        let on_device = ai::apple::is_apple(&cfg.base_url);
-
-        // RAG seed: the model always starts from the best hybrid matches.
-        let seed = if on_device { 4 } else { 8 };
-        let sources = self.retrieve_search(&question, seed, account_id).await?;
-        if sources.is_empty() {
-            return Ok(AskResult {
-                answer: "I couldn't find anything relevant in your mailbox. \
-                         Make sure semantic search is enabled and indexing has finished."
-                    .into(),
-                citations: Vec::new(),
-            });
-        }
-        // Surface the seed sources immediately; more are emitted as the model searches.
-        self.emit_ask_citations(&request_id, &sources);
-        // Excerpts of mail whose body hasn't downloaded yet are just the
-        // snippet; fetch those so the model reads real text.
-        let mut sources = self.ensure_bodies(sources).await;
-
-        let mut initial_context = String::new();
-        for (i, m) in sources.iter().enumerate() {
-            initial_context.push_str(&ai::format_excerpt(i + 1, m));
-        }
-        let ask_system = format!("{}{}", ai::AGENTIC_ASK_SYSTEM, ai::language_directive(&cfg));
-        let mut messages: Vec<serde_json::Value> = vec![
-            serde_json::json!({ "role": "system", "content": ask_system }),
-            serde_json::json!({
-                "role": "user",
-                "content": format!("Emails:\n\n{initial_context}\nQuestion: {question}"),
-            }),
-        ];
-        let tools = ai::ask_tools();
-
-        let reasoning = |text: String| {
-            self.bus.emit(CoreEvent::AskReasoning {
-                request_id: request_id.clone(),
-                delta: text,
-            });
-        };
-
-        // Agentic loop: let the model search and read until it answers or we
-        // hit the round cap. Every round streams, so a direct answer reaches
-        // the UI token by token. `answer = Some` means the model produced text.
-        let mut answer: Option<String> = None;
-        let rounds = if on_device { 0 } else { MAX_ROUNDS };
-        for round in 0..rounds {
-            let emitted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let (bus_a, rid_a, emitted_a) = (self.bus.clone(), request_id.clone(), emitted.clone());
-            let (bus_r, rid_r) = (self.bus.clone(), request_id.clone());
-            let step = ai::chat_tools_stream(
-                &cfg,
-                messages.clone(),
-                tools.clone(),
-                move |delta| {
-                    emitted_a.store(true, std::sync::atomic::Ordering::Relaxed);
-                    bus_a.emit(CoreEvent::AskDelta {
-                        request_id: rid_a.clone(),
-                        delta: delta.to_string(),
-                    });
-                },
-                move |delta| {
-                    bus_r.emit(CoreEvent::AskReasoning {
-                        request_id: rid_r.clone(),
-                        delta: delta.to_string(),
-                    });
-                },
-            )
-            .await;
-            let emitted = emitted.load(std::sync::atomic::Ordering::Relaxed);
-            match step {
-                Ok(ai::ChatStep::Content(text)) => {
-                    if !emitted && !text.trim().is_empty() {
-                        // Non-streaming fallback answered: emit it in one go.
-                        self.bus.emit(CoreEvent::AskDelta {
-                            request_id: request_id.clone(),
-                            delta: text.clone(),
-                        });
-                    } else if emitted && text.trim().is_empty() {
-                        self.bus.emit(CoreEvent::AskReset {
-                            request_id: request_id.clone(),
-                        });
-                    }
-                    answer = Some(text);
-                    break;
-                }
-                Ok(ai::ChatStep::Tools { assistant, calls }) => {
-                    if emitted {
-                        // That text was a preamble to the tool calls, not the answer.
-                        self.bus.emit(CoreEvent::AskReset {
-                            request_id: request_id.clone(),
-                        });
-                    }
-                    messages.push(assistant);
-                    for call in calls {
-                        let (result, added) = match call.name.as_str() {
-                            "search_inbox" => {
-                                self.run_search_inbox(
-                                    &call.arguments,
-                                    &mut sources,
-                                    account_id,
-                                    &reasoning,
-                                )
-                                .await
-                            }
-                            "read_email" => (
-                                self.run_read_email(
-                                    &call.arguments,
-                                    &sources,
-                                    account_id,
-                                    &reasoning,
-                                )
-                                .await,
-                                0,
-                            ),
-                            other => (format!("Unknown tool: {other}"), 0),
-                        };
-                        messages.push(serde_json::json!({
-                            "role": "tool",
-                            "tool_call_id": call.id,
-                            "content": result,
-                        }));
-                        if added > 0 {
-                            self.emit_ask_citations(&request_id, &sources);
-                        }
-                    }
-                }
-                Err(e) => {
-                    // Keep already-visible answer text and report the interruption.
-                    if emitted {
-                        return Err(e);
-                    }
-                    tracing::warn!("ai_ask tool round {round} failed, using plain fallback: {e}");
-                    break;
-                }
-            }
-        }
-
-        let answer = match answer {
-            // The agentic path answered directly (already streamed above).
-            // Empty answers fall through to the streamed fallback below rather
-            // than settling on a blank result.
-            Some(text) if !text.trim().is_empty() => text,
-            _ => {
-                // Cap reached while still searching, a tool-less model, or a
-                // mid-loop failure: force a final streamed answer over everything
-                // gathered, tools off. Reasoning is streamed on its own channel.
-                messages.push(serde_json::json!({
-                    "role": "system",
-                    "content": "Now answer the user's question using ONLY the numbered excerpts \
-                                and emails above. Cite them like [1]. If the answer isn't there, \
-                                say you couldn't find it. Answer in the user's language, \
-                                concisely; light Markdown is fine, no preamble.",
-                }));
-                let (bus_a, rid_a) = (self.bus.clone(), request_id.clone());
-                let (bus_r, rid_r) = (self.bus.clone(), request_id.clone());
-                let (answer, _reasoning) = ai::chat_stream_json_split(
-                    &cfg,
-                    messages,
-                    move |delta| {
-                        bus_a.emit(CoreEvent::AskDelta {
-                            request_id: rid_a.clone(),
-                            delta: delta.to_string(),
-                        });
-                    },
-                    move |delta| {
-                        bus_r.emit(CoreEvent::AskReasoning {
-                            request_id: rid_r.clone(),
-                            delta: delta.to_string(),
-                        });
-                    },
-                )
-                .await?;
-                answer
-            }
-        };
-        // Never settle on a blank answer - the model thought but produced no
-        // user-facing text.
-        let answer = if answer.trim().is_empty() {
-            "I couldn't find an answer to that in your mailbox.".to_string()
-        } else {
-            answer
-        };
-        self.bus.emit(CoreEvent::AskDone { request_id });
-
-        Ok(AskResult {
-            answer,
-            citations: Self::ask_citations(&sources),
-        })
-    }
-
     /// Operator-aware hybrid retrieval (semantic RAG fused with `from:`/`to:`/
     /// `subject:`/`is:`/`has:` keyword filters) hydrated to message details for
-    /// citation. Powers both the Ask RAG seed and the agentic `search_inbox`
+    /// citation. Powers the assistant's first-message seed and its `search_inbox`
     /// tool, so the model can search by meaning, sender, recipient, and more.
     async fn retrieve_search(
         &self,
@@ -4295,105 +4087,6 @@ impl Core {
                 Ok::<_, CoreError>(out)
             })
             .await
-    }
-
-    /// Execute a `search_inbox` tool call: run the search, append any *new*
-    /// messages to `sources` with stable citation numbers, and return the
-    /// excerpt block for the model plus how many new sources were added.
-    async fn run_search_inbox(
-        &self,
-        arguments: &str,
-        sources: &mut Vec<MessageDetail>,
-        account_id: Option<i64>,
-        progress: &impl Fn(String),
-    ) -> (String, usize) {
-        let args: serde_json::Value =
-            serde_json::from_str(arguments).unwrap_or_else(|_| serde_json::json!({}));
-        let query = args["query"].as_str().unwrap_or("").trim().to_string();
-        if query.is_empty() {
-            return ("(empty query - nothing searched)".into(), 0);
-        }
-        if sources.len() >= 24 {
-            return (
-                "Source limit reached; answer with what you already have.".into(),
-                0,
-            );
-        }
-        progress(format!("\nSearching \u{201c}{query}\u{201d}\n"));
-        let limit = args["limit"].as_u64().unwrap_or(6).clamp(1, 8) as usize;
-        let details = self
-            .retrieve_search(&query, limit, account_id)
-            .await
-            .unwrap_or_default();
-        let details: Vec<MessageDetail> = details
-            .into_iter()
-            .filter(|d| !sources.iter().any(|s| s.id == d.id))
-            .collect();
-        let details = self.ensure_bodies(details).await;
-
-        let mut block = String::new();
-        let mut added = 0;
-        for d in details {
-            if sources.iter().any(|s| s.id == d.id) {
-                continue; // already cited under an earlier number
-            }
-            block.push_str(&ai::format_excerpt(sources.len() + 1, &d));
-            sources.push(d);
-            added += 1;
-            if sources.len() >= 24 {
-                break;
-            }
-        }
-        let text = if added == 0 {
-            format!("No new results for \"{query}\".")
-        } else {
-            format!("Results for \"{query}\":\n\n{block}")
-        };
-        (text, added)
-    }
-
-    /// Execute a `read_email` tool call: the whole thread behind citation `n`,
-    /// with full bodies (fetched now if they haven't downloaded yet).
-    async fn run_read_email(
-        &self,
-        arguments: &str,
-        sources: &[MessageDetail],
-        account_id: Option<i64>,
-        progress: &impl Fn(String),
-    ) -> String {
-        let args: serde_json::Value =
-            serde_json::from_str(arguments).unwrap_or_else(|_| serde_json::json!({}));
-        let n = args["n"]
-            .as_u64()
-            .or_else(|| {
-                args["n"]
-                    .as_str()
-                    .and_then(|s| s.trim_matches(['[', ']']).parse().ok())
-            })
-            .unwrap_or(0) as usize;
-        let Some(src) = n
-            .checked_sub(1)
-            .and_then(|i| sources.get(i))
-            .filter(|src| account_id.is_none_or(|id| src.account_id == id))
-        else {
-            return format!("No excerpt [{n}]. Valid numbers are 1-{}.", sources.len());
-        };
-        progress(format!("\nReading \u{201c}{}\u{201d}\n", src.subject));
-        let thread_id = src.thread_id;
-        let messages = match self
-            .db
-            .read(move |conn| repo::messages::list_for_thread_scoped(conn, thread_id, account_id))
-            .await
-        {
-            Ok(m) if !m.is_empty() => m,
-            _ => vec![src.clone()],
-        };
-        let messages = self.ensure_bodies(messages).await;
-        format!(
-            "Full conversation for [{n}] (Subject: {}):\n\n{}",
-            src.subject,
-            ai::thread_context(&messages, 16_000)
-        )
     }
 
     /// Make sure `msgs` carry their bodies: request any not yet downloaded and
@@ -4443,27 +4136,6 @@ impl Core {
             .map(|m| match fresh.remove(&m.id) {
                 Some(d) if !missing(&d) => d,
                 _ => m,
-            })
-            .collect()
-    }
-
-    fn emit_ask_citations(&self, request_id: &str, sources: &[MessageDetail]) {
-        self.bus.emit(CoreEvent::AskCitations {
-            request_id: request_id.to_string(),
-            citations: Self::ask_citations(sources),
-        });
-    }
-
-    fn ask_citations(sources: &[MessageDetail]) -> Vec<AskCitation> {
-        sources
-            .iter()
-            .map(|d| AskCitation {
-                message_id: d.id,
-                thread_id: d.thread_id,
-                subject: d.subject.clone(),
-                from: d.from.name.clone().unwrap_or_else(|| d.from.email.clone()),
-                date: d.date,
-                snippet: d.snippet.clone(),
             })
             .collect()
     }

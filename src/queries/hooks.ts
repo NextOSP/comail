@@ -6,13 +6,14 @@ import {
   useQuery,
   type QueryFilters,
 } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { call } from "../ipc/commands";
 import { errorMessage, parseError } from "../ipc/errors";
 import { onEvent } from "../ipc/events";
-import type { AskCitation, AttachmentPreview, ThreadPage, ThreadSummary, View } from "../ipc/types";
+import type { AttachmentPreview, ThreadPage, ThreadSummary, View } from "../ipc/types";
 import { gmailLabelFolders } from "../lib/gmailLabelTabs";
 import type { BundleTab } from "../lib/listItems";
+import { assistantChatsKey, useAssistant } from "../stores/assistant";
 import { HIDDEN_LOCAL_CALENDAR, useUi } from "../stores/ui";
 import { queryClient } from "./client";
 
@@ -476,82 +477,19 @@ export function useEmbeddingStatus() {
   });
 }
 
-export type AskStatus = "idle" | "pending" | "streaming" | "done" | "error";
+/** Saved assistant chats, newest first. */
+export function useAssistantChats() {
+  return useQuery({
+    queryKey: assistantChatsKey,
+    queryFn: () => call("assistant_list", {}),
+    staleTime: 5_000,
+  });
+}
 
-/**
- * RAG "ask your inbox". Surfaces source citations as soon as they're retrieved
- * and streams the answer token-by-token via `ai:ask:*` events, with the
- * resolved `ai_ask` call as the authoritative final state. Only the latest
- * question's events are applied (stale requests are ignored).
- */
-export function useAsk() {
-  const [answer, setAnswer] = useState("");
-  const [reasoning, setReasoning] = useState("");
-  const [citations, setCitations] = useState<AskCitation[]>([]);
-  const [status, setStatus] = useState<AskStatus>("idle");
-  const [error, setError] = useState("");
-  const activeId = useRef<string>("");
-  const run = useCallback((question: string, accountId: number | null = null) => {
-    const requestId = crypto.randomUUID();
-    activeId.current = requestId;
-    setAnswer("");
-    setReasoning("");
-    setCitations([]);
-    setError("");
-    setStatus("pending");
-
-    const isCurrent = (id: string) => activeId.current === requestId && id === requestId;
-
-    const offCitations = onEvent("ai:ask:citations", (p) => {
-      if (isCurrent(p.requestId)) setCitations(p.citations);
-    });
-    const offToken = onEvent("ai:ask:token", (p) => {
-      if (!isCurrent(p.requestId)) return;
-      setStatus("streaming");
-      setAnswer((prev) => prev + p.delta);
-    });
-    const offReasoning = onEvent("ai:ask:reasoning", (p) => {
-      if (isCurrent(p.requestId)) setReasoning((prev) => prev + p.delta);
-    });
-    // Text streamed as an answer was a preamble to a tool call: drop it.
-    const offReset = onEvent("ai:ask:reset", (p) => {
-      if (!isCurrent(p.requestId)) return;
-      setAnswer("");
-      setStatus("pending");
-    });
-
-    call("ai_ask", { question, requestId, accountId })
-      .then((res) => {
-        if (activeId.current !== requestId) return;
-        activeId.current = "";
-        setAnswer(res.answer);
-        setCitations(res.citations);
-        setStatus("done");
-      })
-      .catch((e) => {
-        if (activeId.current !== requestId) return;
-        activeId.current = "";
-        setError(errorMessage(e));
-        setStatus("error");
-      })
-      .finally(() => {
-        offCitations();
-        offToken();
-        offReasoning();
-        offReset();
-      });
-  }, []);
-
-  const reset = useCallback(() => {
-    activeId.current = "";
-    setAnswer("");
-    setReasoning("");
-    setCitations([]);
-    setError("");
-    setStatus("idle");
-  }, []);
-
-  return { run, reset, answer, reasoning, citations, status, error };
+/** Feed `ai:chat` events into the assistant store while mounted. */
+export function useAssistantEvents() {
+  const apply = useAssistant((st) => st.apply);
+  useEffect(() => onEvent("ai:chat", apply), [apply]);
 }
 
 /** Learn the user's writing voice from sent mail; refreshes settings on success. */

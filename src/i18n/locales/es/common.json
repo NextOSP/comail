@@ -119,13 +119,6 @@
     "modeSearch": "Buscar",
     "modeAsk": "Preguntar a la IA",
     "askPlaceholder": "Pregunta lo que quieras sobre tu correo…",
-    "askIntro": "Haz una pregunta como «¿qué dijo Alicia sobre el presupuesto del T3?» y obtén una respuesta basada en tu correo, con fuentes.",
-    "sources": "Fuentes",
-    "searchingMailbox": "Buscando en tu correo…",
-    "readingSources_one": "Leyendo {{count}} fuente…",
-    "readingSources_other": "Leyendo {{count}} fuentes…",
-    "askInterrupted": "La respuesta se interrumpió.",
-    "askFailed": "La pregunta falló. Asegúrate de que la IA esté configurada en Ajustes.",
     "previewFallbackTitle": "Conversación",
     "openFull": "Abrir completa",
     "closePreview": "Cerrar vista previa",
@@ -429,5 +422,171 @@
     "body": "Un diseño más tranquilo, con una sola columna y una barra de comandos ⌘K. Puedes volver al anterior cuando quieras en Ajustes.",
     "try": "Probar",
     "later": "Ahora no"
+  },
+  "assistant": {
+    "newChat": "Nuevo chat",
+    "chats": "Chats",
+    "noChats": "Aún no hay chats",
+    "deleteChat": "Eliminar chat",
+    "rename": "Cambiar nombre del chat",
+    "placeholder": "Pregunta sobre tu correo o dime qué hacer",
+    "placeholderFollowUp": "Responder al asistente",
+    "send": "Enviar",
+    "stop": "Detener",
+    "thinking": "Pensando",
+    "introTitle": "¿En qué puedo ayudarte?",
+    "intro": "Puedo buscar y resumir correo, responder preguntas con fuentes, redactar respuestas y ordenar tu bandeja. Todo lo que cambie tu correo espera tu aprobación.",
+    "suggestions": {
+      "s1": "¿Qué necesita respuesta mía hoy?",
+      "s2": "Resume el correo no leído de esta semana",
+      "s3": "Busca la última factura y dime el importe",
+      "s4": "¿Qué tengo en el calendario esta semana?"
+    },
+    "disclaimer": "El asistente puede equivocarse. Revisa lo que cita.",
+    "status": {
+      "working": "Trabajando",
+      "waiting": "Esperándote",
+      "done": "Hecho",
+      "stopped": "Detenido",
+      "error": "Sin terminar"
+    },
+    "failed": "El asistente no pudo terminar.",
+    "results_one": "{{count}} resultado",
+    "results_other": "{{count}} resultados",
+    "sentBack": "Devuelto",
+    "sentBackNote": "Devuelto: {{note}}",
+    "summary": {
+      "searched_one": "1 búsqueda",
+      "searched_other": "{{count}} búsquedas",
+      "read_one": "1 correo leído",
+      "read_other": "{{count}} correos leídos",
+      "actions_one": "1 acción",
+      "actions_other": "{{count}} acciones",
+      "other_one": "1 paso más",
+      "other_other": "{{count}} pasos más"
+    },
+    "sources": "Fuentes",
+    "openDraft": "Abrir borrador",
+    "copy": "Copiar",
+    "retry": "Preguntar de nuevo",
+    "tool": {
+      "search_inbox": {
+        "running": "Buscando “{{target}}” en el correo",
+        "done": "Buscó “{{target}}” en el correo",
+        "runningPlain": "Buscando en el correo",
+        "donePlain": "Buscó en el correo"
+      },
+      "read_email": {
+        "running": "Leyendo “{{target}}”",
+        "done": "Leyó “{{target}}”",
+        "runningPlain": "Leyendo un correo",
+        "donePlain": "Leyó un correo"
+      },
+      "list_threads": {
+        "running": "Listando conversaciones",
+        "done": "Listó conversaciones"
+      },
+      "list_events": {
+        "running": "Revisando tu calendario",
+        "done": "Revisó tu calendario"
+      },
+      "unread_counts": {
+        "running": "Contando correo no leído",
+        "done": "Contó el correo no leído"
+      },
+      "inbox_brief": {
+        "running": "Repasando tu bandeja",
+        "done": "Repasó tu bandeja"
+      },
+      "search_contacts": {
+        "running": "Buscando contactos",
+        "done": "Buscó contactos"
+      },
+      "list_labels": {
+        "running": "Listando etiquetas",
+        "done": "Listó etiquetas"
+      },
+      "list_folders": {
+        "running": "Listando carpetas",
+        "done": "Listó carpetas"
+      },
+      "list_accounts": {
+        "running": "Revisando tus cuentas",
+        "done": "Revisó tus cuentas"
+      },
+      "create_draft": {
+        "running": "Guardar un borrador",
+        "done": "Guardó un borrador"
+      },
+      "create_reply_draft": {
+        "running": "Guardar una respuesta",
+        "done": "Guardó una respuesta"
+      },
+      "update_draft": {
+        "running": "Actualizar el borrador",
+        "done": "Actualizó el borrador"
+      },
+      "send_draft": {
+        "running": "Enviar este correo",
+        "done": "En cola para enviar"
+      },
+      "modify_threads": {
+        "running": "Cambiar estas conversaciones",
+        "done": "Cambió conversaciones"
+      },
+      "create_event": {
+        "running": "Crear un evento",
+        "done": "Creó un evento"
+      },
+      "rsvp_event": {
+        "running": "Responder a la invitación",
+        "done": "Respondió a la invitación"
+      },
+      "generic": {
+        "running": "Usando {{tool}}",
+        "done": "Usó {{tool}}"
+      }
+    },
+    "threadAction": {
+      "archive": "Archivar",
+      "unarchive": "Volver a la bandeja de entrada",
+      "mark_read": "Marcar como leído",
+      "mark_unread": "Marcar como no leído",
+      "star": "Destacar",
+      "unstar": "Quitar destacado",
+      "trash": "Mover a la papelera",
+      "spam": "Marcar como spam",
+      "not_spam": "No es spam",
+      "move": "Mover a {{target}}",
+      "snooze": "Posponer hasta {{until}}",
+      "unsnooze": "Dejar de posponer",
+      "add_label": "Añadir la etiqueta {{target}}",
+      "remove_label": "Quitar la etiqueta {{target}}"
+    },
+    "rsvp": {
+      "accepted": "Aceptar",
+      "tentative": "Quizás",
+      "declined": "Rechazar"
+    },
+    "approval": {
+      "to": "Para",
+      "cc": "Cc",
+      "subject": "Asunto",
+      "noSubject": "(sin asunto)",
+      "title": "Título",
+      "when": "Cuándo",
+      "where": "Dónde",
+      "invites": "Invitados",
+      "response": "Respuesta",
+      "draftNote": "Se guarda en Borradores. No se envía nada.",
+      "sendNote": "Sale {{seconds}} s después de aprobarlo. Aún puedes cancelarlo.",
+      "inviteNote": "Los asistentes reciben una invitación por correo.",
+      "approve": "Aprobar",
+      "approveSend": "Enviar",
+      "reject": "Devolver",
+      "notePlaceholder": "¿Qué debería cambiar? (opcional)",
+      "sendBack": "Devolver",
+      "cancel": "Cancelar"
+    }
   }
 }

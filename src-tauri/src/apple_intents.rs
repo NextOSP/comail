@@ -119,10 +119,9 @@ async fn handle(app: &AppHandle, request: &str) -> Value {
             if question.is_empty() {
                 return reply(false, "What do you want to know about your email?");
             }
-            let request_id = format!("siri-{}", std::process::id() as u64 ^ now_nanos());
-            match core.ai_ask(question, request_id).await {
-                Ok(result) => {
-                    let answer = strip_citations(&result.answer);
+            match core.assistant_ask(question).await {
+                Ok(answer) => {
+                    let answer = strip_citations(&answer);
                     json!({ "ok": true, "dialog": answer, "value": answer })
                 }
                 Err(comail_core::error::CoreError::AiNotConfigured) => reply(
@@ -144,13 +143,6 @@ async fn handle(app: &AppHandle, request: &str) -> Value {
         }
         other => reply(false, format!("Comail doesn't know how to \"{other}\".")),
     }
-}
-
-fn now_nanos() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0)
 }
 
 /// Drop "[1]"-style source markers, which read badly when spoken.

@@ -1,0 +1,151 @@
+/* Tool call. One row per call: mark, verb phrase, quiet meta, status, chevron. The row opens into Input and Output.
+   Geometry: rows pad 12px and the mark is 16px with a 10px gap, so everything under a row aligns with its title at 38px. */
+.root { --tc-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace; --tc-indent: 38px; container-type: inline-size; min-width: 0; color: var(--foreground); font-family: var(--font-body); font-size: var(--text-sm); letter-spacing: var(--tracking-body); line-height: var(--leading-body); }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+
+/* A call on its own carries a quiet border; inside a group it sits flush and highlights like a list row. */
+.call { position: relative; transition: border-color var(--duration-standard) var(--ease-standard), box-shadow var(--duration-standard) var(--ease-standard), background-color var(--duration-standard) var(--ease-standard); }
+.standalone { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.standalone[data-status="approval"] { border-color: color-mix(in oklab, var(--accent) 60%, var(--border)); }
+.flush { border-radius: 12px; }
+.flush[data-status="approval"] { background: color-mix(in oklab, var(--accent) 3%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 50%, transparent); }
+
+.headClip { border-radius: inherit; }
+.head { position: relative; display: grid; min-height: 40px; grid-template-columns: 16px minmax(0, 1fr) auto 16px 16px; grid-template-areas: "mark title aside status chevron" ". note note note note"; align-items: center; column-gap: 10px; padding: 6px 12px; border-radius: 13px; }
+.flush .head { border-radius: 12px; }
+.standalone[data-open] .head { border-radius: 13px 13px 8px 8px; }
+/* The whole row is one button laid under the content; only the inline actions sit above it and take their own clicks. */
+.toggle { position: absolute; inset: 0; z-index: 0; margin: 0; border: 0; padding: 0; border-radius: inherit; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; --focus-outline-offset: -2px; transition: background-color var(--duration-fast) var(--ease-standard); }
+.head > :not(.toggle, .srOnly) { position: relative; z-index: 1; pointer-events: none; }
+.toggle:active { background: var(--surface-muted); }
+@media (hover: hover) and (pointer: fine) {
+  .toggle:hover { background: color-mix(in oklab, var(--surface-muted) 75%, transparent); }
+  .toggle:hover ~ .chevron { color: var(--text-secondary); }
+}
+
+.mark { display: grid; grid-area: mark; place-items: center; color: var(--foreground); }
+.mark svg { display: block; }
+.title { display: block; grid-area: title; min-width: 0; line-height: 20px; }
+.titleInner { display: block; min-width: 0; }
+.titleText { display: block; min-width: 0; max-width: 100%; }
+.titleText > span { display: block; max-width: 100%; }
+.titleText > span > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call[data-status="denied"] .title { color: var(--text-muted); }
+.note { grid-area: note; min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: var(--text-xs); line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+
+.aside { position: relative; display: flex; grid-area: aside; min-width: 0; justify-content: flex-end; }
+.asideInner { display: inline-flex; align-items: center; }
+.meta { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.metaSummary { display: inline-flex; align-items: center; gap: 6px; }
+.metaDot { color: var(--text-muted); }
+.actions { display: inline-flex; align-items: center; gap: 6px; pointer-events: auto; }
+/* Compact inline actions: the shared Button at row height. Allow takes the accent; Deny and Retry stay outlined. */
+.action.action { min-height: 28px; gap: 6px; padding-inline: 12px; font-size: var(--text-xs); }
+.allow.allow { border-color: var(--accent); background: var(--accent); color: var(--accent-foreground); }
+@media (pointer: coarse) { .action.action { min-height: 32px; } }
+
+.status { position: relative; display: grid; grid-area: status; width: 16px; height: 16px; }
+.statusIcon { position: absolute; inset: 0; display: grid; place-items: center; }
+.statusIcon[data-status="running"] { color: var(--text-muted); }
+.statusIcon[data-status="success"] { color: var(--success); }
+.statusIcon[data-status="error"] { color: var(--danger); }
+.statusIcon[data-status="approval"] { color: var(--accent); }
+.statusIcon[data-status="denied"] { color: var(--text-muted); }
+.spinner { animation: tc-spin .8s linear infinite; }
+@keyframes tc-spin { to { transform: rotate(360deg); } }
+
+.chevron { grid-area: chevron; color: var(--text-muted); transition: transform var(--duration-spring) var(--ease-spring), color var(--duration-fast) var(--ease-standard); }
+.call[data-open] > .headClip .chevron, .group[data-open] > .groupHead .chevron { transform: rotate(180deg); }
+
+/* Input and Output. Both read as wells in the row's own column, so the row and its detail stay one item. */
+.bodyClip { overflow: hidden; }
+.body { display: grid; gap: 10px; padding: 0 12px 12px var(--tc-indent); }
+.section { min-width: 0; }
+.sectionHead { display: flex; min-height: 28px; align-items: center; justify-content: space-between; gap: 8px; }
+.sectionLabel { color: var(--text-muted); font-size: var(--text-xs); }
+.copy.copy { width: 28px; height: 28px; min-height: 28px; margin-right: -6px; border-radius: 9px; }
+.well { min-width: 0; border-radius: 10px; padding: 10px 12px; background: var(--surface-muted); }
+.well:has(> .foldBody > .list), .well:has(> .foldBody > .tableScroll) { padding-block: 4px 4px; }
+.well:has(> .more) { padding-bottom: 6px; }
+
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 16px; row-gap: 4px; margin: 0; font-family: var(--tc-mono); font-size: var(--text-xs); letter-spacing: 0; line-height: 18px; }
+.kvRow { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+.kvKey { color: var(--text-muted); }
+.kvValue { margin: 0; color: var(--foreground); overflow-wrap: anywhere; }
+
+.foldBody { min-width: 0; }
+.json { margin: 0; overflow-x: auto; color: var(--text-secondary); font-family: var(--tc-mono); font-size: var(--text-xs); letter-spacing: 0; line-height: var(--row); white-space: pre; }
+.jsonLine { display: block; height: var(--row); }
+.jsonKey { color: var(--foreground); }
+.jsonString { color: color-mix(in oklab, var(--success) 80%, var(--foreground)); }
+.jsonNumber { color: color-mix(in oklab, var(--warning) 82%, var(--foreground)); }
+.literal { color: var(--text-muted); }
+
+.list { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; grid-auto-rows: var(--row); column-gap: 12px; margin: 0; padding: 0; list-style: none; }
+/* Baseline alignment keeps the 12px mono number on the same line as the 14px title; the track itself stays centered in the row. */
+.listRow { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-content: center; align-items: baseline; }
+.listLead { color: var(--text-muted); font-family: var(--tc-mono); font-size: var(--text-xs); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.listTitle { overflow: hidden; color: var(--foreground); text-overflow: ellipsis; white-space: nowrap; }
+.listTag { color: var(--text-secondary); font-size: var(--text-xs); }
+
+.tableScroll { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-family: var(--tc-mono); font-size: var(--text-xs); letter-spacing: 0; }
+.table th, .table td { height: var(--row); padding: 0 16px 0 0; text-align: left; white-space: nowrap; }
+/* Columns hug their content and the last one takes the rest, so short results read as a tight table. */
+.table th:last-child, .table td:last-child { width: 100%; padding-right: 0; }
+.table th { color: var(--text-muted); font-family: var(--font-body); font-weight: 400; letter-spacing: var(--tracking-body); box-shadow: inset 0 -1px 0 var(--border); }
+.table td { color: var(--foreground); font-variant-numeric: tabular-nums; }
+
+.text { margin: 0; color: var(--text-secondary); white-space: pre-wrap; }
+.pending { display: block; margin: 0; color: var(--text-muted); }
+.errorText { margin: 0; color: var(--foreground); }
+
+.more { display: inline-flex; height: 28px; align-items: center; gap: 6px; margin: 4px 0 0 -6px; border: 0; border-radius: 8px; padding: 0 8px 0 6px; background: transparent; color: var(--text-secondary); font: inherit; font-size: var(--text-xs); cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard); }
+.more:active { background: color-mix(in oklab, var(--foreground) 7%, transparent); }
+@media (hover: hover) and (pointer: fine) { .more:hover { background: color-mix(in oklab, var(--foreground) 5%, transparent); color: var(--foreground); } }
+.moreIcon { transition: transform var(--duration-spring) var(--ease-spring); }
+.moreIcon[data-open] { transform: rotate(180deg); }
+
+/* Group: "Used 4 tools" with the marks stacked. The list sits under a hairline; rows inset 4px so highlights keep a radius. */
+.group { border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
+.groupHead { padding: 4px; }
+.groupToggle { display: flex; width: 100%; min-height: 40px; align-items: center; gap: 10px; margin: 0; border: 0; border-radius: 12px; padding: 0 12px; background: transparent; color: var(--text-secondary); font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; --focus-outline-offset: -2px; transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
+.groupToggle:active { background: var(--surface-muted); }
+@media (hover: hover) and (pointer: fine) { .groupToggle:hover { background: color-mix(in oklab, var(--surface-muted) 75%, transparent); color: var(--foreground); } .groupToggle:hover .chevron { color: var(--text-secondary); } }
+.stack { display: flex; flex: none; align-items: center; margin-left: -2px; }
+.stackItem { position: relative; display: grid; width: 20px; height: 20px; flex: none; place-items: center; border-radius: var(--radius-pill); background: var(--surface); box-shadow: 0 0 0 1px var(--border), 0 0 0 2px var(--surface); }
+.stackMark { display: grid; place-items: center; color: var(--foreground); }
+.stackMark svg { display: block; }
+.stackMore { margin-left: 6px; color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.groupLabel { display: block; flex: 1 1 auto; min-width: 0; }
+.groupLabel > span { display: block; max-width: 100%; }
+.groupLabel > span > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.groupMeta { position: relative; display: flex; flex: none; justify-content: flex-end; color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.groupMetaFailed { color: color-mix(in oklab, var(--danger) 85%, var(--text-secondary)); }
+.listClip { overflow: hidden; }
+.calls { display: grid; border-top: 1px solid var(--border-subtle); padding: 4px; }
+.item { overflow: hidden; }
+
+/* Narrow: the meta keeps only the duration, and a call that asks for a decision moves its buttons under the reason. */
+@container (max-width: 440px) {
+  .metaSummary { display: none; }
+  .call:is([data-status="approval"], [data-status="error"]) .head { grid-template-areas: "mark title title status chevron" ". note note note note" ". aside aside aside aside"; }
+  .call:is([data-status="approval"], [data-status="error"]) .aside { justify-content: flex-start; margin-top: 6px; }
+  .note { white-space: normal; }
+  .body { padding-left: 12px; }
+  .listTag { display: none; }
+  .list { grid-template-columns: max-content minmax(0, 1fr); }
+}
+/* Very narrow: the check already says done, so the duration gives its room to the title. */
+@container (max-width: 360px) {
+  .call[data-status="success"] .aside { display: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .more:active { transform: scale(.97); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .call, .toggle, .chevron, .more, .moreIcon, .groupToggle { transition: none; }
+  .spinner { animation: none; }
+}

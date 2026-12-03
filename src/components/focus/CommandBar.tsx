@@ -63,8 +63,10 @@ export function CommandBar({ screen }: { screen: Screen }) {
   const clearSelection = useUi((st) => st.clearSelection);
   // An inline reply brings its own Send/Attach row; the bar would cover it.
   const replying = useUi((st) => st.composer?.replyTo != null);
+  // The assistant chat has its own composer in the bar's place.
+  const chatting = useUi((st) => st.searchMode === "ask");
 
-  if (screen === "compose" || (screen === "conversation" && replying)) return null;
+  if (screen === "compose" || (screen === "conversation" && replying) || (screen === "search" && chatting)) return null;
   let context = "list";
   if (screen === "calendar") context = "calendar";
   else if (screen === "subscriptions") context = "subscriptions";

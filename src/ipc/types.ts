@@ -1075,10 +1075,94 @@ export interface AskCitation {
   snippet: string;
 }
 
-export interface AskResult {
+// ---------- Assistant chat ----------
+
+export interface AssistantChat {
+  id: string;
+  title: string;
+  accountId: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type AssistantStepStatus = "running" | "done" | "error" | "waiting" | "rejected" | "stopped";
+export type AssistantTurnStatus = "working" | "waiting" | "done" | "stopped" | "error";
+
+export interface PreviewThread {
+  subject: string;
+  from: string;
+}
+
+/** What an action will do, shown on its approval card. */
+export type ApprovalPreview =
+  | { kind: "draft"; to: string[]; cc: string[]; subject: string; body: string; replyTo: string | null; draftId: number | null }
+  | { kind: "send"; to: string[]; cc: string[]; subject: string; body: string; undoSeconds: number }
+  | { kind: "threads"; action: string; target: string | null; until: string | null; threads: PreviewThread[] }
+  | { kind: "event"; title: string; start: string; end: string; location: string | null; attendees: string[] }
+  | { kind: "rsvp"; title: string | null; response: string };
+
+export interface AssistantApproval {
+  preview: ApprovalPreview;
+  note: string | null;
+  /** true approved, false sent back, null still waiting. */
+  approved: boolean | null;
+}
+
+export interface AssistantStep {
+  /** The model's tool call id. */
+  id: string;
+  tool: string;
+  args: Record<string, unknown>;
+  status: AssistantStepStatus;
+  /** What the step works on: the query searched, the subject read. */
+  target: string | null;
+  count: number | null;
+  output: string | null;
+  error: string | null;
+  approval: AssistantApproval | null;
+  /** A draft the step created or changed. */
+  draftId: number | null;
+  startedAt: number;
+  endedAt: number | null;
+}
+
+export interface AssistantTurn {
+  id: string;
+  chatId: string;
+  question: string;
+  steps: AssistantStep[];
+  /** Markdown citing sources as [n]. */
   answer: string;
+  status: AssistantTurnStatus;
+  error: string | null;
+  model: string;
+  startedAt: number;
+  /** Time the assistant worked, without waiting for approval. */
+  elapsedMs: number;
+}
+
+export interface AssistantChatDetail {
+  chat: AssistantChat;
+  turns: AssistantTurn[];
+  /** Every numbered email in the chat: [n] is citations[n - 1]. */
   citations: AskCitation[];
 }
+
+export interface AssistantStarted {
+  chatId: string;
+  turnId: string;
+  turn: AssistantTurn;
+}
+
+export type AssistantEvent = { chatId: string; turnId: string } & (
+  | { kind: "step"; step: AssistantStep }
+  | { kind: "token"; delta: string }
+  | { kind: "reasoning"; delta: string }
+  | { kind: "reset" }
+  | { kind: "citations"; citations: AskCitation[] }
+  | { kind: "status"; status: AssistantTurnStatus }
+  | { kind: "done"; turn: AssistantTurn }
+);
 
 // ---------- Events (Rust -> frontend) ----------
 
@@ -1121,25 +1205,6 @@ export interface NetworkStateEvent {
 export interface AccountStateEvent {
   accountId: number;
   syncState: SyncState;
-}
-
-export interface AskCitationsEvent {
-  requestId: string;
-  citations: AskCitation[];
-}
-
-export interface AskTokenEvent {
-  requestId: string;
-  delta: string;
-}
-
-export interface AskReasoningEvent {
-  requestId: string;
-  delta: string;
-}
-
-export interface AskDoneEvent {
-  requestId: string;
 }
 
 export interface CalendarUpdatedEvent {
@@ -1198,11 +1263,7 @@ export interface EventMap {
   "thread:woke": ThreadWokeEvent;
   "network:state": NetworkStateEvent;
   "account:state": AccountStateEvent;
-  "ai:ask:citations": AskCitationsEvent;
-  "ai:ask:token": AskTokenEvent;
-  "ai:ask:reasoning": AskReasoningEvent;
-  "ai:ask:done": AskDoneEvent;
-  "ai:ask:reset": AskDoneEvent;
+  "ai:chat": AssistantEvent;
   "ai:summary:token": AiSummaryTokenEvent;
   "ai:draft:token": AiDraftTokenEvent;
   "calendar:updated": CalendarUpdatedEvent;
@@ -1682,12 +1743,18 @@ export interface Commands {
   ai_signature(args: { name: string; email: string }): Promise<string>;
   /** Learn the user's writing voice from their sent mail; returns the profile text. */
   ai_learn_voice(args: Record<string, never>): Promise<string>;
-  /** RAG: answer a question grounded in the most relevant messages, with citations. */
-  ai_ask(args: {
-    question: string;
-    requestId: string;
-    accountId?: number | null;
-  }): Promise<AskResult>;
+  /** Ask the assistant (a new chat when chatId is null). Returns at once; the
+   *  turn streams `ai:chat` events and ends with kind "done". */
+  assistant_send(args: { chatId: string | null; text: string; accountId?: number | null }): Promise<AssistantStarted>;
+  /** Stop a running turn; what it streamed so far is kept. */
+  assistant_stop(args: { turnId: string }): Promise<void>;
+  /** Approve or send back an action the assistant waits on. */
+  assistant_decide(args: { turnId: string; stepId: string; approve: boolean; note?: string | null }): Promise<void>;
+  /** Saved chats, newest first. */
+  assistant_list(args: Record<string, never>): Promise<AssistantChat[]>;
+  assistant_get(args: { chatId: string }): Promise<AssistantChatDetail>;
+  assistant_rename(args: { chatId: string; title: string }): Promise<void>;
+  assistant_delete(args: { chatId: string }): Promise<void>;
   /** Progress of the semantic (vector) index. */
   embedding_status(args: Record<string, never>): Promise<EmbeddingStatus>;
   /** Requeue the whole mailbox for (re-)embedding; returns the number queued. */

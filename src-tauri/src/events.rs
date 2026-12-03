@@ -101,33 +101,6 @@ fn emit(app: &AppHandle, ev: CoreEvent) {
         CoreEvent::MailUpdated { thread_ids } => {
             let _ = app.emit("mail:updated", json!({ "threadIds": thread_ids }));
         }
-        CoreEvent::AskCitations {
-            request_id,
-            citations,
-        } => {
-            let _ = app.emit(
-                "ai:ask:citations",
-                json!({ "requestId": request_id, "citations": citations }),
-            );
-        }
-        CoreEvent::AskDelta { request_id, delta } => {
-            let _ = app.emit(
-                "ai:ask:token",
-                json!({ "requestId": request_id, "delta": delta }),
-            );
-        }
-        CoreEvent::AskReasoning { request_id, delta } => {
-            let _ = app.emit(
-                "ai:ask:reasoning",
-                json!({ "requestId": request_id, "delta": delta }),
-            );
-        }
-        CoreEvent::AskReset { request_id } => {
-            let _ = app.emit("ai:ask:reset", json!({ "requestId": request_id }));
-        }
-        CoreEvent::AskDone { request_id } => {
-            let _ = app.emit("ai:ask:done", json!({ "requestId": request_id }));
-        }
         CoreEvent::AiDraftDelta { request_id, delta } => {
             let _ = app.emit(
                 "ai:draft:token",
@@ -175,6 +148,9 @@ fn emit(app: &AppHandle, ev: CoreEvent) {
         }
         CoreEvent::McpActivity(call) => {
             let _ = app.emit("mcp:activity", &call);
+        }
+        CoreEvent::Assistant(ev) => {
+            let _ = app.emit("ai:chat", &ev);
         }
     }
 }

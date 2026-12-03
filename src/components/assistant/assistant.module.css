@@ -1,0 +1,649 @@
+/* The assistant chat (Ask AI mode of the search screen). Kit tokens only
+   (components/kit/foundation.css), sized to the Focus layout. */
+
+.root {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  gap: var(--space-6);
+  color: var(--foreground);
+  font-size: var(--text-sm);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- saved chats ------------------------------------------------------ */
+
+.rail {
+  display: flex;
+  width: 240px;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 4px 0 96px;
+  overflow-y: auto;
+}
+.newChat {
+  align-self: flex-start;
+}
+.chatList {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chatItem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-control);
+}
+.chatItem[data-active] {
+  background: var(--surface-muted);
+}
+@media (hover: hover) and (pointer: fine) {
+  .chatItem:hover:not([data-active]) {
+    background: color-mix(in oklab, var(--surface-muted) 60%, transparent);
+  }
+  .chatItem:hover .chatDelete {
+    opacity: 1;
+  }
+}
+.chatButton {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: 7px 34px 7px 10px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.chatTitle {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chatItem:not([data-active]) .chatTitle {
+  color: var(--text-secondary);
+}
+.chatDate {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.chatItem:hover .chatDate {
+  visibility: hidden;
+}
+.chatDelete {
+  position: absolute;
+  right: 4px;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+.chatDelete:hover {
+  color: var(--danger);
+}
+.chatDelete:focus-visible {
+  opacity: 1;
+}
+.renameInput {
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--foreground);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--foreground);
+  font: inherit;
+  outline: none;
+}
+.noChats {
+  padding: 6px 10px;
+  color: var(--text-muted);
+}
+
+/* ---- conversation ----------------------------------------------------- */
+
+.main {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+.scroll {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.column {
+  display: flex;
+  max-width: 720px;
+  flex-direction: column;
+  gap: var(--space-8, 32px);
+  margin: 0 auto;
+  padding: 4px 0 var(--space-6);
+}
+
+.intro {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding-top: 12vh;
+}
+.introMark {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+}
+.introTitle {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.introText {
+  max-width: 560px;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+  line-height: 1.55;
+}
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.suggestion {
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+.suggestion:hover {
+  border-color: var(--border-strong);
+  color: var(--foreground);
+}
+
+.turn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.question {
+  display: flex;
+  justify-content: flex-end;
+}
+.questionText {
+  max-width: 80%;
+  margin: 0;
+  padding: 9px 14px;
+  border-radius: 18px 18px 4px 18px;
+  background: var(--surface-muted);
+  font-size: var(--text-base);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.reply {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.statusWord {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+.status[data-status="waiting"] .statusWord {
+  color: var(--foreground);
+}
+.status[data-status="error"] .statusWord {
+  color: var(--danger);
+}
+.timer {
+  min-width: 4ch;
+  font-variant-numeric: tabular-nums;
+}
+.model::before {
+  margin-right: var(--space-2);
+  content: "·";
+}
+
+.steps {
+  max-width: 100%;
+}
+.thinking {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.answer {
+  color: var(--foreground);
+  font-size: var(--text-base);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.answer p {
+  margin: 0 0 0.6em;
+}
+.answer > div > :last-child {
+  margin-bottom: 0;
+}
+.caret {
+  display: inline-block;
+  width: 7px;
+  height: 1em;
+  margin-left: 2px;
+  border-radius: 1px;
+  background: var(--text-muted);
+  vertical-align: -2px;
+  animation: caret 1s steps(2, start) infinite;
+}
+@keyframes caret {
+  to {
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .caret {
+    animation: none;
+  }
+}
+
+.cite {
+  display: inline-grid;
+  min-width: 18px;
+  height: 18px;
+  margin: 0 1px;
+  padding: 0 5px;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  vertical-align: 1px;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+.cite:hover {
+  background: var(--foreground);
+  color: var(--background);
+}
+.citeDead {
+  color: var(--text-muted);
+}
+
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.source {
+  display: inline-flex;
+  max-width: 320px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+.source:hover {
+  border-color: var(--border-strong);
+  color: var(--foreground);
+}
+.sourceIndex {
+  display: grid;
+  min-width: 18px;
+  height: 18px;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--surface-muted);
+  font-variant-numeric: tabular-nums;
+}
+.sourceSubject {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sourceFrom {
+  flex: none;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+/* ---- approval card ---------------------------------------------------- */
+
+.approval {
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-surface, 14px);
+  background: var(--surface);
+  box-shadow: var(--shadow-resting, none);
+}
+.approvalHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 12px 16px 0;
+}
+.approvalIcon {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface-muted);
+}
+.approvalTitle {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.approvalReplyTo {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.approvalBody {
+  padding: 12px 16px;
+}
+.approvalFoot {
+  display: grid;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in oklab, var(--surface-muted) 50%, var(--surface));
+}
+.approvalActions,
+.noteForm {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-2);
+  grid-area: 1 / 1;
+}
+.approvalNote {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.approvalActions > :first-child:not(.approvalNote) {
+  margin-left: auto;
+}
+.noteInput {
+  min-width: 0;
+  flex: 1;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--foreground);
+  font: inherit;
+  outline: none;
+}
+.noteInput:focus-visible {
+  border-color: var(--foreground);
+}
+
+.previewList {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px var(--space-3);
+  margin: 0;
+}
+.previewRow {
+  display: contents;
+}
+.previewLabel {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 20px;
+}
+.previewValue {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  line-height: 20px;
+}
+.mail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.mailBody {
+  max-height: 260px;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.threads {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.threadsAction {
+  margin: 0;
+  font-weight: 500;
+}
+.threadList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.threadItem {
+  display: flex;
+  gap: var(--space-3);
+  padding: 6px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.threadItem:first-child {
+  border-top: 0;
+}
+.threadSubject {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.threadFrom {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- composer --------------------------------------------------------- */
+
+.composerDock {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: var(--space-2) 0 var(--space-4);
+}
+.composer {
+  display: flex;
+  width: 100%;
+  max-width: 720px;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 22px;
+  background: var(--surface);
+  box-shadow: var(--shadow-floating, none);
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+.composer:focus-within {
+  border-color: var(--foreground);
+}
+.composerInput {
+  min-width: 0;
+  max-height: 200px;
+  flex: 1;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--text-base);
+  line-height: 1.45;
+  outline: none;
+  resize: none;
+}
+.composerInput::placeholder {
+  color: var(--text-muted);
+}
+.composerSide {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+.sendButton {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+}
+.disclaimer {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+/* ---- narrow ----------------------------------------------------------- */
+
+/* Narrow windows keep New chat in a row above the conversation; the saved
+   chats come back when there is room for the rail. */
+@media (max-width: 820px) {
+  .root {
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  .rail {
+    width: auto;
+    padding: 0;
+  }
+  .chatList {
+    display: none;
+  }
+}
+@media (max-width: 520px) {
+  .questionText {
+    max-width: 92%;
+  }
+  .approvalActions {
+    flex-wrap: wrap;
+  }
+  .approvalNote {
+    flex-basis: 100%;
+  }
+  .sourceFrom {
+    display: none;
+  }
+}

@@ -53,31 +53,6 @@ pub enum CoreEvent {
         account_id: i64,
         sync_state: String,
     },
-    /// RAG "ask" retrieved its source messages (emitted before the answer
-    /// streams, so the UI can show sources immediately).
-    AskCitations {
-        request_id: String,
-        citations: Vec<crate::models::AskCitation>,
-    },
-    /// One incremental chunk of the streamed "ask" answer.
-    AskDelta {
-        request_id: String,
-        delta: String,
-    },
-    /// One incremental chunk of the model's reasoning (shown clipped in the UI).
-    AskReasoning {
-        request_id: String,
-        delta: String,
-    },
-    /// Text streamed as answer turned out to be a preamble to a tool call
-    /// ("Let me search...") - the UI drops it and keeps waiting for the answer.
-    AskReset {
-        request_id: String,
-    },
-    /// The streamed "ask" answer finished.
-    AskDone {
-        request_id: String,
-    },
     /// One incremental chunk of a streamed AI draft (reasoning stripped).
     AiDraftDelta {
         request_id: String,
@@ -117,6 +92,8 @@ pub enum CoreEvent {
     },
     /// An AI client called a tool on the local MCP server.
     McpActivity(crate::mcp::McpCall),
+    /// Progress of a built-in assistant turn.
+    Assistant(crate::assistant::AssistantEvent),
 }
 
 #[derive(Clone)]

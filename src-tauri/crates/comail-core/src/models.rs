@@ -1700,7 +1700,7 @@ pub struct EmbeddingStatus {
     pub download_total: u64,
 }
 
-/// One retrieved source behind a RAG answer.
+/// One email the assistant numbered for citations (`[n]`).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AskCitation {
@@ -1710,13 +1710,6 @@ pub struct AskCitation {
     pub from: String,
     pub date: i64,
     pub snippet: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AskResult {
-    pub answer: String,
-    pub citations: Vec<AskCitation>,
 }
 
 /// The newest one-time code found in recently received mail.

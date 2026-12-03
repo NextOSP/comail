@@ -18,7 +18,7 @@ pub(super) const UNKNOWN_TOOL: &str = "unknown tool";
 const BODY_LIMIT: usize = 20_000;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Group {
+pub(crate) enum Group {
     Read,
     Draft,
     Send,
@@ -28,13 +28,13 @@ pub(super) enum Group {
     Calendar,
 }
 
-pub(super) struct ToolDef {
-    pub(super) name: &'static str,
-    pub(super) title: &'static str,
-    pub(super) description: &'static str,
-    pub(super) group: Group,
-    pub(super) destructive: bool,
-    pub(super) schema: Value,
+pub(crate) struct ToolDef {
+    pub(crate) name: &'static str,
+    pub(crate) title: &'static str,
+    pub(crate) description: &'static str,
+    pub(crate) group: Group,
+    pub(crate) destructive: bool,
+    pub(crate) schema: Value,
 }
 
 fn allowed(group: Group, s: &Settings) -> bool {
@@ -313,7 +313,7 @@ fn defs() -> Vec<ToolDef> {
 
 /// The `tools/list` payload for the current permissions.
 /// Every tool: mail tools here plus comail-setup and calendar tools.
-fn all_defs() -> Vec<ToolDef> {
+pub(crate) fn all_defs() -> Vec<ToolDef> {
     let mut all = defs();
     all.extend(super::admin_tools::defs());
     all
@@ -345,22 +345,45 @@ pub(super) fn list(settings: &Settings) -> Vec<Value> {
 /// Shortest undo window for mail an MCP client sends, in seconds.
 const MIN_MCP_UNDO_SECONDS: i64 = 10;
 
-pub(super) type ToolResult = std::result::Result<String, String>;
+pub(crate) type ToolResult = std::result::Result<String, String>;
+
+/// Who is calling a tool. An MCP client is held to the user's permission
+/// toggles; comail's own assistant asks the user to approve every change
+/// instead, so the toggles don't apply to it. Neither may delete permanently
+/// unless the user allowed that for MCP clients, and the assistant never may.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Caller {
+    Mcp,
+    Assistant,
+}
 
 pub(super) async fn call(core: &Core, name: &str, args: Value) -> ToolResult {
+    call_as(core, Caller::Mcp, name, args).await
+}
+
+/// Whether `caller` may run `name` with `args` under `settings`. `Err` is the
+/// message the model reads.
+pub(crate) fn check(caller: Caller, name: &str, args: &Value, settings: &Settings) -> ToolResult {
     let Some(def) = all_defs().into_iter().find(|d| d.name == name) else {
         return Err(format!("{UNKNOWN_TOOL}: {name}"));
     };
-    let settings = core.get_settings().await?;
-    if !allowed(def.group, &settings) {
+    let delete_permanently =
+        name == "modify_threads" && args["action"].as_str() == Some("delete_permanently");
+    if caller == Caller::Assistant {
+        if delete_permanently {
+            return Err(
+                "delete_permanently is not available in comail's assistant. Use trash instead."
+                    .into(),
+            );
+        }
+        return Ok(String::new());
+    }
+    if !allowed(def.group, settings) {
         return Err(format!(
             "{name} is turned off. The user can allow it in comail Settings > AI clients (MCP)."
         ));
     }
-    if name == "modify_threads"
-        && args["action"].as_str() == Some("delete_permanently")
-        && !permanent_delete_allowed(&settings)
-    {
+    if delete_permanently && !permanent_delete_allowed(settings) {
         return Err(
             "delete_permanently is turned off. The user can allow it separately in comail Settings > AI clients (MCP)."
                 .into(),
@@ -383,6 +406,12 @@ pub(super) async fn call(core: &Core, name: &str, args: Value) -> ToolResult {
              and notify=false, or the user can allow sending in comail Settings > AI clients (MCP)."
         ));
     }
+    Ok(String::new())
+}
+
+pub(crate) async fn call_as(core: &Core, caller: Caller, name: &str, args: Value) -> ToolResult {
+    let settings = core.get_settings().await?;
+    check(caller, name, &args, &settings)?;
     if let Some(result) = super::admin_tools::call(core, name, &args).await {
         return result;
     }
@@ -648,7 +677,7 @@ pub(super) fn opt_i64(args: &Value, key: &str) -> Option<i64> {
     args[key].as_i64()
 }
 
-fn addrs_arg(args: &Value, key: &str) -> std::result::Result<Vec<Address>, String> {
+pub(crate) fn addrs_arg(args: &Value, key: &str) -> std::result::Result<Vec<Address>, String> {
     match &args[key] {
         Value::Null => Ok(Vec::new()),
         Value::String(s) => s
@@ -802,7 +831,7 @@ fn message_json(m: &MessageDetail) -> Value {
 
 /// Build the reply draft the composer would: recipients, "Re:" subject and the
 /// original quoted under the new text.
-fn reply_draft(
+pub(crate) fn reply_draft(
     original: &MessageDetail,
     body: &str,
     reply_all: bool,

@@ -219,7 +219,7 @@ impl Core {
             .collect()
     }
 
-    fn mcp_record(&self, call: McpCall) {
+    pub(crate) fn mcp_record(&self, call: McpCall) {
         {
             let mut log = self.mcp.activity.lock().unwrap();
             if log.len() >= ACTIVITY_CAP {

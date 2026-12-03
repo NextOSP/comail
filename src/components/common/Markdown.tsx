@@ -25,8 +25,29 @@ function ExternalLink({ href, text, k }: { href: string; text: string; k: string
   );
 }
 
+/** Renders a `[n]` citation marker; leave out to keep the marker as text. */
+export type CiteRenderer = (n: number, key: string) => ReactNode;
+
+/** Plain text, with `[n]` citation markers swapped for `cite` when given. */
+function pushText(nodes: ReactNode[], text: string, keyBase: string, cite?: CiteRenderer) {
+  if (!cite) {
+    nodes.push(text);
+    return;
+  }
+  const pattern = /\[(\d{1,3})\]/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  let i = 0;
+  while ((m = pattern.exec(text)) !== null) {
+    if (m.index > last) nodes.push(text.slice(last, m.index));
+    nodes.push(cite(Number(m[1]), `${keyBase}-c${i++}`));
+    last = pattern.lastIndex;
+  }
+  if (last < text.length) nodes.push(text.slice(last));
+}
+
 /** Render inline spans: bold, italic, inline code, [text](url) links, and bare URLs. */
-function renderInline(text: string, keyBase: string): ReactNode[] {
+function renderInline(text: string, keyBase: string, cite?: CiteRenderer): ReactNode[] {
   const nodes: ReactNode[] = [];
   // Ordered by precedence; group 8 is a bare autolinked URL (matched last so a
   // markdown [text](url) still wins).
@@ -36,10 +57,10 @@ function renderInline(text: string, keyBase: string): ReactNode[] {
   let m: RegExpExecArray | null;
   let i = 0;
   while ((m = pattern.exec(text)) !== null) {
-    if (m.index > last) nodes.push(text.slice(last, m.index));
+    if (m.index > last) pushText(nodes, text.slice(last, m.index), `${keyBase}-t${i}`, cite);
     const key = `${keyBase}-${i++}`;
     if (m[2] !== undefined) {
-      nodes.push(<strong key={key}>{m[2]}</strong>);
+      nodes.push(<strong key={key}>{renderInline(m[2], key, cite)}</strong>);
     } else if (m[4] !== undefined) {
       nodes.push(<em key={key}>{m[4]}</em>);
     } else if (m[5] !== undefined) {
@@ -59,7 +80,7 @@ function renderInline(text: string, keyBase: string): ReactNode[] {
     }
     last = pattern.lastIndex;
   }
-  if (last < text.length) nodes.push(text.slice(last));
+  if (last < text.length) pushText(nodes, text.slice(last), `${keyBase}-end`, cite);
   return nodes;
 }
 
@@ -115,7 +136,7 @@ function parseBlocks(md: string): Block[] {
   return blocks;
 }
 
-export function Markdown({ text, className }: { text: string; className?: string }) {
+export function Markdown({ text, className, cite }: { text: string; className?: string; cite?: CiteRenderer }) {
   const blocks = parseBlocks(text);
   return (
     <div className={className}>
@@ -123,7 +144,7 @@ export function Markdown({ text, className }: { text: string; className?: string
         if (b.type === "h") {
           return (
             <p key={i} className="mb-2 mt-3 font-semibold first:mt-0">
-              {renderInline(b.lines[0], `h${i}`)}
+              {renderInline(b.lines[0], `h${i}`, cite)}
             </p>
           );
         }
@@ -137,7 +158,7 @@ export function Markdown({ text, className }: { text: string; className?: string
               }`}
             >
               {b.lines.map((li, j) => (
-                <li key={j}>{renderInline(li, `l${i}-${j}`)}</li>
+                <li key={j}>{renderInline(li, `l${i}-${j}`, cite)}</li>
               ))}
             </List>
           );
@@ -147,7 +168,7 @@ export function Markdown({ text, className }: { text: string; className?: string
             {b.lines.map((ln, j) => (
               <Fragment key={j}>
                 {j > 0 && <br />}
-                {renderInline(ln, `p${i}-${j}`)}
+                {renderInline(ln, `p${i}-${j}`, cite)}
               </Fragment>
             ))}
           </p>

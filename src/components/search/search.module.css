@@ -375,138 +375,20 @@ button.chip:hover {
   border-color: var(--foreground);
 }
 
-/* ---- Ask -------------------------------------------------------------- */
+/* ---- Ask (the assistant chat draws itself; see components/assistant) --- */
 
-.askIntro {
-  max-width: 640px;
-  margin: 0;
-  padding: var(--space-6) 12px;
-  color: var(--text-muted);
-  font-size: var(--text-base);
-}
-.ask {
-  display: flex;
-  min-height: 0;
+/* The open chat's title takes the search field's place in the bar. */
+.askTitle {
+  min-width: 0;
   flex: 1;
-  gap: var(--space-6);
-  padding: 0 0 84px;
-}
-.sources {
-  display: flex;
-  width: 280px;
-  flex: none;
-  flex-direction: column;
-  gap: 2px;
-  overflow-y: auto;
-  padding: var(--space-2) 0;
-}
-.sideTitle {
   margin: 0;
-  padding: 0 12px var(--space-2);
-  color: var(--text-muted);
-  font-size: var(--text-xs);
+  padding: 0 4px;
+  overflow: hidden;
+  font-size: var(--text-base);
   font-weight: 500;
-}
-.source {
-  display: flex;
-  width: 100%;
-  align-items: baseline;
-  gap: var(--space-2);
-  padding: 6px 12px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--foreground);
-  font: inherit;
-  text-align: start;
-  cursor: default;
-  transition: background-color var(--duration-fast) var(--ease-standard);
-}
-.source:hover {
-  background: color-mix(in oklab, var(--foreground) 4%, transparent);
-}
-.sourceIndex {
-  flex: none;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
-.sourceSubject {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
+  line-height: var(--bar-control);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.sourceFrom {
-  flex: none;
-  max-width: 40%;
-  overflow: hidden;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sideNote {
-  margin: 0;
-  padding: 0 12px;
-  color: var(--text-muted);
-}
-.answerPane {
-  min-width: 0;
-  flex: 1;
-  overflow-y: auto;
-  padding: var(--space-2) 0;
-}
-.reasoning {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  overflow: hidden;
-  margin: 0 0 var(--space-4);
-  color: var(--text-muted);
-}
-.reasoning > span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.answer {
-  max-width: 760px;
-  padding: var(--space-5) var(--space-6);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-surface);
-  background: var(--surface);
-  box-shadow: var(--fx-card-shadow, none);
-}
-.answerBadge {
-  margin-bottom: var(--space-2);
-}
-.answerText {
-  color: var(--foreground);
-  font-size: var(--text-base);
-  line-height: 1.6;
-}
-.answerWait {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--text-base);
-}
-.caret {
-  display: inline-block;
-  margin-left: 2px;
-  color: var(--text-muted);
-  animation: caret 1s steps(2, start) infinite;
-}
-@keyframes caret {
-  to {
-    visibility: hidden;
-  }
-}
-.error {
-  margin: 0;
-  color: var(--danger);
-  font-size: var(--text-base);
 }
 
 /* ---- contacts, empty and no results ----------------------------------- */
@@ -842,8 +724,7 @@ button.chip:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .suggest,
-  .caret {
+  .suggest {
     animation: none;
   }
   .row[data-leaving] {
