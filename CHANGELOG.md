@@ -18,6 +18,11 @@ Installers for every release are on the
   hours, and indexing stopped for every account the whole time, one message
   short of 100%. A scheduled send did the same until it went out. Indexing now
   pauses only for actions that are running or due to run.
+- **Startup no longer re-downloads link-heavy mail.** Comail checks cached
+  messages for text that was never decoded, but it mistook the `=12`-style
+  pairs in ordinary links (job alerts, newsletters) for undecoded text. Those
+  messages were downloaded and indexed again at every launch, which kept the
+  indexing progress from finishing. Links are now ignored by that check.
 
 ## [0.2.51] - 2026-12-02
 
