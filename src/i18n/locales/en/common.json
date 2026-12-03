@@ -408,6 +408,9 @@
     "label": "Indexing {{pct}}%",
     "loading": "Preparing search",
     "loadingDetail": "Loading the semantic search model",
+    "downloading": "Downloading model",
+    "downloadingDetail": "Downloading the semantic search model",
+    "downloadingProgress": "Downloading the semantic search model: {{received}} of {{total}}",
     "detail_one": "{{n}} message left to index",
     "detail_other": "{{n}} messages left to index",
     "cpu": "Indexing runs on this computer and can use a lot of CPU until it finishes."

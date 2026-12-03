@@ -997,6 +997,15 @@ export interface EmbeddingStatus {
   pending: number;
   /** Whether the model is loaded and the index is serving. */
   ready: boolean;
+  /** Whether the active model's files are on this computer. When not, first
+   *  use downloads them. */
+  modelOnDisk: boolean;
+  /** Whether the model is being downloaded right now. */
+  downloading: boolean;
+  /** Bytes received so far while `downloading`. */
+  downloadBytes: number;
+  /** Expected download size in bytes; 0 while unknown. */
+  downloadTotal: number;
 }
 
 export interface AskCitation {

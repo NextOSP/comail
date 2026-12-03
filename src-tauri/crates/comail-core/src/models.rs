@@ -1577,6 +1577,15 @@ pub struct EmbeddingStatus {
     pub pending: i64,
     /// Whether the model is loaded and the index is serving.
     pub ready: bool,
+    /// Whether the active model's files are on this computer (bundled and
+    /// copied, or downloaded before). When not, first use downloads them.
+    pub model_on_disk: bool,
+    /// Whether the model is being downloaded right now.
+    pub downloading: bool,
+    /// Bytes received so far while `downloading`.
+    pub download_bytes: u64,
+    /// Expected size of the download in bytes; 0 while unknown.
+    pub download_total: u64,
 }
 
 /// One retrieved source behind a RAG answer.

@@ -408,6 +408,9 @@
     "label": "Indexando {{pct}} %",
     "loading": "Preparando búsqueda",
     "loadingDetail": "Cargando el modelo de búsqueda semántica",
+    "downloading": "Descargando modelo",
+    "downloadingDetail": "Descargando el modelo de búsqueda semántica",
+    "downloadingProgress": "Descargando el modelo de búsqueda semántica: {{received}} de {{total}}",
     "detail_one": "Falta indexar {{n}} mensaje",
     "detail_other": "Faltan indexar {{n}} mensajes",
     "cpu": "La indexación se ejecuta en este equipo y puede usar mucha CPU hasta que termine."

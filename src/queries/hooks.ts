@@ -459,7 +459,12 @@ export function useEmbeddingStatus() {
   return useQuery({
     queryKey: ["embeddingStatus"],
     queryFn: () => call("embedding_status", {}),
-    refetchInterval: (q) => (q.state.data?.pending ? 2_000 : 15_000),
+    // Fast while there is progress to show: indexing, or the model still
+    // downloading / loading.
+    refetchInterval: (q) => {
+      const s = q.state.data;
+      return s?.pending || (s?.enabled && !s.ready) ? 2_000 : 15_000;
+    },
     staleTime: 1_000,
   });
 }

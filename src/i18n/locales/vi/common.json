@@ -408,6 +408,9 @@
     "label": "Đang lập chỉ mục {{pct}}%",
     "loading": "Đang chuẩn bị tìm kiếm",
     "loadingDetail": "Đang tải mô hình tìm kiếm ngữ nghĩa",
+    "downloading": "Đang tải xuống mô hình",
+    "downloadingDetail": "Đang tải xuống mô hình tìm kiếm ngữ nghĩa",
+    "downloadingProgress": "Đang tải xuống mô hình tìm kiếm ngữ nghĩa: {{received}} / {{total}}",
     "detail_one": "Còn {{n}} thư cần lập chỉ mục",
     "detail_other": "Còn {{n}} thư cần lập chỉ mục",
     "cpu": "Việc lập chỉ mục chạy trên máy tính này và có thể dùng nhiều CPU cho đến khi xong."

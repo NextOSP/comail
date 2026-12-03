@@ -172,7 +172,7 @@ async fn ensure_ready(
     let models_dir = paths.models_dir();
     if !model_present(&models_dir, spec.key) {
         // Not bundled/copied yet - fetch on demand (network, first use only).
-        super::ensure_model(&models_dir, spec).await?;
+        super::ensure_model_with_progress(&models_dir, spec, Some(&state.download)).await?;
     }
     let dir = model_dir(&models_dir, spec.key);
     let embedder = tokio::task::spawn_blocking(move || LocalCandle::load(&dir, spec))
