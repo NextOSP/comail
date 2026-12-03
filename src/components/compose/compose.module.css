@@ -107,6 +107,12 @@ span.fromAvatar {
 
 /* ---- fields -------------------------------------------------------------- */
 
+/* Fields and body: plain in the main window, the scrolling middle of a
+   pop-out window (see the end of this file). */
+.main {
+  display: flex;
+}
+
 .recipients {
   display: flex;
   align-items: flex-start;
@@ -119,8 +125,20 @@ span.fromAvatar {
   flex-direction: column;
   gap: var(--space-2);
 }
+/* Cc / Bcc sits inside the To field's right end, so To and Subject share
+   one width and line up. */
+.recipients[data-cc-toggle] {
+  position: relative;
+}
+.recipients[data-cc-toggle] .recipientsMain .control {
+  padding-right: 76px;
+}
 .ccToggle {
-  margin-top: 4px;
+  position: absolute;
+  top: calc((var(--control-height-md) - var(--control-height-sm)) / 2);
+  right: 4px;
+  z-index: 1;
+  color: var(--text-secondary);
 }
 .subject {
   margin-top: var(--space-2);
@@ -419,6 +437,14 @@ span.fromAvatar {
   margin-top: var(--space-1);
   border-top: 1px solid var(--border-subtle);
   padding-top: var(--space-3);
+  container-type: inline-size;
+}
+/* Too narrow for the whole hint: hide it rather than show a stub like
+   "⌘…". Send's tooltip still names the shortcuts. */
+@container (max-width: 860px) {
+  .footHint {
+    display: none;
+  }
 }
 /* Every footer button shares one height; the shortcut hint takes the
    leftover room and truncates, so it never pushes buttons onto a new row. */
@@ -718,6 +744,44 @@ span.fromAvatar {
   outline: none;
   -webkit-user-select: text;
   user-select: text;
+}
+
+/* ---- pop-out window: the composer is the window ------------------------- */
+/* No card inside the window (no box in box) and no page scroll: the header
+   and the Send row stay put and only the fields and body scroll between
+   them. */
+:global([data-compose-window]) .page {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+:global([data-compose-window]) .sheet {
+  min-height: 0;
+  max-width: none;
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+  box-shadow: none;
+  padding: var(--space-3) var(--space-6) var(--space-4);
+}
+:global([data-compose-window]) .top {
+  margin: 0 calc(var(--space-6) * -1) 0;
+  padding: 0 var(--space-6) var(--space-3);
+}
+:global([data-compose-window]) .main {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  /* Room for focus borders at the scroller's edges. */
+  margin: 0 calc(var(--space-2) * -1);
+  padding: var(--space-3) var(--space-2) 0;
+}
+/* The body fills whatever height the window has. */
+:global([data-compose-window]) .main > :has(> .editor),
+:global([data-compose-window]) .main > :has(> * > .editor) {
+  flex: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {

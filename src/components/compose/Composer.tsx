@@ -36,7 +36,7 @@ import { useAccounts, useSettings, useSnippets } from "../../queries/hooks";
 import { savedComposer, useUi, workspaceScreen, type ComposerState, type Undoable } from "../../stores/ui";
 import { TimePopover } from "../common/TimePopover";
 import { AvailabilityPicker } from "../calendar/AvailabilityPicker";
-import { Button } from "../ui/Button";
+import { Button, IconButton } from "../ui/Button";
 import { AiBadge, AiSparkle, AiSurface } from "../ui/Ai";
 import { Icon } from "../ui/Icon";
 import { MenuDivider, MenuItem, Popover } from "../ui/Menu";
@@ -1020,23 +1020,19 @@ function ComposerSession({ state, inline }: ComposerProps) {
       onClick={() => void popOut()}
       title={t("compose:popOutTip")}
       data-testid="compose-pop-out"
-      className="flex shrink-0 items-center gap-1 text-sm whitespace-nowrap text-ink-faint hover:text-ink-muted"
+      aria-label={t("compose:popOutTip")}
+      className="flex shrink-0 items-center text-ink-faint hover:text-ink-muted"
     >
-      <Icon name="popOut" size={13} />
-      {t("compose:popOut")}
+      <Icon name="popOut" size={14} />
     </button>
   );
   const betaPopOutButton = showPopOut && (
-    <Button
-      variant="ghost"
-      size="sm"
+    <IconButton
       icon="popOut"
+      label={t("compose:popOutTip")}
       onClick={() => void popOut()}
-      title={t("compose:popOutTip")}
       data-testid="compose-pop-out"
-    >
-      {t("compose:popOut")}
-    </Button>
+    />
   );
 
   // From: the account's name and color (as in the account switcher), with the
@@ -1152,7 +1148,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
             </header>
           )}
 
-          <div className="flex min-w-0 flex-col">
+          <div className={`${c.main} flex min-w-0 flex-col`}>
             {inline && (
               <div className={c.draftHead}>
                 <span className={c.draftLabel}>{t("compose:draftLabel")}</span>
@@ -1164,7 +1160,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
                 {betaAccountSelect}
               </div>
             )}
-            <div className={c.recipients}>
+            <div className={c.recipients} data-cc-toggle={!showCc || undefined}>
               <div className={c.recipientsMain}>
                 <RecipientRow
                   to={to}
@@ -1394,7 +1390,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
                 markDirty();
               }}
               placeholder={t("compose:bodyPlaceholder", { mod: MOD_LABEL })}
-              minHeightClass={inline ? "min-h-[140px]" : "min-h-[320px]"}
+              minHeightClass={inline ? "min-h-[140px]" : IS_COMPOSE_WINDOW ? "min-h-[120px]" : "min-h-[320px]"}
               expandShortcut={expandShortcut}
               onMention={addMention}
             />
@@ -1466,7 +1462,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
           </div>
 
           <div className={c.foot}>
-            <Button variant="primary" onClick={() => void doSend()} disabled={busy}>
+            <Button variant="primary" onClick={() => void doSend()} disabled={busy} title={sendHints || undefined}>
               {t("compose:send")}
             </Button>
             <Button
