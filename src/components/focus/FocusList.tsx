@@ -439,6 +439,7 @@ const FocusRow = memo(function FocusRow({
     <div
       className={s.row}
       data-fx-row={thread.id}
+      data-thread-row={thread.id}
       data-active={active || undefined}
       data-checked={checked || undefined}
       data-unread={unread || undefined}

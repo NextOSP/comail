@@ -28,6 +28,7 @@ import { queryClient } from "../queries/client";
 import { updateSettings } from "../queries/settings";
 import type { ThreadDetail } from "../ipc/types";
 import { activeMailView, SPLIT_IMPORTANT, useUi, workspaceScreen } from "../stores/ui";
+import { hoveredThreadId, markPointerStale } from "./hoverTarget";
 import { escapeWasConsumed, withUndoHint } from "./registry";
 
 /** Maps an action kind to its i18n key for the undo-toast label. */
@@ -62,7 +63,8 @@ export interface CommandCtx {
   /** a management panel (settings / snippets / splits) or the add-account modal is open */
   panelOpen: boolean;
   hasTargets: boolean;
-  /** threads an action applies to: multi-select > open thread > cursor */
+  /** threads an action applies to: multi-select > open thread > the row
+   *  under the mouse > cursor */
   targets: number[];
   act: (
     kind: ActionKind,
@@ -92,6 +94,10 @@ export interface CommandCtx {
 function currentTargets(ui: ReturnType<typeof useUi.getState>): number[] {
   if (ui.selection.length > 0 && ui.openThreadId == null) return ui.selection;
   if (ui.openThreadId != null) return [ui.openThreadId];
+  // The mouse resting on a list row makes that row the target (#143), until
+  // the keyboard moves the cursor.
+  const hovered = hoveredThreadId();
+  if (hovered != null && ui.visibleThreadIds.includes(hovered)) return [hovered];
   if (ui.selectedThreadId != null) return [ui.selectedThreadId];
   return [];
 }
@@ -103,6 +109,14 @@ export function advanceAfter(removed: number[]) {
   const order = ui.visibleThreadIds;
   const anchor = ui.openThreadId ?? ui.selectedThreadId;
   const anchorIdx = anchor != null ? order.indexOf(anchor) : ui.selectedIndex;
+
+  // Acting on another row (the one under the mouse) leaves the cursor where
+  // it is; only its index shifts with the rows that left.
+  if (ui.openThreadId == null && anchor != null && anchorIdx >= 0 && !removedSet.has(anchor)) {
+    const kept = order.filter((id) => !removedSet.has(id)).indexOf(anchor);
+    ui.set({ selectedIndex: Math.max(0, kept) });
+    return;
+  }
 
   let next: number | null = null;
   for (let i = Math.max(anchorIdx, 0) + 1; i < order.length; i++) {
@@ -291,6 +305,7 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
   };
 
   const moveCursor = (delta: number) => {
+    markPointerStale();
     const state = useUi.getState();
     const order = state.visibleThreadIds;
     if (order.length === 0) return;
