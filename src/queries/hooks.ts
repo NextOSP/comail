@@ -454,6 +454,13 @@ export function useEmailStats() {
   });
 }
 
+export function useSubscriptions(accountId: number | null) {
+  return useQuery({
+    queryKey: ["subscriptions", accountId],
+    queryFn: () => call("list_subscriptions", { accountId }),
+  });
+}
+
 /** Semantic index progress; polls while indexing is in flight. */
 export function useEmbeddingStatus() {
   return useQuery({

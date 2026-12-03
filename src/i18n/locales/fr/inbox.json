@@ -51,5 +51,20 @@
     "dismiss": "Masquer les astuces",
     "splits": "pour changer d’onglet. Créez les vôtres dans Paramètres › Boîte de réception scindée.",
     "splitsOpen": "Configurer les onglets"
+  },
+  "subscriptions": {
+    "title": "Abonnements",
+    "senders_one": "{{count}} expéditeur",
+    "senders_other": "{{count}} expéditeurs",
+    "emailsThisMonth_one": "{{count}} e-mail ce mois-ci",
+    "emailsThisMonth_other": "{{count}} e-mails ce mois-ci",
+    "mostThisMonth": "Le plus d’e-mails ce mois-ci",
+    "unsubscribed": "Désabonné",
+    "unsubscribe": "Se désabonner",
+    "stillSending": "Envoie toujours",
+    "finishedInBrowser": "Terminé dans le navigateur ?",
+    "monthCount_one": "{{count}} e-mail ces 30 derniers jours",
+    "monthCount_other": "{{count}} e-mails ces 30 derniers jours",
+    "empty": "Aucune newsletter ni liste de diffusion pour l’instant."
   }
 }

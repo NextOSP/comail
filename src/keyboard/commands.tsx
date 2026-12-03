@@ -786,6 +786,15 @@ export const ALL_COMMANDS: Command[] = [
     when: noOverlay,
     run: (ctx) => ctx.goto("all"),
   },
+  {
+    id: "go-subscriptions",
+    titleKey: "commands:title.goSubscriptions",
+    aliases: ["subscriptions", "unsubscribe", "newsletters"],
+    keys: [],
+    section: "Go to",
+    when: noOverlay,
+    run: () => useUi.getState().openSubscriptions(),
+  },
   // Go to a label: one slot per cached label so titles stay live.
   ...Array.from({ length: 9 }, (_, i) => labelSlotCommand(i)),
 

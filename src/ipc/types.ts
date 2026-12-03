@@ -155,6 +155,29 @@ export type UnsubscribeOutcome =
   | { kind: "mailtoSent" }
   | { kind: "needsBrowser"; url: string };
 
+/** One bulk sender (mail carrying List-Unsubscribe) in one account. */
+export interface SubscriptionSender {
+  accountId: number;
+  /** lowercased From address */
+  address: string;
+  name: string | null;
+  /** emails received in the last 30 days */
+  monthCount: number;
+  latestSubject: string | null;
+  latestAt: number;
+  /** the newest message, which the unsubscribe acts on */
+  latestMessageId: number;
+  unsubscribed: UnsubscribeRecord | null;
+}
+
+export interface UnsubscribeRecord {
+  at: number;
+  /** "browser" = handed to the browser, so it may never have been finished */
+  method: "oneClick" | "mailto" | "browser";
+  /** mail arrived more than 14 days (10 business days) after unsubscribing */
+  stillSending: boolean;
+}
+
 export interface ThreadPage {
   threads: ThreadSummary[];
   /** Pass back as `cursor` to fetch the next page; null = end. */
@@ -1281,6 +1304,9 @@ export interface Commands {
   /** Unstarred inbox threads in the message's account that hold mail from
    *  its sender, offered for archiving after an unsubscribe. */
   sender_inbox_threads(args: { messageId: number }): Promise<number[]>;
+  /** Bulk senders for the Subscriptions page: active ones (mail in the last
+   *  90 days) busiest first, then unsubscribed ones, newest first. */
+  list_subscriptions(args: { accountId: number | null }): Promise<SubscriptionSender[]>;
   /** Extracts the attachment to disk and returns the file path. */
   get_attachment(args: { attachmentId: number }): Promise<string>;
   open_attachment(args: { attachmentId: number }): Promise<void>;

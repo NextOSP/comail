@@ -51,5 +51,20 @@
     "dismiss": "Ẩn mẹo",
     "splits": "để chuyển tab hộp thư. Tự tạo tab trong Cài đặt › Hộp thư chia tab.",
     "splitsOpen": "Thiết lập tab"
+  },
+  "subscriptions": {
+    "title": "Đăng ký",
+    "senders_one": "{{count}} người gửi",
+    "senders_other": "{{count}} người gửi",
+    "emailsThisMonth_one": "{{count}} email tháng này",
+    "emailsThisMonth_other": "{{count}} email tháng này",
+    "mostThisMonth": "Nhiều email nhất tháng này",
+    "unsubscribed": "Đã hủy đăng ký",
+    "unsubscribe": "Hủy đăng ký",
+    "stillSending": "Vẫn đang gửi",
+    "finishedInBrowser": "Đã hoàn tất trong trình duyệt?",
+    "monthCount_one": "{{count}} email trong 30 ngày qua",
+    "monthCount_other": "{{count}} email trong 30 ngày qua",
+    "empty": "Chưa có bản tin hay danh sách thư nào."
   }
 }

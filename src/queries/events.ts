@@ -35,6 +35,7 @@ async function refreshMailQueries() {
     queryClient.invalidateQueries({ queryKey: ["unreadCounts"] }),
     queryClient.invalidateQueries({ queryKey: ["accounts"] }),
     queryClient.invalidateQueries({ queryKey: ["emailStats"] }),
+    queryClient.invalidateQueries({ queryKey: ["subscriptions"] }),
   ]);
 }
 
@@ -190,6 +191,7 @@ export function useBackendEvents() {
         void queryClient.invalidateQueries({ queryKey: ["bundles"] });
         void queryClient.invalidateQueries({ queryKey: ["unreadCounts"] });
         void queryClient.invalidateQueries({ queryKey: ["emailStats"] });
+        void queryClient.invalidateQueries({ queryKey: ["subscriptions"] });
         // calendar invites arrive by mail
         void queryClient.invalidateQueries({ queryKey: ["events"] });
         playSound("new-email");
@@ -198,6 +200,7 @@ export function useBackendEvents() {
         void queryClient.invalidateQueries({ queryKey: ["threads"] });
         void queryClient.invalidateQueries({ queryKey: ["bundles"] });
         void queryClient.invalidateQueries({ queryKey: ["unreadCounts"] });
+        void queryClient.invalidateQueries({ queryKey: ["subscriptions"] });
         for (const id of threadIds) {
           void queryClient.invalidateQueries({ queryKey: ["thread", id] });
         }

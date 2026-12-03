@@ -432,6 +432,7 @@ pub fn run() {
             commands::thread_unsubscribe_message,
             commands::unsubscribe_message,
             commands::sender_inbox_threads,
+            commands::list_subscriptions,
             commands::get_attachment,
             commands::open_attachment,
             commands::save_attachment,

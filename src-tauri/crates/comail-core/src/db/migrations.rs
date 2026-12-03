@@ -67,6 +67,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/060_split_color.sql"),
     include_str!("migrations/061_split_subject_merges.sql"),
     include_str!("migrations/062_subject_tags.sql"),
+    include_str!("migrations/063_subscriptions.sql"),
 ];
 
 pub fn run(conn: &mut Connection) -> Result<()> {
@@ -121,6 +122,36 @@ pub(crate) fn run_through(conn: &mut Connection, version: usize) {
 mod tests {
     use super::*;
     use rusqlite::params;
+
+    #[test]
+    fn migration_063_adds_unsubscribes_and_keeps_existing_mail() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        run_through(&mut conn, 62);
+        crate::db::testutil::seed_account(&conn);
+        let (_, id) = crate::db::testutil::seed_message(&conn, "news@shop.test", "Deals", true);
+        conn.execute(
+            "UPDATE messages SET list_unsubscribe = '<https://shop.test/u>' WHERE id = ?1",
+            [id],
+        )
+        .unwrap();
+        run(&mut conn).unwrap();
+        conn.execute(
+            "INSERT INTO unsubscribes (account_id, sender, method, unsubscribed_at)
+             VALUES (1, 'news@shop.test', 'oneClick', 5)",
+            [],
+        )
+        .unwrap();
+        let bad_method = conn.execute(
+            "INSERT INTO unsubscribes (account_id, sender, method, unsubscribed_at)
+             VALUES (1, 'other@shop.test', 'carrier pigeon', 5)",
+            [],
+        );
+        assert!(bad_method.is_err());
+        let listed = crate::db::repo::subscriptions::list(&conn, None, 1000).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].latest_message_id, id);
+        assert!(listed[0].unsubscribed.is_some());
+    }
 
     #[test]
     fn migration_061_splits_threads_merged_by_subject_years_apart() {

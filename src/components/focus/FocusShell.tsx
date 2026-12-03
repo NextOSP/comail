@@ -7,6 +7,7 @@ import { CalendarScreen } from "../calendar/CalendarScreen";
 import { ErrorBoundary } from "../common/ErrorBoundary";
 import { Composer } from "../compose/Composer";
 import { SearchScreen } from "../search/SearchScreen";
+import { SubscriptionsScreen } from "../subscriptions/SubscriptionsScreen";
 import { CommandBar } from "./CommandBar";
 import { FocusCalendar } from "./FocusCalendar";
 import { FocusList } from "./FocusList";
@@ -58,6 +59,12 @@ export function FocusShell({ screen }: { screen: Screen }) {
           <motion.div key="calendar" className={s.wide} {...enter}>
             <ErrorBoundary resetKey="calendar">
               {monthView ? <CalendarScreen /> : <FocusCalendar />}
+            </ErrorBoundary>
+          </motion.div>
+        ) : screen === "subscriptions" ? (
+          <motion.div key="subscriptions" className={s.column} {...enter}>
+            <ErrorBoundary resetKey="subscriptions">
+              <SubscriptionsScreen />
             </ErrorBoundary>
           </motion.div>
         ) : screen === "compose" && composer ? (

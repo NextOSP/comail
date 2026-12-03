@@ -443,7 +443,7 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
 
   const escape = () => {
     const state = useUi.getState();
-    // esc-stack: palette > attachment-preview > event-detail > day-list > snooze/move/help > event-create/availability > calendar > add-account > panel > composer > conversation > search > selection > folder
+    // esc-stack: palette > attachment-preview > event-detail > day-list > snooze/move/help > event-create/availability > calendar > subscriptions > add-account > panel > composer > conversation > search > selection > folder
     if (state.paletteOpen) return state.set({ paletteOpen: false });
     if (state.contextMenu) return state.set({ contextMenu: null });
     // Focus lives inside the preview's sandboxed iframe (bounced to the app by
@@ -462,6 +462,7 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
       return state.set({ calendarDrawer: null, calendarFocusDay: null });
     if (state.calendarScreen)
       return state.set({ calendarScreen: false, calendarFocusDay: null });
+    if (state.subscriptionsScreen) return state.set({ subscriptionsScreen: false });
     if (state.addAccountOpen) return state.set({ addAccountOpen: false });
     if (state.panel) return state.set({ panel: null });
     if (state.composer) {

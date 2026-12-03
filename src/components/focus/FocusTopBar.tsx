@@ -1,6 +1,6 @@
 import {
   Archive, CalendarDays, Check, Clock3, FileText, Folder, Inbox, Keyboard, Layers3,
-  Mail, Mails, PanelTop, PenLine, Search, Send, Settings, ShieldAlert,
+  Mail, MailMinus, Mails, PanelTop, PenLine, Search, Send, Settings, ShieldAlert,
   Star, Trash2, TriangleAlert, WifiOff,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -111,6 +111,11 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
     set({ calendarScreen: true, calendarDrawer: null, calendarFocusDay: null });
   };
   const onCalendar = screen === "calendar";
+  const onSubscriptions = screen === "subscriptions";
+  const showSubscriptions = () => {
+    if (!leaveCompose()) return;
+    useUi.getState().openSubscriptions();
+  };
 
   const go = (v: View) => {
     if (!leaveCompose()) return;
@@ -136,6 +141,8 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
   const userFolders = (folders ?? []).filter(isUserFolder);
   const where = onCalendar
     ? t("common:focus.calendar")
+    : onSubscriptions
+      ? t("inbox:subscriptions.title")
     : screen === "compose"
       ? t("common:focus.compose")
       : searchOpen
@@ -145,13 +152,23 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
           : activeLabel
             ? activeLabel.name
             : t(`common:view.${view}`);
+  const viewItem = (v: View): DropdownItem => ({
+    label: t(`common:view.${v}`),
+    icon: menuIcon(VIEW_ICONS[v]),
+    current: !onCalendar && !searchOpen && screen === "inbox" && folderFilter == null && !activeLabel && view === v,
+    onSelect: () => go(v),
+  });
+  // Subscriptions sits above Spam and Trash so Trash stays last, as in Gmail.
+  const binStart = VIEWS.indexOf("spam");
   const viewItems: DropdownItem[] = [
-    ...VIEWS.map((v) => ({
-      label: t(`common:view.${v}`),
-      icon: menuIcon(VIEW_ICONS[v]),
-      current: !onCalendar && !searchOpen && screen === "inbox" && folderFilter == null && !activeLabel && view === v,
-      onSelect: () => go(v),
-    })),
+    ...VIEWS.slice(0, binStart).map(viewItem),
+    {
+      label: t("inbox:subscriptions.title"),
+      icon: menuIcon(MailMinus),
+      current: onSubscriptions,
+      onSelect: showSubscriptions,
+    },
+    ...VIEWS.slice(binStart).map(viewItem),
     // Labels (categories included), then the account's own folders.
     ...(labels ?? []).map((l, i) => ({
       id: `label-${l.id}`,
@@ -275,7 +292,7 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
   const accountName = triggerAccount
     ? accountShortName(triggerAccount, settings?.accountShortNames)
     : t("common:focus.allAccounts");
-  const viewIcon = onCalendar ? CalendarDays : screen === "compose" ? PenLine : searchOpen ? Search : activeFolder ? Folder : VIEW_ICONS[view];
+  const viewIcon = onCalendar ? CalendarDays : onSubscriptions ? MailMinus : screen === "compose" ? PenLine : searchOpen ? Search : activeFolder ? Folder : VIEW_ICONS[view];
 
   return (
     <header className={s.topbar} data-tauri-drag-region>
