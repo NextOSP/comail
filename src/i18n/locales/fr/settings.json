@@ -979,7 +979,7 @@
     "splits": "Répartissez votre boîte de réception en onglets par expéditeur, objet ou libellé.",
     "snippets": "Du texte réutilisable à insérer dans n'importe quel message.",
     "labels": "Organisez les conversations avec des libellés de couleur.",
-    "ai": "Votre style d'écriture, le modèle derrière les fonctions d'IA et l'utilisation.",
+    "ai": "Le modèle derrière les fonctions IA, la rédaction, la traduction et l'utilisation.",
     "ai_automation": "Triez le courrier entrant et agissez dessus avec des règles.",
     "rag": "Trouvez des e-mails par leur sens grâce à un modèle exécuté sur votre ordinateur.",
     "accounts": "Comptes de messagerie et applications de connexion.",
@@ -1233,7 +1233,7 @@
     "testOk": "Joignable : {{model}} a répondu en {{ms}} ms (sûr à {{pct}} %)",
     "chainLabel": "Fournisseurs",
     "chainHint": "Essayés de haut en bas. Si l’un est indisponible ou à court de crédit, le suivant répond.",
-    "chainEmpty": "Aucun modèle de décision. Les vérifications IA et les catégories utilisent le modèle de chat ci-dessous.",
+    "chainEmpty": "Aucun modèle de décision. Les vérifications IA et les catégories utilisent le modèle de chat ci-dessus.",
     "addProvider": "Ajouter un fournisseur",
     "addBackup": "Ajouter un secours",
     "primary": "Principal",
@@ -1286,7 +1286,7 @@
     "description": "Enregistrez vos réglages dans un fichier pour en garder une copie, ou partagez votre configuration IA avec un ami.",
     "what": "Quoi exporter",
     "whatHint": {
-      "ai": "Fournisseur IA, modèles, moteur de décision, catégories et règles d'automatisation.",
+      "ai": "Fournisseur IA, modèles, traduction, moteur de décision, catégories et règles d'automatisation.",
       "all": "Tous les réglages sauf vos signatures, les couleurs et noms par compte et votre style d'écriture appris."
     },
     "kind": {

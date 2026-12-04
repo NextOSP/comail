@@ -979,7 +979,7 @@
     "splits": "Chia hộp thư đến thành các tab theo người gửi, tiêu đề hoặc nhãn.",
     "snippets": "Đoạn văn bản dùng lại được, chèn vào bất kỳ thư nào.",
     "labels": "Sắp xếp cuộc hội thoại bằng nhãn màu.",
-    "ai": "Giọng văn của bạn, mô hình đứng sau các tính năng AI và mức sử dụng.",
+    "ai": "Mô hình cho các tính năng AI, viết thư, dịch và mức sử dụng.",
     "ai_automation": "Phân loại thư đến và xử lý thư bằng quy tắc.",
     "rag": "Tìm thư theo ý nghĩa bằng một mô hình chạy trên máy tính của bạn.",
     "accounts": "Tài khoản thư và ứng dụng đăng nhập.",
@@ -1233,7 +1233,7 @@
     "testOk": "Kết nối được: {{model}} trả lời trong {{ms}} ms (chắc chắn {{pct}}%)",
     "chainLabel": "Nhà cung cấp",
     "chainHint": "Thử lần lượt từ trên xuống. Nếu một nhà cung cấp gặp sự cố hoặc hết tín dụng, nhà cung cấp tiếp theo sẽ trả lời.",
-    "chainEmpty": "Chưa có mô hình quyết định. Kiểm tra AI và danh mục sẽ dùng mô hình chat bên dưới.",
+    "chainEmpty": "Chưa có mô hình quyết định. Kiểm tra AI và danh mục sẽ dùng mô hình chat ở trên.",
     "addProvider": "Thêm nhà cung cấp",
     "addBackup": "Thêm dự phòng",
     "primary": "Chính",
@@ -1286,7 +1286,7 @@
     "description": "Lưu cài đặt ra một tệp để sao lưu, hoặc chia sẻ cấu hình AI của bạn với bạn bè.",
     "what": "Xuất gì",
     "whatHint": {
-      "ai": "Nhà cung cấp AI, mô hình, bộ máy quyết định, danh mục và quy tắc tự động.",
+      "ai": "Nhà cung cấp AI, mô hình, dịch, bộ máy quyết định, danh mục và quy tắc tự động.",
       "all": "Mọi cài đặt, trừ chữ ký, màu và tên riêng của từng tài khoản, và giọng văn đã học của bạn."
     },
     "kind": {

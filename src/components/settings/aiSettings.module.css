@@ -17,6 +17,19 @@
   background: var(--accent-subtle);
   color: var(--accent);
 }
+/* A provider's own mark (or initial) sits on a neutral tile, not the accent. */
+.mark[data-brand] {
+  padding: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+  color: var(--foreground);
+}
+.mark[data-brand] > svg { display: block; }
+.markLetter {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
 .heroText {
   display: grid;
   min-width: 0;
@@ -438,3 +451,4 @@
 @media (prefers-reduced-motion: reduce) {
   .tagOption, .tagSwitch { transition: none; }
 }
+.tagsBelow { margin: 0; }

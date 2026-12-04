@@ -22,7 +22,7 @@ const secretKeys = new Set(["googleClientSecret", "msClientSecret"]);
 
 function permitted(key: string, kind: SettingsTransferKind, includeSecrets: boolean) {
   return !localKeys.has(key) && (includeSecrets || !secretKeys.has(key)) &&
-    (kind === "all" || /^(ai|decision|embedding)/.test(key) || key === "voiceDrafting" || key === "autoLabelsEnabled");
+    (kind === "all" || /^(ai|decision|embedding|translate)/.test(key) || key === "voiceDrafting" || key === "autoLabelsEnabled");
 }
 
 async function encryptionKey(password: string, salt: Uint8Array<ArrayBuffer>) {

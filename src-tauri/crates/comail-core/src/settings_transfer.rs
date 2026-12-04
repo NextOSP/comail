@@ -3,7 +3,8 @@
 //!
 //! Two kinds:
 //! - `ai`: the AI section only (endpoint, models, tiers, decision provider,
-//!   categories, automation rules, embeddings) plus, optionally, the AI keys.
+//!   categories, automation rules, embeddings, translation) plus,
+//!   optionally, the AI keys.
 //! - `all`: every app setting that makes sense on another machine, plus,
 //!   optionally, the AI keys and OAuth app secrets.
 //!
@@ -89,6 +90,7 @@ fn in_ai_section(key: &str) -> bool {
     key.starts_with("ai")
         || key.starts_with("decision")
         || key.starts_with("embedding")
+        || key.starts_with("translate")
         || key == "voiceDrafting"
         || key == "autoLabelsEnabled"
 }
@@ -223,12 +225,12 @@ pub async fn export(
     }
     if include_secrets {
         for (name, slot) in secret_slots() {
-            if let Ok(secret) = credentials::load_async(0, slot()).await {
-                if !secret.trim().is_empty() {
-                    payload
-                        .secrets
-                        .insert(name.to_string(), Value::String(secret));
-                }
+            if let Ok(secret) = credentials::load_async(0, slot()).await
+                && !secret.trim().is_empty()
+            {
+                payload
+                    .secrets
+                    .insert(name.to_string(), Value::String(secret));
             }
         }
     }
@@ -339,7 +341,7 @@ pub fn read_file(path: &std::path::Path) -> Result<String> {
 /// Header info, plus contents when the file is plain or the password opens it.
 pub fn inspect(text: &str, password: Option<&str>) -> Result<FileInfo> {
     let doc = parse_doc(text)?;
-    let opened = if doc.encrypted && password.map_or(true, str::is_empty) {
+    let opened = if doc.encrypted && password.is_none_or(str::is_empty) {
         None
     } else {
         Some(open_payload(&doc, password)?)
@@ -395,10 +397,10 @@ pub fn merge(
     let mut secrets = Vec::new();
     if include_secrets {
         for (name, slot) in secret_slots() {
-            if let Some(Value::String(s)) = payload.secrets.get(name) {
-                if !s.trim().is_empty() {
-                    secrets.push((slot(), s.trim().to_string()));
-                }
+            if let Some(Value::String(s)) = payload.secrets.get(name)
+                && !s.trim().is_empty()
+            {
+                secrets.push((slot(), s.trim().to_string()));
             }
         }
     }
@@ -467,6 +469,9 @@ mod tests {
         let p: Payload = serde_json::from_value(doc.payload).unwrap();
         assert!(p.settings.contains_key("aiModel"));
         assert!(p.settings.contains_key("decisionModel"));
+        // Translation lives on the AI page, so it travels with an AI export.
+        assert!(p.settings.contains_key("translateEngine"));
+        assert!(p.settings.contains_key("translateTarget"));
         assert!(!p.settings.contains_key("theme"));
         assert!(!p.settings.contains_key("voiceProfile"));
     }

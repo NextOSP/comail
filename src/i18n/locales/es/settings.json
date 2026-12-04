@@ -979,7 +979,7 @@
     "splits": "Divide tu bandeja de entrada en pestañas por remitente, asunto o etiqueta.",
     "snippets": "Texto reutilizable que puedes insertar en cualquier mensaje.",
     "labels": "Organiza las conversaciones con etiquetas de colores.",
-    "ai": "Tu estilo de escritura, el modelo detrás de las funciones de IA y el uso.",
+    "ai": "El modelo detrás de las funciones de IA, la escritura, la traducción y el uso.",
     "ai_automation": "Ordena el correo entrante y actúa sobre él con reglas.",
     "rag": "Encuentra correo por su significado con un modelo que se ejecuta en tu equipo.",
     "accounts": "Cuentas de correo y apps de inicio de sesión.",
@@ -1233,7 +1233,7 @@
     "testOk": "Accesible: {{model}} respondió en {{ms}} ms (seguro al {{pct}} %)",
     "chainLabel": "Proveedores",
     "chainHint": "Se prueban de arriba abajo. Si uno no funciona o se queda sin crédito, responde el siguiente.",
-    "chainEmpty": "No hay modelo de decisión. Las comprobaciones y categorías de IA usan el modelo de chat de abajo.",
+    "chainEmpty": "No hay modelo de decisión. Las comprobaciones y categorías de IA usan el modelo de chat de arriba.",
     "addProvider": "Añadir proveedor",
     "addBackup": "Añadir respaldo",
     "primary": "Principal",
@@ -1286,7 +1286,7 @@
     "description": "Guarda tus ajustes en un archivo como copia de seguridad o comparte tu configuración de IA con un amigo.",
     "what": "Qué exportar",
     "whatHint": {
-      "ai": "Proveedor de IA, modelos, motor de decisiones, categorías y reglas de automatización.",
+      "ai": "Proveedor de IA, modelos, traducción, motor de decisiones, categorías y reglas de automatización.",
       "all": "Todos los ajustes excepto tus firmas, los colores y nombres por cuenta y tu estilo de escritura aprendido."
     },
     "kind": {

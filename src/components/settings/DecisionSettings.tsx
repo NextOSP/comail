@@ -199,6 +199,10 @@ export function DecisionSettings({
           )}
         </div>
 
+        {/* Where it's used, the fallback and the threshold only mean
+            something once there is a decision model. */}
+        {chain.length > 0 && (
+          <>
         <SettingRow stacked label={t("settings:decision.useForLabel")} hint={t("settings:decision.useForHint")}>
           <div className={a.useChips}>
             {uses.map(([key, name]) => {
@@ -243,6 +247,8 @@ export function DecisionSettings({
             onChange={(decisionMinConfidence) => commit({ decisionMinConfidence })}
           />
         </SettingRow>
+          </>
+        )}
       </SettingsGroup>
       {noAiActive && (
         <p className={a.footnote}>

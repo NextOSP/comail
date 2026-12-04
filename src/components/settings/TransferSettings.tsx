@@ -131,8 +131,13 @@ export function TransferSettings() {
         includeSecrets: importKeys,
       });
       await queryClient.invalidateQueries({ queryKey: ["settings"] });
-      // AI status (configured / model) and decision provider depend on the keys.
-      await queryClient.invalidateQueries({ queryKey: ["aiStatus"] });
+      // AI status (configured / model), the model list (fetched with the old
+      // endpoint or key, maybe refused) and usage all follow the new setup.
+      await Promise.all(
+        ["aiStatus", "aiModels", "aiUsage"].map((key) =>
+          queryClient.invalidateQueries({ queryKey: [key] }),
+        ),
+      );
       pushToast({
         kind: "info",
         message: t("settings:transfer.imported", {

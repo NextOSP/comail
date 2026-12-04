@@ -51,6 +51,7 @@ import { StartupSection } from "./StartupSettings";
 import { ThemeColorEditor } from "./ThemeColorEditor";
 import { ThemeModePicker, ZoomSteps } from "./ThemeControls";
 import { TransferSettings } from "./TransferSettings";
+import { CLIENT_LOGOS } from "./mcpLogos";
 import { DataLocationSettings } from "./DataLocationSettings";
 import {
   setBetaFullWidth,
@@ -946,7 +947,7 @@ export function SettingsPanel() {
               ? t("settings:sync.intro")
               : t(`settings:page.${sidebarTab}`)
         }
-        badge={tab === "ai" || tab === "ai_automation" || tab === "rag" ? <AiBadge /> : undefined}
+        badge={tab === "ai_automation" || tab === "rag" ? <AiBadge /> : undefined}
       />
       <div>
         {appearanceOpen && (
@@ -1793,6 +1794,38 @@ const APPLE_AI_BASE_URL = "apple://intelligence";
 const isAppleAi = (baseUrl: string) =>
   baseUrl.trim().toLowerCase().startsWith("apple:");
 
+/** Brand marks for providers we have one for (bundled in mcpLogos.ts), with
+    the brand tint; the rest get a letter tile, Apple and custom a sparkle. */
+const PROVIDER_LOGOS: Record<string, { key: string; color?: string }> = {
+  anthropic: { key: "claude-desktop", color: "#D97757" },
+  openai: { key: "chatgpt" },
+  lmstudio: { key: "lmstudio" },
+};
+
+/** The connection card's tile: the provider's mark, its initial, or a sparkle. */
+function ProviderMark({ presetId, name }: { presetId: string; name: string }) {
+  const brand = PROVIDER_LOGOS[presetId];
+  const logo = brand && CLIENT_LOGOS[brand.key];
+  if (logo) {
+    return (
+      <span
+        className={a.mark}
+        data-brand=""
+        aria-hidden="true"
+        style={brand.color ? { color: brand.color } : undefined}
+        // Static markup bundled in mcpLogos.ts, never user or remote data.
+        dangerouslySetInnerHTML={{ __html: logo.svg }}
+      />
+    );
+  }
+  const letter = presetId === "apple" || presetId === "custom" ? "" : name.trim().charAt(0);
+  return (
+    <span className={a.mark} data-brand={letter ? "" : undefined} aria-hidden="true">
+      {letter ? <span className={a.markLetter}>{letter.toUpperCase()}</span> : <Icon name="sparkle" size={20} />}
+    </span>
+  );
+}
+
 /** Known OpenAI-compatible providers; picking one fills the base URL. */
 const AI_PROVIDER_PRESETS: {
   id: string;
@@ -2000,17 +2033,22 @@ function ModelInput({
     Array.from(
       document.querySelectorAll<HTMLOptionElement>("#ai-model-options option"),
     ).some((o) => o.value === id);
+  const tags = (
+    <ModelTagChips
+      model={v}
+      baseUrl={baseUrl}
+      align={fluid ? "start" : "end"}
+      onChange={(next) => {
+        setV(next);
+        commit(next);
+      }}
+    />
+  );
   return (
     <>
-      <ModelTagChips
-        model={v}
-        baseUrl={baseUrl}
-        align={fluid ? "start" : "end"}
-        onChange={(next) => {
-          setV(next);
-          commit(next);
-        }}
-      />
+      {/* In a form row the options follow the field, so the row's label lines
+          up with the field instead of the chips. */}
+      {!fluid && tags}
       <div className="relative">
         <FxInput
           fxClassName={fluid ? "w-full" : "w-[280px]"}
@@ -2041,6 +2079,7 @@ function ModelInput({
           {t("settings:saved")}
         </span>
       </div>
+      {fluid && tags}
     </>
   );
 }
@@ -2067,7 +2106,7 @@ function ModelTagChips({
   const thinkingOffered = offered.includes("thinking");
   const thinking = active.includes("thinking");
   return (
-    <div className={`${a.tags} ${align === "end" ? a.tagsEnd : ""}`}>
+    <div className={`${a.tags} ${align === "end" ? a.tagsEnd : a.tagsBelow}`}>
       {routes.length > 0 && (
         <div className={a.tagGroup} role="radiogroup" aria-label={t("settings:ai.modelTagRoute")}>
           <span className={a.tagCaption}>{t("settings:ai.modelTagRoute")}</span>
@@ -2478,9 +2517,7 @@ function AiSection({
             description={t("settings:ai.chatIntro")}
           >
             <div className={a.hero}>
-              <span className={a.mark} aria-hidden="true">
-                <Icon name="sparkle" size={20} />
-              </span>
+              <ProviderMark presetId={presetId} name={providerName} />
               <div className={a.heroText}>
                 <div className={a.heroName}>{providerName}</div>
                 <div className={a.heroModel} data-empty={!onDevice && !settings.aiModel ? "" : undefined}>
@@ -2642,9 +2679,12 @@ function AiSection({
                         </Button>
                       </div>
                     )}
-                    <span className={a.fieldHint}>
-                      {editingKey ? t("settings:ai.apiKeyHintReplace") : t("settings:ai.apiKeyHintNew")}
-                    </span>
+                    {/* The saved row already says where the key lives. */}
+                    {(!keySaved || editingKey) && (
+                      <span className={a.fieldHint}>
+                        {editingKey ? t("settings:ai.apiKeyHintReplace") : t("settings:ai.apiKeyHintNew")}
+                      </span>
+                    )}
                   </div>
                 </div>
               )}

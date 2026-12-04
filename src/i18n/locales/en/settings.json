@@ -980,7 +980,7 @@
     "splits": "Split your inbox into tabs by sender, subject or label.",
     "snippets": "Reusable text you can drop into any message.",
     "labels": "Organize threads with colored labels.",
-    "ai": "Your writing voice, the model behind AI features, and usage.",
+    "ai": "The model behind AI features, writing, translation and usage.",
     "ai_automation": "Sort incoming mail and act on it with rules.",
     "rag": "Find mail by meaning with a model that runs on your computer.",
     "accounts": "Mail accounts and sign-in apps.",
@@ -1234,7 +1234,7 @@
     "testOk": "Reachable: {{model}} answered in {{ms}} ms ({{pct}}% sure)",
     "chainLabel": "Providers",
     "chainHint": "Tried top to bottom. If one is down or out of credit, the next one answers.",
-    "chainEmpty": "No decision model. AI checks and categories use the chat model below.",
+    "chainEmpty": "No decision model. AI checks and categories use the chat model above.",
     "addProvider": "Add provider",
     "addBackup": "Add backup",
     "primary": "Primary",
@@ -1287,7 +1287,7 @@
     "description": "Save your settings to a file to keep as a backup, or share your AI setup with a friend.",
     "what": "What to export",
     "whatHint": {
-      "ai": "AI provider, models, decision engine, categories and automation rules.",
+      "ai": "AI provider, models, translation, decision engine, categories and automation rules.",
       "all": "Every setting except your signatures, per-account colors and names, and your learned writing voice."
     },
     "kind": {
