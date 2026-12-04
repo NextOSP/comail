@@ -637,6 +637,30 @@ pub async fn connect_calendar(
     }
 }
 
+/// Whether colleagues' photos load for a Microsoft account: "on", "off" or
+/// "unavailable".
+#[tauri::command]
+pub async fn org_photos_status(state: State<'_, AppState>, account_id: i64) -> CmdResult<String> {
+    state.core.org_photos_status(account_id).await.map_err(err)
+}
+
+/// Let comail read colleagues' photos from the organization directory (asks
+/// in the browser).
+#[tauri::command]
+pub async fn allow_org_photos(
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+    account_id: i64,
+) -> CmdResult<()> {
+    state
+        .core
+        .allow_org_photos(account_id, move |url| {
+            let _ = app.opener().open_url(url, None::<String>);
+        })
+        .await
+        .map_err(err)
+}
+
 /// Join URL of a freshly created Teams meeting, returned to the composer.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]

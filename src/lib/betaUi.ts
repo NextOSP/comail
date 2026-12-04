@@ -219,6 +219,41 @@ export function useFocusMailboxBar(): boolean {
   );
 }
 
+// Focus: the floating command bar at the bottom. "full" shows the search
+// field and the shortcuts that matter now, "compact" a small pill with the
+// search icon and key badges only, "hidden" nothing (⌘K still opens search).
+export type FocusCommandBar = "full" | "compact" | "hidden";
+const COMMAND_BAR_KEY = "comail:focusCommandBar";
+const commandBarListeners = new Set<() => void>();
+let commandBar: FocusCommandBar = (() => {
+  try {
+    const v = typeof window === "undefined" ? null : localStorage.getItem(COMMAND_BAR_KEY);
+    return v === "compact" || v === "hidden" ? v : "full";
+  } catch {
+    return "full";
+  }
+})();
+export function setFocusCommandBar(next: FocusCommandBar) {
+  if (next === commandBar) return;
+  commandBar = next;
+  try {
+    localStorage.setItem(COMMAND_BAR_KEY, next);
+  } catch {
+    /* storage blocked: lasts for this session */
+  }
+  commandBarListeners.forEach((l) => l());
+}
+export function useFocusCommandBar(): FocusCommandBar {
+  return useSyncExternalStore(
+    (n) => {
+      commandBarListeners.add(n);
+      return () => commandBarListeners.delete(n);
+    },
+    () => commandBar,
+    () => "full",
+  );
+}
+
 // Focus: folders in the view menu as a tree (subfolders nested under their
 // parent, opened and closed with a chevron) instead of a flat list with the
 // full path under each name. On by default.

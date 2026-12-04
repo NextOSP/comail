@@ -1401,6 +1401,9 @@ pub struct Settings {
     /// Offer "Translate" on mail written in another language.
     #[serde(default = "default_true")]
     pub translate_offer: bool,
+    /// Languages never offered for translation (base BCP-47 codes, e.g. "vi").
+    #[serde(default)]
+    pub translate_never: Vec<String>,
     /// Group the thread list under date headers (Today / Yesterday / …).
     #[serde(default = "default_true")]
     pub group_by_date: bool,
@@ -1713,6 +1716,7 @@ impl Default for Settings {
             ai_tier_translate: default_tier_intelligent(),
             translate_target: String::new(),
             translate_offer: true,
+            translate_never: Vec::new(),
             group_by_date: true,
             contact_suggest_all_accounts: false,
             dock_badge_enabled: true,

@@ -3,6 +3,7 @@ import { Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { mailboxAction } from "../../keyboard/context";
 import { getCommands, runAvailableCommand, useShortcutHint } from "../../keyboard/registry";
+import { useFocusCommandBar } from "../../lib/betaUi";
 import { activeMailView, useUi, type Screen } from "../../stores/ui";
 import { Kbd } from "../kit/kbd/kbd";
 import { motionTokens } from "../kit/motion-tokens";
@@ -65,7 +66,11 @@ export function CommandBar({ screen }: { screen: Screen }) {
   const replying = useUi((st) => st.composer?.replyTo != null);
   // The assistant chat has its own composer in the bar's place.
   const chatting = useUi((st) => st.searchMode === "ask");
+  // Settings › Appearance › Command bar.
+  const mode = useFocusCommandBar();
+  const compact = mode === "compact";
 
+  if (mode === "hidden") return null;
   if (screen === "compose" || (screen === "conversation" && replying) || (screen === "search" && chatting)) return null;
   let context = "list";
   if (screen === "calendar") context = "calendar";
@@ -85,10 +90,21 @@ export function CommandBar({ screen }: { screen: Screen }) {
       };
 
   return (
-    <div className={s.bar} role="toolbar" aria-label={t("common:focus.commandBar")}>
-      <button type="button" className={s.barSearch} onClick={() => set({ paletteOpen: true })}>
-        <Search size={16} strokeWidth={1.75} aria-hidden="true" />
-        <span className={s.barSearchText}>{t("common:focus.searchOrCommand")}</span>
+    <div
+      className={s.bar}
+      data-compact={compact || undefined}
+      role="toolbar"
+      aria-label={t("common:focus.commandBar")}
+    >
+      <button
+        type="button"
+        className={s.barSearch}
+        onClick={() => set({ paletteOpen: true })}
+        aria-label={compact ? t("common:focus.searchOrCommand") : undefined}
+        title={compact ? t("common:focus.searchOrCommand") : undefined}
+      >
+        <Search size={compact ? 15 : 16} strokeWidth={1.75} aria-hidden="true" />
+        {!compact && <span className={s.barSearchText}>{t("common:focus.searchOrCommand")}</span>}
         <Kbd keys="mod+k" size="sm" />
       </button>
       <AnimatePresence mode="popLayout" initial={false}>
@@ -96,15 +112,31 @@ export function CommandBar({ screen }: { screen: Screen }) {
           {context === "selection" && (
             <span className={s.selCount}>{t("common:selectedCount", { count: selectedCount })}</span>
           )}
-          {hints.map((h) => (
-            <button key={h.id} type="button" className={s.hint} onClick={() => runCommand(h.id)}>
-              {t((h.id === "trash" && mailboxAction(view, "trash").labelKey) || h.labelKey)}
-              <Kbd size="sm">{hint(h.id)}</Kbd>
-            </button>
-          ))}
+          {hints.map((h) => {
+            const label = t((h.id === "trash" && mailboxAction(view, "trash").labelKey) || h.labelKey);
+            return (
+              <button
+                key={h.id}
+                type="button"
+                className={s.hint}
+                onClick={() => runCommand(h.id)}
+                aria-label={compact ? label : undefined}
+                title={compact ? label : undefined}
+              >
+                {!compact && label}
+                <Kbd size="sm">{hint(h.id)}</Kbd>
+              </button>
+            );
+          })}
           {context === "selection" && (
-            <button type="button" className={s.hint} onClick={clearSelection}>
-              {t("common:action.clear")}
+            <button
+              type="button"
+              className={s.hint}
+              onClick={clearSelection}
+              aria-label={compact ? t("common:action.clear") : undefined}
+              title={compact ? t("common:action.clear") : undefined}
+            >
+              {!compact && t("common:action.clear")}
               <Kbd size="sm">Esc</Kbd>
             </button>
           )}

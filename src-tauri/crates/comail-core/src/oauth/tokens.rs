@@ -23,6 +23,10 @@ struct CachedToken {
 #[derive(Clone, Default)]
 pub struct TokenProvider {
     cache: Arc<Mutex<HashMap<i64, CachedToken>>>,
+    /// Tokens for an extra resource scope (Microsoft Graph), per account and
+    /// scope. Held while one is minted, so a burst of callers (a list of
+    /// avatars) waits for one grant instead of each running its own.
+    scoped: Arc<Mutex<HashMap<(i64, String), CachedToken>>>,
 }
 
 #[derive(serde::Deserialize)]
@@ -92,6 +96,13 @@ impl TokenProvider {
         provider: Provider,
         scope: &str,
     ) -> Result<String> {
+        let key = (account_id, scope.to_string());
+        let mut scoped = self.scoped.lock().await;
+        if let Some(tok) = scoped.get(&key)
+            && tok.expires_at_ms - crate::models::now_ms() > 5 * 60 * 1000
+        {
+            return Ok(tok.access_token.clone());
+        }
         let cfg =
             for_provider(provider).ok_or_else(|| CoreError::Auth("not an oauth account".into()))?;
         let (client_id, client_secret) = crate::oauth::providers::resolve_credentials(provider)?;
@@ -123,6 +134,14 @@ impl TokenProvider {
         if let Some(rt) = tok.refresh_token {
             credentials::store_async(account_id, Slot::RefreshToken, rt).await?;
         }
+        scoped.insert(
+            key,
+            CachedToken {
+                access_token: tok.access_token.clone(),
+                expires_at_ms: crate::models::now_ms()
+                    + tok.expires_in.unwrap_or(3600).saturating_sub(60) * 1000,
+            },
+        );
         Ok(tok.access_token)
     }
 

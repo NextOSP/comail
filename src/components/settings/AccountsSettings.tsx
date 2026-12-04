@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -515,6 +516,8 @@ function AccountDialog({
           </div>
         </div>
 
+        {a.provider === "microsoft" && a.authKind === "oauth2" && <OrgPhotosRow accountId={a.id} />}
+
         <div className="flex flex-col gap-2">
           <span className={beta ? fx.settingLabel : "text-xs font-medium text-ink-faint"}>
             {t("settings:accounts.themeLabel")}
@@ -560,6 +563,58 @@ function AccountDialog({
         </Button>
       </footer>
     </Modal>
+  );
+}
+
+/** Microsoft 365: colleagues' photos from the organization's directory. Shown
+ *  once the account can tell; "Allow" asks for the permission in the browser. */
+function OrgPhotosRow({ accountId }: { accountId: number }) {
+  const { t } = useTranslation();
+  const beta = useBetaUi();
+  const pushToast = useUi((s) => s.pushToast);
+  const [busy, setBusy] = useState(false);
+  const { data: status, refetch } = useQuery({
+    queryKey: ["orgPhotos", accountId],
+    queryFn: () => call("org_photos_status", { accountId }),
+    staleTime: 60_000,
+    retry: false,
+  });
+  if (status !== "on" && status !== "off") return null;
+  const allow = async () => {
+    setBusy(true);
+    try {
+      await call("allow_org_photos", { accountId });
+      await refetch();
+      // Senders looked up before now were answered without the directory.
+      void queryClient.invalidateQueries({ queryKey: ["senderAvatar"] });
+    } catch (err) {
+      const message = errorMessage(err);
+      if (!message.includes("sign-in cancelled")) pushToast({ kind: "error", message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div className="min-w-0">
+        <div className={beta ? fx.settingLabel : "text-xs font-medium text-ink-faint"}>
+          {t("settings:accounts.orgPhotos")}
+        </div>
+        <div className={beta ? fx.settingHint : "mt-0.5 text-xs text-ink-faint"}>
+          {t(status === "on" ? "settings:accounts.orgPhotosOn" : "settings:accounts.orgPhotosOff")}
+        </div>
+      </div>
+      {status === "on" ? (
+        <span className="inline-flex shrink-0 items-center gap-1 text-sm text-ok">
+          <Icon name="check" size={14} />
+          {t("settings:accounts.orgPhotosAllowed")}
+        </span>
+      ) : (
+        <Button variant="secondary" busy={busy} onClick={() => void allow()}>
+          {t("settings:accounts.orgPhotosAllow")}
+        </Button>
+      )}
+    </div>
   );
 }
 

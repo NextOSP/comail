@@ -17,6 +17,11 @@ pub const MS_ONLINE_MEETINGS_SCOPE: &str = "https://graph.microsoft.com/OnlineMe
 /// user's Outlook / Microsoft 365 calendar, so events created in the app show
 /// up in Outlook and Teams. Same single-resource caveat as the meetings scope.
 pub const MS_CALENDARS_SCOPE: &str = "https://graph.microsoft.com/Calendars.ReadWrite";
+
+/// Incremental-consent scope (Microsoft Graph) for colleagues' photos from the
+/// organization directory (`/users/{email}/photo`). Users can usually grant it
+/// themselves; an organization may also have granted it for everyone.
+pub const MS_USER_READ_BASIC_SCOPE: &str = "https://graph.microsoft.com/User.ReadBasic.All";
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
 

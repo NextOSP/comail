@@ -2,6 +2,7 @@ import { create } from "zustand";
 import i18n from "../i18n";
 import { call } from "../ipc/commands";
 import { errorMessage } from "../ipc/errors";
+import { updateSettings } from "../queries/settings";
 import { subscribeEvent } from "../ipc/events";
 import type { MessageDetail, Settings } from "../ipc/types";
 import { splitQuotedTail } from "./quotes";
@@ -82,25 +83,37 @@ interface TranslationState {
   entries: Record<number, MessageTranslation>;
   /** Messages whose "Translate?" offer was dismissed this session. */
   dismissed: Record<number, true>;
-  /** Source languages the reader asked never to be offered again. */
-  neverFor: string[];
 }
-
-const NEVER_KEY = "comail:translate-never";
-const loadNever = (): string[] => {
-  try {
-    const v = JSON.parse(localStorage.getItem(NEVER_KEY) ?? "[]");
-    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-};
 
 export const useTranslations = create<TranslationState>(() => ({
   entries: {},
   dismissed: {},
-  neverFor: loadNever(),
 }));
+
+/** Whether mail in `language` should get no Translate offer (Settings ›
+ *  Don't translate). */
+export function neverTranslates(settings: Settings | undefined, language: string): boolean {
+  return (settings?.translateNever ?? []).some((code) => sameLanguage(code, language));
+}
+
+// "Never offer" used to be kept in this browser's storage; move it into the
+// settings once, so it shows (and can be undone) in Settings.
+const LEGACY_NEVER_KEY = "comail:translate-never";
+try {
+  const legacy: unknown = JSON.parse(localStorage.getItem(LEGACY_NEVER_KEY) ?? "[]");
+  if (Array.isArray(legacy) && legacy.length > 0) {
+    const codes = legacy.filter((x): x is string => typeof x === "string");
+    void updateSettings((cur) => ({
+      translateNever: [...new Set([...(cur.translateNever ?? []), ...codes.map(baseLanguage)])],
+    })).then((ok) => {
+      if (ok) localStorage.removeItem(LEGACY_NEVER_KEY);
+    });
+  } else if (Array.isArray(legacy)) {
+    localStorage.removeItem(LEGACY_NEVER_KEY);
+  }
+} catch {
+  /* nothing to move */
+}
 
 const patch = (id: number, next: Partial<MessageTranslation>) =>
   useTranslations.setState((s) => {
@@ -184,17 +197,12 @@ export function dismissOffer(id: number) {
   useTranslations.setState((s) => ({ dismissed: { ...s.dismissed, [id]: true } }));
 }
 
+/** Add `language` to Settings › Don't translate. */
 export function neverOfferFor(language: string) {
   const lang = baseLanguage(language);
-  useTranslations.setState((s) => {
-    const neverFor = s.neverFor.includes(lang) ? s.neverFor : [...s.neverFor, lang];
-    try {
-      localStorage.setItem(NEVER_KEY, JSON.stringify(neverFor));
-    } catch {
-      /* not remembered */
-    }
-    return { neverFor };
-  });
+  return updateSettings((cur) =>
+    neverTranslates(cur, lang) ? null : { translateNever: [...(cur.translateNever ?? []), lang] },
+  );
 }
 
 /** The ⌘K command: translate the message, or flip an existing translation. */

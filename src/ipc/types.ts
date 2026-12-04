@@ -696,6 +696,8 @@ export interface Settings {
   translateTarget: string;
   /** Offer "Translate" on mail written in another language. */
   translateOffer: boolean;
+  /** Languages never offered for translation (base codes, e.g. "vi"). */
+  translateNever: string[];
   /** Group the thread list under date headers (Today / Yesterday / …). */
   groupByDate: boolean;
   /** When true, compose "To" autocomplete suggests contacts from every account;
@@ -1539,6 +1541,10 @@ export interface Commands {
   }): Promise<ContactSuggestion[]>;
   /** Cancel "remind me if no reply" on a thread. */
   cancel_follow_up(args: { threadId: number }): Promise<void>;
+  /** Colleagues' photos from the Microsoft 365 directory: "on", "off" (can be
+   *  allowed) or "unavailable". */
+  org_photos_status(args: { accountId: number }): Promise<"on" | "off" | "unavailable">;
+  allow_org_photos(args: { accountId: number }): Promise<void>;
   /** The account the user last wrote to this address from, if any. */
   last_sending_account(args: { email: string }): Promise<number | null>;
 

@@ -471,6 +471,8 @@ pub fn run() {
             commands::suggest_contacts,
             commands::last_sending_account,
             commands::cancel_follow_up,
+            commands::org_photos_status,
+            commands::allow_org_photos,
             commands::search,
             commands::warm_search_embedding,
             commands::explain_search,

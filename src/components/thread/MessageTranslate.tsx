@@ -5,13 +5,13 @@ import type { MessageDetail } from "../../ipc/types";
 import { useSettings } from "../../queries/hooks";
 import {
   TRANSLATE_LANGUAGES,
-  baseLanguage,
   clearTranslation,
   detectMessageLanguage,
   dismissOffer,
   languageName,
   messagePlainText,
   neverOfferFor,
+  neverTranslates,
   sameLanguage,
   setShowOriginal,
   translateMessage,
@@ -65,7 +65,6 @@ export function MessageTranslate({ message, children }: { message: MessageDetail
   const { data: settings } = useSettings();
   const entry = useTranslations((st) => st.entries[message.id]);
   const dismissed = useTranslations((st) => st.dismissed[message.id] === true);
-  const neverFor = useTranslations((st) => st.neverFor);
   const target = translateTarget(settings);
   const [detected, setDetected] = useState<string | null>(null);
 
@@ -90,7 +89,7 @@ export function MessageTranslate({ message, children }: { message: MessageDetail
     detected != null &&
     !sameLanguage(detected, target) &&
     !dismissed &&
-    !neverFor.includes(baseLanguage(detected));
+    !neverTranslates(settings, detected);
 
   if (offer && detected) {
     return (
@@ -122,7 +121,7 @@ export function MessageTranslate({ message, children }: { message: MessageDetail
                   id: "never",
                   label: t("thread:translate.neverFor", { language: sourceName }),
                   separatorBefore: true,
-                  onSelect: () => neverOfferFor(detected),
+                  onSelect: () => void neverOfferFor(detected),
                 },
               ]}
             />

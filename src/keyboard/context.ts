@@ -105,6 +105,9 @@ function currentTargets(ui: ReturnType<typeof useUi.getState>): number[] {
 
 /** After removing `removed` from view, advance the conversation / cursor. */
 export function advanceAfter(removed: number[]) {
+  // The rows below slide up under a still mouse; the next key should act on
+  // the highlighted cursor, not on whichever email lands under the pointer.
+  markPointerStale();
   const ui = useUi.getState();
   const removedSet = new Set(removed);
   const order = ui.visibleThreadIds;

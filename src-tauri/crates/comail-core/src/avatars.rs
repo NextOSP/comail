@@ -7,6 +7,10 @@
 //!      PayPal, ...), tried on the sender's domain and then its parent domain,
 //!   3. the site's own icon (`apple-touch-icon.png`, then `favicon.ico`).
 //!
+//! Before all of these, a colleague at a Microsoft 365 organization gets the
+//! photo from the organization's directory ([`org_photo`], via Microsoft
+//! Graph), when one of the user's accounts belongs to it.
+//!
 //! Logo steps are skipped for webmail domains so `bob@gmail.com` never shows
 //! Google's logo. Misses are cached too, so a sender costs network at most
 //! once per [`CACHE_TTL`].
@@ -208,12 +212,73 @@ fn bimi_logo_url(record: &str) -> Option<String> {
         .filter(|v| v.starts_with("https://"))
 }
 
+/// Cached directory photo for `email`: `Some(Some(url))` a photo,
+/// `Some(None)` the directory has none, `None` not looked up (or expired).
+pub fn cached_org_photo(data_dir: &Path, email: &str) -> Option<Option<String>> {
+    cached(&org_photo_key(data_dir, email))
+}
+
+fn org_photo_key(data_dir: &Path, email: &str) -> PathBuf {
+    let email = email.trim().to_ascii_lowercase();
+    data_dir.join("avatars").join(format!(
+        "m-{}",
+        hex(&sha2::Sha256::digest(email.as_bytes()))
+    ))
+}
+
+/// A colleague's photo from the Microsoft 365 directory, with a Graph token
+/// that may read it (`User.ReadBasic.All`). A person without a photo, or not
+/// in the directory, is cached as a miss; a refused or failed request is not
+/// cached, so it is tried again once access works.
+pub async fn org_photo(data_dir: &Path, email: &str, token: &str) -> Option<String> {
+    let email = email.trim().to_ascii_lowercase();
+    dns_domain(email.rsplit_once('@')?.1)?;
+    let key = org_photo_key(data_dir, &email);
+    let _permit = semaphore().acquire().await.ok()?;
+    if let Some(hit) = cached(&key) {
+        return hit;
+    }
+    // A small size first; photos uploaded smaller than it only have the
+    // original.
+    for size in [Some("96x96"), None] {
+        let mut url = url::Url::parse(crate::graph::GRAPH_BASE).ok()?;
+        {
+            let mut path = url.path_segments_mut().ok()?;
+            path.push("users").push(&email);
+            match size {
+                Some(size) => path.push("photos").push(size),
+                None => path.push("photo"),
+            };
+            path.push("$value");
+        }
+        let resp = http().get(url).bearer_auth(token).send().await.ok()?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            continue;
+        }
+        if !resp.status().is_success() {
+            return None;
+        }
+        let photo = image_from(resp).await;
+        if photo.is_some() {
+            store(&key, photo.as_deref());
+        }
+        return photo;
+    }
+    store(&key, None);
+    None
+}
+
 /// GET an image; None unless it is a real, reasonably sized image.
 async fn fetch_image(url: &str) -> Option<String> {
     let resp = http().get(url).send().await.ok()?;
     if !resp.status().is_success() {
         return None;
     }
+    image_from(resp).await
+}
+
+/// The image in a successful response, as a data URL.
+async fn image_from(resp: reqwest::Response) -> Option<String> {
     let mime = resp
         .headers()
         .get(reqwest::header::CONTENT_TYPE)

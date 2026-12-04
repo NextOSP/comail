@@ -288,6 +288,10 @@ pub struct Core {
     /// automation passes until the body lands or [`CHECK_BODY_WAIT`] runs out,
     /// so the router never sleeps under `ai_router_lock`.
     check_body_waits: Arc<std::sync::Mutex<HashMap<i64, std::time::Instant>>>,
+    /// Microsoft accounts whose colleagues' photos can't be read right now:
+    /// `None` until the user allows it, `Some(when)` after a failed attempt
+    /// (tried again after [`ORG_PHOTO_RETRY`]).
+    org_photo_blocked: Arc<std::sync::Mutex<HashMap<i64, Option<std::time::Instant>>>>,
     /// Local MCP server for AI clients (see `mcp`).
     mcp: Arc<mcp::McpManager>,
     /// The built-in assistant's running turns and pending approvals.
@@ -333,6 +337,7 @@ impl Core {
             ui_ready: Arc::new(tokio::sync::Notify::new()),
             ai_router_lock: Arc::new(tokio::sync::Mutex::new(())),
             check_body_waits: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            org_photo_blocked: Arc::new(std::sync::Mutex::new(HashMap::new())),
             mcp: Arc::new(mcp::McpManager::default()),
             assistant: Arc::new(assistant::AssistantState::default()),
         };
@@ -5779,9 +5784,134 @@ impl Core {
         Ok(detail.verification_code)
     }
 
-    /// Sender picture (Gravatar, BIMI brand logo, or site icon) as a data URL.
+    /// Sender picture as a data URL: a colleague's photo from the Microsoft
+    /// 365 directory, else Gravatar, a BIMI brand logo or the site's icon.
     pub async fn sender_avatar(&self, email: &str) -> Option<String> {
+        if let Some(photo) = self.org_photo(email).await {
+            return Some(photo);
+        }
         avatars::resolve(&self.paths.data_dir, email).await
+    }
+
+    /// The directory photo of someone at the same domain as one of the
+    /// user's Microsoft accounts. Only that domain is asked: the directory
+    /// has the organization's own people, and other senders shouldn't cost a
+    /// Graph request each.
+    async fn org_photo(&self, email: &str) -> Option<String> {
+        let email = email.trim().to_ascii_lowercase();
+        let domain = email.rsplit_once('@')?.1.to_string();
+        if let Some(hit) = avatars::cached_org_photo(&self.paths.data_dir, &email) {
+            return hit;
+        }
+        let accounts = self.db.read(|conn| repo::accounts::list(conn)).await.ok()?;
+        for account in accounts.iter().filter(|a| {
+            a.provider == Provider::Microsoft
+                && a.auth_kind == AuthKind::Oauth2
+                && a.email
+                    .rsplit_once('@')
+                    .is_some_and(|(_, d)| d.eq_ignore_ascii_case(&domain))
+        }) {
+            let token = match self.org_photo_token(account.id).await {
+                Some(token) => token,
+                None => continue,
+            };
+            return avatars::org_photo(&self.paths.data_dir, &email, &token).await;
+        }
+        None
+    }
+
+    /// A Graph token that may read the directory's photos, minted without
+    /// asking the user; None while that isn't allowed (or just failed).
+    async fn org_photo_token(&self, account_id: i64) -> Option<String> {
+        let blocked = self
+            .org_photo_blocked
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&account_id)
+            .copied();
+        match blocked {
+            Some(None) => return None,
+            Some(Some(at)) if at.elapsed() < ORG_PHOTO_RETRY => return None,
+            _ => {}
+        }
+        let result = self
+            .tokens
+            .access_token_for_scope(
+                account_id,
+                Provider::Microsoft,
+                oauth::providers::MS_USER_READ_BASIC_SCOPE,
+            )
+            .await;
+        let mut blocked = self
+            .org_photo_blocked
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        match result {
+            Ok(token) => {
+                blocked.remove(&account_id);
+                Some(token)
+            }
+            Err(CoreError::NeedsReauth) => {
+                blocked.insert(account_id, None);
+                None
+            }
+            Err(e) => {
+                tracing::debug!(account = account_id, "directory photos unavailable: {e}");
+                blocked.insert(account_id, Some(std::time::Instant::now()));
+                None
+            }
+        }
+    }
+
+    /// Whether colleagues' photos load for a Microsoft account: "on", "off"
+    /// (the user can allow it with [`Core::allow_org_photos`]) or
+    /// "unavailable" (not a Microsoft 365 sign-in, or it can't be checked now).
+    pub async fn org_photos_status(&self, account_id: i64) -> Result<String> {
+        let account = self
+            .db
+            .read(move |conn| repo::accounts::get(conn, account_id))
+            .await?
+            .ok_or_else(|| CoreError::NotFound("account".into()))?;
+        if account.provider != Provider::Microsoft || account.auth_kind != AuthKind::Oauth2 {
+            return Ok("unavailable".into());
+        }
+        self.org_photo_blocked
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&account_id);
+        Ok(match self.org_photo_token(account_id).await {
+            Some(_) => "on",
+            None => match self
+                .org_photo_blocked
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&account_id)
+            {
+                Some(None) => "off",
+                _ => "unavailable",
+            },
+        }
+        .into())
+    }
+
+    /// Ask the user (in the browser) to let comail read colleagues' photos
+    /// from their organization's directory.
+    pub async fn allow_org_photos(
+        &self,
+        account_id: i64,
+        open_url: impl FnOnce(String) + Send,
+    ) -> Result<()> {
+        self.graph_token_with_consent(
+            account_id,
+            oauth::providers::MS_USER_READ_BASIC_SCOPE,
+            open_url,
+        )
+        .await?;
+        self.org_photo_blocked
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&account_id);
+        Ok(())
     }
 
     pub async fn get_settings(&self) -> Result<Settings> {
@@ -7228,6 +7358,9 @@ mod trash_regression_tests {
         assert_eq!(folder, 2);
     }
 }
+
+/// How long a failed directory-photo token waits before it is tried again.
+const ORG_PHOTO_RETRY: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 /// Which of the new messages still missing a body sit out this pass, and which
 /// of them are missing for the first time (their bodies get requested). A

@@ -64,6 +64,18 @@ describe("hover target (#143)", () => {
     expect(buildCommandContext().targets).toEqual([3]);
   });
 
+  it("acts on the cursor, not the row that slid under a still mouse, after mail leaves the list", () => {
+    // Opened the 2nd email with a click, deleted it, back at the list: the
+    // 3rd email now sits under the pointer, the cursor is on the 1st.
+    hovered = 3;
+    useUi.setState({ visibleThreadIds: [1, 3, 4], selectedThreadId: 1, selectedIndex: 0 });
+    advanceAfter([2]);
+    expect(buildCommandContext().targets).toEqual([1]);
+    // Moving the mouse brings the row under it back into play.
+    setPointerForTest(12, 10);
+    expect(buildCommandContext().targets).toEqual([3]);
+  });
+
   it("keeps the cursor in place after acting on another row", () => {
     useUi.setState({ selectedThreadId: 3, selectedIndex: 2 });
     advanceAfter([2]);

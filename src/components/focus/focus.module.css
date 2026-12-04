@@ -821,6 +821,33 @@ button.sync:hover {
   background: color-mix(in oklab, var(--foreground) 6%, transparent);
   color: var(--foreground);
 }
+/* Compact (Settings › Appearance › Command bar): a small pill sized to its
+   contents, the search icon and key badges only; labels are in the tooltips. */
+.bar[data-compact] {
+  width: auto;
+  max-width: calc(100% - 32px);
+  height: 40px;
+  gap: 2px;
+  padding: 0 4px;
+}
+.bar[data-compact] .barSearch {
+  height: 32px;
+  flex: none;
+  gap: 8px;
+  padding: 0 8px 0 10px;
+}
+.bar[data-compact] .hint {
+  height: 30px;
+  padding: 0 4px;
+}
+.bar[data-compact] .barHints {
+  border-left: 1px solid var(--border);
+  padding-left: 4px;
+}
+.bar[data-compact] .selCount {
+  padding: 0 6px;
+}
+
 .selCount {
   padding: 0 8px 0 12px;
   color: var(--foreground);

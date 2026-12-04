@@ -2,8 +2,13 @@
 // With the pointer resting on a row, E / ! / # / S / H / U act on that row
 // instead of the keyboard cursor (a multi-selection or an open email still
 // wins; see currentTargets in context.ts). Looked up at key time from the last
-// pointer position, so it follows rows that scroll or slide under a still
-// mouse, and it costs nothing while the mouse moves.
+// pointer position, so it follows rows that scroll under a still mouse, and
+// it costs nothing while the mouse moves. Rows that shift because mail left
+// the list, or the list coming back after an open email, don't count: the row
+// that lands under a still mouse isn't one the reader pointed at, and the
+// cursor is what they see highlighted.
+
+import { useUi } from "../stores/ui";
 
 /** Mail rows carry `data-thread-row={threadId}` (classic and Focus lists). */
 export const THREAD_ROW_ATTR = "data-thread-row";
@@ -34,15 +39,21 @@ export function installHoverTarget() {
   installed = true;
   window.addEventListener("mousemove", onMove, { passive: true });
   document.addEventListener("mouseout", onOut);
+  // Back from an open email: the pointer was on the email, not on a row.
+  const unsubscribe = useUi.subscribe((state, prev) => {
+    if (prev.openThreadId != null && state.openThreadId == null) stale = true;
+  });
   return () => {
     installed = false;
     pointer = null;
+    unsubscribe();
     window.removeEventListener("mousemove", onMove);
     document.removeEventListener("mouseout", onOut);
   };
 }
 
-/** The keyboard moved the cursor: it is the target until the mouse moves. */
+/** The keyboard moved the cursor, or rows moved under the pointer: the cursor
+ *  is the target until the mouse moves. */
 export function markPointerStale() {
   stale = true;
 }

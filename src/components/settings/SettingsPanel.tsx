@@ -46,6 +46,7 @@ import { AccountsSection } from "./AccountsSettings";
 import { CalendarSettings } from "./CalendarSettings";
 import { ContactsSettings } from "./ContactsSettings";
 import { SignaturesSection } from "./SignaturesSettings";
+import { TranslateNeverSetting } from "./TranslateNeverSetting";
 import { InboxUiPicker } from "./InboxUiPicker";
 import { StartupSection } from "./StartupSettings";
 import { ThemeColorEditor } from "./ThemeColorEditor";
@@ -60,6 +61,7 @@ import {
   FOCUS_OPEN_DELAYS,
   FOCUS_OPEN_DURATIONS,
   setBetaUi,
+  setFocusCommandBar,
   setFocusFolderTree,
   setFocusMailboxBar,
   setFocusToolbarIcons,
@@ -67,9 +69,11 @@ import {
   useBetaReaderFullWidth,
   useFocusOpenMotion,
   useBetaUi,
+  useFocusCommandBar,
   useFocusFolderTree,
   useFocusMailboxBar,
   useFocusToolbarIcons,
+  type FocusCommandBar,
 } from "../../lib/betaUi";
 import { BetaBadge } from "../ui/BetaBadge";
 import { LabelsSection } from "./LabelsPanel";
@@ -203,6 +207,7 @@ const DEFAULT_SETTINGS: Settings = {
   aiTierTranslate: "intelligent",
   translateTarget: "",
   translateOffer: true,
+  translateNever: [],
   groupByDate: true,
   contactSuggestAllAccounts: false,
   dockBadgeEnabled: true,
@@ -679,6 +684,11 @@ export function SettingsPanel() {
     },
     ...(beta ? [{
       tab: "appearance" as const,
+      label: t("settings:betaUi.commandBarLabel"),
+      keywords: "command bar bottom search shortcuts hints hide compact small floating",
+    }] : []),
+    ...(beta ? [{
+      tab: "appearance" as const,
       label: t("settings:betaUi.toolbarIconsLabel"),
       keywords: "focus toolbar icons calendar compose account compact",
     }, {
@@ -750,6 +760,16 @@ export function SettingsPanel() {
       tab: "ai",
       label: t("settings:ai.quickRepliesLabel"),
       keywords: "quick replies suggestions chips reply composer ai privacy",
+    },
+    {
+      tab: "ai",
+      label: t("settings:translate.section"),
+      keywords: "translate translation language offer target on device",
+    },
+    {
+      tab: "ai",
+      label: t("settings:translate.never"),
+      keywords: "do not translate never translate languages skip ignore offer",
     },
     {
       tab: "ai",
@@ -2247,97 +2267,113 @@ function formatMetricCount(value: number): string {
   }).format(value);
 }
 
-/** Sent/received totals and a daily activity grid over the last year. */
+/** Sent/received per period, and a daily activity grid over the last year. */
 function EmailStatsDashboard() {
   const { t } = useTranslation();
   const { data: stats } = useEmailStats();
   const [metric, setMetric] = useState<"all" | "sent" | "received">("all");
+  const lang = i18n.language;
   const dayByDate = new Map((stats?.days ?? []).map((day) => [day.date, day]));
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const start = new Date(today);
   start.setDate(start.getDate() - start.getDay() - 51 * 7);
   const heatmapDays: Date[] = [];
-  for (
-    const cursor = new Date(start);
-    cursor <= today;
-    cursor.setDate(cursor.getDate() + 1)
-  ) {
+  for (const cursor = new Date(start); cursor <= today; cursor.setDate(cursor.getDate() + 1)) {
     heatmapDays.push(new Date(cursor));
   }
+  const weekCount = Math.ceil(heatmapDays.length / 7);
   const countFor = (sent: number, received: number) =>
-    metric === "sent"
-      ? sent
-      : metric === "received"
-        ? received
-        : sent + received;
-  const activityCounts = Array.from(dayByDate.values(), (day) =>
-    countFor(day.sent, day.received),
-  );
-  const heatColor =
-    metric === "sent"
-      ? "var(--ok)"
-      : metric === "received"
-        ? "var(--info)"
-        : "var(--accent)";
-  const summaries = [
-    { label: t("settings:stats.totalSent"), value: stats?.totalSent ?? 0 },
-    {
-      label: t("settings:stats.totalReceived"),
-      value: stats?.totalReceived ?? 0,
-    },
-    { label: t("settings:stats.todaySent"), value: stats?.todaySent ?? 0 },
-    {
-      label: t("settings:stats.todayReceived"),
-      value: stats?.todayReceived ?? 0,
-    },
-    {
-      label: t("settings:stats.last7Sent"),
-      value: stats?.last7DaysSent ?? 0,
-    },
-    {
-      label: t("settings:stats.last7Received"),
-      value: stats?.last7DaysReceived ?? 0,
-    },
-    {
-      label: t("settings:stats.last30Sent"),
-      value: stats?.last30DaysSent ?? 0,
-    },
-    {
-      label: t("settings:stats.last30Received"),
-      value: stats?.last30DaysReceived ?? 0,
-    },
+    metric === "sent" ? sent : metric === "received" ? received : sent + received;
+  const windowCounts = heatmapDays.map((date) => {
+    const day = dayByDate.get(localDateKey(date));
+    return countFor(day?.sent ?? 0, day?.received ?? 0);
+  });
+  const yearTotal = windowCounts.reduce((sum, n) => sum + n, 0);
+  const busiestIndex = windowCounts.reduce((best, n, i) => (n > windowCounts[best] ? i : best), 0);
+  const busiest = windowCounts[busiestIndex] > 0 ? heatmapDays[busiestIndex] : null;
+  const average = yearTotal / heatmapDays.length;
+  const heatColor = metric === "sent" ? "var(--ok)" : metric === "received" ? "var(--info)" : "var(--accent)";
+  const fullDate = (date: Date) => date.toLocaleDateString(lang, { year: "numeric", month: "short", day: "numeric" });
+
+  // A month's name over the first week column it starts in; the first column
+  // only gets one when the next label is far enough away not to collide.
+  const monthLabels: (string | null)[] = [];
+  for (let w = 0; w < weekCount; w++) {
+    const first = heatmapDays[w * 7];
+    const previous = w > 0 ? heatmapDays[(w - 1) * 7] : null;
+    monthLabels.push(
+      previous == null
+        ? first.getDate() <= 14
+          ? first.toLocaleDateString(lang, { month: "short" })
+          : null
+        : first.getMonth() !== previous.getMonth()
+          ? first.toLocaleDateString(lang, { month: "short" })
+          : null,
+    );
+  }
+
+  const periods = [
+    { label: t("settings:stats.today"), sent: stats?.todaySent ?? 0, received: stats?.todayReceived ?? 0 },
+    { label: t("settings:stats.last7"), sent: stats?.last7DaysSent ?? 0, received: stats?.last7DaysReceived ?? 0 },
+    { label: t("settings:stats.last30"), sent: stats?.last30DaysSent ?? 0, received: stats?.last30DaysReceived ?? 0 },
+    { label: t("settings:stats.allTime"), sent: stats?.totalSent ?? 0, received: stats?.totalReceived ?? 0 },
+  ];
+  const weekdays = [
+    { row: 1, label: t("settings:ai.usage.monday") },
+    { row: 3, label: t("settings:ai.usage.wednesday") },
+    { row: 5, label: t("settings:ai.usage.friday") },
   ];
 
   return (
-    <section className="flex flex-col gap-3">
-      <div className="grid grid-cols-4 gap-2">
-        {summaries.map((summary) => (
-          <div
-            key={summary.label}
-            className="rounded-card border border-hairline bg-bg1 px-3 py-2.5"
-          >
-            <div className="truncate text-2xs font-medium text-ink-faint">
-              {summary.label}
+    <section className="flex flex-col gap-3 @container">
+      <div className="grid grid-cols-2 gap-2 @[820px]:grid-cols-4">
+        {periods.map((period) => {
+          const total = period.sent + period.received;
+          const sentShare = total > 0 ? (period.sent / total) * 100 : 0;
+          return (
+            <div key={period.label} className="rounded-card border border-hairline bg-bg1 px-3.5 py-3">
+              <div className="truncate text-xs font-medium text-ink-faint">{period.label}</div>
+              <div className="mt-2 flex items-end justify-between gap-2">
+                {(
+                  [
+                    { key: "sent", value: period.sent, color: "var(--ok)", align: "" },
+                    { key: "received", value: period.received, color: "var(--info)", align: "text-right" },
+                  ] as const
+                ).map((part) => (
+                  <div key={part.key} className={`min-w-0 ${part.align}`}>
+                    <div
+                      className="truncate text-xl font-semibold tabular-nums tracking-tight text-ink"
+                      title={part.value.toLocaleString(lang)}
+                    >
+                      {formatMetricCount(part.value)}
+                    </div>
+                    <div className={`flex items-center gap-1 text-2xs text-ink-faint ${part.align ? "justify-end" : ""}`}>
+                      <span className="size-1.5 rounded-full" style={{ background: part.color }} aria-hidden />
+                      {t(`settings:stats.${part.key}`)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-2.5 flex h-1 overflow-hidden rounded-full bg-bg2" aria-hidden>
+                {total > 0 && (
+                  <>
+                    <span style={{ width: `${sentShare}%`, background: "var(--ok)" }} />
+                    <span className="flex-1" style={{ background: "var(--info)" }} />
+                  </>
+                )}
+              </div>
             </div>
-            <div
-              className="mt-1 truncate text-lg font-semibold tabular-nums tracking-tight text-ink"
-              title={summary.value.toLocaleString(i18n.language)}
-            >
-              {formatMetricCount(summary.value)}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
-      <div className="rounded-card border border-hairline bg-bg1 px-3.5 py-3">
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <div>
-            <div className="text-sm font-medium text-ink-muted">
-              {t("settings:stats.activity")}
-            </div>
-            <div className="mt-0.5 text-2xs text-ink-faint">
-              {t("settings:stats.recent")}
+      <div className="rounded-card border border-hairline bg-bg1 px-4 py-3.5">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-sm font-medium text-ink">{t("settings:stats.activity")}</div>
+            <div className="mt-0.5 text-xs text-ink-faint">
+              {t("settings:stats.yearTotal", { total: yearTotal.toLocaleString(lang) })}
             </div>
           </div>
           <Segmented
@@ -2350,74 +2386,90 @@ function EmailStatsDashboard() {
             onChange={setMetric}
           />
         </div>
-        <div className="flex items-stretch gap-2">
-          <div className="grid shrink-0 grid-rows-7 items-center gap-[3px] text-[9px] leading-[10px] text-ink-faint">
-            <span />
-            <span>{t("settings:ai.usage.monday")}</span>
-            <span />
-            <span>{t("settings:ai.usage.wednesday")}</span>
-            <span />
-            <span>{t("settings:ai.usage.friday")}</span>
-            <span />
-          </div>
-          <div
-            className="grid flex-1 gap-[3px]"
-            style={{
-              gridAutoFlow: "column",
-              gridTemplateRows: "repeat(7, auto)",
-              gridAutoColumns: "minmax(0, 1fr)",
-            }}
-            aria-label={t("settings:stats.activity")}
-          >
-            {heatmapDays.map((date) => {
-              const key = localDateKey(date);
-              const day = dayByDate.get(key);
-              const sent = day?.sent ?? 0;
-              const received = day?.received ?? 0;
-              const count = countFor(sent, received);
-              const level = heatmapLevel(count, activityCounts);
-              const title = t("settings:stats.dayTitle", {
-                date: date.toLocaleDateString(i18n.language, {
-                  year: "numeric",
-                  month: "short",
-                  day: "numeric",
-                }),
-                sent: sent.toLocaleString(i18n.language),
-                received: received.toLocaleString(i18n.language),
-              });
-              return (
-                <span
-                  key={key}
-                  className="aspect-square w-full rounded-[2px] ring-1 ring-inset ring-hairline"
-                  style={
-                    level > 0
-                      ? {
-                          background: heatColor,
-                          opacity: HEATMAP_OPACITY[level],
-                        }
-                      : { background: "transparent" }
-                  }
-                  title={title}
-                  aria-label={title}
-                />
-              );
-            })}
-          </div>
-        </div>
-        <div className="mt-2 flex items-center justify-end gap-1 text-2xs text-ink-faint">
-          <span>{t("settings:ai.usage.less")}</span>
-          {HEATMAP_OPACITY.map((opacity, index) => (
+        <div
+          className="grid gap-[3px]"
+          style={{
+            gridTemplateColumns: `auto repeat(${weekCount}, minmax(0, 1fr))`,
+            gridTemplateRows: "auto repeat(7, auto)",
+          }}
+          role="img"
+          aria-label={t("settings:stats.activity")}
+        >
+          {monthLabels.map((label, w) =>
+            label ? (
+              <span
+                key={`m${w}`}
+                className="w-0 overflow-visible whitespace-nowrap pb-1 text-2xs leading-none text-ink-faint"
+                style={{ gridColumn: w + 2, gridRow: 1 }}
+              >
+                {label}
+              </span>
+            ) : null,
+          )}
+          {weekdays.map((day) => (
             <span
-              key={index}
-              className="size-2.5 rounded-[2px] ring-1 ring-inset ring-hairline"
-              style={
-                index === 0
-                  ? { background: "transparent" }
-                  : { background: heatColor, opacity }
-              }
-            />
+              key={day.row}
+              className="self-center pr-2 text-2xs leading-none text-ink-faint"
+              style={{ gridColumn: 1, gridRow: day.row + 2 }}
+            >
+              {day.label}
+            </span>
           ))}
-          <span>{t("settings:ai.usage.more")}</span>
+          {heatmapDays.map((date, index) => {
+            const key = localDateKey(date);
+            const day = dayByDate.get(key);
+            const sent = day?.sent ?? 0;
+            const received = day?.received ?? 0;
+            const level = heatmapLevel(windowCounts[index], windowCounts);
+            const title = t("settings:stats.dayTitle", {
+              date: fullDate(date),
+              sent: sent.toLocaleString(lang),
+              received: received.toLocaleString(lang),
+            });
+            return (
+              <span
+                key={key}
+                className="relative aspect-square w-full overflow-hidden rounded-[3px] bg-bg2"
+                style={{ gridColumn: Math.floor(index / 7) + 2, gridRow: date.getDay() + 2 }}
+                title={title}
+              >
+                {level > 0 && (
+                  <span
+                    className="absolute inset-0"
+                    style={{ background: heatColor, opacity: HEATMAP_OPACITY[level] }}
+                  />
+                )}
+              </span>
+            );
+          })}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-2xs text-ink-faint">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>
+              {t("settings:stats.average", {
+                average: average.toLocaleString(lang, { maximumFractionDigits: average < 10 ? 1 : 0 }),
+              })}
+            </span>
+            {busiest && (
+              <span>
+                {t("settings:stats.busiest", {
+                  date: fullDate(busiest),
+                  total: windowCounts[busiestIndex].toLocaleString(lang),
+                })}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1">
+            <span>{t("settings:ai.usage.less")}</span>
+            {HEATMAP_OPACITY.map((opacity, index) => (
+              <span key={index} className="relative size-2.5 overflow-hidden rounded-[2px] bg-bg2">
+                {index > 0 && (
+                  <span className="absolute inset-0" style={{ background: heatColor, opacity }} />
+                )}
+              </span>
+            ))}
+            <span>{t("settings:ai.usage.more")}</span>
+          </div>
         </div>
       </div>
     </section>
@@ -2849,6 +2901,9 @@ function AiSection({
                 checked={settings.translateOffer}
                 onChange={(translateOffer) => void updateSettings({ translateOffer })}
               />
+            </SettingRow>
+            <SettingRow label={t("settings:translate.never")} hint={t("settings:translate.neverHint")} stacked>
+              <TranslateNeverSetting settings={settings} />
             </SettingRow>
           </SettingsGroup>
 
@@ -3499,6 +3554,7 @@ function BetaUiRow() {
   const fullWidth = useBetaFullWidth();
   const readerFullWidth = useBetaReaderFullWidth();
   const toolbarIcons = useFocusToolbarIcons();
+  const commandBar = useFocusCommandBar();
   const mailboxBar = useFocusMailboxBar();
   const folderTree = useFocusFolderTree();
   const openMotion = useFocusOpenMotion();
@@ -3521,6 +3577,17 @@ function BetaUiRow() {
         <div className={fx.focusSubsettings} role="group" aria-labelledby={focusLabelId}>
           <SettingRow label={t("settings:betaUi.toolbarIconsLabel")} hint={t("settings:betaUi.toolbarIconsHint")}>
             <Toggle label={t("settings:betaUi.toolbarIconsLabel")} checked={toolbarIcons} onChange={setFocusToolbarIcons} />
+          </SettingRow>
+          <SettingRow label={t("settings:betaUi.commandBarLabel")} hint={t("settings:betaUi.commandBarHint")}>
+            <Segmented<FocusCommandBar>
+              value={commandBar}
+              options={[
+                { value: "full", label: t("settings:betaUi.commandBarFull") },
+                { value: "compact", label: t("settings:betaUi.commandBarCompact") },
+                { value: "hidden", label: t("settings:betaUi.commandBarHidden") },
+              ]}
+              onChange={setFocusCommandBar}
+            />
           </SettingRow>
           <SettingRow label={t("settings:betaUi.mailboxBarLabel")} hint={t("settings:betaUi.mailboxBarHint")}>
             <Toggle label={t("settings:betaUi.mailboxBarLabel")} checked={mailboxBar} onChange={setFocusMailboxBar} />

@@ -130,6 +130,9 @@ const D = 24 * H;
 let nextId = 1000;
 const id = () => nextId++;
 
+/** Microsoft accounts that allowed colleagues' photos (org_photos_status). */
+const orgPhotosAllowed = new Set<number>();
+
 const accounts: Account[] = [
   {
     id: 1,
@@ -2048,6 +2051,7 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   aiTierTranslate: "intelligent",
   translateTarget: "",
   translateOffer: true,
+  translateNever: [],
   groupByDate: true,
   contactSuggestAllAccounts: false,
   dockBadgeEnabled: true,
@@ -3899,6 +3903,16 @@ export async function mockInvoke(
       });
       return delay(hits.slice(0, limit));
     }
+
+    case "org_photos_status": {
+      const acct = accounts.find((x) => x.id === a.accountId);
+      if (!acct || acct.provider !== "microsoft" || acct.authKind !== "oauth2") return delay("unavailable");
+      return delay(orgPhotosAllowed.has(acct.id) ? "on" : "off");
+    }
+
+    case "allow_org_photos":
+      orgPhotosAllowed.add(a.accountId as number);
+      return delay(undefined, 600);
 
     case "cancel_follow_up": {
       const t = threads.find((x) => x.id === a.threadId);
