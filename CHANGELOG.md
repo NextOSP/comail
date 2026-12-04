@@ -9,8 +9,44 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.55] - 2026-12-04
+
+### Added
+
+- **Colleagues' photos for Microsoft 365 accounts.** People at your
+  organization show their photo from its Microsoft 365 directory instead of
+  initials, and so does your own account. Microsoft asks you to allow it once:
+  **Allow** under the account in Settings > Accounts (if your organization
+  already allowed it, photos just appear).
+- **Don't translate.** Settings > AI > Translation lists the languages that
+  never get a Translate offer, like English or Vietnamese, with **Add
+  language** and a remove button on each. **Never offer for…** in the
+  Translate bar adds to the same list.
+- **Command bar setting** (Focus layout, Settings > Appearance): Full,
+  **Compact** (a small pill with the key badges, names in the tooltips) or
+  **Hidden** (⌘K still opens search).
+
+### Changed
+
+- **A clearer Stats page.** Sent and received side by side for today, 7 days,
+  30 days and all time, each with a bar for the split. The activity grid has
+  month labels and day labels that line up, and shows the year's total, the
+  daily average and the busiest day.
+
 ### Fixed
 
+- **A shortcut no longer hits the email that slid under the mouse.** After
+  deleting or archiving the email under the pointer (or leaving an open
+  email), the rows move up under a still mouse; the next # or E now acts on
+  the highlighted email until you move the mouse.
+- **Rules and webhooks skip the Bin and Spam.** Spam that arrives straight in
+  Spam/Junk, mail deleted or marked as spam on another device, and mail moved
+  there while a webhook waited for its body no longer run rules or post to
+  webhooks. Your own nested folders, like `Research/Spam`, still run them.
+  (#191)
+- **RAG Search reaches 100%.** Messages with nothing to index (no subject and
+  a blank body) are left out of the total, so a finished index no longer
+  stops short with the progress bar still animating. (#193)
 - **A rule that reads the full email now runs when the email's text can't be
   downloaded.** Such a rule waits up to a minute for the text, then uses the
   preview. But the minute was only checked when something else changed in the
@@ -1164,7 +1200,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.54...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.55...HEAD
+[0.2.55]: https://github.com/NextOSP/comail/compare/v0.2.54...v0.2.55
 [0.2.54]: https://github.com/NextOSP/comail/compare/v0.2.53...v0.2.54
 [0.2.53]: https://github.com/NextOSP/comail/compare/v0.2.52...v0.2.53
 [0.2.52]: https://github.com/NextOSP/comail/compare/v0.2.51...v0.2.52
