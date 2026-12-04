@@ -1,5 +1,5 @@
 import {
-  Archive, CalendarDays, Check, Clock3, FileText, Folder, Inbox, Keyboard, Layers3,
+  Archive, CalendarDays, Check, Clock3, Download, FileText, Folder, Inbox, Keyboard, Layers3,
   Mail, MailMinus, Mails, PanelTop, PenLine, Search, Send, Settings, ShieldAlert,
   Star, Trash2, TriangleAlert, WifiOff,
 } from "lucide-react";
@@ -8,6 +8,8 @@ import { useTranslation } from "react-i18next";
 import type { View } from "../../ipc/types";
 import { buildCommandContext } from "../../keyboard/context";
 import { displayShortcut, getCommands, useShortcutHint } from "../../keyboard/registry";
+import { useAvailableUpdate } from "../../lib/availableUpdate";
+import { useInstallUpdate, useUpdateInstallStatus } from "../../lib/useInstallUpdate";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { useModHeld } from "../../lib/useModHeld";
 import { useTabNewMail } from "../../lib/useTabNewMail";
@@ -349,6 +351,13 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
       photos={settings?.showSenderPhotos ?? true}
     />
   );
+  const availableVersion = useAvailableUpdate();
+  const installUpdate = useInstallUpdate();
+  const installation = useUpdateInstallStatus();
+  const installing = installation?.kind === "installing";
+  const updateDescription = availableVersion
+    ? t("settings:about.updateAvailable", { version: availableVersion })
+    : undefined;
   const accountItems: DropdownItem[] = [
     ...(showAccountChoice ? [{
       id: "all-accounts",
@@ -508,6 +517,20 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
             <PenLine size={16} strokeWidth={1.75} aria-hidden="true" style={{ color: "var(--accent)" }} />
             {!iconOnly && <span className={s.composeText}>{t("common:focus.compose")}</span>}
             {!iconOnly && hint("compose") && <Kbd size="sm">{hint("compose")}</Kbd>}
+          </Button>
+        )}
+        {updateDescription && (
+          <Button
+            variant="secondary"
+            size="sm"
+            className={`${s.control} ${s.updateButton}`}
+            aria-label={t("settings:about.downloadUpdateLabel")}
+            title={installing ? installation.message : `${updateDescription} ${t("settings:about.downloadRestart")}`}
+            loading={installing}
+            onClick={installUpdate}
+          >
+            <Download size={16} strokeWidth={1.75} aria-hidden="true" />
+            <span className={s.updateButtonLabel}>{t("settings:about.updateReady")}</span>
           </Button>
         )}
         <div className={s.account} data-avatar={triggerAccount ? "" : undefined}>
