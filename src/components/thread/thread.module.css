@@ -448,7 +448,12 @@
   line-height: 16px;
   text-align: center;
 }
-.detailLabel::first-letter {
+/* ::first-letter only works on block-like boxes, and the label is a flex
+   row (word + count), so the word gets its own inline-block. */
+.detailLabelText {
+  display: inline-block;
+}
+.detailLabelText::first-letter {
   text-transform: uppercase;
 }
 .detailLabelTop {

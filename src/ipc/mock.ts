@@ -345,6 +345,8 @@ addThread(1, "Q3 roadmap review - final deck", [
     from: ana,
     ago: 0.4 * H,
     unread: true,
+    // A long Cc list, so the details panel shows how wrapped recipients read.
+    cc: [priya, tom, mei, jonas, sofia, marcus],
     body: "Hey B.D.,\n\nAttached is the final deck for tomorrow's roadmap review. I folded in your notes on the sync-engine milestones and pushed the billing work to Q4.\n\nTwo things I'd still like your eyes on:\n\n1. Slide 7 - the headcount ask. Is two backend hires realistic, or should we frame it as one hire plus contractor budget?\n2. Slide 11 - I used your latency numbers from the March benchmark. Are those still current?\n\nIf you can get me comments by 6pm I'll lock it tonight.\n\nAna",
     attachments: [
       { name: "q3-roadmap-v4.pdf", mime: "application/pdf", size: 2_431_022 },
@@ -4929,7 +4931,10 @@ export async function mockInvoke(
       if (/meeting|event|schedule|lunch|dinner|call with/i.test(q)) {
         const place = /\s+(?:at|in)\s+([a-z][^,]*)$/i.exec(q);
         const location = place && !/^(?:noon|midnight|\d)/i.test(place[1]) ? place[1].trim() : null;
-        const text = (place && location ? q.slice(0, place.index) : q).replace(/all-day/i, "all day");
+        const text = (place && location ? q.slice(0, place.index) : q)
+          .replace(/all-day/i, "all day")
+          // "create meeting …" → "meeting …": the verb isn't part of the title.
+          .replace(/^\s*(?:create|schedule|make|add|book|set ?up|plan)\s+(?:an?\s+)?/i, "");
         const parsed = parseQuickAdd(text);
         const nextHour = new Date();
         nextHour.setHours(nextHour.getHours() + 1, 0, 0, 0);

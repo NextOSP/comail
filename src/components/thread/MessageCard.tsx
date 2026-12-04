@@ -701,7 +701,7 @@ function MessageDetails({ message, viaDomain }: { message: MessageDetail; viaDom
         {addressRows.map(([label, addresses]) => (
           <div key={label} className="contents">
             <span className={`${s.detailLabel} ${s.detailLabelAddr}`}>
-              {label}
+              <span className={s.detailLabelText}>{label}</span>
               {addresses.length > 2 && <span className={s.detailCount}>{addresses.length}</span>}
             </span>
             <AddressRow addresses={addresses} />
@@ -709,7 +709,9 @@ function MessageDetails({ message, viaDomain }: { message: MessageDetail; viaDom
         ))}
         {textRows.map(([label, value]) => (
           <div key={label} className="contents">
-            <span className={`${s.detailLabel} ${s.detailLabelTop}`}>{label}</span>
+            <span className={`${s.detailLabel} ${s.detailLabelTop}`}>
+              <span className={s.detailLabelText}>{label}</span>
+            </span>
             <span className={s.detailValue}>{value}</span>
           </div>
         ))}
