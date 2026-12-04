@@ -4977,8 +4977,10 @@ impl Core {
     /// message. A rule matches when its condition (the rule decision API) holds
     /// and, if it has an AI instruction, the decision model (or the chat
     /// classifier as fallback) says yes. Only the rule's own action allow-list
-    /// runs. This is the only pass that fires `webhook` actions. Returns the
-    /// number of threads processed.
+    /// runs. This is the only pass that fires `webhook` actions. Mail in the
+    /// Bin or Spam is never automated (see
+    /// [`repo::folders::skips_automations`]). Returns the number of threads
+    /// processed.
     pub async fn run_automations(&self, limit: i64) -> Result<i64> {
         self.run_automations_on(AutomationScope::New(limit)).await
     }
@@ -5057,6 +5059,16 @@ impl Core {
                                AND (date < ?1 OR is_outgoing = 1 OR is_draft = 1)",
                             rusqlite::params![cutoff],
                         )?;
+                        // Nor mail in the Bin or Spam. Mail deleted or marked
+                        // as spam elsewhere comes back as a new row there,
+                        // which must not fire a rule again.
+                        for folder in repo::folders::automation_skipped_ids(conn)? {
+                            conn.execute(
+                                "UPDATE messages SET automations_applied = 1
+                                 WHERE folder_id = ?1 AND automations_applied = 0",
+                                [folder],
+                            )?;
+                        }
                         let mut stmt = conn.prepare(
                             "SELECT thread_id, MAX(id) FROM messages
                              WHERE automations_applied = 0 AND is_outgoing = 0 AND is_draft = 0
@@ -5283,7 +5295,8 @@ impl Core {
 
     /// POST one message to its rule's webhook. The receiver acts on the text,
     /// so the body gets a moment to download first; if it doesn't arrive the
-    /// message is still announced, with a null body.
+    /// message is still announced, with a null body. Not if it was deleted or
+    /// moved to the Bin or Spam meanwhile.
     async fn send_webhook(
         &self,
         hook: PendingWebhook,
@@ -5294,10 +5307,20 @@ impl Core {
             .await;
         let message = self
             .db
-            .read(move |conn| webhook::load_message(conn, thread_id, message_id))
+            .read(move |conn| {
+                if repo::folders::message_in_skipped_folder(conn, message_id)? {
+                    return Ok(None);
+                }
+                webhook::load_message(conn, thread_id, message_id)
+            })
             .await?;
-        // Deleted while it waited: nothing left to announce.
+        // Deleted, or moved to the Bin or Spam, while it waited: nothing to
+        // announce.
         let Some(message) = message else {
+            tracing::info!(
+                message = message_id,
+                "webhook dropped: the message is gone or in the Bin or Spam"
+            );
             return Ok(());
         };
         // The token belongs to the origin the rule posts to now. If the user

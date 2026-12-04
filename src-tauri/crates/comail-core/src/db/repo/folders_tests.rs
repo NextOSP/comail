@@ -411,3 +411,114 @@ fn utf7_archive_rediscovery_updates_existing_row_and_decodes_display_name() {
     assert_eq!(inbox.display_name, "INBOX");
     assert_eq!(infos.len(), 2);
 }
+
+fn folder(name: &str, delimiter: Option<&str>, role: Option<&str>, source: RoleSource) -> Folder {
+    Folder {
+        id: 0,
+        account_id: 1,
+        imap_name: name.into(),
+        delimiter: delimiter.map(Into::into),
+        role: role.map(Into::into),
+        role_source: source,
+        uidvalidity: None,
+        uidnext: None,
+        highestmodseq: None,
+        last_seen_uid: 0,
+        backfill_cursor: None,
+        backfill_done: false,
+    }
+}
+
+#[test]
+fn automations_skip_the_bin_and_spam_but_not_nested_labels_named_like_them() {
+    let slash = Some("/");
+    let dot = Some(".");
+    for (name, delimiter, role, source) in [
+        (
+            "[Gmail]/Bin",
+            slash,
+            Some(roles::TRASH),
+            RoleSource::SpecialUse,
+        ),
+        (
+            "[Gmail]/Spam",
+            slash,
+            Some(roles::SPAM),
+            RoleSource::SpecialUse,
+        ),
+        (
+            "[Google Mail]/Papierkorb",
+            slash,
+            Some(roles::TRASH),
+            RoleSource::GmailName,
+        ),
+        // Gmail's legacy "Trash" label, whose role went to the real Bin.
+        ("Trash", slash, None, RoleSource::Legacy),
+        ("SPAM", None, None, RoleSource::Legacy),
+        ("Junk E-mail", slash, Some(roles::SPAM), RoleSource::Name),
+        ("Deleted Items", slash, Some(roles::TRASH), RoleSource::Name),
+        // Servers that keep every folder under the Inbox.
+        ("INBOX.Junk", dot, Some(roles::SPAM), RoleSource::Name),
+        ("INBOX.Trash", dot, None, RoleSource::Legacy),
+        // The server marked it, nested or not.
+        (
+            "Archive/Junk",
+            slash,
+            Some(roles::SPAM),
+            RoleSource::SpecialUse,
+        ),
+    ] {
+        assert!(
+            skips_automations(&folder(name, delimiter, role, source)),
+            "{name} is skipped"
+        );
+    }
+    for (name, delimiter, role, source) in [
+        ("INBOX", slash, Some(roles::INBOX), RoleSource::Inbox),
+        (
+            "[Gmail]/All Mail",
+            slash,
+            Some(roles::ALL),
+            RoleSource::SpecialUse,
+        ),
+        ("Archive", slash, Some(roles::ARCHIVE), RoleSource::Name),
+        // Labels that only end in a special name, with the role guessed from it.
+        ("Research/Spam", slash, Some(roles::SPAM), RoleSource::Name),
+        (
+            "[Gmail]/Research/Spam",
+            slash,
+            Some(roles::SPAM),
+            RoleSource::GmailName,
+        ),
+        (
+            "INBOX.Projects.Junk",
+            dot,
+            Some(roles::SPAM),
+            RoleSource::Name,
+        ),
+        ("Projects/Trash", slash, None, RoleSource::Legacy),
+        ("Spam reports", slash, None, RoleSource::Legacy),
+    ] {
+        assert!(
+            !skips_automations(&folder(name, delimiter, role, source)),
+            "{name} is not skipped"
+        );
+    }
+}
+
+#[test]
+fn skipped_folders_and_their_messages_are_found() {
+    let c = seed(true);
+    let spam = discover(&c, "[Gmail]/Spam", &["\\Junk"]);
+    let label = discover(&c, "[Gmail]/Research/Spam", &[]);
+    c.execute_batch(&format!(
+        "INSERT INTO messages (id, account_id, folder_id, subject, date) VALUES
+           (1, 1, 1, 'inbox', 0), (2, 1, {spam}, 'spam', 0), (3, 1, {label}, 'label', 0);"
+    ))
+    .unwrap();
+    assert_eq!(automation_skipped_ids(&c).unwrap(), vec![spam]);
+    assert!(!message_in_skipped_folder(&c, 1).unwrap());
+    assert!(message_in_skipped_folder(&c, 2).unwrap());
+    assert!(!message_in_skipped_folder(&c, 3).unwrap());
+    assert!(!message_in_skipped_folder(&c, 99).unwrap(), "gone");
+}

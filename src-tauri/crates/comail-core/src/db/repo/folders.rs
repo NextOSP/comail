@@ -1,5 +1,5 @@
 use crate::error::Result;
-use crate::models::FolderInfo;
+use crate::models::{FolderInfo, roles};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -309,6 +309,65 @@ pub fn set_backfill(conn: &Connection, id: i64, cursor: Option<i64>, done: bool)
         params![id, cursor, done as i64],
     )?;
     Ok(())
+}
+
+/// Whether the automation rules skip mail in this folder: the Bin/Trash or
+/// Spam/Junk. That is a folder with the trash or spam role, or a top-level
+/// folder named Trash, Bin, Spam or Junk (directly under `INBOX` or
+/// `[Gmail]` counts as top level). A trash or spam role guessed only from the
+/// last part of a nested name, such as `Research/Spam`, doesn't count; one the
+/// server marked does.
+pub fn skips_automations(folder: &Folder) -> bool {
+    let delimiter = folder
+        .delimiter
+        .as_deref()
+        .filter(|d| !d.is_empty())
+        .unwrap_or("/");
+    let name = folder.imap_name.trim();
+    let name = ["INBOX", "[Gmail]", "[Google Mail]"]
+        .iter()
+        .find_map(|parent| {
+            let (head, rest) = name.split_at_checked(parent.len())?;
+            if !head.eq_ignore_ascii_case(parent) {
+                return None;
+            }
+            rest.strip_prefix(delimiter)
+        })
+        .unwrap_or(name);
+    let top_level = !name.contains(delimiter);
+    let bin_or_spam_role = matches!(folder.role.as_deref(), Some(roles::TRASH | roles::SPAM));
+    let bin_or_spam_name = matches!(
+        name.to_ascii_lowercase().as_str(),
+        "trash" | "bin" | "spam" | "junk"
+    );
+    (bin_or_spam_role && (top_level || folder.role_source == RoleSource::SpecialUse))
+        || (bin_or_spam_name && top_level)
+}
+
+/// The folders whose mail the automation rules skip ([`skips_automations`]).
+pub fn automation_skipped_ids(conn: &Connection) -> Result<Vec<i64>> {
+    let mut stmt = conn.prepare_cached("SELECT * FROM folders")?;
+    let folders = stmt
+        .query_map([], from_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(folders
+        .iter()
+        .filter(|folder| skips_automations(folder))
+        .map(|folder| folder.id)
+        .collect())
+}
+
+/// Whether message row `message_id` sits in a folder the automation rules
+/// skip ([`skips_automations`]).
+pub fn message_in_skipped_folder(conn: &Connection, message_id: i64) -> Result<bool> {
+    let folder = conn
+        .query_row(
+            "SELECT f.* FROM folders f JOIN messages m ON m.folder_id = f.id WHERE m.id = ?1",
+            [message_id],
+            from_row,
+        )
+        .optional()?;
+    Ok(folder.as_ref().is_some_and(skips_automations))
 }
 
 #[cfg(test)]
