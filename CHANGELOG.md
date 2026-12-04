@@ -9,6 +9,11 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+### Added
+
+- Drag recipient chips between To, Cc and Bcc while composing. Cc and Bcc
+  appear as drop targets during the drag, and Escape cancels it.
+
 ## [0.2.55] - 2026-12-04
 
 ### Added

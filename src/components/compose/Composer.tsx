@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -12,6 +13,8 @@ import type {
   Account, Address, AiDraftAction, DraftAttachment, MessageDetail, QueuedSend, QueueSendResult, Settings, Snippet,
 } from "../../ipc/types";
 import { RecipientField } from "./RecipientField";
+import { useRecipientDrag } from "./useRecipientDrag";
+import { moveRecipient, type RecipientSlot } from "../../lib/recipients";
 import { Checkbox } from "../ui/Field";
 import { onComposerAction } from "../../keyboard/commands";
 import { buildCommandContext, leaveThreads } from "../../keyboard/context";
@@ -2551,11 +2554,25 @@ function RecipientRow(props: {
   suggestAccountId?: number;
 }) {
   const { t } = useTranslation();
+  const { drag, start } = useRecipientDrag((email, from, to) => {
+    const next = moveRecipient({ to: props.to, cc: props.cc, bcc: props.bcc }, email, from, to);
+    if (next?.to) props.setTo(next.to);
+    if (next?.cc) props.setCc(next.cc);
+    if (next?.bcc) props.setBcc(next.bcc);
+  });
+  const dragProps = (slot: RecipientSlot) => ({
+    slot,
+    dropTarget: drag?.over === slot,
+    dragging: drag?.from === slot ? drag.address.email : null,
+    onChipPointerDown: (e: PointerEvent, address: Address) => start(e, address, slot),
+  });
   return (
     <>
-      <RecipientField label={t("compose:to")} value={props.to} onChange={props.setTo} autoFocus={props.autoFocusTo} accountId={props.suggestAccountId} />
-      {props.showCc && (
+      <RecipientField {...dragProps("to")} label={t("compose:to")} value={props.to} onChange={props.setTo} autoFocus={props.autoFocusTo} accountId={props.suggestAccountId} />
+      {/* A drag reveals the hidden fields so they can take the drop. */}
+      {(props.showCc || drag) && (
         <RecipientField
+          {...dragProps("cc")}
           label={t("compose:cc")}
           value={props.cc}
           onChange={props.setCc}
@@ -2563,8 +2580,9 @@ function RecipientRow(props: {
           accountId={props.suggestAccountId}
         />
       )}
-      {props.showBcc && (
+      {(props.showBcc || drag) && (
         <RecipientField
+          {...dragProps("bcc")}
           label={t("compose:bcc")}
           value={props.bcc}
           onChange={props.setBcc}
@@ -2572,6 +2590,16 @@ function RecipientRow(props: {
           accountId={props.suggestAccountId}
         />
       )}
+      {drag &&
+        createPortal(
+          <div
+            className="pointer-events-none fixed z-50 max-w-60 truncate rounded-control border border-hairline bg-bg1 px-2.5 py-1 text-sm text-ink shadow-elev-2"
+            style={{ left: drag.x + 12, top: drag.y + 12 }}
+          >
+            {addressName(drag.address)}
+          </div>,
+          document.body,
+        )}
     </>
   );
 }

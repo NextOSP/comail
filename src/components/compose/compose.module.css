@@ -676,6 +676,18 @@ span.fromAvatar {
   font-size: var(--text-sm);
   white-space: nowrap;
 }
+.tag {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.tag[data-dragging] {
+  opacity: 0.4;
+}
+.control[data-drop-target] {
+  border-color: var(--foreground);
+  background: var(--surface-muted);
+}
 .tagLabel {
   min-width: 0;
   overflow: hidden;

@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { call } from "../../ipc/commands";
 import type { Address } from "../../ipc/types";
 import { addressName, isValidEmail } from "../../lib/format";
 import { useBetaUi } from "../../lib/betaUi";
 import { overlayExit } from "../../lib/exitAnimation";
+import type { RecipientSlot } from "../../lib/recipients";
 import { Avatar } from "../inbox/Avatar";
 import { Icon } from "../ui/Icon";
 import c from "./compose.module.css";
@@ -15,6 +16,10 @@ export function RecipientField({
   onChange,
   autoFocus,
   accountId,
+  slot,
+  dropTarget,
+  dragging,
+  onChipPointerDown,
 }: {
   label: string;
   value: Address[];
@@ -22,6 +27,13 @@ export function RecipientField({
   autoFocus?: boolean;
   /** Scope contact suggestions to this account; undefined shows all accounts. */
   accountId?: number;
+  /** Which field this is, so a dragged chip knows where it landed. */
+  slot: RecipientSlot;
+  /** A chip from another field is hovering over this one. */
+  dropTarget: boolean;
+  /** Address of the chip being dragged out of this field. */
+  dragging: string | null;
+  onChipPointerDown: (e: PointerEvent, address: Address) => void;
 }) {
   const { t } = useTranslation();
   const [input, setInput] = useState("");
@@ -100,6 +112,8 @@ export function RecipientField({
       <div className={c.field}>
         <div
           className={c.control}
+          data-recipient-slot={slot}
+          data-drop-target={dropTarget || undefined}
           onMouseDown={(e) => {
             // Clicking the control's padding focuses the text input.
             if (e.target === e.currentTarget) {
@@ -110,7 +124,13 @@ export function RecipientField({
         >
           <span className={c.fieldLabel}>{label}</span>
           {value.map((a) => (
-            <span key={a.email} className={c.tag} title={a.email}>
+            <span
+              key={a.email}
+              className={c.tag}
+              title={a.email}
+              data-dragging={dragging === a.email || undefined}
+              onPointerDown={(e) => onChipPointerDown(e, a)}
+            >
               <span className={c.tagLabel}>{addressName(a)}</span>
               <button
                 type="button"
@@ -172,10 +192,19 @@ export function RecipientField({
   }
 
   return (
-    <div className="co-hairline-b relative flex min-h-9 flex-wrap items-center gap-1.5 py-1.5">
+    <div
+      className={`co-hairline-b relative flex min-h-9 flex-wrap items-center gap-1.5 py-1.5 ${
+        dropTarget ? "bg-accent/10" : ""
+      }`}
+      data-recipient-slot={slot}
+    >
       <span className="w-8 shrink-0 text-sm text-ink-faint">{label}</span>
       {value.map((a) => (
-        <span key={a.email} className="co-chip !py-0.5">
+        <span
+          key={a.email}
+          className={`co-chip !py-0.5 cursor-grab select-none ${dragging === a.email ? "opacity-40" : ""}`}
+          onPointerDown={(e) => onChipPointerDown(e, a)}
+        >
           {addressName(a)}
           <button
             className="text-ink-faint hover:text-danger"
