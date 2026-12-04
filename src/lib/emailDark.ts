@@ -37,6 +37,26 @@ function luminance([r, g, b]: [number, number, number, number]): number {
   return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
 }
 
+/** WCAG relative luminance (linear sRGB), for contrast ratios. */
+function relativeLuminance([r, g, b]: [number, number, number, number]): number {
+  const lin = (c: number) => {
+    const v = c / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+/** WCAG contrast ratio between two colors (1 to 21). */
+export function contrastRatio(a: [number, number, number, number], b: [number, number, number, number]): number {
+  const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** Below this, light text on its background is effectively invisible. Kept
+ *  low on purpose: a sender's white-on-mid-green or white-on-purple button
+ *  (about 3-6:1) is a design choice to keep, not text to rescue. */
+const INVISIBLE_CONTRAST = 2;
+
 /** Convert [r,g,b] (0-255) to [h (deg), s (0-1), l (0-1)]. */
 function toHsl([r, g, b]: [number, number, number, number]): [number, number, number] {
   const rn = r / 255, gn = g / 255, bn = b / 255;
@@ -162,8 +182,14 @@ export function fixInvisibleText(root: HTMLElement, defaultColor: string): void 
         // Only near-white text is at risk on a light surface; leave mid-grays.
         if (col && col[3] >= 0.5 && luminance(col) > 0.7) {
           const bg = paintedBackground(el, getStyle);
-          // Light text is fine only when it sits on a genuinely dark surface.
-          if (!bg || luminance(bg) > 0.4) el.style.setProperty("color", defaultColor, "important");
+          // Light text stays when its own surface still makes it readable
+          // (a colored button, a dark banner); only text that would vanish
+          // into a light or missing background gets the default ink. Judged
+          // by real contrast: a perceived-brightness cutoff misread saturated
+          // buttons such as #6e4fd6 as light and turned their labels dark.
+          if (!bg || contrastRatio(col, bg) < INVISIBLE_CONTRAST) {
+            el.style.setProperty("color", defaultColor, "important");
+          }
         }
       }
       for (const child of el.children) walkFix(child as HTMLElement);
