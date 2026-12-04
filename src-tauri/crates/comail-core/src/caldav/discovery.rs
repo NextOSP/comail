@@ -56,21 +56,21 @@ pub(crate) async fn propfind(
 /// least one usable collection.
 pub async fn discover(t: &dyn Transport, base_url: &str) -> Result<Discovery> {
     // Shortcut: the URL is itself a calendar collection.
-    if let Ok((ms, effective)) = propfind(t, base_url, "0", xml::propfind_collections()).await {
-        if let Some(item) = ms.items.first() {
-            if ms.items.len() == 1 && (200..300).contains(&item.status) && item.is_vevent_calendar()
-            {
-                return Ok(Discovery {
-                    principal_url: None,
-                    home_set_url: effective.clone(),
-                    calendars: vec![DiscoveredCalendar {
-                        url: effective,
-                        display_name: item.displayname.clone(),
-                        color: item.color.clone(),
-                    }],
-                });
-            }
-        }
+    if let Ok((ms, effective)) = propfind(t, base_url, "0", xml::propfind_collections()).await
+        && let Some(item) = ms.items.first()
+        && ms.items.len() == 1
+        && (200..300).contains(&item.status)
+        && item.is_vevent_calendar()
+    {
+        return Ok(Discovery {
+            principal_url: None,
+            home_set_url: effective.clone(),
+            calendars: vec![DiscoveredCalendar {
+                url: effective,
+                display_name: item.displayname.clone(),
+                color: item.color.clone(),
+            }],
+        });
     }
 
     // Find the principal: the given URL first, then /.well-known/caldav.

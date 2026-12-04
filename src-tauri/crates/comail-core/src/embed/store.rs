@@ -20,12 +20,14 @@ pub fn to_blob(v: &[f32]) -> Vec<u8> {
 
 /// Decode a little-endian f32 BLOB. Returns None on a truncated blob.
 pub fn from_blob(bytes: &[u8]) -> Option<Vec<f32>> {
-    if bytes.len() % 4 != 0 {
+    if !bytes.len().is_multiple_of(4) {
         return None;
     }
     Some(
         bytes
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect(),
     )

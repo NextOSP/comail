@@ -69,15 +69,16 @@ async fn tick(
     }
 
     // 2. Nudge actors when a timed pending action becomes due.
-    if let Ok(Some(due_at)) = db.read(|conn| repo::actions::next_due_at(conn)).await {
-        if due_at <= now && due_at > *nudged_until - 60_000 {
-            *nudged_until = now;
-            for handle in handles.read().await.values() {
-                handle.send(SyncCmd::RunActions);
-            }
-            for handle in cal_handles.read().await.values() {
-                handle.nudge();
-            }
+    if let Ok(Some(due_at)) = db.read(|conn| repo::actions::next_due_at(conn)).await
+        && due_at <= now
+        && due_at > *nudged_until - 60_000
+    {
+        *nudged_until = now;
+        for handle in handles.read().await.values() {
+            handle.send(SyncCmd::RunActions);
+        }
+        for handle in cal_handles.read().await.values() {
+            handle.nudge();
         }
     }
 

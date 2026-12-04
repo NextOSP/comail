@@ -103,28 +103,6 @@ pub(crate) fn hide_on_close(main: &Window) {
     let _ = main.hide();
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn args(list: &[&str]) -> Vec<String> {
-        list.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn only_a_sign_in_launch_with_the_option_on_starts_hidden() {
-        assert!(launch_hidden(&args(&["comail", AUTOSTART_ARG]), true));
-        // The option is off, or the user started comail themselves.
-        assert!(!launch_hidden(&args(&["comail", AUTOSTART_ARG]), false));
-        assert!(!launch_hidden(&args(&["comail"]), true));
-        // A mailto link always opens the window.
-        assert!(!launch_hidden(
-            &args(&["comail", AUTOSTART_ARG, "mailto:a@example.org"]),
-            true
-        ));
-    }
-}
-
 #[cfg(target_os = "macos")]
 pub(crate) fn observe_fullscreen(app: &tauri::App) -> tauri::Result<()> {
     use block2::RcBlock;
@@ -172,4 +150,26 @@ pub(crate) fn observe_fullscreen(app: &tauri::App) -> tauri::Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn only_a_sign_in_launch_with_the_option_on_starts_hidden() {
+        assert!(launch_hidden(&args(&["comail", AUTOSTART_ARG]), true));
+        // The option is off, or the user started comail themselves.
+        assert!(!launch_hidden(&args(&["comail", AUTOSTART_ARG]), false));
+        assert!(!launch_hidden(&args(&["comail"]), true));
+        // A mailto link always opens the window.
+        assert!(!launch_hidden(
+            &args(&["comail", AUTOSTART_ARG, "mailto:a@example.org"]),
+            true
+        ));
+    }
 }

@@ -442,7 +442,7 @@ pub fn snippet(id: &str, conn: &Conn) -> Result<String> {
                  2. In ChatGPT: Settings > Apps & Connectors > Advanced > turn on Developer mode, \
                  then Create a connector.\n\
                  3. Use the tunnel's https address with the token path, e.g.\n   \
-                 https://<your-tunnel>{path}\n   \
+                 https://<your-tunnel>/mcp/{token}\n   \
                  and choose \"No authentication\" (the token in the URL is the password).\n\n\
                  Warning: anyone with that URL can read your mail while the tunnel runs. \
                  Stop the tunnel when you're done and regenerate the token in comail \
@@ -453,7 +453,7 @@ pub fn snippet(id: &str, conn: &Conn) -> Result<String> {
                     .next()
                     .unwrap_or("")
                     .trim_end_matches("/mcp"),
-                path = format!("/mcp/{}", conn.token),
+                token = conn.token,
             )
         }
         "vscode" | "vscode-insiders" => {

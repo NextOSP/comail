@@ -90,7 +90,7 @@ async fn handle_connection(stream: &mut TcpStream) -> Result<Option<AuthCode>> {
     let first_line = req.lines().next().unwrap_or("");
     // GET /?code=...&state=... HTTP/1.1
     let path = first_line.split_whitespace().nth(1).unwrap_or("");
-    let query = path.splitn(2, '?').nth(1).unwrap_or("");
+    let query = path.split_once('?').map(|x| x.1).unwrap_or("");
     let mut code = None;
     let mut state = None;
     let mut error = None;

@@ -4,6 +4,7 @@
 //! Gates (checked when listing and on every call, in tools.rs):
 //! - `Settings` writes need `mcp_allow_settings`.
 //! - `Calendar` writes need `mcp_allow_calendar`.
+//!
 //! Reads are always on, but never return secrets.
 //!
 //! An AI client must never be able to widen its own reach, so `update_settings`
@@ -425,7 +426,7 @@ pub(super) async fn call(core: &Core, name: &str, args: &Value) -> Option<ToolRe
                     position,
                     query,
                     existing.as_ref().and_then(|s| s.condition.clone()),
-                    existing.as_ref().and_then(|s| s.target.clone()),
+                    existing.as_ref().and_then(|s| s.target),
                     existing.as_ref().and_then(|s| s.ai.clone()),
                     args["count_all"]
                         .as_bool()

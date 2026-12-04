@@ -61,8 +61,6 @@ use tokio::sync::RwLock;
 
 pub use crate::db::repo::notifications::{BodyExcerpt, NotificationOutboxItem, RoutedTab};
 
-/// An AI feature, each routed to a configurable model tier.
-
 /// The AI that answers typed questions for one feature, best first. See
 /// [`Core::deciders`].
 struct Deciders {
@@ -197,6 +195,7 @@ impl Deciders {
     }
 }
 
+/// An AI feature, each routed to a configurable model tier.
 #[derive(Clone, Copy)]
 enum Scenario {
     /// Ask-your-inbox agentic Q&A.
@@ -1399,10 +1398,10 @@ impl Core {
         };
         let mut fetched = Vec::new();
         for (attachment_id, content_id, mime) in atts {
-            if let Ok(path) = self.get_attachment(attachment_id).await {
-                if let Ok(bytes) = tokio::fs::read(path).await {
-                    fetched.push((content_id, mime, bytes));
-                }
+            if let Ok(path) = self.get_attachment(attachment_id).await
+                && let Ok(bytes) = tokio::fs::read(path).await
+            {
+                fetched.push((content_id, mime, bytes));
             }
         }
         if fetched.is_empty() {
@@ -1648,12 +1647,11 @@ impl Core {
                 drop(stmt);
                 let mut threads = Vec::new();
                 for id in ids {
-                    if let Some(action) = repo::actions::get(conn, id)? {
-                        if let Some(tid) = revert_action(conn, &action)? {
-                            if !threads.contains(&tid) {
-                                threads.push(tid);
-                            }
-                        }
+                    if let Some(action) = repo::actions::get(conn, id)?
+                        && let Some(tid) = revert_action(conn, &action)?
+                        && !threads.contains(&tid)
+                    {
+                        threads.push(tid);
                     }
                 }
                 Ok(threads)
@@ -1968,30 +1966,30 @@ impl Core {
             })
             .await?;
 
-        if let Some(path) = file_path {
-            if let Ok(meta) = tokio::fs::metadata(&path).await {
-                let old_part =
-                    legacy_attachment_plan(&path, source.section.as_deref(), plan.as_deref())
-                        .filter(|part| part.may_have_wire_bytes(meta.len()));
-                let repaired = match old_part {
-                    Some(part) => part.recover_cached_bytes(&tokio::fs::read(&path).await?),
-                    None => Ok(None),
-                };
-                match repaired {
-                    Ok(Some(bytes)) => {
-                        source
-                            .publish(&self.db, std::path::PathBuf::from(&path), &bytes)
-                            .await?;
-                        return Ok(path);
-                    }
-                    Ok(None) => {
-                        quarantine::mark(std::path::Path::new(&path))?;
-                        return Ok(path);
-                    }
-                    // Try the raw message or fetch the part again. Keep the old
-                    // file until a complete replacement has been obtained.
-                    Err(_) => {}
+        if let Some(path) = file_path
+            && let Ok(meta) = tokio::fs::metadata(&path).await
+        {
+            let old_part =
+                legacy_attachment_plan(&path, source.section.as_deref(), plan.as_deref())
+                    .filter(|part| part.may_have_wire_bytes(meta.len()));
+            let repaired = match old_part {
+                Some(part) => part.recover_cached_bytes(&tokio::fs::read(&path).await?),
+                None => Ok(None),
+            };
+            match repaired {
+                Ok(Some(bytes)) => {
+                    source
+                        .publish(&self.db, std::path::PathBuf::from(&path), &bytes)
+                        .await?;
+                    return Ok(path);
                 }
+                Ok(None) => {
+                    quarantine::mark(std::path::Path::new(&path))?;
+                    return Ok(path);
+                }
+                // Try the raw message or fetch the part again. Keep the old
+                // file until a complete replacement has been obtained.
+                Err(_) => {}
             }
         }
 
@@ -2058,11 +2056,11 @@ impl Core {
         // file an extension from its MIME type so opening it hands off to the
         // right app (a `text/calendar` part becomes `*.ics`, not a bare name
         // the OS opens in a text editor or refuses to open at all).
-        if std::path::Path::new(&safe_name).extension().is_none() {
-            if let Some(ext) = mime_type.as_deref().and_then(ext_for_mime) {
-                safe_name.push('.');
-                safe_name.push_str(ext);
-            }
+        if std::path::Path::new(&safe_name).extension().is_none()
+            && let Some(ext) = mime_type.as_deref().and_then(ext_for_mime)
+        {
+            safe_name.push('.');
+            safe_name.push_str(ext);
         }
         let dir = self
             .paths
@@ -2308,10 +2306,12 @@ impl Core {
         self.wake_calendar_change(account_id, notice).await;
         // An unconnected Outlook calendar has no remote identity recorded for
         // later changes. Posting an emailed guest meeting would invite everyone twice.
-        if account.provider == Provider::Microsoft && !managed && args.attendees.is_empty() {
-            if let Err(e) = self.push_event_to_graph(account_id, &args).await {
-                tracing::warn!(error = %e,"graph: could not sync event to Outlook calendar");
-            }
+        if account.provider == Provider::Microsoft
+            && !managed
+            && args.attendees.is_empty()
+            && let Err(e) = self.push_event_to_graph(account_id, &args).await
+        {
+            tracing::warn!(error = %e,"graph: could not sync event to Outlook calendar");
         }
         Ok(saved)
     }
@@ -2686,10 +2686,10 @@ impl Core {
         let discovery = caldav::discovery::discover(&transport, &base_url).await?;
 
         // Persist: keyring first, then config + collections.
-        if kind == "generic" {
-            if let Some(pass) = args.password.clone() {
-                credentials::store_async(account_id, Slot::CaldavPassword, pass).await?;
-            }
+        if kind == "generic"
+            && let Some(pass) = args.password.clone()
+        {
+            credentials::store_async(account_id, Slot::CaldavPassword, pass).await?;
         }
         let cfg = repo::caldav::CaldavConfig {
             account_id,
@@ -3810,22 +3810,20 @@ impl Core {
         };
         let mut emit = emit;
 
-        if settings.translate_engine == "on_device" {
-            if let Some(src) = source.as_deref() {
-                match ai::apple::translate_on_device(&text, src, &target, &mut emit).await {
-                    Ok(translated) => {
-                        return Ok(AiTranslation {
-                            text: translated,
-                            source,
-                            engine: "on_device".into(),
-                        });
-                    }
-                    Err(ai::apple::TranslateMiss::Failed(e)) => return Err(e),
-                    Err(ai::apple::TranslateMiss::Unavailable(why)) => {
-                        tracing::info!(
-                            "on-device translation unavailable, using the AI model: {why}"
-                        );
-                    }
+        if settings.translate_engine == "on_device"
+            && let Some(src) = source.as_deref()
+        {
+            match ai::apple::translate_on_device(&text, src, &target, &mut emit).await {
+                Ok(translated) => {
+                    return Ok(AiTranslation {
+                        text: translated,
+                        source,
+                        engine: "on_device".into(),
+                    });
+                }
+                Err(ai::apple::TranslateMiss::Failed(e)) => return Err(e),
+                Err(ai::apple::TranslateMiss::Unavailable(why)) => {
+                    tracing::info!("on-device translation unavailable, using the AI model: {why}");
                 }
             }
         }
@@ -4175,7 +4173,7 @@ impl Core {
     /// one-line snippet. Returns whatever is available when the wait ends.
     async fn ensure_bodies(&self, msgs: Vec<MessageDetail>) -> Vec<MessageDetail> {
         let missing = |m: &MessageDetail| {
-            m.text_body.as_deref().map_or(true, |b| b.trim().is_empty())
+            m.text_body.as_deref().is_none_or(|b| b.trim().is_empty())
                 && (m.body_state == "none" || m.body_state == "fetching")
         };
         let pending: Vec<(i64, i64)> = msgs
@@ -4208,7 +4206,7 @@ impl Core {
                 .unwrap_or_default();
             let done = ids
                 .iter()
-                .all(|id| fresh.get(id).map_or(true, |d| !missing(d)));
+                .all(|id| fresh.get(id).is_none_or(|d| !missing(d)));
             if done || std::time::Instant::now() >= deadline {
                 break fresh;
             }
@@ -4824,32 +4822,32 @@ impl Core {
             // 1. Split rules, with their AI checks answered.
             let candidates = route::decide::ai_candidates(&subject, &splits);
             let mut yes: HashSet<i64> = HashSet::new();
-            if !candidates.is_empty() {
-                if let Some(facts) = &facts {
-                    let checks: Vec<(String, String, f64)> = candidates
-                        .iter()
-                        .filter_map(|sp| {
-                            let ai = sp.ai.as_ref()?;
-                            Some((
-                                format!("split_{}", sp.id),
-                                ai.instruction.clone(),
-                                ai.min_confidence.unwrap_or(split_ai.min_confidence),
-                            ))
-                        })
-                        .collect();
-                    match split_ai.checks(facts, None, &checks).await {
-                        Ok(ids) => {
-                            yes = candidates
-                                .iter()
-                                .filter(|sp| ids.contains(&format!("split_{}", sp.id)))
-                                .map(|sp| sp.id)
-                                .collect();
-                        }
-                        Err(e) => {
-                            failures += 1;
-                            tracing::warn!("split ai checks failed for thread {tid}: {e}");
-                            continue;
-                        }
+            if !candidates.is_empty()
+                && let Some(facts) = &facts
+            {
+                let checks: Vec<(String, String, f64)> = candidates
+                    .iter()
+                    .filter_map(|sp| {
+                        let ai = sp.ai.as_ref()?;
+                        Some((
+                            format!("split_{}", sp.id),
+                            ai.instruction.clone(),
+                            ai.min_confidence.unwrap_or(split_ai.min_confidence),
+                        ))
+                    })
+                    .collect();
+                match split_ai.checks(facts, None, &checks).await {
+                    Ok(ids) => {
+                        yes = candidates
+                            .iter()
+                            .filter(|sp| ids.contains(&format!("split_{}", sp.id)))
+                            .map(|sp| sp.id)
+                            .collect();
+                    }
+                    Err(e) => {
+                        failures += 1;
+                        tracing::warn!("split ai checks failed for thread {tid}: {e}");
+                        continue;
                     }
                 }
             }
@@ -6714,10 +6712,10 @@ async fn await_sync_passes(
             Ok(Ok(Err(message))) => Some(message),
             Ok(Ok(Ok(()))) => None,
         };
-        if let Some(message) = message {
-            if !failures.contains(&message) {
-                failures.push(message);
-            }
+        if let Some(message) = message
+            && !failures.contains(&message)
+        {
+            failures.push(message);
         }
     }
     if failures.is_empty() {
@@ -6906,6 +6904,51 @@ mod bulk_undo_tests {
 mod trash_regression_tests {
     use super::*;
     use crate::db::testutil;
+
+    /// #180: Send + Archive archives the thread while the reply is still
+    /// queued to send. Only the received mail may move; the queued draft is
+    /// headed for Sent, and a move queued for it failed once it was sent.
+    #[test]
+    fn archive_leaves_a_draft_that_is_queued_to_send() {
+        let mut c = testutil::conn();
+        testutil::seed_account(&c);
+        c.execute_batch(
+            "INSERT INTO folders(id,account_id,imap_name,role) VALUES
+            (2,1,'Archive','archive'),(3,1,'Drafts','drafts');",
+        )
+        .unwrap();
+        let (tid, received) = testutil::seed_message(&c, "sender@test.dev", "reply", false);
+        c.execute(
+            "INSERT INTO messages (thread_id, account_id, folder_id, uid, subject, from_addr,
+             date, is_read, is_automated, is_draft, is_outgoing)
+             VALUES (?1, 1, 3, NULL, 'Re: reply', 'me@test.dev', 2000, 1, 0, 1, 1)",
+            [tid],
+        )
+        .unwrap();
+        let draft = c.last_insert_rowid();
+        c.execute(
+            "INSERT INTO pending_actions (account_id, kind, message_id, thread_id, not_before, created_at)
+             VALUES (1, 'send', ?1, ?2, 99999999999999, 0)",
+            rusqlite::params![draft, tid],
+        )
+        .unwrap();
+        repo::threads::recompute(&c, tid).unwrap();
+
+        let actions = apply_thread_action(&mut c, tid, ActionKind::Archive, None).unwrap();
+        assert_eq!(actions.len(), 1, "only the received message moves");
+        let folder_of = |id: i64| -> i64 {
+            c.query_row("SELECT folder_id FROM messages WHERE id=?1", [id], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        };
+        assert_eq!(folder_of(received), 2);
+        assert_eq!(
+            folder_of(draft),
+            3,
+            "the queued draft stays put for the send"
+        );
+    }
 
     #[test]
     fn trash_moves_custom_folder_mail_and_hides_it_from_normal_views() {
@@ -7266,7 +7309,12 @@ fn apply_thread_action_tx(
         "SELECT m.id, m.folder_id, m.uid, m.is_read, m.is_starred, COALESCE(f.role,'')
          FROM visible_messages m LEFT JOIN folders f ON f.id = m.folder_id
          WHERE m.thread_id = ?1 AND (m.is_draft = 0 OR ?2 = 1)
-           AND NOT EXISTS(SELECT 1 FROM unverified_remote_mutations WHERE message_id=m.id)",
+           AND NOT EXISTS(SELECT 1 FROM unverified_remote_mutations WHERE message_id=m.id)
+           -- A draft already queued to send (Send + Archive) is on its way to
+           -- Sent; moving it too failed once it was sent (#180).
+           AND NOT (m.is_draft = 1 AND EXISTS(SELECT 1 FROM pending_actions p
+                 WHERE p.message_id = m.id AND p.kind = 'send'
+                   AND (p.state IN ('pending', 'inflight') OR p.send_phase IS NOT NULL)))",
     )?;
     #[allow(clippy::type_complexity)]
     let msgs: Vec<(i64, Option<i64>, Option<i64>, bool, bool, String)> = stmt
@@ -7656,15 +7704,19 @@ mod ai_model_routing_tests {
 
     #[test]
     fn blank_tier_falls_back_to_legacy_model() {
-        let mut s = Settings::default();
-        s.ai_model = "legacy".into();
-        // Tiers default (ask/draft=intelligent, summarize=instant, voice=cheap)
-        // but no tier model is set, so every scenario uses the legacy model.
+        let s = Settings {
+            ai_model: "legacy".into(),
+            ..Default::default()
+        };
+        // Tiers default (ask/draft/translate=intelligent, summarize=instant,
+        // voice=cheap) but no tier model is set, so every scenario uses the
+        // legacy model.
         for sc in [
             Scenario::Ask,
             Scenario::Draft,
             Scenario::Summarize,
             Scenario::Voice,
+            Scenario::Translate,
         ] {
             assert_eq!(resolve_ai_model(&s, sc), "legacy");
         }
@@ -7672,12 +7724,16 @@ mod ai_model_routing_tests {
 
     #[test]
     fn each_scenario_uses_its_tier_model() {
-        let mut s = Settings::default();
-        s.ai_model = "legacy".into();
-        s.ai_model_instant = "fast".into();
-        s.ai_model_cheap = "mid".into();
-        s.ai_model_intelligent = "smart".into();
-        // Defaults: ask/draft -> intelligent, summarize -> instant, voice -> cheap.
+        let s = Settings {
+            ai_model: "legacy".into(),
+            ai_model_instant: "fast".into(),
+            ai_model_cheap: "mid".into(),
+            ai_model_intelligent: "smart".into(),
+            ..Default::default()
+        };
+        // Defaults: ask/draft/translate -> intelligent, summarize -> instant,
+        // voice -> cheap.
+        assert_eq!(resolve_ai_model(&s, Scenario::Translate), "smart");
         assert_eq!(resolve_ai_model(&s, Scenario::Ask), "smart");
         assert_eq!(resolve_ai_model(&s, Scenario::Draft), "smart");
         assert_eq!(resolve_ai_model(&s, Scenario::Summarize), "fast");
@@ -7686,11 +7742,15 @@ mod ai_model_routing_tests {
 
     #[test]
     fn scenario_can_be_repointed_to_another_tier() {
-        let mut s = Settings::default();
-        s.ai_model = "legacy".into();
-        s.ai_model_instant = "fast".into();
-        s.ai_tier_ask = "instant".into(); // route Ask to the instant tier
+        let s = Settings {
+            ai_model: "legacy".into(),
+            ai_model_instant: "fast".into(),
+            ai_tier_ask: "instant".into(), // route Ask to the instant tier
+            ai_tier_translate: "instant".into(), // and Translate
+            ..Default::default()
+        };
         assert_eq!(resolve_ai_model(&s, Scenario::Ask), "fast");
+        assert_eq!(resolve_ai_model(&s, Scenario::Translate), "fast");
     }
 }
 

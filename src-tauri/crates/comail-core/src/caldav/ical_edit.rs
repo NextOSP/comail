@@ -541,18 +541,18 @@ pub(super) fn edit(raw: &str, row: &SyncRow, self_email: Option<&str>) -> Result
     } else {
         original.ends_at_ms
     };
-    if ev.ends_at != inferred_end || original.all_day != ev.all_day {
-        if let Some(end) = ev.ends_at {
-            // Older cached events without DTEND were shown with a 30 minute
-            // placeholder. An unchanged placeholder must not replace DURATION.
-            let unchanged_placeholder = original.ends_at_ms.is_none()
-                && original.all_day == ev.all_day
-                && end.checked_sub(ev.starts_at)
-                    == Some(if ev.all_day { 86_400_000 } else { 1_800_000 });
-            if !unchanged_placeholder {
-                editor.replace("DURATION", None, None)?;
-                editor.set_time("DTEND", end, ev.all_day, raw)?;
-            }
+    if (ev.ends_at != inferred_end || original.all_day != ev.all_day)
+        && let Some(end) = ev.ends_at
+    {
+        // Older cached events without DTEND were shown with a 30 minute
+        // placeholder. An unchanged placeholder must not replace DURATION.
+        let unchanged_placeholder = original.ends_at_ms.is_none()
+            && original.all_day == ev.all_day
+            && end.checked_sub(ev.starts_at)
+                == Some(if ev.all_day { 86_400_000 } else { 1_800_000 });
+        if !unchanged_placeholder {
+            editor.replace("DURATION", None, None)?;
+            editor.set_time("DTEND", end, ev.all_day, raw)?;
         }
     }
     if row.sequence != original.sequence {

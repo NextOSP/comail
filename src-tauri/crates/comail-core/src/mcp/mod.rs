@@ -312,10 +312,10 @@ async fn handle(
             return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
         }
     }
-    if let Some(host) = headers.get("host").and_then(|v| v.to_str().ok()) {
-        if !is_loopback_authority(host) {
-            return (StatusCode::FORBIDDEN, "host not allowed").into_response();
-        }
+    if let Some(host) = headers.get("host").and_then(|v| v.to_str().ok())
+        && !is_loopback_authority(host)
+    {
+        return (StatusCode::FORBIDDEN, "host not allowed").into_response();
     }
     if !authed {
         return (
@@ -375,10 +375,10 @@ async fn handle(
         // Notifications and client responses only.
         StatusCode::ACCEPTED.into_response()
     };
-    if let Some(s) = new_session {
-        if let Ok(v) = HeaderValue::from_str(&s) {
-            resp.headers_mut().insert("mcp-session-id", v);
-        }
+    if let Some(s) = new_session
+        && let Ok(v) = HeaderValue::from_str(&s)
+    {
+        resp.headers_mut().insert("mcp-session-id", v);
     }
     resp
 }

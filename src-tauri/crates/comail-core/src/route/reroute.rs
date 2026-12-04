@@ -125,10 +125,10 @@ impl RuleChange {
             }
             RuleChange::Reorder { order } => {
                 for (i, (kind, id)) in order.iter().enumerate() {
-                    if kind == "split" {
-                        if let Some(r) = rules.iter_mut().find(|r| r.id == *id) {
-                            r.position = i as i64;
-                        }
+                    if kind == "split"
+                        && let Some(r) = rules.iter_mut().find(|r| r.id == *id)
+                    {
+                        r.position = i as i64;
                     }
                 }
             }

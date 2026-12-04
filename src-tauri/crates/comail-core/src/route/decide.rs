@@ -176,6 +176,9 @@ pub fn eval(c: &RuleCondition, s: &RuleSubject, mut trace: Option<&mut Vec<LeafT
     let passed = match c {
         RuleCondition::All { of } => {
             if trace.is_some() {
+                // Evaluate every condition (no short-circuit) so the trace
+                // explains each one, not just the first that failed.
+                #[allow(clippy::unnecessary_fold)]
                 of.iter()
                     .map(|c| eval(c, s, trace.as_deref_mut()))
                     .fold(true, |a, b| a && b)
@@ -185,6 +188,8 @@ pub fn eval(c: &RuleCondition, s: &RuleSubject, mut trace: Option<&mut Vec<LeafT
         }
         RuleCondition::Any { of } => {
             if trace.is_some() {
+                // As above: every condition lands in the trace.
+                #[allow(clippy::unnecessary_fold)]
                 of.iter()
                     .map(|c| eval(c, s, trace.as_deref_mut()))
                     .fold(false, |a, b| a || b)
@@ -215,13 +220,13 @@ pub fn eval(c: &RuleCondition, s: &RuleSubject, mut trace: Option<&mut Vec<LeafT
         RuleCondition::IsAutomated { value } => s.latest_is_automated == Some(*value),
         RuleCondition::HasAttachment { value } => s.has_attachment == *value,
     };
-    if c.is_leaf() {
-        if let Some(t) = trace {
-            t.push(LeafTrace {
-                condition: c.clone(),
-                passed,
-            });
-        }
+    if c.is_leaf()
+        && let Some(t) = trace
+    {
+        t.push(LeafTrace {
+            condition: c.clone(),
+            passed,
+        });
     }
     passed
 }
@@ -356,10 +361,9 @@ pub fn preview(
         let mut stmt = conn.prepare(
             "SELECT id, last_message_at FROM threads ORDER BY last_message_at DESC LIMIT ?1",
         )?;
-        let rows = stmt
-            .query_map(params![scan as i64], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        rows
+
+        stmt.query_map(params![scan as i64], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
     };
     let mut out = ConditionPreview {
         total: 0,

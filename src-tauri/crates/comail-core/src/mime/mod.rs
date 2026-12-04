@@ -162,21 +162,22 @@ pub(crate) fn decode_encoded_words(value: &str) -> String {
     let mut prev_word_end: Option<usize> = None;
 
     while i + 1 < bytes.len() {
-        if bytes[i] == b'=' && bytes[i + 1] == b'?' {
-            if let Some(end) = encoded_word_end(bytes, i) {
-                // The decoder expects the stream positioned just past the
-                // leading `=`, i.e. `?charset?enc?text?=`.
-                if let Some(decoded) = MessageStream::new(&bytes[i + 1..end]).decode_rfc2047() {
-                    let gap = &value[cursor..i];
-                    if !(prev_word_end == Some(cursor) && gap.trim().is_empty()) {
-                        out.push_str(gap);
-                    }
-                    out.push_str(&decoded);
-                    cursor = end;
-                    prev_word_end = Some(end);
-                    i = end;
-                    continue;
+        if bytes[i] == b'='
+            && bytes[i + 1] == b'?'
+            && let Some(end) = encoded_word_end(bytes, i)
+        {
+            // The decoder expects the stream positioned just past the
+            // leading `=`, i.e. `?charset?enc?text?=`.
+            if let Some(decoded) = MessageStream::new(&bytes[i + 1..end]).decode_rfc2047() {
+                let gap = &value[cursor..i];
+                if !(prev_word_end == Some(cursor) && gap.trim().is_empty()) {
+                    out.push_str(gap);
                 }
+                out.push_str(&decoded);
+                cursor = end;
+                prev_word_end = Some(end);
+                i = end;
+                continue;
             }
         }
         i += 1;
@@ -1993,7 +1994,7 @@ pub fn build_message(out: &OutgoingMessage) -> Result<(String, Vec<u8>)> {
         ))
         // A subject reaches us from the user, a quoted reply or a list header;
         // a CR or LF in it would start a new header line.
-        .subject(single_line(&out.subject));
+        .subject(single_line(out.subject));
 
     // Body tree, built by hand: mail-builder's default lumps inline images
     // into a flat multipart/mixed, where Gmail / Apple Mail / Outlook won't

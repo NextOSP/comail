@@ -143,10 +143,10 @@ pub fn apply_tab(conn: &Connection, thread_id: i64, key: Option<&str>) -> Result
             params![lid],
             |r| r.get(0),
         )?;
-        if exists != 0 {
-            if let Some(msg_id) = newest_inbound_id(conn, thread_id)? {
-                crate::db::repo::labels::add_to_message(conn, msg_id, lid)?;
-            }
+        if exists != 0
+            && let Some(msg_id) = newest_inbound_id(conn, thread_id)?
+        {
+            crate::db::repo::labels::add_to_message(conn, msg_id, lid)?;
         }
     }
     Ok(())
@@ -383,10 +383,9 @@ pub fn pending_threads(conn: &Connection, limit: i64) -> Result<Vec<(i64, Thread
             "SELECT id FROM threads WHERE routed_tab = 'pending'
              ORDER BY last_message_at DESC LIMIT ?1",
         )?;
-        let rows = stmt
-            .query_map(params![limit], |r| r.get(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        rows
+
+        stmt.query_map(params![limit], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
     };
     let mut out = Vec::new();
     for id in ids {

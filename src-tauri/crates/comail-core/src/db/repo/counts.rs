@@ -523,7 +523,13 @@ mod tests {
             is_auto: true,
         };
 
-        let t = tab_totals(&conn, None, &[split.clone()], &[label.clone()]).unwrap();
+        let t = tab_totals(
+            &conn,
+            None,
+            std::slice::from_ref(&split),
+            std::slice::from_ref(&label),
+        )
+        .unwrap();
         assert_eq!(t.inbox, 5, "every tab's conversations, not the snoozed one");
         assert_eq!(t.important, 2, "read and unread Important mail");
         assert_eq!(t.other, 1);

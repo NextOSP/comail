@@ -496,10 +496,10 @@ pub(crate) fn build_put_body(row: &SyncRow, self_email: Option<&str>) -> Result<
     if let Some(r) = &ev.rrule {
         push_prop(&mut out, "RRULE", r);
     }
-    if let Some(o) = &ev.organizer {
-        if !o.is_empty() {
-            fold(&format!("ORGANIZER:mailto:{o}"), &mut out);
-        }
+    if let Some(o) = &ev.organizer
+        && !o.is_empty()
+    {
+        fold(&format!("ORGANIZER:mailto:{o}"), &mut out);
     }
     for a in &ev.attendees {
         // Our own PARTSTAT reflects the local RSVP.
@@ -718,25 +718,25 @@ mod tests {
         let t = MockTransport::new(vec![ok]);
         assert!(push_dirty(&db, &bus, &t, 1, _dir.path()).await.unwrap());
 
-        let seen = t.seen.lock().unwrap();
-        assert_eq!(seen[0].0, "PUT");
-        assert!(seen[0].1.ends_with("/cal/me/work/p1.ics"));
-        let body = seen[0].2.as_ref().unwrap();
-        assert!(body.contains("SUMMARY:Edited"));
-        assert!(body.contains("SEQUENCE:1"));
-        assert!(!body.contains("METHOD"));
-        assert!(body.contains("BEGIN:VALARM"), "alarm carried over");
-        let headers = t.headers_seen.lock().unwrap();
-        assert_eq!(
-            headers[0].get("Content-Type").map(String::as_str),
-            Some("text/calendar; charset=utf-8")
-        );
-        assert_eq!(
-            headers[0].get("If-Match").map(String::as_str),
-            Some("\"e0\"")
-        );
-        drop(seen);
-        drop(headers);
+        {
+            let seen = t.seen.lock().unwrap();
+            assert_eq!(seen[0].0, "PUT");
+            assert!(seen[0].1.ends_with("/cal/me/work/p1.ics"));
+            let body = seen[0].2.as_ref().unwrap();
+            assert!(body.contains("SUMMARY:Edited"));
+            assert!(body.contains("SEQUENCE:1"));
+            assert!(!body.contains("METHOD"));
+            assert!(body.contains("BEGIN:VALARM"), "alarm carried over");
+            let headers = t.headers_seen.lock().unwrap();
+            assert_eq!(
+                headers[0].get("Content-Type").map(String::as_str),
+                Some("text/calendar; charset=utf-8")
+            );
+            assert_eq!(
+                headers[0].get("If-Match").map(String::as_str),
+                Some("\"e0\"")
+            );
+        }
 
         let row = db
             .read(move |c| repo::calendar::sync_row_for(c, id))
@@ -789,12 +789,13 @@ mod tests {
         };
         let t = MockTransport::new(vec![ok]);
         assert!(push_dirty(&db, &bus, &t, 1, _dir.path()).await.unwrap());
-        let headers = t.headers_seen.lock().unwrap();
-        assert_eq!(
-            headers[0].get("If-None-Match").map(String::as_str),
-            Some("*")
-        );
-        drop(headers);
+        {
+            let headers = t.headers_seen.lock().unwrap();
+            assert_eq!(
+                headers[0].get("If-None-Match").map(String::as_str),
+                Some("*")
+            );
+        }
         let row = db
             .read(move |c| repo::calendar::sync_row_for(c, id))
             .await
@@ -918,9 +919,7 @@ mod tests {
         };
         let t = MockTransport::new(vec![ok]);
         push_dirty(&db, &bus, &t, 1, _dir.path()).await.unwrap();
-        let seen = t.seen.lock().unwrap();
-        assert_eq!(seen[0].0, "DELETE");
-        drop(seen);
+        assert_eq!(t.seen.lock().unwrap()[0].0, "DELETE");
         assert!(
             db.read(move |c| repo::calendar::sync_row_for(c, id))
                 .await

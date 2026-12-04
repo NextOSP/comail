@@ -403,9 +403,11 @@ mod tests {
 
     #[test]
     fn assistant_policy_skips_toggles_but_never_deletes_permanently() {
-        let mut settings = crate::models::Settings::default();
-        settings.mcp_allow_actions = false;
-        settings.mcp_allow_send = false;
+        let mut settings = crate::models::Settings {
+            mcp_allow_actions: false,
+            mcp_allow_send: false,
+            ..Default::default()
+        };
         let archive = json!({ "thread_ids": [1], "action": "archive" });
         // MCP clients still follow the toggles.
         assert!(mcp_tools::check(Caller::Mcp, "modify_threads", &archive, &settings).is_err());

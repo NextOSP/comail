@@ -108,12 +108,11 @@ pub fn language_directive(cfg: &AiConfig) -> String {
 /// Append [`language_directive`] to a prompt's leading system message.
 pub fn apply_language(mut msgs: Vec<ChatMessage>, cfg: &AiConfig) -> Vec<ChatMessage> {
     let directive = language_directive(cfg);
-    if !directive.is_empty() {
-        if let Some(first) = msgs.first_mut() {
-            if first.role == "system" {
-                first.content.push_str(&directive);
-            }
-        }
+    if !directive.is_empty()
+        && let Some(first) = msgs.first_mut()
+        && first.role == "system"
+    {
+        first.content.push_str(&directive);
     }
     msgs
 }
@@ -145,7 +144,7 @@ fn split_reasoning(text: &str) -> (String, String) {
                 if let Some(rel) = lower[inner..].find(&close) {
                     let close_start = inner + rel;
                     let end = close_start + close.len();
-                    if best.map_or(true, |(bo, ..)| o < bo) {
+                    if best.is_none_or(|(bo, ..)| o < bo) {
                         best = Some((o, inner, close_start, end));
                     }
                 }
@@ -167,7 +166,7 @@ fn split_reasoning(text: &str) -> (String, String) {
         for tag in REASONING_TAGS {
             if let Some(o) = lower.find(&format!("<{tag}>")) {
                 let inner = o + format!("<{tag}>").len();
-                if cut.map_or(true, |(co, _)| o < co) {
+                if cut.is_none_or(|(co, _)| o < co) {
                     cut = Some((o, inner));
                 }
             }
@@ -186,7 +185,7 @@ fn split_reasoning(text: &str) -> (String, String) {
             let close = format!("</{tag}>");
             if let Some(c) = lower.find(&close) {
                 let end = c + close.len();
-                if cut.map_or(true, |(_, ce)| end > ce) {
+                if cut.is_none_or(|(_, ce)| end > ce) {
                     cut = Some((c, end));
                 }
             }
@@ -301,10 +300,10 @@ where
     // sending the whole body surfaces as a read error here even though the body
     // arrived. Keep whatever we read and let the caller parse it; a genuinely
     // truncated body just fails to parse. Only fail outright on an empty read.
-    if let Err(e) = read {
-        if resp.is_empty() {
-            return Err(CoreError::Network(format!("ai response read failed: {e}")));
-        }
+    if let Err(e) = read
+        && resp.is_empty()
+    {
+        return Err(CoreError::Network(format!("ai response read failed: {e}")));
     }
     Ok(resp)
 }
@@ -535,12 +534,33 @@ fn host_header(host: &str, port: u16, https: bool) -> String {
 /// Build a bare HTTP/1.1 request line + headers (+ optional JSON body).
 /// `Connection: close` keeps one request per connection, so the response
 /// ends at EOF or at its framed length.
-fn format_request(method: &str, path: &str, host: &str, bearer: &str, payload: &str) -> String {
-    let auth = if bearer.is_empty() {
+/// Is `host` Anthropic's API? It authenticates with `x-api-key` and needs an
+/// `anthropic-version` header on every request (its `/v1/models` rejects a
+/// request without one), unlike OpenAI-style `Authorization: Bearer`.
+fn is_anthropic_host(host: &str) -> bool {
+    let h = host.to_ascii_lowercase();
+    h == "api.anthropic.com" || h.ends_with(".anthropic.com")
+}
+
+/// Auth header lines for `host`; empty key sends none (local servers).
+fn auth_headers(host: &str, key: &str) -> String {
+    if is_anthropic_host(host) {
+        let key_line = if key.is_empty() {
+            String::new()
+        } else {
+            format!("x-api-key: {key}\r\n")
+        };
+        format!("{key_line}anthropic-version: 2023-06-01\r\n")
+    } else if key.is_empty() {
         String::new()
     } else {
-        format!("Authorization: Bearer {bearer}\r\n")
-    };
+        format!("Authorization: Bearer {key}\r\n")
+    }
+}
+
+fn format_request(method: &str, path: &str, host: &str, bearer: &str, payload: &str) -> String {
+    // `host` may carry a port; match on the bare name.
+    let auth = auth_headers(host.split(':').next().unwrap_or(host), bearer);
     let content = if payload.is_empty() {
         String::new()
     } else {
@@ -1598,15 +1618,15 @@ pub fn quick_replies_prompt_voiced(
 ) -> Vec<ChatMessage> {
     let mut msgs = quick_replies_prompt(subject, context);
     let profile = profile.trim();
-    if !profile.is_empty() {
-        if let Some(system) = msgs.first_mut() {
-            system.content.push_str(
-                "\n\nWord the options the way this person would - match the tone, warmth \
+    if !profile.is_empty()
+        && let Some(system) = msgs.first_mut()
+    {
+        system.content.push_str(
+            "\n\nWord the options the way this person would - match the tone, warmth \
                  and formality described below (still 2 to 5 words each). Their writing \
                  style:\n",
-            );
-            system.content.push_str(profile);
-        }
+        );
+        system.content.push_str(profile);
     }
     msgs
 }
@@ -2138,7 +2158,7 @@ fn parse_draft_actions(out: &str) -> Vec<crate::models::AiDraftAction> {
             AiDraftAction::CreateEvent(e) => {
                 !e.title.trim().is_empty()
                     && valid_iso(&e.start)
-                    && e.end.as_deref().map_or(true, valid_iso)
+                    && e.end.as_deref().is_none_or(valid_iso)
             }
         })
         .take(2)
@@ -2771,6 +2791,18 @@ mod http_tests {
         assert_eq!(host_header("ai.example.com", 443, true), "ai.example.com");
         assert_eq!(host_header("localhost", 80, false), "localhost");
         assert_eq!(host_header("localhost", 1234, false), "localhost:1234");
+    }
+
+    #[test]
+    fn anthropic_gets_api_key_and_version_headers() {
+        let req = format_request("GET", "/v1/models", "api.anthropic.com", "sk-ant-1", "");
+        assert!(req.contains("\r\nx-api-key: sk-ant-1\r\n"));
+        assert!(req.contains("\r\nanthropic-version: 2023-06-01\r\n"));
+        assert!(!req.contains("Authorization"));
+        let other = format_request("GET", "/v1/models", "api.openai.com", "sk-1", "");
+        assert!(other.contains("\r\nAuthorization: Bearer sk-1\r\n"));
+        assert!(!other.contains("anthropic-version"));
+        assert!(!is_anthropic_host("anthropic.com.evil.example"));
     }
 
     #[test]

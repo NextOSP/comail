@@ -318,17 +318,17 @@ impl Core {
             now.format("%A, %Y-%m-%d %H:%M"),
             now.format("%:z")
         ));
-        if let Ok(accounts) = self.list_accounts().await {
-            if !accounts.is_empty() {
-                let list: Vec<String> = accounts
-                    .iter()
-                    .map(|a| format!("{}: {}", a.id, a.email))
-                    .collect();
-                out.push_str(&format!(
+        if let Ok(accounts) = self.list_accounts().await
+            && !accounts.is_empty()
+        {
+            let list: Vec<String> = accounts
+                .iter()
+                .map(|a| format!("{}: {}", a.id, a.email))
+                .collect();
+            out.push_str(&format!(
                     "The user's accounts (account_id: address): {}. Mail from these is mail the user sent.\n",
                     list.join("; ")
                 ));
-            }
         }
         out.push_str(
             "\nHow to work:\n\
@@ -967,15 +967,15 @@ impl Core {
         if call.name == "search_inbox" {
             step.target = args["query"].as_str().map(str::to_string);
         }
-        if call.name == "read_email" {
-            if let Some(n) = args["n"].as_u64() {
-                let l = live.lock().unwrap();
-                step.target = (n as usize)
-                    .checked_sub(1)
-                    .and_then(|i| l.sources.get(i))
-                    .and_then(|s| s.detail.as_ref())
-                    .map(|d| d.subject.clone());
-            }
+        if call.name == "read_email"
+            && let Some(n) = args["n"].as_u64()
+        {
+            let l = live.lock().unwrap();
+            step.target = (n as usize)
+                .checked_sub(1)
+                .and_then(|i| l.sources.get(i))
+                .and_then(|s| s.detail.as_ref())
+                .map(|d| d.subject.clone());
         }
 
         if tools::is_action(&call.name) {

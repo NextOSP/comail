@@ -274,10 +274,10 @@ pub(crate) fn parse_vtimezones(lines: &[String]) -> HashMap<String, Vec<TzObserv
                 if value.eq_ignore_ascii_case("STANDARD")
                     || value.eq_ignore_ascii_case("DAYLIGHT") =>
             {
-                if let (Some(id), Some(obs)) = (tzid.as_deref(), cur.take()) {
-                    if !id.is_empty() {
-                        map.entry(id.to_string()).or_default().push(obs);
-                    }
+                if let (Some(id), Some(obs)) = (tzid.as_deref(), cur.take())
+                    && !id.is_empty()
+                {
+                    map.entry(id.to_string()).or_default().push(obs);
                 }
                 in_sub = false;
             }
@@ -347,13 +347,13 @@ fn offset_for(obs: &[TzObservance], local: NaiveDateTime) -> Option<i32> {
             with_trans.sort_by_key(|(dt, _)| *dt);
             // Latest transition at or before `local`; before the year's first
             // transition, the last one (previous year's) is still in effect.
-            let chosen = with_trans
+
+            with_trans
                 .iter()
                 .rev()
                 .find(|(dt, _)| *dt <= local)
                 .or_else(|| with_trans.last())
-                .map(|(_, off)| *off);
-            chosen
+                .map(|(_, off)| *off)
         }
     }
 }

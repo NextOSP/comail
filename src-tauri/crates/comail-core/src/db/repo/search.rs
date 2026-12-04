@@ -447,12 +447,12 @@ fn vector_thread_ids(
     let mut seen = HashSet::new();
     let mut threads = Vec::new();
     for (mid, _score) in &kept {
-        if let Some(&tid) = allowed.get(mid) {
-            if seen.insert(tid) {
-                threads.push(tid);
-                if threads.len() >= cap {
-                    break;
-                }
+        if let Some(&tid) = allowed.get(mid)
+            && seen.insert(tid)
+        {
+            threads.push(tid);
+            if threads.len() >= cap {
+                break;
             }
         }
     }

@@ -65,10 +65,10 @@ impl TokenProvider {
     /// A valid access token, refreshed if less than 5 minutes remain.
     pub async fn access_token(&self, account_id: i64, provider: Provider) -> Result<String> {
         let mut cache = self.cache.lock().await;
-        if let Some(tok) = cache.get(&account_id) {
-            if tok.expires_at_ms - crate::models::now_ms() > 5 * 60 * 1000 {
-                return Ok(tok.access_token.clone());
-            }
+        if let Some(tok) = cache.get(&account_id)
+            && tok.expires_at_ms - crate::models::now_ms() > 5 * 60 * 1000
+        {
+            return Ok(tok.access_token.clone());
         }
         let refreshed = self.refresh(account_id, provider).await?;
         cache.insert(account_id, refreshed.clone());

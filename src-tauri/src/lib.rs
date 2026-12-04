@@ -70,29 +70,6 @@ pub(crate) fn forward_mailto(app: &tauri::AppHandle, url: &str) {
     }
 }
 
-#[cfg(test)]
-mod mailto_tests {
-    use super::*;
-    #[test]
-    fn links_wait_for_the_composer_and_duplicate_launch_events_open_once() {
-        let mut links = MailtoQueue::default();
-        let now = std::time::Instant::now();
-        assert!(!links.push("https://example.org", now));
-        assert!(links.push("mailto:a@example.org", now));
-        assert!(!links.push(" MAILTO:a@example.org", now));
-        assert!(links.push("mailto:b@example.org", now));
-        assert_eq!(
-            std::mem::take(&mut links.pending),
-            ["mailto:a@example.org", "mailto:b@example.org"]
-        );
-        assert!(links.pending.is_empty());
-        assert!(links.push(
-            "mailto:b@example.org",
-            now + std::time::Duration::from_secs(2)
-        ));
-    }
-}
-
 /// Resolve a persisted language setting ("system" | a code) to a concrete code.
 /// Tauri menus have no built-in i18n, so the tray labels are localized here.
 fn resolve_lang(setting: &str) -> String {
@@ -612,5 +589,28 @@ fn is_app_navigation(url: &tauri::Url) -> bool {
         "http" if cfg!(debug_assertions) => host == "localhost" || host == "127.0.0.1",
         "about" => matches!(url.path(), "blank" | "srcdoc"),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod mailto_tests {
+    use super::*;
+    #[test]
+    fn links_wait_for_the_composer_and_duplicate_launch_events_open_once() {
+        let mut links = MailtoQueue::default();
+        let now = std::time::Instant::now();
+        assert!(!links.push("https://example.org", now));
+        assert!(links.push("mailto:a@example.org", now));
+        assert!(!links.push(" MAILTO:a@example.org", now));
+        assert!(links.push("mailto:b@example.org", now));
+        assert_eq!(
+            std::mem::take(&mut links.pending),
+            ["mailto:a@example.org", "mailto:b@example.org"]
+        );
+        assert!(links.pending.is_empty());
+        assert!(links.push(
+            "mailto:b@example.org",
+            now + std::time::Duration::from_secs(2)
+        ));
     }
 }
