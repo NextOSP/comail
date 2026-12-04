@@ -98,20 +98,25 @@
   width: 15px;
   height: 15px;
 }
-.accountTriggerIcon {
-  position: relative;
-  display: inline-flex;
+.topbar .updateButton {
+  flex-shrink: 0;
+  background: #fff;
+  color: #16181d;
+  font-weight: 600;
 }
-.accountUpdateDot {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
-  width: 9px;
-  height: 9px;
-  border: 1.5px solid var(--surface);
-  border-radius: 50%;
-  background: var(--accent);
-  pointer-events: none;
+.topbar .updateButton:hover,
+.topbar .updateButton:active {
+  background: #edf0f4;
+}
+@media (max-width: 1000px) {
+  .topbar .updateButton {
+    box-sizing: border-box;
+    width: var(--bar-control);
+    padding-inline: 0;
+  }
+  .updateButtonLabel {
+    display: none;
+  }
 }
 /* The account pill: the 28px avatar sits flush in the rounded end, 3px from
    the edge all round, so the circle and the pill share one center. "All

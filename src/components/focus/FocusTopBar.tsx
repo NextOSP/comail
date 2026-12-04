@@ -377,16 +377,7 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
         onSelect: () => showAccountChoice && setAccountFilter(a.id),
       };
     }),
-    ...(updateDescription ? [{
-      id: "download-update",
-      label: t("settings:about.downloadRestart"),
-      detail: installing ? installation.message : updateDescription,
-      icon: menuIcon(Download),
-      separatorBefore: !!accounts?.length,
-      disabled: installing,
-      onSelect: installUpdate,
-    }] : []),
-    { label: t("common:focus.settings"), icon: menuIcon(Settings), separatorBefore: !updateDescription && !!accounts?.length, onSelect: () => set({ panel: "settings" }) },
+    { label: t("common:focus.settings"), icon: menuIcon(Settings), separatorBefore: !!accounts?.length, onSelect: () => set({ panel: "settings" }) },
     { label: t("common:focus.shortcuts"), icon: menuIcon(Keyboard), onSelect: () => run("help") },
     { label: t("common:focus.classicUi"), icon: menuIcon(PanelTop), separatorBefore: true, onSelect: () => setBetaUi(false) },
   ];
@@ -528,19 +519,22 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
             {!iconOnly && hint("compose") && <Kbd size="sm">{hint("compose")}</Kbd>}
           </Button>
         )}
+        {updateDescription && (
+          <Button
+            variant="secondary"
+            size="sm"
+            className={`${s.control} ${s.updateButton}`}
+            aria-label={t("settings:about.downloadUpdateLabel")}
+            title={installing ? installation.message : `${updateDescription} ${t("settings:about.downloadRestart")}`}
+            loading={installing}
+            onClick={installUpdate}
+          >
+            <Download size={16} strokeWidth={1.75} aria-hidden="true" />
+            <span className={s.updateButtonLabel}>{t("settings:about.updateReady")}</span>
+          </Button>
+        )}
         <div className={s.account} data-avatar={triggerAccount ? "" : undefined}>
-          <DropdownMenu
-            label={accountName}
-            description={updateDescription}
-            items={accountItems}
-            iconOnly={iconOnly}
-            icon={
-              <span className={s.accountTriggerIcon}>
-                {triggerAccount ? accountAvatar(triggerAccount) : menuIcon(Layers3)}
-                {updateDescription && <span className={s.accountUpdateDot} aria-hidden="true" />}
-              </span>
-            }
-          />
+          <DropdownMenu label={accountName} items={accountItems} iconOnly={iconOnly} icon={triggerAccount ? accountAvatar(triggerAccount) : menuIcon(Layers3)} />
         </div>
       </div>
     </header>

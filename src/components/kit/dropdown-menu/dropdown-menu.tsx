@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, FocusEvent, ReactNode } from "react";
 import * as DropdownPrimitive from "@radix-ui/react-dropdown-menu";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -26,7 +26,7 @@ export interface DropdownItem {
   path?: string;
 }
 export interface DropdownMenuProps {
-  label: string; description?: string; items: DropdownItem[]; icon?: ReactNode; align?: "start" | "center" | "end";
+  label: string; items: DropdownItem[]; icon?: ReactNode; align?: "start" | "center" | "end";
   /** comail: controlled open state (e.g. opened by a keyboard shortcut). */
   open?: boolean; onOpenChange?: (open: boolean) => void;
   /** comail: shown after the label in the trigger, e.g. the shortcut keycap. */
@@ -71,8 +71,7 @@ function TriggerLabel({ text }: { text: string }) {
 
 const matches = (item: DropdownItem, q: string) => !item.section && (item.label.toLowerCase().includes(q) || !!item.path?.toLowerCase().includes(q));
 
-export function DropdownMenu({ label, description, items, icon, open, onOpenChange, accessory, iconOnly = false, align = "end", filter, dense = false }: DropdownMenuProps) {
-  const descriptionId = useId();
+export function DropdownMenu({ label, items, icon, open, onOpenChange, accessory, iconOnly = false, align = "end", filter, dense = false }: DropdownMenuProps) {
   const reduced = useReducedMotion();
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
@@ -108,8 +107,7 @@ export function DropdownMenu({ label, description, items, icon, open, onOpenChan
   }
   // comail: closing hands the keyboard back to the mail list, not the trigger, where ↓ and Enter would reopen the menu.
   return <DropdownPrimitive.Root open={open} onOpenChange={next => { if (next) { window.clearTimeout(clearTimer.current); setHighlight(null); setQuery(""); } onOpenChange?.(next); }}>
-    {description && <span id={descriptionId} className="sr-only">{description}</span>}
-    <DropdownPrimitive.Trigger className={styles.trigger} type="button" data-icon-only={iconOnly || undefined} aria-label={iconOnly ? label : undefined} aria-describedby={description ? descriptionId : undefined} title={iconOnly ? label : undefined}>{icon && <span className={styles.triggerIcon} aria-hidden="true">{icon}</span>}{!iconOnly && <><TriggerLabel text={label}/>{accessory}<ChevronDown className={styles.chevron} size={15} strokeWidth={1.8} aria-hidden="true"/></>}</DropdownPrimitive.Trigger>
+    <DropdownPrimitive.Trigger className={styles.trigger} type="button" data-icon-only={iconOnly || undefined} aria-label={iconOnly ? label : undefined} title={iconOnly ? label : undefined}>{icon && <span className={styles.triggerIcon} aria-hidden="true">{icon}</span>}{!iconOnly && <><TriggerLabel text={label}/>{accessory}<ChevronDown className={styles.chevron} size={15} strokeWidth={1.8} aria-hidden="true"/></>}</DropdownPrimitive.Trigger>
     <DropdownPrimitive.Portal><DropdownPrimitive.Content ref={contentRef} className={styles.menu} data-dense={dense || undefined} sideOffset={6} align={align} collisionPadding={12} loop onCloseAutoFocus={event => event.preventDefault()} onFocus={onMenuFocus} onPointerMoveCapture={() => { pointer.current = true; }}
       onKeyDownCapture={event => {
         pointer.current = false;

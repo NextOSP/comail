@@ -841,6 +841,8 @@
     "updateAvailable": "Version {{version}} is available.",
     "restartInstall": "Restart & install",
     "downloadRestart": "Download & restart",
+    "updateReady": "Update available",
+    "downloadUpdateLabel": "Update available. Download and restart",
     "preparingUpdate": "Preparing update…",
     "downloading": "Downloading update… {{percent}}%",
     "downloadingUnknown": "Downloading update…",
