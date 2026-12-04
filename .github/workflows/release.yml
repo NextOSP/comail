@@ -178,18 +178,36 @@ jobs:
           prerelease: false
           args: ${{ matrix.args }}
 
-  # Users only need one installer per OS; everything else is updater plumbing.
-  # The detached *.sig assets are safe to delete: tauri-action embeds each
-  # signature inside latest.json (the updater never fetches the .sig files).
-  # latest.json and the .app.tar.gz updater payload must stay.
+  # Each build above adds its platforms to latest.json and uploads it again,
+  # so two builds that finish together can drop each other's entries (v0.2.55
+  # shipped without Windows). Once every build is done, rebuild latest.json
+  # from each installer's .sig file, then delete the .sig files: users only
+  # need one installer per OS, and the updater reads each signature from
+  # latest.json. latest.json and the .app.tar.gz updater payload must stay.
   tidy-assets:
-    name: Tidy release assets
+    name: Rebuild latest.json and tidy assets
     needs: release
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
+
+      - name: Rebuild latest.json from every platform's signature
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/release"
+          gh release download "$TAG" --repo "$REPO" --dir "$dir" \
+            --pattern latest.json --pattern '*.sig'
+          gh release view "$TAG" --repo "$REPO" --json assets > "$dir/assets.json"
+          node scripts/updater-manifest.mjs "$dir"
+          gh release upload "$TAG" "$dir/latest.json" --repo "$REPO" --clobber
+
       - name: Delete detached signature files
         env:
           GH_TOKEN: ${{ github.token }}
