@@ -1,21 +1,28 @@
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
+import { create } from "zustand";
 import { errorMessage } from "../ipc/errors";
 import { installUpdate, type UpdateInfo } from "../ipc/updater";
 import { useUi } from "../stores/ui";
 
-// Shared by the startup and Settings flows so two update offers cannot start
-// overlapping downloads of the same installer.
-let installInProgress = false;
+type InstallStatus =
+  | { kind: "installing"; message: string; progress: number | null }
+  | { kind: "error"; message: string };
 
-/**
- * Returns a callback that installs a found update while showing live download
- * progress. It pushes a single toast, updates its message and progress bar as
- * bytes arrive, then hands off to the plugin's relaunch (which tears down the
- * UI, so no success toast is needed). Both the startup check and the Settings
- * "check for updates" flow share this so their progress UX stays identical.
- */
-export function useInstallUpdate() {
+const useInstallation = create<{ status: InstallStatus | null }>(() => ({ status: null }));
+
+export function useUpdateInstallStatus() {
+  return useInstallation((state) => state.status);
+}
+
+export function clearUpdateInstallError() {
+  if (useInstallation.getState().status?.kind === "error") {
+    useInstallation.setState({ status: null });
+  }
+}
+
+/** Keep a single install in progress across the startup and Settings flows. */
+export function useInstallUpdate(presentation: "toast" | "inline" = "toast") {
   const { t } = useTranslation();
   const pushToast = useUi((s) => s.pushToast);
   const updateToast = useUi((s) => s.updateToast);
@@ -23,40 +30,33 @@ export function useInstallUpdate() {
 
   return useCallback(
     (update: UpdateInfo) => {
-      if (installInProgress) return;
-      installInProgress = true;
-      // Long-lived toast: it lasts the whole download and is replaced by the
-      // relaunch on success, or swapped for an error toast on failure.
-      const id = pushToast({
-        kind: "info",
-        message: t("settings:about.preparingUpdate"),
-        progress: null,
-        durationMs: 10 * 60 * 1000,
-      });
-      void installUpdate(update, (p) => {
-        if (p.fraction == null) {
-          updateToast(id, {
-            message: t("settings:about.downloadingUnknown"),
-            progress: null,
-          });
-          return;
-        }
-        const percent = Math.round(p.fraction * 100);
-        updateToast(id, {
-          message:
-            percent >= 100
-              ? t("settings:about.installing")
-              : t("settings:about.downloading", { percent }),
-          // Installation has no byte total, so switch back to a clearly active
-          // indeterminate bar instead of leaving a frozen 100% download bar.
-          progress: percent >= 100 ? null : p.fraction,
-        });
+      if (useInstallation.getState().status?.kind === "installing") return;
+      const message = t("settings:about.preparingUpdate");
+      useInstallation.setState({ status: { kind: "installing", message, progress: null } });
+      const id = presentation === "toast"
+        ? pushToast({ kind: "info", message, progress: null, durationMs: 10 * 60 * 1000 })
+        : null;
+
+      void installUpdate(update, ({ fraction }) => {
+        const percent = fraction != null ? Math.round(fraction * 100) : null;
+        const message = percent == null
+          ? t("settings:about.downloadingUnknown")
+          : percent >= 100
+            ? t("settings:about.installing")
+            : t("settings:about.downloading", { percent });
+        // Installation itself has no measurable total.
+        const progress = percent != null && percent >= 100 ? null : fraction;
+        useInstallation.setState({ status: { kind: "installing", message, progress } });
+        if (id != null) updateToast(id, { message, progress });
       }).catch((err) => {
-        installInProgress = false;
-        dismissToast(id);
-        pushToast({ kind: "error", message: errorMessage(err) });
+        const message = errorMessage(err);
+        useInstallation.setState({ status: { kind: "error", message } });
+        if (id != null) {
+          dismissToast(id);
+          pushToast({ kind: "error", message });
+        }
       });
     },
-    [t, pushToast, updateToast, dismissToast],
+    [presentation, t, pushToast, updateToast, dismissToast],
   );
 }

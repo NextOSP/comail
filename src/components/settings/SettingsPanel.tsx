@@ -9,9 +9,9 @@ import i18n, {
 import { TRANSLATE_LANGUAGES, baseLanguage, languageName } from "../../lib/translate";
 import { call } from "../../ipc/commands";
 import { errorMessage } from "../../ipc/errors";
-import { appVersion, checkForUpdate } from "../../ipc/updater";
+import { appVersion, checkForUpdate, type UpdateInfo } from "../../ipc/updater";
 import { HEATMAP_OPACITY, heatmapLevel } from "../../lib/heatmap";
-import { useInstallUpdate } from "../../lib/useInstallUpdate";
+import { clearUpdateInstallError, useInstallUpdate, useUpdateInstallStatus } from "../../lib/useInstallUpdate";
 import type {
   AiAutomationRule,
   AiTier,
@@ -1969,43 +1969,32 @@ const AI_PROVIDER_PRESETS: {
   },
 ];
 
+type UpdateCheck =
+  | { kind: "idle" | "checking" | "current" }
+  | { kind: "available"; update: UpdateInfo }
+  | { kind: "error"; message: string };
+
 /** Version readout plus a manual "check for updates" against GitHub Releases. */
 function AboutSection() {
   const { t } = useTranslation();
   const pushToast = useUi((s) => s.pushToast);
-  const install = useInstallUpdate();
+  const install = useInstallUpdate("inline");
+  const installation = useUpdateInstallStatus();
   const [version, setVersion] = useState("");
-  const [checking, setChecking] = useState(false);
+  const [check, setCheck] = useState<UpdateCheck>({ kind: "idle" });
 
   useEffect(() => {
     void appVersion().then(setVersion);
   }, []);
 
   async function onCheck() {
-    setChecking(true);
+    clearUpdateInstallError();
+    setCheck({ kind: "checking" });
     try {
       const update = await checkForUpdate();
-      if (update) {
-        pushToast({
-          kind: "info",
-          message: t("settings:about.updateAvailable", {
-            version: update.version,
-          }),
-          actionLabel: t("settings:about.restartInstall"),
-          onAction: () => install(update),
-          durationMs: 30000,
-        });
-      } else {
-        pushToast({
-          kind: "info",
-          message: t("settings:about.upToDate"),
-          durationMs: 3000,
-        });
-      }
+      setCheck(update ? { kind: "available", update } : { kind: "current" });
     } catch (err) {
-      pushToast({ kind: "error", message: errorMessage(err) });
-    } finally {
-      setChecking(false);
+      setCheck({ kind: "error", message: errorMessage(err) });
     }
   }
 
@@ -2017,18 +2006,49 @@ function AboutSection() {
     }
   }
 
+  const checking = check.kind === "checking";
+  const installing = installation?.kind === "installing";
+  const offer = check.kind === "available" && installation?.kind !== "error" ? check.update : null;
+  const checkMessage = check.kind === "available"
+    ? t("settings:about.updateAvailable", { version: check.update.version })
+    : check.kind === "current"
+      ? t("settings:about.upToDate")
+      : check.kind === "error" ? check.message : "";
+  const message = installation?.message ?? checkMessage;
+  const error = installation?.kind === "error" || (!installation && check.kind === "error");
+
   return (
     <SettingsGroup title={t("settings:about.section")}>
       <SettingRow
         label={t("settings:about.version")}
-        hint={t("settings:about.versionHint")}
+        hint={
+          <>
+            {t("settings:about.versionHint")}
+            <div role="status" aria-atomic="true" className={error ? "text-danger" : "text-ink"}>
+              {message}
+            </div>
+            {installing && (
+              <progress
+                className="h-1.5 w-full accent-accent"
+                aria-label={installation.message}
+                value={installation.progress ?? undefined}
+                max={1}
+              />
+            )}
+          </>
+        }
       >
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <span className="text-base tabular-nums text-ink-muted">
             {version || "…"}
           </span>
-          <Button size="sm" busy={checking} onClick={() => void onCheck()}>
-            {checking ? t("settings:about.checking") : t("settings:about.checkUpdates")}
+          <Button
+            size="sm"
+            variant={offer ? "primary" : "secondary"}
+            busy={checking || installing}
+            onClick={offer ? () => install(offer) : () => void onCheck()}
+          >
+            {t(offer ? "settings:about.restartInstall" : checking ? "settings:about.checking" : "settings:about.checkUpdates")}
           </Button>
         </div>
       </SettingRow>
