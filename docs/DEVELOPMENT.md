@@ -124,7 +124,10 @@ GitHub Actions (`.github/workflows/`):
   packaging breakage.
 - `release.yml` runs on a `v*.*.*` tag: it builds installers for all three
   desktop platforms in a matrix and assembles a GitHub Release with the assets
-  and the signed updater manifest attached.
+  and the signed updater manifest attached. Once every build is done, a last
+  job rebuilds the manifest (`latest.json`) from each installer's `.sig` file
+  (`scripts/updater-manifest.mjs`), so builds that finish together can't drop
+  each other's entries.
   - Linux x64: `.deb`, `.AppImage`
   - macOS universal: `.dmg`
   - Windows x64: NSIS setup `.exe`

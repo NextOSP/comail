@@ -14,6 +14,13 @@ Installers for every release are on the
 - Drag recipient chips between To, Cc and Bcc while composing. Cc and Bcc
   appear as drop targets during the drag, and Escape cancels it.
 
+### Fixed
+
+- A release no longer leaves a platform out of its update file. Two release
+  builds that finished at the same moment could drop each other's entry:
+  v0.2.55 left out Windows, so "Check for updates" showed an error on
+  Windows. The release now rebuilds the file once every build is done.
+
 ## [0.2.55] - 2026-12-04
 
 ### Added
