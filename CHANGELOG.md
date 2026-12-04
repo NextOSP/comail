@@ -9,6 +9,79 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.54] - 2026-12-04
+
+### Added
+
+- **Follow up if there's no reply.** The composer's **Follow up** button
+  sets a time; if nobody has replied by then, the conversation comes back to
+  the inbox (under Important) marked **No reply**, and a notice offers to open
+  it. A reply from anyone cancels it, Done dismisses it, and the open
+  conversation shows the reminder with a **Cancel follow-up** link. It works
+  with Send later and Send & Done. (#188)
+- **Send later button** in the composer, next to Send. A scheduled email shows
+  **Scheduled** with its time until it goes out. (#178)
+- **Send later and follow-ups run on this computer.** Both pickers say so:
+  Comail needs to be open and the computer awake at that time; if it isn't,
+  the email goes out (or the reminder comes back) the next time Comail opens.
+- **Create a rule from an email.** Right-click a conversation and choose
+  **Create rule…** to open a new rule already matching its sender. (#177)
+- **Snippet placeholders.** `{first_name}`, `{last_name}`, `{full_name}` and
+  `{email}` fill in the first recipient, `{my_first_name}` and `{my_name}` fill
+  in you, and anything else in braces, like `{company}`, is selected so you
+  can type over it. **Save this email as a snippet** is in the snippet picker.
+  (#167)
+- **Markdown lists while writing.** Start a line with `- `, `* ` or `1. ` to
+  begin a list; one undo brings the characters back. (#174)
+- **Paste a link over selected text** to turn that text into a link. (#185)
+- **See where a link goes.** Hovering a link in an email shows its address in
+  the bottom-left corner. (#186)
+- **Click the sender's name** to open the message details. (#187)
+- **Answer "Keep this draft?" with a key:** S saves, D discards, K keeps
+  writing (the letters are underlined). (#176)
+- **New mail starts from the right account.** Writing to someone picks the
+  account you last wrote to them from, unless you choose one. (#184)
+- **Mark read when archiving** (Settings > Reading): archiving or deleting a
+  conversation also marks its unread mail read. Off by default. (#172)
+- **Leave after replying** (Settings > Reading): after sending a reply, open
+  the next conversation, or go back to the list when Auto-advance is off.
+  (#181)
+- **Your photo on your accounts** in the top bar and Settings, and **any
+  color for an account**, not just the presets. (#173, #165)
+- **Account tags on Focus rows.** With several accounts shown together, each
+  row shows its account's name and color. (#166)
+- **The command bar understands instructions.** Typing something like
+  "create meeting tmr 8pm with Hoang" offers to do it, showing what it
+  understood, instead of searching for the words.
+- **Provider logos** on the AI connection card, tidier model options, and
+  translation settings included in settings export and import.
+
+### Changed
+
+- **Cc and Bcc each have their own button** in the composer and stay hidden
+  until used. (#188)
+- **Quieter translate bar:** one line with a link to translate.
+
+### Fixed
+
+- Gmail mail that reached All Mail before the inbox didn't show in the inbox.
+  Missed mail comes back after updating. (#189)
+- Send & Archive could fail when the reply was still waiting to send. (#180)
+- Send & Done didn't follow Auto-advance. (#182)
+- Esc in the link box closed the whole composer. (#175)
+- Unread messages in a conversation opened collapsed. (#183)
+- The list title didn't show the name of the Other tab or a custom tab.
+  (#190)
+- The mailbox button in the top bar took keyboard focus from the list.
+  (#171)
+- Emails meant for light mode could be unreadable in dark mode; they now show
+  on a light page. (#192)
+- Settings import didn't refresh the AI settings until a restart.
+- Anthropic and other providers that use API-key headers failed to list
+  models ("anthropic-version header is required").
+- White text on colored buttons could turn dark in light mode.
+- Detail labels with a recipient count weren't capitalized.
+
 ## [0.2.53] - 2026-12-03
 
 ### Added
@@ -1082,7 +1155,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.53...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.54...HEAD
+[0.2.54]: https://github.com/NextOSP/comail/compare/v0.2.53...v0.2.54
 [0.2.53]: https://github.com/NextOSP/comail/compare/v0.2.52...v0.2.53
 [0.2.52]: https://github.com/NextOSP/comail/compare/v0.2.51...v0.2.52
 [0.2.51]: https://github.com/NextOSP/comail/releases/tag/v0.2.51
