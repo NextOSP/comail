@@ -96,35 +96,38 @@ export function MessageTranslate({ message, children }: { message: MessageDetail
     return (
       <>
         <div className={`co-fade-in ${s.offer}`} role="region" aria-label={t("thread:translate.offerLabel")}>
-          <Icon name="translate" size={15} className={s.offerIcon} />
-          <span className={s.offerText}>
-            {t("thread:translate.writtenIn", { language: sourceName })}
+          <Icon name="translate" size={14} className={s.offerIcon} />
+          <span className={s.offerText}>{t("thread:translate.writtenIn", { language: sourceName })}</span>
+          <span className={s.offerSep} aria-hidden>
+            ·
           </span>
-          <Button size="sm" variant="primary" onClick={() => void translateMessage(message, target, detected)}>
+          <button type="button" className={s.offerAction} onClick={() => void translateMessage(message, target, detected)}>
             {t("thread:translate.translateTo", { language: languageName(target) })}
-          </Button>
-          <DropdownMenu
-            label={t("thread:translate.more")}
-            iconOnly
-            dense
-            icon={<Icon name="dots" size={15} filled />}
-            filter={{ placeholder: t("thread:translate.findLanguage"), empty: t("thread:translate.noLanguage") }}
-            items={[
-              ...TRANSLATE_LANGUAGES.filter((c) => !sameLanguage(c, target) && !sameLanguage(c, detected)).map((code) => ({
-                id: code,
-                label: t("thread:translate.translateTo", { language: languageName(code) }),
-                detail: languageName(code, code),
-                onSelect: () => void translateMessage(message, code, detected),
-              })),
-              {
-                id: "never",
-                label: t("thread:translate.neverFor", { language: sourceName }),
-                separatorBefore: true,
-                onSelect: () => neverOfferFor(detected),
-              },
-            ]}
-          />
-          <IconButton icon="close" size="xs" label={t("thread:translate.dismiss")} onClick={() => dismissOffer(message.id)} />
+          </button>
+          <span className={s.offerTools}>
+            <DropdownMenu
+              label={t("thread:translate.more")}
+              iconOnly
+              dense
+              icon={<Icon name="dots" size={14} filled />}
+              filter={{ placeholder: t("thread:translate.findLanguage"), empty: t("thread:translate.noLanguage") }}
+              items={[
+                ...TRANSLATE_LANGUAGES.filter((c) => !sameLanguage(c, target) && !sameLanguage(c, detected)).map((code) => ({
+                  id: code,
+                  label: t("thread:translate.translateTo", { language: languageName(code) }),
+                  detail: languageName(code, code),
+                  onSelect: () => void translateMessage(message, code, detected),
+                })),
+                {
+                  id: "never",
+                  label: t("thread:translate.neverFor", { language: sourceName }),
+                  separatorBefore: true,
+                  onSelect: () => neverOfferFor(detected),
+                },
+              ]}
+            />
+            <IconButton icon="close" size="xs" label={t("thread:translate.dismiss")} onClick={() => dismissOffer(message.id)} />
+          </span>
         </div>
         {children}
       </>
@@ -177,7 +180,7 @@ export function MessageTranslate({ message, children }: { message: MessageDetail
   return (
     <>
       <div className={`co-fade-in ${s.bar}`} data-phase={entry.phase} role="region" aria-label={t("thread:translate.barLabel")}>
-        <Icon name="translate" size={15} className={s.barIcon} />
+        <Icon name="translate" size={14} className={s.barIcon} />
         <div className={s.status} aria-live="polite">
           <AnimatePresence initial={false}>
             <motion.span
@@ -222,11 +225,13 @@ export function MessageTranslate({ message, children }: { message: MessageDetail
             ))}
           </div>
         )}
-        <LanguagePicker
-          value={entry.target}
-          label={languageName(entry.target)}
-          onPick={(code) => void translateMessage(message, code, entry.source)}
-        />
+        <span className={s.quietMenu}>
+          <LanguagePicker
+            value={entry.target}
+            label={languageName(entry.target)}
+            onPick={(code) => void translateMessage(message, code, entry.source)}
+          />
+        </span>
         <IconButton icon="close" size="xs" label={t("thread:translate.close")} onClick={() => clearTranslation(message.id)} />
       </div>
 

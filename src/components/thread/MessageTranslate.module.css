@@ -1,39 +1,94 @@
 /* Translation around a message body: the slim offer, the translation bar
    (status, Original/Translation, language, close) and the translated text. */
 
+/* The offer is one quiet line above the body: what language it's in and a
+   link to translate. Its menu and dismiss stay faint until the message is
+   hovered, so an untouched offer is just a line of text. */
 .offer,
 .bar {
   display: flex;
   min-width: 0;
   align-items: center;
   gap: var(--space-2);
-  margin-bottom: var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  padding: 6px 6px 6px var(--space-3);
-  color: var(--foreground);
+  margin-bottom: var(--space-3);
+  color: var(--text-muted);
   font-size: var(--text-sm);
 }
 .offer {
-  border-color: color-mix(in oklab, var(--accent) 30%, var(--border));
-  background: color-mix(in oklab, var(--accent) 5%, var(--surface));
+  min-height: 28px;
+}
+.bar {
+  min-height: 32px;
+  border-bottom: 1px solid var(--border-subtle, var(--border));
+  padding-bottom: var(--space-2);
+  color: var(--foreground);
 }
 .offerIcon,
 .barIcon {
   flex: none;
-  color: var(--accent);
+  color: var(--text-faint);
 }
 .offerText {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.offerSep {
+  flex: none;
+  color: var(--text-faint);
+}
+.offerAction {
+  flex: none;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  text-underline-offset: 3px;
+}
+.offerAction:hover {
+  text-decoration: underline;
+}
+.offerAction:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.offerTools {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  opacity: 0.35;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+.quietMenu {
+  display: inline-flex;
+  flex: none;
+}
+.offerTools button,
+.quietMenu button {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.offer:hover .offerTools,
+.offer:focus-within .offerTools {
+  opacity: 1;
+}
+@media (hover: none) {
+  .offerTools {
+    opacity: 1;
+  }
+}
 
 .bar[data-phase="error"] {
-  border-color: color-mix(in oklab, var(--danger) 35%, var(--border));
+  border-bottom-color: color-mix(in oklab, var(--danger) 35%, var(--border));
 }
 .status {
   display: grid;
@@ -112,14 +167,17 @@
 }
 
 /* The translated text reads like the plain-text email body. */
+/* Same column, type and paragraph gap as the plain-text body (.plain in
+   thread.module.css), so flipping Original / Translation doesn't reflow. */
 .body {
   display: grid;
-  gap: var(--space-4);
-  max-width: 72ch;
+  gap: 1.6em;
+  max-width: min(90ch, 100%);
   color: var(--foreground);
+  font-family: var(--font-body);
   font-size: var(--text-base);
-  line-height: 1.65;
-  overflow-wrap: break-word;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 .body p {
   margin: 0;
@@ -127,7 +185,7 @@
 }
 .pendingAll {
   display: grid;
-  gap: var(--space-4);
+  gap: 1.6em;
 }
 .pending {
   color: var(--text-secondary);
@@ -164,7 +222,8 @@
   .live {
     animation: none;
   }
-  .toggleOption {
+  .toggleOption,
+  .offerTools {
     transition: none;
   }
 }
