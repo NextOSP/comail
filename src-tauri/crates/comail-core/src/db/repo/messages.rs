@@ -1783,7 +1783,7 @@ mod tests {
             transfer_encoding: "base64".into(),
         };
         assert_eq!(
-            upsert_planned_attachments(&c, message_id, &[planned.clone()]).unwrap(),
+            upsert_planned_attachments(&c, message_id, std::slice::from_ref(&planned)).unwrap(),
             vec![attachment_id]
         );
         assert_eq!(

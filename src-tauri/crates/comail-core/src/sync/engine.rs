@@ -1404,15 +1404,12 @@ async fn run_actor(
                                         imap::IdleOutcome::Command(SyncCmd::FetchBody {
                                             message_id,
                                         }) => {
-                                            if let Some(ref mut s) = session {
-                                                if let Err(e) =
+                                            if let Some(ref mut s) = session
+                                                && let Err(e) =
                                                     fetch_one_body(&ctx, &config, s, message_id)
                                                         .await
-                                                {
-                                                    tracing::warn!(
-                                                        "priority body fetch failed: {e}"
-                                                    );
-                                                }
+                                            {
+                                                tracing::warn!("priority body fetch failed: {e}");
                                             }
                                         }
                                         imap::IdleOutcome::Command(SyncCmd::Shutdown)
@@ -1635,7 +1632,7 @@ async fn run_cycle(
     let account_id = config.id;
 
     // Folder discovery: first cycle and then every ~30 cycles.
-    if cycle % 30 == 0 {
+    if cycle.is_multiple_of(30) {
         discover_folders(ctx, config, session).await?;
     }
 
@@ -1668,7 +1665,7 @@ async fn run_cycle(
             config,
             session,
             inbox,
-            cycle > 0 && cycle % 5 == 0,
+            cycle > 0 && cycle.is_multiple_of(5),
             hist_tx,
             inbox_baseline,
         )
@@ -1695,7 +1692,7 @@ async fn run_cycle(
         }
         // Non-inbox folders get new-mail checks every cycle but heavy
         // reconciliation (flags/expunge) only every 5th cycle.
-        let heavy = cycle > 0 && cycle % 5 == 0;
+        let heavy = cycle > 0 && cycle.is_multiple_of(5);
         if let Err(e) =
             sync_folder(ctx, config, session, folder, heavy, hist_tx, inbox_baseline).await
         {
@@ -1832,10 +1829,10 @@ async fn sync_folder(
         .await;
     }
 
-    if heavy {
-        if let Err(error) = backfill_stable_identities(ctx, config, session, &fresh_folder).await {
-            tracing::warn!(folder_id = folder.id, %error, "Stable identity backfill skipped");
-        }
+    if heavy
+        && let Err(error) = backfill_stable_identities(ctx, config, session, &fresh_folder).await
+    {
+        tracing::warn!(folder_id = folder.id, %error, "Stable identity backfill skipped");
     }
 
     let mut forward_remaining = false;
@@ -3233,12 +3230,23 @@ fn header_during_move(
     Ok(false)
 }
 
+/// Is `folder_id` a Gmail mailbox that only mirrors labels on the same
+/// message (All Mail, or a user label, which has no role)?
+fn gmail_label_alias(tx: &rusqlite::Transaction, folder_id: Option<i64>) -> Result<bool> {
+    let Some(id) = folder_id else {
+        return Ok(false);
+    };
+    Ok(repo::folders::get(tx, id)?
+        .is_some_and(|f| matches!(f.role.as_deref(), None | Some(roles::ALL))))
+}
+
 fn reuse_header(
     tx: &rusqlite::Transaction,
     folder: &Folder,
     gmail: bool,
     mid: &str,
     fh: &FetchedHeader,
+    moved_threads: &mut Vec<i64>,
 ) -> Result<bool> {
     let (account_id, folder_id) = (folder.account_id, folder.id);
     if folder.role.as_deref() == Some(roles::SENT) && tx.query_row(
@@ -3301,6 +3309,31 @@ fn reuse_header(
             && existing.uid.is_some()
             && existing.folder_id != Some(folder_id)
         {
+            // One row per Gmail message, kept in whichever mailbox synced it
+            // first. Mail that lands between a cycle's INBOX pass and its All
+            // Mail / label passes is stored from All Mail, and dropping the
+            // INBOX copy here kept it out of the inbox for good (#189). The
+            // INBOX alias wins over All Mail and user labels; Sent, Drafts,
+            // Trash, Spam and Archive keep their copy.
+            if folder.role.as_deref() == Some(roles::INBOX)
+                && gmail_label_alias(tx, existing.folder_id)?
+                && !repo::messages::move_location_unverified(tx, existing.id)?
+            {
+                repo::messages::set_uid_and_folder(
+                    tx,
+                    existing.id,
+                    folder_id,
+                    Some(fh.uid.into()),
+                )?;
+                update_fetched_metadata(tx, existing.id, folder_id, fh)?;
+                if let Some(thread_id) = existing.thread_id {
+                    repo::threads::recompute(tx, thread_id)?;
+                    if !moved_threads.contains(&thread_id) {
+                        moved_threads.push(thread_id);
+                    }
+                }
+                return Ok(true);
+            }
             repo::sync_failures::clear_header(tx, folder_id, fh.uid.into())?;
             return Ok(true);
         }
@@ -3387,7 +3420,7 @@ pub(crate) async fn store_headers(
                 };
 
                 let handled = match &parsed.message_id {
-                    Some(mid) => reuse_header(&tx, &folder, gmail, mid, fh)?,
+                    Some(mid) => reuse_header(&tx, &folder, gmail, mid, fh, &mut thread_ids)?,
                     None => header_during_move(
                         &tx,
                         None,
@@ -3597,12 +3630,12 @@ async fn reconcile_flags(ctx: &SyncCtx, session: &mut Session, folder: &Folder) 
                     repo::messages::set_flags(tx, row.id, flags.seen, flags.flagged)?;
                 }
                 let labels_changed = repo::labels::reconcile_keywords(tx, row.id, &flags.keywords)?;
-                if flags_changed || labels_changed {
-                    if let Some(tid) = row.thread_id {
-                        repo::threads::recompute(tx, tid)?;
-                        if !changed_threads.contains(&tid) {
-                            changed_threads.push(tid);
-                        }
+                if (flags_changed || labels_changed)
+                    && let Some(tid) = row.thread_id
+                {
+                    repo::threads::recompute(tx, tid)?;
+                    if !changed_threads.contains(&tid) {
+                        changed_threads.push(tid);
                     }
                 }
             }
@@ -3800,19 +3833,20 @@ async fn reconcile_expunges(
         repair_skipped_headers(tx, folder_id, &remote_uids, &local, cursor, newest)?;
         let mut changed_threads = retire_reset_rows(tx, folder_id, &remote_uids, &local, gmail)?;
         for (id, uid) in local {
-            if uid >= cursor && !remote.contains(&uid) {
-                if let Some(row) = repo::messages::get_row(tx, id)? {
-                    // Skip if a pending action is mid-flight for it (a
-                    // local move produces exactly this state).
-                    if repo::actions::has_pending_for_message(tx, id)? {
-                        continue;
-                    }
-                    repo::messages::delete(tx, id)?;
-                    if let Some(tid) = row.thread_id {
-                        repo::threads::recompute(tx, tid)?;
-                        if !changed_threads.contains(&tid) {
-                            changed_threads.push(tid);
-                        }
+            if uid >= cursor
+                && !remote.contains(&uid)
+                && let Some(row) = repo::messages::get_row(tx, id)?
+            {
+                // Skip if a pending action is mid-flight for it (a
+                // local move produces exactly this state).
+                if repo::actions::has_pending_for_message(tx, id)? {
+                    continue;
+                }
+                repo::messages::delete(tx, id)?;
+                if let Some(tid) = row.thread_id {
+                    repo::threads::recompute(tx, tid)?;
+                    if !changed_threads.contains(&tid) {
+                        changed_threads.push(tid);
                     }
                 }
             }
@@ -5353,13 +5387,12 @@ async fn prepare_body_fetches(
 
         let mut to_persist = Vec::new();
         for (message_id, uid, plan) in &mut loaded {
-            if plan.is_none() {
-                if let Ok(uid) = u32::try_from(*uid) {
-                    if let Some(value) = discovered.get(&uid) {
-                        *plan = Some(value.clone());
-                        to_persist.push((*message_id, i64::from(uid), value.clone()));
-                    }
-                }
+            if plan.is_none()
+                && let Ok(uid) = u32::try_from(*uid)
+                && let Some(value) = discovered.get(&uid)
+            {
+                *plan = Some(value.clone());
+                to_persist.push((*message_id, i64::from(uid), value.clone()));
             }
         }
         if !to_persist.is_empty() {
@@ -5608,11 +5641,10 @@ async fn record_content_failures_for_location(
                 let Some(current) = current_body_row(&tx, message_id)? else {
                     continue;
                 };
-                if let Some((guard, identities)) = &expected {
-                    if !identities.get(&message_id).and_then(|uid| u32::try_from(*uid).ok()).is_some_and(|uid| can_persist_selective_content(&current, *guard, uid)) {
+                if let Some((guard, identities)) = &expected
+                    && !identities.get(&message_id).and_then(|uid| u32::try_from(*uid).ok()).is_some_and(|uid| can_persist_selective_content(&current, *guard, uid)) {
                         continue;
                     }
-                }
                 if current.body_state == "cached" || current.folder_id.is_none() || current.uid.is_none() {
                     continue;
                 }
@@ -5988,10 +6020,9 @@ async fn persist_selective_batch(
                 let _ = repo::sync_failures::clear_content(&tx, message_id);
                 if let Some(thread_id) =
                     repo::messages::get_row(&tx, message_id)?.and_then(|row| row.thread_id)
+                    && !thread_ids.contains(&thread_id)
                 {
-                    if !thread_ids.contains(&thread_id) {
-                        thread_ids.push(thread_id);
-                    }
+                    thread_ids.push(thread_id);
                 }
                 count += 1;
             }

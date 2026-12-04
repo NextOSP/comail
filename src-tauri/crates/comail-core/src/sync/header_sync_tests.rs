@@ -987,3 +987,64 @@ async fn stable_provider_id_restores_archive_after_a_mailbox_reset() {
         .await
         .unwrap();
 }
+
+/// #189: Gmail mail first stored from All Mail (it arrived between a cycle's
+/// INBOX pass and its All Mail pass) must still reach the inbox once the
+/// INBOX alias is fetched, instead of that copy being dropped as a duplicate.
+#[tokio::test]
+async fn gmail_inbox_alias_moves_a_message_first_stored_from_all_mail() {
+    let (_dir, ctx, _cfg, inbox) = fixture().await;
+    let (cfg, all_mail, sent) = ctx
+        .db
+        .write(|conn| {
+            conn.execute(
+                "UPDATE accounts SET provider='gmail', auth_kind='oauth' WHERE id=1",
+                [],
+            )?;
+            let all = repo::folders::upsert(conn, 1, "[Gmail]/All Mail", None, Some("all"))?;
+            let sent = repo::folders::upsert(conn, 1, "[Gmail]/Sent Mail", None, Some("sent"))?;
+            Ok((
+                repo::accounts::get_config(conn, 1)?.unwrap(),
+                repo::folders::get(conn, all)?.unwrap(),
+                repo::folders::get(conn, sent)?.unwrap(),
+            ))
+        })
+        .await
+        .unwrap();
+    let gmail = |uid: u32, msgid: &str, gm: &str| FetchedHeader {
+        gm_msgid: Some(gm.into()),
+        header_bytes: format!(
+            "From: shop@test.dev\r\nMessage-ID: <{msgid}@test.dev>\r\nSubject: Your order\r\n\r\n"
+        )
+        .into_bytes(),
+        ..header(uid, "Your order")
+    };
+
+    store_headers(&ctx, &cfg, &all_mail, vec![gmail(40, "promo", "111")], None)
+        .await
+        .unwrap();
+    store_headers(&ctx, &cfg, &inbox, vec![gmail(9, "promo", "111")], None)
+        .await
+        .unwrap();
+    // A copy filed in Sent keeps its place: only All Mail and labels yield.
+    store_headers(&ctx, &cfg, &sent, vec![gmail(5, "mine", "222")], None)
+        .await
+        .unwrap();
+    store_headers(&ctx, &cfg, &inbox, vec![gmail(10, "mine", "222")], None)
+        .await
+        .unwrap();
+
+    ctx.db
+        .read(move |conn| {
+            let promo = repo::messages::message_id_candidates(conn, 1, "promo@test.dev")?;
+            assert_eq!(promo.len(), 1, "one row per Gmail message");
+            assert_eq!(promo[0].folder_id, Some(inbox.id));
+            assert_eq!(promo[0].uid, Some(9));
+            let mine = repo::messages::message_id_candidates(conn, 1, "mine@test.dev")?;
+            assert_eq!(mine.len(), 1);
+            assert_eq!(mine[0].folder_id, Some(sent.id));
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
