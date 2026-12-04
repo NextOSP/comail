@@ -109,10 +109,15 @@ pub fn load_all(conn: &Connection, model_id: &str) -> Result<Vec<(i64, i32, Vec<
     Ok(out)
 }
 
-/// (cached bodies, messages embedded for `model_id`, pending) for status UI.
+/// (messages to index, messages embedded for `model_id`, pending) for status
+/// UI. A message with no text to index (done, but no vectors) is left out of
+/// the total, so a finished index reads 100%.
 pub fn counts(conn: &Connection, model_id: &str) -> Result<(i64, i64, i64)> {
     let total: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM messages WHERE body_state = 'cached'",
+        "SELECT COUNT(*) FROM messages m
+         WHERE m.body_state = 'cached'
+           AND (m.embedding_state <> 'done'
+                OR EXISTS (SELECT 1 FROM message_embeddings e WHERE e.message_id = m.id))",
         [],
         |r| r.get(0),
     )?;
@@ -137,4 +142,44 @@ pub fn prune_other_models(conn: &Connection, keep_model_id: &str) -> Result<()> 
         params![keep_model_id],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{counts, store_vectors};
+    use crate::db::testutil;
+    use rusqlite::{Connection, params};
+
+    fn cached_message(conn: &Connection, subject: &str) -> i64 {
+        let (_, id) = testutil::seed_message(conn, "a@example.test", subject, false);
+        conn.execute(
+            "UPDATE messages SET body_state = 'cached', embedding_state = 'pending' WHERE id = ?1",
+            params![id],
+        )
+        .unwrap();
+        id
+    }
+
+    #[test]
+    fn a_message_with_no_text_to_index_is_left_out_of_the_total() {
+        let conn = testutil::conn();
+        testutil::seed_account(&conn);
+        let indexed = cached_message(&conn, "hello");
+        let empty = cached_message(&conn, "");
+        store_vectors(&conn, indexed, "m", 1, &[vec![1.0]]).unwrap();
+        store_vectors(&conn, empty, "m", 1, &[]).unwrap();
+
+        assert_eq!(counts(&conn, "m").unwrap(), (1, 1, 0));
+    }
+
+    #[test]
+    fn waiting_messages_and_ones_indexed_by_another_model_still_count() {
+        let conn = testutil::conn();
+        testutil::seed_account(&conn);
+        let _waiting = cached_message(&conn, "not yet");
+        let old_model = cached_message(&conn, "before a model switch");
+        store_vectors(&conn, old_model, "old", 1, &[vec![1.0]]).unwrap();
+
+        assert_eq!(counts(&conn, "new").unwrap(), (2, 0, 1));
+    }
 }
