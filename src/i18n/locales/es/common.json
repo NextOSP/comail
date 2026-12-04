@@ -404,7 +404,16 @@
       "offline": "Sin conexión"
     },
     "fullWidth": "Ancho completo",
-    "comfortableWidth": "Ancho cómodo"
+    "comfortableWidth": "Ancho cómodo",
+    "intent": {
+      "event": "Crear evento: {{q}}",
+      "email": "Escribir correo: {{q}}",
+      "other": "Hacer con IA: {{q}}"
+    },
+    "understanding": "Interpretando…",
+    "intentTo": "Para {{to}}",
+    "intentSearch": "Buscar {{query}}",
+    "intentUnclear": "No está claro qué hacer. Pulsa Intro para intentarlo o reformula."
   },
   "ragIndexing": {
     "label": "Indexando {{pct}} %",

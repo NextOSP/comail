@@ -404,7 +404,16 @@
       "offline": "Ngoại tuyến"
     },
     "fullWidth": "Toàn chiều rộng",
-    "comfortableWidth": "Chiều rộng vừa phải"
+    "comfortableWidth": "Chiều rộng vừa phải",
+    "intent": {
+      "event": "Tạo sự kiện: {{q}}",
+      "email": "Viết email: {{q}}",
+      "other": "Nhờ AI làm: {{q}}"
+    },
+    "understanding": "Đang hiểu…",
+    "intentTo": "Gửi {{to}}",
+    "intentSearch": "Tìm {{query}}",
+    "intentUnclear": "Chưa rõ cần làm gì. Nhấn Enter để thử, hoặc diễn đạt lại."
   },
   "ragIndexing": {
     "label": "Đang lập chỉ mục {{pct}}%",

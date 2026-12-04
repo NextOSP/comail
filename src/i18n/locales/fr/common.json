@@ -404,7 +404,16 @@
       "offline": "Hors ligne"
     },
     "fullWidth": "Pleine largeur",
-    "comfortableWidth": "Largeur confortable"
+    "comfortableWidth": "Largeur confortable",
+    "intent": {
+      "event": "Créer un événement : {{q}}",
+      "email": "Écrire un e-mail : {{q}}",
+      "other": "Faire avec l'IA : {{q}}"
+    },
+    "understanding": "Analyse…",
+    "intentTo": "À {{to}}",
+    "intentSearch": "Rechercher {{query}}",
+    "intentUnclear": "Action incertaine. Appuyez sur Entrée pour essayer, ou reformulez."
   },
   "ragIndexing": {
     "label": "Indexation {{pct}} %",

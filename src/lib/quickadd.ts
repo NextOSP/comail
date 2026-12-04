@@ -178,7 +178,7 @@ export function parseQuickAdd(input: string, now: Date = new Date()): QuickAddRe
       i++;
       continue;
     }
-    if (word === "tomorrow" || word === "tmrw") {
+    if (word === "tomorrow" || word === "tmrw" || word === "tmr") {
       p.dayStart = startOfDayMs(today, 1);
       i++;
       continue;

@@ -8,7 +8,7 @@ import { Command as CommandIcon, Search, X } from "lucide-react";
 import { motionTokens } from "../lib/motion-tokens";
 import styles from "./command-palette.module.css";
 
-export interface CommandItem { id: string; label: string; description?: string; group?: string; keywords?: string[]; icon?: ReactNode; shortcut?: string; }
+export interface CommandItem { id: string; label: string; description?: string; group?: string; keywords?: string[]; icon?: ReactNode; shortcut?: string; /** Added to the match score, to lift an item above closer label matches (it still has to match every word). */ boost?: number; }
 export interface CommandPaletteProps { items: CommandItem[]; placeholder?: string; onSelect?: (item: CommandItem) => void; onClose?: () => void; label?: string; /** Focus the search field on mount, for a palette that opens on demand. */ autoFocus?: boolean; }
 
 const enter: Transition = { duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter] };
@@ -69,7 +69,7 @@ function rank(items: CommandItem[], query: string): Ranked[] {
       score += match.score;
       ranges.push(...match.ranges);
     }
-    ranked.push({ item, score, ranges, order });
+    ranked.push({ item, score: score + (item.boost ?? 0), ranges, order });
   });
   return ranked.sort((a, b) => b.score - a.score || a.order - b.order);
 }

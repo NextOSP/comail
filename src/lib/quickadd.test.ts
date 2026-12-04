@@ -19,6 +19,12 @@ describe("parseQuickAdd", () => {
     expect(r.allDay).toBe(false);
   });
 
+  it("reads 'tmr' as tomorrow", () => {
+    const r = parseQuickAdd("meeting tmr 8pm with Hoang", NOW)!;
+    expect(r.summary).toBe("meeting with Hoang");
+    expect(r.startsAt).toBe(dayStart(1) + 20 * 3_600_000);
+  });
+
   it("parses 24h times and 'at'", () => {
     const r = parseQuickAdd("design review today at 15:30", NOW)!;
     expect(r.summary).toBe("design review");

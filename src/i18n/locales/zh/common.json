@@ -404,7 +404,16 @@
       "offline": "离线"
     },
     "fullWidth": "全宽",
-    "comfortableWidth": "舒适宽度"
+    "comfortableWidth": "舒适宽度",
+    "intent": {
+      "event": "创建日程：{{q}}",
+      "email": "写邮件：{{q}}",
+      "other": "让 AI 处理：{{q}}"
+    },
+    "understanding": "正在理解…",
+    "intentTo": "收件人 {{to}}",
+    "intentSearch": "搜索 {{query}}",
+    "intentUnclear": "不确定要做什么。按回车仍可尝试，或换个说法。"
   },
   "ragIndexing": {
     "label": "正在建立索引 {{pct}}%",

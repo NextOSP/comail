@@ -404,7 +404,16 @@
       "offline": "Offline"
     },
     "fullWidth": "Full width",
-    "comfortableWidth": "Comfortable width"
+    "comfortableWidth": "Comfortable width",
+    "intent": {
+      "event": "Create event: {{q}}",
+      "email": "Write email: {{q}}",
+      "other": "Do with AI: {{q}}"
+    },
+    "understanding": "Understanding…",
+    "intentTo": "To {{to}}",
+    "intentSearch": "Search for {{query}}",
+    "intentUnclear": "Not sure what to do. Press Enter to try anyway, or rephrase."
   },
   "ragIndexing": {
     "label": "Indexing {{pct}}%",

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { runAiCommand } from "../../lib/aiCommand";
+import { looksLikeInstruction, runAiCommand } from "../../lib/aiCommand";
 import { folderLeafName, isUserFolder } from "../../lib/folders";
 import { commandScore } from "../../keyboard/commandScore";
 import { buildCommandContext } from "../../keyboard/context";
@@ -39,16 +39,6 @@ type Row =
   | { kind: "command"; cmd: Command }
   | { kind: "search" }
   | { kind: "ai" };
-
-// A query that opens with an action verb reads like an instruction to carry out
-// ("make a meeting for …", "reply to Sam", "summarize this"), so the AI action
-// should be the default rather than a literal mail search. Plain terms
-// ("invoice", "from:john", "quarterly report") keep search as the default.
-const INSTRUCTION_RE =
-  /^(make|create|schedule|set ?up|add|new|draft|write|compose|reply|respond|send|forward|summar(?:ize|ise)|remind|book|invite|cancel|snooze|translate|generate|plan|organi[sz]e|tell|ask|give me)\b/i;
-function looksLikeInstruction(q: string): boolean {
-  return /\s/.test(q) && INSTRUCTION_RE.test(q);
-}
 
 export function CommandPalette() {
   const { t } = useTranslation();
