@@ -9,6 +9,15 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+### Fixed
+
+- **A rule that reads the full email now runs when the email's text can't be
+  downloaded.** Such a rule waits up to a minute for the text, then uses the
+  preview. But the minute was only checked when something else changed in the
+  mailbox, and a failed download changes nothing, so on a quiet mailbox the
+  rule (and its webhook) didn't run. After four quiet minutes the wait even
+  started over. The rule now runs on the preview as soon as the minute is up.
+
 ## [0.2.54] - 2026-12-04
 
 ### Added
