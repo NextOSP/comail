@@ -43,6 +43,7 @@
     "useReply": "Dùng làm trả lời"
   },
   "draftBadge": "Bản nháp",
+  "scheduledBadge": "Đã hẹn gửi · {{when}}",
   "editDraft": "Sửa bản nháp",
   "editQueuedDraft": "Hủy gửi và chỉnh sửa",
   "copyDraft": "Sao chép sang bản nháp mới",

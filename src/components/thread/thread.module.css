@@ -208,6 +208,17 @@
   align-items: center;
   gap: 2px 6px;
 }
+.senderButton {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .senderButton:hover { text-decoration: underline; text-underline-offset: 2px; }
+}
 .sender {
   min-width: 0;
   max-width: 100%;
@@ -863,4 +874,25 @@
   .find {
     animation: none;
   }
+}
+
+/* The hovered link's address, pinned bottom-left like a browser status bar. */
+.linkStatus {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  z-index: 60;
+  max-width: min(640px, calc(100vw - 24px));
+  overflow: hidden;
+  padding: 4px 10px;
+  border: 1px solid var(--border, rgb(0 0 0 / 0.1));
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
+  color: var(--text-secondary, #555);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
 }

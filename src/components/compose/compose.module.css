@@ -131,9 +131,11 @@ span.fromAvatar {
   position: relative;
 }
 .recipients[data-cc-toggle] .recipientsMain .control {
-  padding-right: 76px;
+  padding-right: 96px;
 }
 .ccToggle {
+  display: flex;
+  gap: 2px;
   position: absolute;
   top: calc((var(--control-height-md) - var(--control-height-sm)) / 2);
   right: 4px;
@@ -441,6 +443,13 @@ span.fromAvatar {
 }
 /* Too narrow for the whole hint: hide it rather than show a stub like
    "⌘…". Send's tooltip still names the shortcuts. */
+/* Send later and Follow up keep just their icons when the footer is
+   narrow, so Discard stays on the same line; their tooltips name them. */
+@container (max-width: 900px) {
+  .footLabel {
+    display: none;
+  }
+}
 @container (max-width: 860px) {
   .footHint {
     display: none;

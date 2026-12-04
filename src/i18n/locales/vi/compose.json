@@ -60,6 +60,7 @@
   "discard": "Bỏ",
   "keepWriting": "Tiếp tục viết",
   "sendLater": "Gửi sau",
+  "sendLaterNote": "Comail gửi thư từ máy tính này, nên Comail cần đang mở và máy không ngủ vào lúc đó. Nếu Comail đóng hoặc máy đang ngủ, thư sẽ được gửi khi Comail mở lại.",
   "insertSnippet": "Chèn mẫu…",
   "noSnippets": "Không có mẫu",
   "to": "Đến",
@@ -181,5 +182,16 @@
     "changed_other": "{{count}} thay đổi",
     "words_other": "{{count}} từ",
     "emptyResult": "Mô hình trả về bản viết lại trống."
+  },
+  "saveAsSnippet": "Lưu thư này thành mẫu",
+  "snippetSaved": "Đã lưu thành mẫu",
+  "followUp": {
+    "button": "Nhắc lại",
+    "set": "Nhắc lại · {{when}}",
+    "title": "Nhắc tôi nếu không có trả lời",
+    "verb": "Nhắc",
+    "hint": "Đưa cuộc trò chuyện này trở lại hộp thư đến nếu đến lúc đó chưa ai trả lời",
+    "clear": "Bỏ nhắc lại",
+    "note": "Lời nhắc chạy trong Comail trên máy tính này. Nếu Comail đóng hoặc máy đang ngủ vào lúc đó, lời nhắc sẽ xuất hiện khi Comail mở lại."
   }
 }

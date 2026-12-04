@@ -140,6 +140,10 @@ pub struct ThreadSummary {
     pub is_starred: bool,
     pub has_attachments: bool,
     pub snoozed_until: Option<i64>,
+    /// When "remind me if no reply" is set on mail sent in this thread.
+    pub follow_up_at: Option<i64>,
+    /// That reminder came due with no reply: the thread is back in the inbox.
+    pub follow_up_due: bool,
     /// Ids of labels present on any message in the thread.
     pub labels: Vec<i64>,
 }
@@ -207,6 +211,10 @@ pub struct MessageDetail {
     pub send_state: Option<String>,
     /// The last delivery error when `send_state` is `"failed"`.
     pub send_error: Option<String>,
+    /// When a queued draft is due to go out (ms epoch), so a scheduled send
+    /// can show its time. `None` for anything not waiting to send.
+    #[serde(default)]
+    pub send_at: Option<i64>,
     /// One-time verification code found in received mail (see [`crate::otp`]).
     pub verification_code: Option<String>,
 }
@@ -383,6 +391,9 @@ pub struct SaveDraftArgs {
 pub struct QueueSendArgs {
     pub draft_id: i64,
     pub send_at: Option<i64>,
+    /// "Remind me if no reply" by this time (ms epoch).
+    #[serde(default)]
+    pub follow_up_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1256,6 +1267,13 @@ pub struct Settings {
     /// After archiving from a conversation, open the next thread (vs. back to list).
     #[serde(default = "default_true")]
     pub auto_advance: bool,
+    /// Archiving or trashing a thread also marks its unread mail read.
+    #[serde(default)]
+    pub archive_marks_read: bool,
+    /// After sending a reply, leave the conversation (open the next one or
+    /// go back to the list, following `auto_advance`) instead of staying on it.
+    #[serde(default)]
+    pub leave_after_reply: bool,
     /// After selecting a thread with `x`, move the cursor to the next row. Off
     /// makes `x` toggle in place (Gmail-style), leaving the cursor put.
     #[serde(default = "default_true")]
@@ -1656,6 +1674,8 @@ impl Default for Settings {
             send_sound_enabled: true,
             copy_verification_codes: true,
             auto_advance: true,
+            archive_marks_read: false,
+            leave_after_reply: false,
             select_advance: true,
             expand_all_messages: false,
             compose_in_window: false,

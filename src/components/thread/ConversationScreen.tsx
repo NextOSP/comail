@@ -7,6 +7,7 @@ import { call } from "../../ipc/commands";
 import { errorMessage } from "../../ipc/errors";
 import type { MessageDetail } from "../../ipc/types";
 import { deleteDrafts, performThreadAction } from "../../queries/actions";
+import { queryClient } from "../../queries/client";
 import { useSettings, useThread } from "../../queries/hooks";
 import { useBetaUi } from "../../lib/betaUi";
 import { savedComposer, useUi } from "../../stores/ui";
@@ -131,6 +132,10 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
   const anchorIsFirstRef = useRef(false);
   // The anchor chosen when this thread opened (see below).
   const anchorFor = useRef<{ threadId: number; id: number | undefined } | null>(null);
+  // Messages that were unread when the thread opened. They stay expanded:
+  // opening marks the thread read about half a second later, and following
+  // the live read state then folded all but the newest back up (#183).
+  const unreadOnOpen = useRef<{ threadId: number; ids: Set<number> } | null>(null);
 
   // A freshly opened thread must start at the top. App keeps a single
   // ConversationScreen mounted (no key), so the scroll container is reused and
@@ -294,6 +299,13 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
   if (anchorFor.current?.threadId !== threadId) {
     anchorFor.current = { threadId, id: messages.find((m) => !m.isRead && !m.isDraft)?.id ?? lastId };
   }
+  if (unreadOnOpen.current?.threadId !== threadId) {
+    unreadOnOpen.current = {
+      threadId,
+      ids: new Set(messages.filter((m) => !m.isRead && !m.isDraft).map((m) => m.id)),
+    };
+  }
+  const openedUnread = unreadOnOpen.current.ids;
   const anchorId = messages.some((m) => m.id === anchorFor.current?.id) ? anchorFor.current.id : lastId;
   anchorIsFirstRef.current = anchorId === messages[0]?.id;
   // The message a reply will target, mirrored as a highlight so it's always
@@ -356,7 +368,7 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
     if (overrides[id] !== undefined) return overrides[id];
     if (expandAll) return true;
     if (id === lastId) return true;
-    return !isRead;
+    return !isRead || openedUnread.has(id);
   };
   isExpandedRef.current = isExpanded;
 
@@ -417,6 +429,7 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
                     {t("thread:snoozedBadge")}
                   </Badge>
                 )}
+                <FollowUpBadge threadId={threadId} at={data.thread.followUpAt} due={data.thread.followUpDue} />
               </p>
             </div>
             <div className={st.headerAside}>
@@ -480,6 +493,7 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
               {data.thread.snoozedUntil && data.thread.snoozedUntil > Date.now() && (
                 <span className="ml-2 text-accent">{t("thread:snoozedBadge")}</span>
               )}
+              <FollowUpBadge threadId={threadId} at={data.thread.followUpAt} due={data.thread.followUpDue} />
             </p>
           </div>
           {position >= 0 && (
@@ -874,5 +888,43 @@ function AiThreadSummary({
         )}
       </AiSurface>
     </div>
+  );
+}
+
+/** The thread's "remind me if no reply" (#188): when it's set for, or "No
+ *  reply" once due, with a way to cancel it. */
+function FollowUpBadge({ threadId, at, due }: { threadId: number; at?: number | null; due?: boolean }) {
+  const { t } = useTranslation();
+  if (at == null) return null;
+  const when = new Date(at).toLocaleString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const cancel = async () => {
+    try {
+      await call("cancel_follow_up", { threadId });
+      void queryClient.invalidateQueries({ queryKey: ["threads"] });
+      void queryClient.invalidateQueries({ queryKey: ["thread", threadId] });
+      useUi.getState().pushToast({ kind: "info", message: t("common:followUp.cancelled"), durationMs: 2500 });
+    } catch (err) {
+      useUi.getState().pushToast({ kind: "error", message: errorMessage(err) });
+    }
+  };
+  return (
+    <span className="ml-2 inline-flex items-center gap-1 align-middle">
+      <Badge size="sm" tone={due ? "warning" : "info"} icon={<Icon name="bell" size={12} />}>
+        {due ? t("common:followUp.noReply") : t("common:followUp.badge", { when })}
+      </Badge>
+      <button
+        type="button"
+        className="text-xs text-ink-faint underline-offset-2 hover:text-ink hover:underline"
+        onClick={() => void cancel()}
+      >
+        {t("common:followUp.cancel")}
+      </button>
+    </span>
   );
 }

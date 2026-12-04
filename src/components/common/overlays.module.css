@@ -42,6 +42,22 @@
   flex-direction: column;
   gap: 2px;
 }
+/* A caveat under the time choices (Send later needs the app running). */
+.timeNote {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  border-top: 1px solid var(--border-subtle, var(--border));
+  padding-top: var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+.timeNote svg {
+  flex: none;
+  margin-top: 1px;
+}
 .pickNote {
   color: var(--text-muted);
   font-size: var(--text-xs);

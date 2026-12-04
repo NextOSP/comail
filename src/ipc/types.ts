@@ -52,6 +52,10 @@ export interface ThreadSummary {
   isStarred: boolean;
   hasAttachments: boolean;
   snoozedUntil: number | null; // ms epoch
+  /** "Remind me if no reply" time on mail sent in this thread (ms epoch). */
+  followUpAt?: number | null;
+  /** That reminder came due with no reply: the thread is back in the inbox. */
+  followUpDue?: boolean;
   /** ids of labels present on any message in the thread */
   labels: number[];
 }
@@ -129,6 +133,8 @@ export interface MessageDetail {
   sendState?: "queued" | "sending" | "failed" | "unconfirmed" | "accepted" | "filing" | null;
   /** The last delivery error when `sendState` is "failed". */
   sendError?: string | null;
+  /** When a queued draft is due to go out (ms epoch); scheduled sends show it. */
+  sendAt?: number | null;
   /** One-time verification code found in received mail, if any. */
   verificationCode?: string | null;
 }
@@ -260,6 +266,8 @@ export interface QueueSendArgs {
   draftId: number;
   /** ms epoch; omit for "send now" (goes out after the undo window) */
   sendAt?: number;
+  /** "Remind me if no reply" by this time (ms epoch). */
+  followUpAt?: number;
 }
 
 export interface QueueSendResult {
@@ -608,6 +616,10 @@ export interface Settings {
   copyVerificationCodes: boolean;
   /** After archiving from a conversation, open the next thread (vs. back to list). */
   autoAdvance: boolean;
+  /** Archiving or trashing a thread also marks its unread mail read. */
+  archiveMarksRead: boolean;
+  /** After sending a reply, leave the conversation (next one or the list, per autoAdvance). */
+  leaveAfterReply: boolean;
   /** After selecting a thread with `x`, advance the cursor to the next row. Off
    *  toggles in place (Gmail-style), leaving the cursor put. */
   selectAdvance: boolean;
@@ -1292,6 +1304,7 @@ export interface EventMap {
   "mail:updated": MailUpdatedEvent;
   "action:state": ActionStateEvent;
   "thread:woke": ThreadWokeEvent;
+  "followup:due": ThreadWokeEvent;
   "network:state": NetworkStateEvent;
   "account:state": AccountStateEvent;
   "ai:chat": AssistantEvent;
@@ -1524,6 +1537,10 @@ export interface Commands {
     accountId?: number | null;
     limit?: number;
   }): Promise<ContactSuggestion[]>;
+  /** Cancel "remind me if no reply" on a thread. */
+  cancel_follow_up(args: { threadId: number }): Promise<void>;
+  /** The account the user last wrote to this address from, if any. */
+  last_sending_account(args: { email: string }): Promise<number | null>;
 
   search(args: { args: SearchArgs }): Promise<SearchResults>;
   /** Parse-only: what `query` will do, for the live explain row. */

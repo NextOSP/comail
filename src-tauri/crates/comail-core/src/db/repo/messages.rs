@@ -1019,6 +1019,7 @@ fn detail_from_row(row: &rusqlite::Row) -> rusqlite::Result<MessageDetail> {
         via: row.get("sender_addr")?,
         send_state: row.get("send_state")?,
         send_error: row.get("send_error")?,
+        send_at: row.get("send_at")?,
         verification_code,
     })
 }
@@ -1044,7 +1045,11 @@ const SEND_STATE_COLS: &str = "
      FROM pending_actions pa
      WHERE pa.message_id = m.id AND pa.kind = 'send'
        AND pa.state IN ('pending', 'inflight', 'failed')
-     ORDER BY (pa.state IN ('pending', 'inflight') OR pa.send_phase IS NOT NULL) DESC, pa.id DESC LIMIT 1) AS send_error";
+     ORDER BY (pa.state IN ('pending', 'inflight') OR pa.send_phase IS NOT NULL) DESC, pa.id DESC LIMIT 1) AS send_error,
+    (SELECT pa.not_before
+     FROM pending_actions pa
+     WHERE pa.message_id = m.id AND m.is_draft = 1 AND pa.kind = 'send' AND pa.state = 'pending'
+     ORDER BY pa.id DESC LIMIT 1) AS send_at";
 
 fn attachment_meta_from_row(
     row: &rusqlite::Row,

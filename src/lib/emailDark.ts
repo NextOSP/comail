@@ -199,3 +199,67 @@ export function fixInvisibleText(root: HTMLElement, defaultColor: string): void 
     // Best-effort: on failure the email keeps its original colors.
   }
 }
+
+/** Should this email skip dark adaptation and sit on a light page instead?
+ *  Yes when the sender declared a light-only color scheme (the core marks it,
+ *  see LIGHT_ONLY_MARKER in mime/mod.rs), or paints its surfaces in ways the
+ *  adaptation can't recolor: a large gradient or image background, or text
+ *  drawn with -webkit-text-fill-color. Adapting those left light text on a
+ *  white surface (#192); the original design is always readable. */
+export function prefersLightPage(root: HTMLElement): boolean {
+  try {
+    if (root.querySelector('[data-comail-scheme="light"]')) return true;
+    const win = root.ownerDocument.defaultView;
+    if (!win) return false;
+    const bodyArea = Math.max(1, root.scrollWidth * root.scrollHeight);
+    for (const el of root.querySelectorAll<HTMLElement>("*")) {
+      const tag = el.tagName;
+      if (tag === "IMG" || tag === "SVG" || tag === "CANVAS" || tag === "VIDEO") continue;
+      const cs = win.getComputedStyle(el);
+      if (cs.backgroundImage && cs.backgroundImage !== "none" && el.offsetWidth * el.offsetHeight >= bodyArea * 0.3) {
+        return true;
+      }
+      const fill = cs.getPropertyValue("-webkit-text-fill-color");
+      if (fill && hasDirectText(el)) {
+        const f = parseColor(fill);
+        const c = parseColor(cs.color);
+        if (f && c && (f[0] !== c[0] || f[1] !== c[1] || f[2] !== c[2])) return true;
+      }
+    }
+  } catch {
+    // Best-effort: fall back to the usual adaptation.
+  }
+  return false;
+}
+
+/** Final check after dark adaptation: any text still too close to the surface
+ *  it sits on (a background the walk couldn't see, a fill color) is reset to
+ *  readable ink: dark on a light surface, the theme's text otherwise.
+ *  `canvas` is the app surface behind transparent parts of the email. */
+export function fixUnreadableOnDark(root: HTMLElement, canvas: string, themeText: string): void {
+  try {
+    const win = root.ownerDocument.defaultView;
+    if (!win) return;
+    const getStyle = (el: Element) => win.getComputedStyle(el);
+    const base = parseColor(canvas) ?? [24, 24, 27, 1];
+    const walkFix = (el: HTMLElement) => {
+      const tag = el.tagName;
+      if (tag !== "IMG" && tag !== "SVG" && tag !== "CANVAS" && tag !== "VIDEO" && hasDirectText(el)) {
+        const cs = getStyle(el);
+        const col = parseColor(cs.getPropertyValue("-webkit-text-fill-color") || cs.color) ?? parseColor(cs.color);
+        if (col && col[3] >= 0.5) {
+          const bg = paintedBackground(el, getStyle) ?? base;
+          if (contrastRatio(col, bg) < 3) {
+            const ink = luminance(bg) > 0.5 ? "#202124" : themeText;
+            el.style.setProperty("color", ink, "important");
+            el.style.setProperty("-webkit-text-fill-color", ink, "important");
+          }
+        }
+      }
+      for (const child of el.children) walkFix(child as HTMLElement);
+    };
+    walkFix(root);
+  } catch {
+    // Best-effort.
+  }
+}

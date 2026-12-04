@@ -116,6 +116,8 @@ interface MockThread {
   customFolderId?: number | null;
   isStarred: boolean;
   snoozedUntil: number | null;
+  /** "Remind me if no reply" time, if set. */
+  followUpAt?: number | null;
   labels: number[];
   routedTab: string | null;
   messages: MockMessage[];
@@ -267,6 +269,7 @@ function addThread(
     starred?: boolean;
     folder?: Folder;
     snoozedUntil?: number | null;
+    followUpAt?: number | null;
   } = {},
 ): MockThread {
   const t: MockThread = {
@@ -276,6 +279,7 @@ function addThread(
     folder: opts.folder ?? "inbox",
     isStarred: opts.starred ?? false,
     snoozedUntil: opts.snoozedUntil ?? null,
+    followUpAt: opts.followUpAt ?? null,
     labels: [],
     routedTab: null,
     messages: [],
@@ -810,7 +814,8 @@ addThread(
       body: "Marcus - forwarding the updated forms from finance. Let me know if the treaty section looks right now.",
     },
   ],
-  { folder: "sent" },
+  // Followed up after three days with no reply: back in the inbox.
+  { folder: "sent", followUpAt: NOW - 4 * D },
 );
 
 addThread(
@@ -2004,6 +2009,8 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   notificationBodyExcerpt: false,
   copyVerificationCodes: true,
   autoAdvance: true,
+  archiveMarksRead: false,
+  leaveAfterReply: false,
   selectAdvance: true,
   expandAllMessages: false,
   composeInWindow: false,
@@ -2427,8 +2434,17 @@ function summarize(t: MockThread): ThreadSummary {
     isStarred: t.isStarred,
     hasAttachments: t.messages.some((m) => m.attachments.length > 0),
     snoozedUntil: t.snoozedUntil,
+    followUpAt: t.followUpAt ?? null,
+    followUpDue: followUpDue(t),
     labels: [...t.labels],
   };
+}
+
+/** A follow-up reminder came due with no reply since it was set. */
+function followUpDue(t: MockThread): boolean {
+  if (t.followUpAt == null || t.followUpAt > Date.now()) return false;
+  const last = [...t.messages].reverse().find((m) => !m.isDraft);
+  return last?.isOutgoing === true;
 }
 
 function toDetail(m: MockMessage): MessageDetail {
@@ -2511,6 +2527,8 @@ function matchesAnyCustomSplit(t: MockThread): boolean {
  */
 function inSplit(t: MockThread, splitId: number | null | undefined): boolean {
   if (splitId == null) return true;
+  // A due follow-up sits under Important, as in the core.
+  if (followUpDue(t) && t.folder !== "inbox") return splitId === -1;
   if (splitId > 0) {
     if (t.routedTab != null) return t.routedTab === `split:${splitId}`;
     const rule = splits.find((r) => r.id === splitId);
@@ -2528,7 +2546,7 @@ function inView(t: MockThread, view: View): boolean {
   const snoozed = t.snoozedUntil != null && t.snoozedUntil > Date.now();
   switch (view) {
     case "inbox":
-      return t.folder === "inbox" && !snoozed;
+      return (t.folder === "inbox" || followUpDue(t)) && !snoozed;
     case "starred":
       return t.isStarred && t.folder !== "trash" && t.folder !== "spam";
     case "snoozed":
@@ -2601,6 +2619,7 @@ function snapshotThreads(ids: number[]): () => void {
       customFolderId: t.customFolderId,
       isStarred: t.isStarred,
       snoozedUntil: t.snoozedUntil,
+      followUpAt: t.followUpAt,
       labels: [...t.labels],
       routedTab: t.routedTab,
       read: t.messages.map((m) => m.isRead),
@@ -2611,6 +2630,7 @@ function snapshotThreads(ids: number[]): () => void {
       s.t.customFolderId = s.customFolderId;
       s.t.isStarred = s.isStarred;
       s.t.snoozedUntil = s.snoozedUntil;
+      s.t.followUpAt = s.followUpAt;
       s.t.labels = [...s.labels];
       s.t.routedTab = s.routedTab;
       s.t.messages.forEach((m, i) => (m.isRead = s.read[i] ?? m.isRead));
@@ -2695,8 +2715,15 @@ function performAction(args: PerformActionArgs): ActionResult {
         t.isStarred = false;
         break;
       case "archive":
+        // A thread back only for its follow-up just drops the reminder.
+        if (t.folder !== "inbox" && followUpDue(t)) {
+          t.followUpAt = null;
+          break;
+        }
         t.folder = "done";
         t.snoozedUntil = null;
+        // A reminder still waiting survives Send & Done; a due one is dealt with.
+        if (followUpDue(t)) t.followUpAt = null;
         break;
       case "unarchive":
         t.folder = "inbox";
@@ -3830,6 +3857,11 @@ export async function mockInvoke(
         return delay<QueueSendResult>({ actionId: existing.actionId, dispatchAt: existing.dispatchAt });
       }
       getEditableDraft(q.draftId);
+      if (q.followUpAt != null) {
+        const loc = draftIndex.get(q.draftId);
+        const ft = threads.find((x) => x.id === loc?.threadId);
+        if (ft) ft.followUpAt = q.followUpAt;
+      }
       const dispatchAt =
         q.sendAt ?? Date.now() + settings.undoSendSeconds * 1000;
       const actionId = id();
@@ -3866,6 +3898,23 @@ export async function mockInvoke(
         return xs - ys;
       });
       return delay(hits.slice(0, limit));
+    }
+
+    case "cancel_follow_up": {
+      const t = threads.find((x) => x.id === a.threadId);
+      if (t) t.followUpAt = null;
+      return delay(undefined);
+    }
+
+    case "last_sending_account": {
+      // The preview answers from its seeded sent mail: the latest account
+      // that wrote to this address.
+      const email = String(a.email ?? "").toLowerCase();
+      const last = threads
+        .flatMap((t) => t.messages)
+        .filter((m) => m.isOutgoing && !m.isDraft && [...m.to, ...m.cc].some((x) => x.email.toLowerCase() === email))
+        .sort((x, y) => y.date - x.date)[0];
+      return delay(last?.accountId ?? null);
     }
 
     case "suggest_contacts":

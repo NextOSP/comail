@@ -43,6 +43,7 @@
     "useReply": "用作回复"
   },
   "draftBadge": "草稿",
+  "scheduledBadge": "已定时 · {{when}}",
   "editDraft": "编辑草稿",
   "editQueuedDraft": "取消发送并编辑",
   "copyDraft": "复制到新草稿",

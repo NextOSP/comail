@@ -469,6 +469,8 @@ pub fn run() {
             commands::queue_send,
             commands::list_contacts,
             commands::suggest_contacts,
+            commands::last_sending_account,
+            commands::cancel_follow_up,
             commands::search,
             commands::warm_search_embedding,
             commands::explain_search,

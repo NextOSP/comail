@@ -1882,12 +1882,16 @@ impl Core {
             .unwrap_or_else(|| now_ms() + settings.undo_send_seconds * 1000);
 
         let draft_id = args.draft_id;
+        let follow_up_at = args.follow_up_at;
         let (action_id, account_id, dispatch_at) = self
             .db
             .write(move |conn| {
                 let tx = conn.transaction()?;
                 ensure_draft_content_available(&tx, draft_id)?;
                 let result = repo::actions::queue_send(&tx, draft_id, dispatch_at)?;
+                if let Some(at) = follow_up_at {
+                    repo::follow_ups::set(&tx, draft_id, at.max(result.2))?;
+                }
                 tx.commit()?;
                 Ok(result)
             })
@@ -2157,6 +2161,30 @@ impl Core {
         let text = search::parse(&query).text;
         self.db
             .read(move |conn| repo::contacts::suggest(conn, &text, account_id, limit.clamp(1, 20)))
+            .await
+    }
+
+    /// Cancel "remind me if no reply" on a thread (#188).
+    pub async fn cancel_follow_up(&self, thread_id: i64) -> Result<()> {
+        self.db
+            .write(move |conn| repo::follow_ups::clear_thread(conn, thread_id).map(|_| ()))
+            .await?;
+        self.bus.emit(CoreEvent::MailUpdated {
+            thread_ids: vec![thread_id],
+        });
+        Ok(())
+    }
+
+    /// The account the user last wrote to `email` from (#184), so a new
+    /// message to them starts from that account. `None` when no account has
+    /// sent to them yet.
+    pub async fn last_sending_account(&self, email: String) -> Result<Option<i64>> {
+        let email = email.trim().to_lowercase();
+        if email.is_empty() {
+            return Ok(None);
+        }
+        self.db
+            .read(move |conn| repo::contacts::last_sending_account(conn, &email))
             .await
     }
 
@@ -3314,6 +3342,7 @@ impl Core {
         self.queue_send(QueueSendArgs {
             draft_id,
             send_at: None,
+            follow_up_at: None,
         })
         .await?;
         Ok(())
@@ -6905,6 +6934,97 @@ mod trash_regression_tests {
     use super::*;
     use crate::db::testutil;
 
+    /// #188: a follow-up that came due puts a sent-only thread in the inbox
+    /// (and its Important tab) until it's archived.
+    #[test]
+    fn a_due_follow_up_shows_in_the_inbox_until_archived() {
+        use crate::db::repo::threads::{ListArgs, TabFilter};
+        use crate::models::View;
+        let mut c = testutil::conn();
+        testutil::seed_account(&c);
+        c.execute(
+            "INSERT INTO folders(id,account_id,imap_name,role) VALUES (2,1,'Archive','archive')",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO folders(id,account_id,imap_name,role) VALUES (3,1,'Sent','sent')",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO threads (account_id, subject_norm, last_message_at) VALUES (1,'q',1000)",
+            [],
+        )
+        .unwrap();
+        let tid = c.last_insert_rowid();
+        c.execute(
+            "INSERT INTO messages (thread_id, account_id, folder_id, uid, message_id, subject,
+             from_addr, date, is_read, is_automated, is_draft, is_outgoing)
+             VALUES (?1, 1, 3, 7, 'q@test.dev', 'q', 'me@test.dev', 1000, 1, 0, 0, 1)",
+            [tid],
+        )
+        .unwrap();
+        let mid = c.last_insert_rowid();
+        repo::threads::recompute(&c, tid).unwrap();
+        let inbox = |c: &rusqlite::Connection, tab: Option<TabFilter>| {
+            repo::threads::list(
+                c,
+                &ListArgs {
+                    view: View::Inbox,
+                    folder_id: None,
+                    tab,
+                    account_id: None,
+                    cursor: None,
+                    limit: 50,
+                },
+            )
+            .unwrap()
+            .threads
+        };
+        repo::follow_ups::set(&c, mid, 5_000).unwrap();
+        assert!(inbox(&c, None).is_empty());
+        // Send & Done archives right after sending: the reminder waits on.
+        apply_thread_action(&mut c, tid, ActionKind::Archive, None).unwrap();
+        assert_eq!(
+            repo::follow_ups::for_thread(&c, tid).unwrap(),
+            Some((5_000, false))
+        );
+        assert_eq!(repo::follow_ups::fire_due(&c, 5_000).unwrap(), vec![tid]);
+        let shown = inbox(&c, None);
+        assert_eq!(shown.len(), 1);
+        assert!(shown[0].follow_up_due);
+        assert_eq!(inbox(&c, Some(TabFilter::Important)).len(), 1);
+        apply_thread_action(&mut c, tid, ActionKind::Archive, None).unwrap();
+        assert!(inbox(&c, None).is_empty());
+        assert_eq!(repo::follow_ups::for_thread(&c, tid).unwrap(), None);
+    }
+
+    /// #172: with "mark as read when archiving" on, archiving unread mail
+    /// marks it read first; off (the default) leaves it unread.
+    #[test]
+    fn archive_marks_read_only_when_the_setting_is_on() {
+        for on in [false, true] {
+            let mut c = testutil::conn();
+            testutil::seed_account(&c);
+            c.execute("INSERT INTO folders(id,account_id,imap_name,role) VALUES (2,1,'Archive','archive')", [])
+                .unwrap();
+            let mut settings = repo::settings::get(&c).unwrap();
+            settings.archive_marks_read = on;
+            repo::settings::set(&c, &settings).unwrap();
+            let (tid, mid) = testutil::seed_message(&c, "sender@test.dev", "unread", false);
+            repo::threads::recompute(&c, tid).unwrap();
+            let actions = apply_thread_action(&mut c, tid, ActionKind::Archive, None).unwrap();
+            let read: bool = c
+                .query_row("SELECT is_read FROM messages WHERE id=?1", [mid], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert_eq!(read, on);
+            assert_eq!(actions.len(), if on { 2 } else { 1 });
+        }
+    }
+
     /// #180: Send + Archive archives the thread while the reply is still
     /// queued to send. Only the received mail may move; the queued draft is
     /// headed for Sent, and a move queued for it failed once it was sent.
@@ -7404,6 +7524,40 @@ fn apply_thread_action_tx(
             }
         }
         ActionKind::Archive | ActionKind::Trash | ActionKind::Spam => {
+            // "Mark as read when archiving or deleting" (#172). Queued before
+            // the move, so the flag is set where the message still is.
+            if matches!(kind, ActionKind::Archive | ActionKind::Trash)
+                && repo::settings::get(tx)?.archive_marks_read
+            {
+                for (id, _f, _u, is_read, _s, _role) in &msgs {
+                    if !*is_read {
+                        repo::messages::set_read(tx, *id, true)?;
+                        let payload = action_identity_payload(tx, *id)?;
+                        let aid = repo::actions::enqueue(
+                            tx,
+                            account_id,
+                            ActionKind::MarkRead.as_str(),
+                            Some(*id),
+                            Some(thread_id),
+                            &payload,
+                            None,
+                        )?;
+                        out.push((aid, account_id));
+                    }
+                }
+            }
+            // A thread shown only by a due follow-up has nothing in the inbox
+            // to move: archiving it just dismisses the reminder (#188).
+            if kind == ActionKind::Archive
+                && !msgs
+                    .iter()
+                    .any(|m| m.5 == roles::INBOX || m.5 == roles::DRAFTS)
+                && repo::follow_ups::clear_fired_in_thread(tx, thread_id)? > 0
+            {
+                repo::snoozes::clear(tx, thread_id)?;
+                repo::threads::recompute(tx, thread_id)?;
+                return Ok(out);
+            }
             let (target_role, kind_str) = match kind {
                 ActionKind::Archive => (roles::ARCHIVE, "archive"),
                 ActionKind::Trash => (roles::TRASH, "trash"),
@@ -7430,8 +7584,15 @@ fn apply_thread_action_tx(
                     out.push((aid, account_id));
                 }
             }
-            // Archiving also clears snooze.
+            // Archiving also clears snooze, and a follow-up that came due:
+            // the thread is dealt with (#188). A reminder still waiting
+            // survives archiving (Send & Done); trash and spam drop it.
             repo::snoozes::clear(tx, thread_id)?;
+            if kind == ActionKind::Archive {
+                repo::follow_ups::clear_fired_in_thread(tx, thread_id)?;
+            } else {
+                repo::follow_ups::clear_thread(tx, thread_id)?;
+            }
         }
         ActionKind::Unarchive | ActionKind::NotSpam => {
             let target = folder_of(tx, account_id, roles::INBOX)?

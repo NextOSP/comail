@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CalendarDays } from "lucide-react";
+import { CalendarDays, Info } from "lucide-react";
 import { useBetaUi } from "../../lib/betaUi";
 import { parseNaturalTime, snoozePresets } from "../../lib/snooze";
 import { Button as KitButton } from "../kit/button/button";
@@ -17,11 +17,14 @@ import s from "./overlays.module.css";
 export function TimePopover({
   title,
   verb,
+  note,
   onPick,
   onClose,
 }: {
   title: string;
   verb: string;
+  /** A caveat under the choices, e.g. that Send later needs the app open. */
+  note?: string;
   onPick: (at: number, label: string) => void;
   onClose: () => void;
 }) {
@@ -72,6 +75,12 @@ export function TimePopover({
           ))}
         </div>
         <CustomTime verb={verb} onPick={onPick} />
+        {note && (
+          <p className={s.timeNote} role="note">
+            <Info size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span>{note}</span>
+          </p>
+        )}
       </Modal>
     );
   }
@@ -111,6 +120,11 @@ export function TimePopover({
           </button>
         ))}
       </div>
+      {note && (
+        <p role="note" className="mt-2 border-t border-hairline px-1 pt-2 text-xs leading-relaxed text-ink-faint">
+          {note}
+        </p>
+      )}
     </Modal>
   );
 }

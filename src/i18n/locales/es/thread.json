@@ -43,6 +43,7 @@
     "useReply": "Usar como respuesta"
   },
   "draftBadge": "Borrador",
+  "scheduledBadge": "Programado · {{when}}",
   "editDraft": "Editar borrador",
   "editQueuedDraft": "Cancelar el envío y editar",
   "copyDraft": "Copiar a un nuevo borrador",

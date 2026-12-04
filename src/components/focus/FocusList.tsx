@@ -5,7 +5,14 @@ import { useTranslation } from "react-i18next";
 import type { Address, Label, ThreadSummary } from "../../ipc/types";
 import { buildCommandContext } from "../../keyboard/context";
 import { folderLeafName } from "../../lib/folders";
-import { addressName, participantSummary, primaryCorrespondent, relativeTime } from "../../lib/format";
+import {
+  accountColor,
+  accountShortName,
+  addressName,
+  participantSummary,
+  primaryCorrespondent,
+  relativeTime,
+} from "../../lib/format";
 import { buildListItems, bundledThreadIds, inlineThreadOrder, type Bundle } from "../../lib/listItems";
 import { useBundles } from "../../lib/useBundles";
 import { indexAtOffset, useRowSweep } from "../../lib/useRowSweep";
@@ -18,6 +25,7 @@ import {
   useSenderAvatar,
   formatTabCount,
   useSettings,
+  useSplits,
   useThreads,
 } from "../../queries/hooks";
 import { SPLIT_IMPORTANT, SPLIT_OTHER, useUi } from "../../stores/ui";
@@ -64,6 +72,7 @@ export function FocusList({ hidden }: { hidden: boolean }) {
   const { t } = useTranslation();
   const view = useUi((st) => st.view);
   const splitId = useUi((st) => st.splitId);
+  const { data: splits } = useSplits();
   const labelFilter = useUi((st) => st.labelFilter);
   const folderFilter = useUi((st) => st.folderFilter);
   const accountFilter = useUi((st) => st.accountFilter);
@@ -75,6 +84,23 @@ export function FocusList({ hidden }: { hidden: boolean }) {
   const { data: accounts } = useAccounts();
   const { data: labels } = useLabels();
   const { data: settings } = useSettings();
+  // Which account a row belongs to, as in the classic list (#166): a colour
+  // tag on each row while all accounts are shown together.
+  const accountMeta = useMemo(() => {
+    if (accountFilter != null || (accounts ?? []).length < 2 || settings?.showAccountBadges === false) {
+      return undefined;
+    }
+    return new Map(
+      (accounts ?? []).map((a) => [
+        a.id,
+        {
+          color: accountColor(a, settings?.accountColors),
+          name: accountShortName(a, settings?.accountShortNames),
+          email: a.email,
+        },
+      ]),
+    );
+  }, [accounts, accountFilter, settings?.accountColors, settings?.accountShortNames, settings?.showAccountBadges]);
   const { data: folders } = useFolders(accountFilter);
   const photos = settings?.showSenderPhotos ?? true;
   // Settings > Appearance > Inbox UI. Classic is the compact list without
@@ -108,13 +134,20 @@ export function FocusList({ hidden }: { hidden: boolean }) {
     [inline, bundles],
   );
 
-  // Title: the folder, label, or tab being looked at.
+  // Title: the folder, label, or tab being looked at. Inbox tabs without a
+  // label or folder (Other, custom splits) are named too (#190); the
+  // Important tab is the inbox itself.
   const activeFolder = folders?.find((f) => f.id === folderFilter);
+  const viewName = t(`common:view.${view}`);
   const title = activeFolder
     ? folderLeafName(activeFolder)
     : labelFilter != null
-      ? (labels?.find((l) => l.id === labelFilter)?.name ?? t(`common:view.${view}`))
-      : t(`common:view.${view}`);
+      ? (labels?.find((l) => l.id === labelFilter)?.name ?? viewName)
+      : view === "inbox" && splitId === SPLIT_OTHER
+        ? t("inbox:split.other")
+        : view === "inbox" && splitId != null && splitId !== SPLIT_IMPORTANT
+          ? (splits?.find((sp) => sp.id === splitId)?.name ?? viewName)
+          : viewName;
   const unread = loaded.reduce((n, th) => n + (th.unreadCount > 0 ? 1 : 0), 0);
 
   // Removals (done, snooze, trash, delete) animate in two beats: the row
@@ -390,6 +423,7 @@ export function FocusList({ hidden }: { hidden: boolean }) {
                     leaving={leaving.has(th.id)}
                     selfEmails={selfEmails}
                     labelMap={labelMap}
+                    account={accountMeta?.get(th.accountId)}
                     photos={photos}
                     showPreview={settings?.showMessagePreviews !== false}
                     compact={compact}
@@ -485,6 +519,7 @@ const FocusRow = memo(function FocusRow({
   leaving,
   selfEmails,
   labelMap,
+  account,
   photos,
   showPreview,
   compact,
@@ -501,6 +536,8 @@ const FocusRow = memo(function FocusRow({
   leaving: boolean;
   selfEmails: Set<string>;
   labelMap: Map<number, Label>;
+  /** Set when rows from several accounts share the list. */
+  account?: { color: string; name: string; email: string };
   photos: boolean;
   showPreview: boolean;
   compact: boolean;
@@ -572,6 +609,21 @@ const FocusRow = memo(function FocusRow({
       </span>
 
       <span className={s.line}>
+        {account && (
+          <span
+            className={s.accountTag}
+            style={{ color: account.color, background: `color-mix(in oklab, ${account.color} 12%, transparent)` }}
+            title={account.email}
+          >
+            <span className={s.accountDot} style={{ background: account.color }} aria-hidden="true" />
+            {account.name}
+          </span>
+        )}
+        {thread.followUpDue && (
+          <span className={s.noReply} title={t("common:followUp.dueHint")}>
+            {t("common:followUp.noReply")}
+          </span>
+        )}
         {thread.labels.slice(0, 2).map((id) => {
           const l = labelMap.get(id);
           if (!l) return null;

@@ -1077,6 +1077,20 @@ mod selective_section_tests {
     }
 
     #[test]
+    fn light_only_emails_are_marked_for_the_reader() {
+        let light = r#"<html><head><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"></head><body><p>Receipt</p></body></html>"#;
+        assert!(sanitize_html(light).starts_with(LIGHT_ONLY_MARKER));
+        let css = "<style>:root { color-scheme: light only; }</style><p>hi</p>";
+        assert!(sanitize_html(css).starts_with(LIGHT_ONLY_MARKER));
+        let both = r#"<meta name="color-scheme" content="light dark"><p>hi</p>"#;
+        assert!(!sanitize_html(both).contains("data-comail-scheme"));
+        assert!(!sanitize_html("<p>plain</p>").contains("data-comail-scheme"));
+        // Senders can't fake the marker: the sanitizer drops the attribute.
+        let fake = r#"<div data-comail-scheme="light"></div><p>x</p>"#;
+        assert!(!sanitize_html(fake).contains("data-comail-scheme"));
+    }
+
+    #[test]
     fn sanitize_keeps_signature_block_class_only() {
         let out = sanitize_html(r#"<div class="co-signature x">Best</div><p class="evil">hi</p>"#);
         assert!(out.contains(r#"class="co-signature""#), "{out}");
@@ -1413,8 +1427,42 @@ static SANITIZER: Lazy<ammonia::Builder<'static>> = Lazy::new(|| {
     b
 });
 
+/// Marker the reader looks for to keep an email on a light page in dark mode.
+/// Added after sanitizing (the sanitizer drops `<meta>` and `<style>`, which
+/// carry the sender's own declaration).
+pub const LIGHT_ONLY_MARKER: &str = r#"<div data-comail-scheme="light"></div>"#;
+
+/// `<meta name="color-scheme" content="light">` (or `supported-color-schemes`)
+/// or a CSS `color-scheme: light only`: the sender designed for light only.
+static LIGHT_ONLY_META: Lazy<regex::Regex> = Lazy::new(|| {
+    regex::Regex::new(
+        r#"(?is)<meta\b[^>]*\bname\s*=\s*["']?(?:color-scheme|supported-color-schemes)["']?[^>]*\bcontent\s*=\s*["']([^"']*)["']|<meta\b[^>]*\bcontent\s*=\s*["']([^"']*)["'][^>]*\bname\s*=\s*["']?(?:color-scheme|supported-color-schemes)["']?|color-scheme\s*:\s*light\s+only"#,
+    )
+    .unwrap()
+});
+
+/// Does the raw (unsanitized) HTML declare a light-only color scheme?
+pub fn declares_light_only(html: &str) -> bool {
+    LIGHT_ONLY_META
+        .captures_iter(html)
+        .any(|c| match c.get(1).or(c.get(2)) {
+            // A meta declaration: light without dark.
+            Some(content) => {
+                let v = content.as_str().to_ascii_lowercase();
+                v.contains("light") && !v.contains("dark")
+            }
+            // `color-scheme: light only` in CSS.
+            None => true,
+        })
+}
+
 pub fn sanitize_html(html: &str) -> String {
-    SANITIZER.clean(html).to_string()
+    let clean = SANITIZER.clean(html).to_string();
+    if declares_light_only(html) {
+        format!("{LIGHT_ONLY_MARKER}{clean}")
+    } else {
+        clean
+    }
 }
 
 pub fn make_snippet(text: &str) -> String {

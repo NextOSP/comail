@@ -62,6 +62,7 @@
   "discard": "Supprimer",
   "keepWriting": "Continuer d’écrire",
   "sendLater": "Envoyer plus tard",
+  "sendLaterNote": "Comail l'envoie depuis cet ordinateur : Comail doit être ouvert et l'ordinateur allumé à ce moment-là. S'il est fermé ou en veille, l'e-mail partira à la prochaine ouverture de Comail.",
   "insertSnippet": "Insérer un extrait…",
   "noSnippets": "Aucun extrait",
   "to": "À",
@@ -185,5 +186,16 @@
     "words_one": "{{count}} mot",
     "words_other": "{{count}} mots",
     "emptyResult": "Le modèle a renvoyé une réécriture vide."
+  },
+  "saveAsSnippet": "Enregistrer cet e-mail comme extrait",
+  "snippetSaved": "Enregistré comme extrait",
+  "followUp": {
+    "button": "Relance",
+    "set": "Relance · {{when}}",
+    "title": "Me rappeler sans réponse",
+    "verb": "Rappeler",
+    "hint": "Ramène cette conversation dans la boîte de réception si personne n'a répondu d'ici là",
+    "clear": "Retirer la relance",
+    "note": "Le rappel fonctionne dans Comail sur cet ordinateur. Si Comail est fermé ou l'ordinateur en veille à ce moment-là, il apparaîtra à la prochaine ouverture de Comail."
   }
 }

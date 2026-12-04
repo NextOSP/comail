@@ -62,6 +62,7 @@
   "discard": "Descartar",
   "keepWriting": "Seguir escribiendo",
   "sendLater": "Enviar más tarde",
+  "sendLaterNote": "Comail lo envía desde este ordenador, así que Comail debe estar abierto y el ordenador encendido a esa hora. Si está cerrado o en reposo, el correo saldrá la próxima vez que abras Comail.",
   "insertSnippet": "Insertar fragmento…",
   "noSnippets": "Sin fragmentos",
   "to": "Para",
@@ -185,5 +186,16 @@
     "words_one": "{{count}} palabra",
     "words_other": "{{count}} palabras",
     "emptyResult": "El modelo devolvió una reescritura vacía."
+  },
+  "saveAsSnippet": "Guardar este correo como fragmento",
+  "snippetSaved": "Guardado como fragmento",
+  "followUp": {
+    "button": "Seguimiento",
+    "set": "Seguimiento · {{when}}",
+    "title": "Recordarme si no hay respuesta",
+    "verb": "Recordar",
+    "hint": "Devuelve esta conversación a la bandeja de entrada si nadie responde antes",
+    "clear": "Quitar seguimiento",
+    "note": "El recordatorio funciona en Comail en este ordenador. Si Comail está cerrado o el ordenador en reposo a esa hora, aparecerá la próxima vez que abras Comail."
   }
 }

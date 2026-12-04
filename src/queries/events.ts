@@ -210,6 +210,19 @@ export function useBackendEvents() {
         void queryClient.invalidateQueries({ queryKey: ["bundles"] });
         void queryClient.invalidateQueries({ queryKey: ["thread", threadId] });
       }),
+      onEvent("followup:due", ({ threadId }) => {
+        // "Remind me if no reply" came due: the thread is back in the inbox.
+        void queryClient.invalidateQueries({ queryKey: ["threads"] });
+        void queryClient.invalidateQueries({ queryKey: ["bundles"] });
+        void queryClient.invalidateQueries({ queryKey: ["thread", threadId] });
+        useUi.getState().pushToast({
+          kind: "info",
+          message: i18n.t("common:followUp.dueToast"),
+          actionLabel: i18n.t("common:followUp.open"),
+          onAction: () => useUi.getState().openThread(threadId),
+          durationMs: 10_000,
+        });
+      }),
       onEvent("action:state", ({ actionId, kind, state, error, messageKey }) => {
         const ui = useUi.getState();
         if (kind === "delete_permanently") {

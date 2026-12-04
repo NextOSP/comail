@@ -62,6 +62,7 @@
   "discard": "Discard",
   "keepWriting": "Keep writing",
   "sendLater": "Send later",
+  "sendLaterNote": "Comail sends it from this computer, so Comail needs to be open and the computer awake at that time. If it's closed or asleep, the email goes out the next time Comail opens.",
   "insertSnippet": "Insert snippet…",
   "noSnippets": "No snippets",
   "to": "To",
@@ -184,5 +185,16 @@
     "words_one": "{{count}} word",
     "words_other": "{{count}} words",
     "emptyResult": "The model returned an empty rewrite."
+  },
+  "saveAsSnippet": "Save this email as a snippet",
+  "snippetSaved": "Saved as a snippet",
+  "followUp": {
+    "button": "Follow up",
+    "set": "Follow up · {{when}}",
+    "title": "Remind me if no reply",
+    "verb": "Remind",
+    "hint": "Bring this conversation back to the inbox if nobody replies by then",
+    "clear": "Remove follow-up",
+    "note": "The reminder runs in Comail on this computer. If Comail is closed or the computer is asleep at that time, it comes back the next time Comail opens."
   }
 }

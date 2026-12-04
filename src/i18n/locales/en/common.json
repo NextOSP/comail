@@ -350,7 +350,9 @@
     "move": "Move to...",
     "label": "Label...",
     "trash": "Trash",
-    "spam": "Mark as spam"
+    "spam": "Mark as spam",
+    "createRule": "Create rule…",
+    "ruleName": "Mail from {{sender}}"
   },
   "sidebar": {
     "pin": "Pin menu",
@@ -597,5 +599,14 @@
       "sendBack": "Send back",
       "cancel": "Cancel"
     }
+  },
+  "followUp": {
+    "noReply": "No reply",
+    "dueHint": "You asked to be reminded if nobody replied",
+    "dueToast": "No reply yet to a message you're following up",
+    "open": "Open",
+    "badge": "Follow up {{when}}",
+    "cancel": "Cancel follow-up",
+    "cancelled": "Follow-up cancelled"
   }
 }

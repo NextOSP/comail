@@ -10,6 +10,7 @@ pub mod counts;
 pub mod email_stats;
 pub mod embeddings;
 pub mod folders;
+pub mod follow_ups;
 pub mod labels;
 pub mod messages;
 pub mod notifications;

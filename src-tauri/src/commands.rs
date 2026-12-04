@@ -537,6 +537,19 @@ pub async fn suggest_contacts(
         .map_err(err)
 }
 
+#[tauri::command]
+pub async fn cancel_follow_up(state: State<'_, AppState>, thread_id: i64) -> CmdResult<()> {
+    state.core.cancel_follow_up(thread_id).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn last_sending_account(
+    state: State<'_, AppState>,
+    email: String,
+) -> CmdResult<Option<i64>> {
+    state.core.last_sending_account(email).await.map_err(err)
+}
+
 // ---------- calendar ----------
 
 #[tauri::command]

@@ -68,6 +68,26 @@ async fn tick(
         }
     }
 
+    // 1b. Follow-up reminders (#188): a reply drops one; one still
+    // unanswered at its time brings the thread back to the inbox.
+    let follow_ups = db
+        .write(move |conn| {
+            let answered = repo::follow_ups::clear_answered(conn)?;
+            let due = repo::follow_ups::fire_due(conn, now)?;
+            Ok((answered, due))
+        })
+        .await;
+    if let Ok((answered, due)) = follow_ups {
+        if !answered.is_empty() {
+            bus.emit(CoreEvent::MailUpdated {
+                thread_ids: answered,
+            });
+        }
+        for thread_id in due {
+            bus.emit(CoreEvent::FollowUpDue { thread_id });
+        }
+    }
+
     // 2. Nudge actors when a timed pending action becomes due.
     if let Ok(Some(due_at)) = db.read(|conn| repo::actions::next_due_at(conn)).await
         && due_at <= now

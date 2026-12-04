@@ -398,6 +398,7 @@
     "shortNameHint": "显示在收件箱行上的简称，用于标识此账户。",
     "colorHint": "此账户在收件箱行上的标记颜色。点击已选中的色块可恢复自动。",
     "colorAuto": "自动",
+    "colorCustom": "自定义颜色",
     "remove": "移除",
     "reallyRemove": "确定要移除吗？",
     "removed": "已移除 {{email}}",
@@ -462,6 +463,7 @@
     "subjectPlaceholder": "若主题为空则填入",
     "bodyLabel": "正文",
     "bodyPlaceholder": "片段内容…",
+    "placeholdersHint": "占位符：{first_name}、{last_name}、{full_name}、{email} 表示收件人；{my_first_name}、{my_name} 表示你自己。其他花括号内容（如 {company}）会被选中，方便你直接输入替换。",
     "saving": "保存中…",
     "saveChanges": "保存更改",
     "create": "创建片段",
@@ -680,6 +682,14 @@
   "autoAdvance": {
     "label": "自动前进",
     "hint": "在会话中完成/暂停后，打开下一个会话，而不是返回列表。"
+  },
+  "leaveAfterReply": {
+    "label": "回复后离开",
+    "hint": "发送回复后，打开下一个会话（若关闭了自动前进则返回列表），而不是停留在当前会话。"
+  },
+  "archiveMarksRead": {
+    "label": "归档时标记为已读",
+    "hint": "归档或删除会话时，同时将其中的未读邮件标记为已读。"
   },
   "selectAdvance": {
     "label": "选择后前进",

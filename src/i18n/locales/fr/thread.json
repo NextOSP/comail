@@ -43,6 +43,7 @@
     "useReply": "Utiliser comme réponse"
   },
   "draftBadge": "Brouillon",
+  "scheduledBadge": "Programmé · {{when}}",
   "editDraft": "Modifier le brouillon",
   "editQueuedDraft": "Annuler l’envoi et modifier",
   "copyDraft": "Copier dans un nouveau brouillon",

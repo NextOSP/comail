@@ -399,6 +399,7 @@
     "shortNameHint": "Short name shown on inbox rows to mark this account.",
     "colorHint": "Marker color for this account's inbox rows. Click the selected swatch to go back to automatic.",
     "colorAuto": "Auto",
+    "colorCustom": "Custom color",
     "remove": "Remove",
     "reallyRemove": "Really remove?",
     "removed": "Removed {{email}}",
@@ -463,6 +464,7 @@
     "subjectPlaceholder": "Fills the subject if it's empty",
     "bodyLabel": "Body",
     "bodyPlaceholder": "Snippet text…",
+    "placeholdersHint": "Placeholders: {first_name}, {last_name}, {full_name}, {email} for the recipient; {my_first_name}, {my_name} for you. Anything else in braces, like {company}, is selected for you to type over.",
     "saving": "Saving…",
     "saveChanges": "Save changes",
     "create": "Create snippet",
@@ -681,6 +683,14 @@
   "autoAdvance": {
     "label": "Auto-advance",
     "hint": "After Done/Snooze in a conversation, open the next thread instead of returning to the list."
+  },
+  "leaveAfterReply": {
+    "label": "Leave after replying",
+    "hint": "After sending a reply, open the next conversation (or go back to the list with Auto-advance off) instead of staying on it."
+  },
+  "archiveMarksRead": {
+    "label": "Mark read when archiving",
+    "hint": "Archiving or deleting a conversation also marks its unread mail as read."
   },
   "selectAdvance": {
     "label": "Advance after select",

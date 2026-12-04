@@ -1,4 +1,8 @@
 import { useTranslation } from "react-i18next";
+import i18n from "../../i18n";
+import { call } from "../../ipc/commands";
+import { errorMessage } from "../../ipc/errors";
+import { newRule } from "../settings/RulesEditor";
 import { buildCommandContext, mailboxAction, type CommandCtx } from "../../keyboard/context";
 import { useShortcutHint } from "../../keyboard/registry";
 import { activeMailView, useUi } from "../../stores/ui";
@@ -58,9 +62,42 @@ export function ThreadContextMenu() {
       <Item label={t("common:contextMenu.snooze")} kbd={hint("snooze")} onClick={run((c) => c.openSnooze())} />
       <Item label={t("common:contextMenu.move")} kbd={hint("move-to-folder")} onClick={run((c) => c.openMove())} />
       <Item label={t("common:contextMenu.label")} kbd={hint("label")} onClick={run((c) => c.openLabel())} />
+      {single && (
+        <Item
+          label={t("common:contextMenu.createRule")}
+          onClick={() => {
+            close();
+            void createRuleFromThread(targets[0]);
+          }}
+        />
+      )}
       <Divider />
       <Item danger label={t(mailboxAction(view, "trash").labelKey ?? "common:contextMenu.trash")} kbd={hint("trash")} onClick={run((c) => c.act("trash"))} />
       <Item label={t(mailboxAction(view, "spam").labelKey ?? "common:contextMenu.spam")} kbd={hint("spam")} onClick={run((c) => c.act("spam"))} />
     </Popover>
   );
+}
+
+/** "Create rule…" (#177): open Settings › Rules & automations with a new rule
+ *  whose condition is the thread's sender, ready to pick actions for. */
+async function createRuleFromThread(threadId: number) {
+  const ui = useUi.getState();
+  try {
+    const detail = await call("get_thread", { threadId });
+    const msgs = detail.messages;
+    const from =
+      [...msgs].reverse().find((m) => !m.isOutgoing && !m.isDraft)?.from ?? msgs[msgs.length - 1]?.from;
+    const email = from?.email?.toLowerCase();
+    if (!email) return;
+    ui.set({
+      ruleSeed: newRule({
+        name: i18n.t("common:contextMenu.ruleName", { sender: from?.name || email }),
+        condition: { kind: "sender", op: "equals", value: email },
+      }),
+      panel: "settings",
+      settingsTab: "ai_automation",
+    });
+  } catch (err) {
+    ui.pushToast({ kind: "error", message: errorMessage(err) });
+  }
 }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useReducedMotion } from "motion/react";
 import { useTranslation } from "react-i18next";
@@ -10,7 +11,7 @@ import { useSettings } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
 import type { Address, AttachmentMeta, MessageDetail } from "../../ipc/types";
 import { addressName, formatSize, longTime, relativeTime } from "../../lib/format";
-import { adaptDocumentForDarkMode, fixInvisibleText } from "../../lib/emailDark";
+import { adaptDocumentForDarkMode, fixInvisibleText, fixUnreadableOnDark, prefersLightPage } from "../../lib/emailDark";
 import {
   splitQuotedHtml,
   splitQuotedTail,
@@ -100,13 +101,28 @@ export function MessageCard({
     !showSendNotice &&
     (message.sendState === "sending" ||
       (lastUndo?.type === "send" && lastUndo.reopen.draftId === message.id));
+  // A send scheduled past the undo window shows when it goes out (#178).
+  const scheduledAt =
+    message.isDraft && message.sendState === "queued" && message.sendAt != null && message.sendAt > Date.now() + 60_000
+      ? message.sendAt
+      : null;
   const draftBadge = sendUnconfirmed || sendAccepted
     ? sendTitle
     : showSendNotice
       ? t("thread:sendFailedBadge")
       : isSendPending
         ? t("thread:sendingBadge")
-        : t("thread:draftBadge");
+        : scheduledAt != null
+          ? t("thread:scheduledBadge", {
+              when: new Date(scheduledAt).toLocaleString(undefined, {
+                weekday: "short",
+                month: "short",
+                day: "numeric",
+                hour: "numeric",
+                minute: "2-digit",
+              }),
+            })
+          : t("thread:draftBadge");
 
   useEffect(() => {
     // Only follow the keyboard cursor into view; pointer selection (hover/click)
@@ -183,6 +199,13 @@ export function MessageCard({
     );
   }
 
+  // The sender's name opens the header details too, not only "to …" (#187):
+  // that's where people look for who exactly wrote. Doesn't collapse the card.
+  const toggleDetails = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setDetailsOpen((v) => !v);
+  };
+
   const openPreview = (i: number) =>
     useUi.getState().set({
       attachmentPreview: {
@@ -203,7 +226,15 @@ export function MessageCard({
           <Avatar address={message.from} size={36} photo={betaPhotos} className="shrink-0" />
           <div className={s.headMain}>
             <div className={s.headLine}>
-              <span className={s.sender}>{addressName(message.from)}</span>
+              <button
+                type="button"
+                className={`${s.sender} ${s.senderButton}`}
+                title={message.from?.email ?? undefined}
+                aria-expanded={detailsOpen}
+                onClick={toggleDetails}
+              >
+                {addressName(message.from)}
+              </button>
               <button
                 type="button"
                 className={s.recipients}
@@ -362,7 +393,15 @@ export function MessageCard({
       >
         <div className="min-w-0">
           <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-            <span className="text-md font-semibold text-ink">{addressName(message.from)}</span>
+            <button
+              type="button"
+              className="cursor-pointer text-md font-semibold text-ink hover:underline"
+              title={message.from?.email ?? undefined}
+              aria-expanded={detailsOpen}
+              onClick={toggleDetails}
+            >
+              {addressName(message.from)}
+            </button>
             <button
               type="button"
               className="flex min-w-0 cursor-pointer items-baseline gap-1 text-base text-ink-faint transition-colors hover:text-ink"
@@ -865,7 +904,23 @@ function BodySkeleton({ snippet }: { snippet?: string | null }) {
   );
 }
 
+/** Render an email on a light page inside the dark theme: its own colors,
+ *  untouched, on white with a little padding so the page reads as a sheet. */
+function showOnLightPage(doc: Document) {
+  const root = doc.documentElement;
+  root.dataset.lightPage = "";
+  root.style.colorScheme = "light";
+  root.style.setProperty("--comail-text", "#202124");
+  root.style.setProperty("--comail-muted", "#5f6368");
+  const body = doc.body;
+  body.style.background = "#fff";
+  body.style.padding = "16px";
+  body.style.borderRadius = "10px";
+}
+
 function syncEmailTextColors(root: HTMLElement, style: CSSStyleDeclaration) {
+  // A light page keeps its own dark ink (showOnLightPage).
+  if (root.dataset.lightPage !== undefined) return;
   root.style.setProperty("--comail-text", style.getPropertyValue("--text").trim());
   root.style.setProperty("--comail-muted", style.getPropertyValue("--text-muted").trim());
 }
@@ -881,6 +936,9 @@ function HtmlBody({ html: fullHtml, messageId }: { html: string; messageId: numb
   const html = showQuoted || !quotedHtml ? fullHtml : visibleHtml;
   // null = not measured yet; the skeleton keeps the space until then.
   const [height, setHeight] = useState<number | null>(null);
+  // The link under the pointer, shown like a browser's status bar so a link
+  // can be checked before it's clicked (#186).
+  const [hoverHref, setHoverHref] = useState<string | null>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const observerRef = useRef<ResizeObserver | null>(null);
   // Current zoom applied to fit wide content; kept in a ref so measure() can
@@ -1062,8 +1120,15 @@ function HtmlBody({ html: fullHtml, messageId }: { html: string; messageId: numb
     const rootStyle = getComputedStyle(document.documentElement);
     syncEmailTextColors(doc.documentElement, rootStyle);
     const scheme = rootStyle.getPropertyValue("--iframe-scheme").trim();
-    if (scheme === "dark") {
+    if (scheme === "dark" && prefersLightPage(doc.body)) {
+      // Light-only or not safely recolorable (#192): show it as designed, on
+      // a light page, instead of half-adapting it into unreadable text.
+      showOnLightPage(doc);
+    } else if (scheme === "dark") {
       adaptDocumentForDarkMode(doc.body);
+      const canvas =
+        rootStyle.getPropertyValue("--surface").trim() || rootStyle.getPropertyValue("--bg1").trim() || "#18181b";
+      fixUnreadableOnDark(doc.body, canvas, rootStyle.getPropertyValue("--text").trim() || "#e5e5e5");
     } else {
       fixInvisibleText(doc.body, rootStyle.getPropertyValue("--text").trim() || "#222");
     }
@@ -1133,6 +1198,15 @@ function HtmlBody({ html: fullHtml, messageId }: { html: string; messageId: numb
     // the OS (default browser / mail client). If this ever misses, the link's
     // target="_top" escalates to a top navigation caught by the Rust
     // on_navigation backstop.
+    const linkAt = (target: EventTarget | null) =>
+      (target as Element | null)?.closest?.("a[href],area[href]") as HTMLAnchorElement | HTMLAreaElement | null;
+    doc.addEventListener("mouseover", (e) => {
+      const href = linkAt(e.target)?.href;
+      setHoverHref(href && /^(https?|mailto):/i.test(href) ? href : null);
+    });
+    doc.addEventListener("mouseout", (e) => {
+      if (!linkAt(e.relatedTarget)) setHoverHref(null);
+    });
     doc.addEventListener(
       "click",
       (e) => {
@@ -1225,7 +1299,14 @@ function HtmlBody({ html: fullHtml, messageId }: { html: string; messageId: numb
   }, []);
 
   return (
-    <div className="relative">
+    <div className="relative" onMouseLeave={() => setHoverHref(null)}>
+      {hoverHref &&
+        createPortal(
+          <div className={s.linkStatus} role="status">
+            {hoverHref.replace(/^mailto:/i, "")}
+          </div>,
+          document.body,
+        )}
       {hasRemoteImages && !loadRemoteImages && beta && (
         <div className={s.remote}>
           <span className={s.remoteText}>{t("thread:remoteImages.hidden")}</span>

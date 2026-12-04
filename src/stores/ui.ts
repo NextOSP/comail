@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type {
   Address,
+  AiAutomationRule,
   AiThreadSummary,
   AttachmentMeta,
   CalendarEvent,
@@ -209,6 +210,9 @@ interface UiState {
   /** thread ids the label popover targets; null = closed */
   labelTarget: number[] | null;
   /** right-click context menu on a thread row; null = closed */
+  /** A rule to open in Settings › Rules & automations ("Create rule…" on a
+   *  thread); the rules editor takes it once. */
+  ruleSeed: AiAutomationRule | null;
   contextMenu: {
     x: number;
     y: number;
@@ -445,6 +449,7 @@ export const useUi = create<UiState>((set, get) => ({
   permanentDeleteTarget: null,
   labelTarget: null,
   contextMenu: null,
+  ruleSeed: null,
   calendarDrawer: null,
   calendarScreen: false,
   subscriptionsScreen: false,

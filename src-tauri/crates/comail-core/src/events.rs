@@ -46,6 +46,10 @@ pub enum CoreEvent {
     ThreadWoke {
         thread_id: i64,
     },
+    /// "Remind me if no reply" came due: the thread is back in the inbox.
+    FollowUpDue {
+        thread_id: i64,
+    },
     NetworkState {
         online: bool,
     },

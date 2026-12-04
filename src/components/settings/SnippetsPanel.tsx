@@ -213,6 +213,7 @@ function SnippetForm({ snippet, onDone }: { snippet: Snippet | null; onDone: () 
           mono
           fxClassName={fx.tallArea}
           label={t("settings:snippets.bodyLabel")}
+          description={t("settings:snippets.placeholdersHint")}
           value={body}
           onChange={(e) => setBody(e.target.value)}
           placeholder={t("settings:snippets.bodyPlaceholder")}
@@ -225,6 +226,7 @@ function SnippetForm({ snippet, onDone }: { snippet: Snippet | null; onDone: () 
           onChange={(e) => setBody(e.target.value)}
           placeholder={t("settings:snippets.bodyPlaceholder")}
         />
+        <span className="text-xs text-ink-faint">{t("settings:snippets.placeholdersHint")}</span>
       </FormField>
       )}
       <div className="mt-1 flex items-center gap-2">

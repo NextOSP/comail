@@ -6,14 +6,15 @@ import i18n from "../../i18n";
 import { errorMessage } from "../../ipc/errors";
 import { call } from "../../ipc/commands";
 import { MOCK_MODE } from "../../ipc/mock";
+import { fillSnippet, type SnippetPeople } from "../../lib/snippetFill";
 import { subscribeEvent } from "../../ipc/events";
 import type {
-  Account, Address, AiDraftAction, DraftAttachment, MessageDetail, QueuedSend, QueueSendResult, Snippet,
+  Account, Address, AiDraftAction, DraftAttachment, MessageDetail, QueuedSend, QueueSendResult, Settings, Snippet,
 } from "../../ipc/types";
 import { RecipientField } from "./RecipientField";
 import { Checkbox } from "../ui/Field";
 import { onComposerAction } from "../../keyboard/commands";
-import { advanceAfter, buildCommandContext } from "../../keyboard/context";
+import { buildCommandContext, leaveThreads } from "../../keyboard/context";
 import { shortcutHint, useShortcutHint, withShortcut } from "../../keyboard/registry";
 import { DraftSaves } from "../../lib/draftSaves";
 import { calendarPrefill } from "../../lib/calendarSuggestion";
@@ -154,10 +155,21 @@ export function afterQueued({ result, draftId, replyTo, sendAt, instant, markDon
     showSendUndo({ ...result, reopen: { draftId, replyTo } });
   }
 
-  if (markDone && replyTo) {
+  if (replyTo) {
     const tid = replyTo.threadId;
-    advanceAfter([tid]);
-    void performThreadAction("archive", [tid]);
+    // Leave the main window alone when a pop-out sent a reply to a thread
+    // that isn't the one open there.
+    const here = ui.openThreadId == null || ui.openThreadId === tid;
+    if (markDone) {
+      // Honor Auto-advance like every other way of finishing a thread (#182).
+      if (here) leaveThreads([tid]);
+      void performThreadAction("archive", [tid]);
+    } else if (here && ui.openThreadId === tid &&
+      queryClient.getQueryData<Settings>(["settings"])?.leaveAfterReply) {
+      // "Leave after replying" (#181): move on right away; the Undo Send
+      // toast stays up over wherever the user lands.
+      leaveThreads([tid]);
+    }
   }
 
   // sent/drafts lists changed
@@ -165,6 +177,87 @@ export function afterQueued({ result, draftId, replyTo, sendAt, instant, markDon
     void queryClient.invalidateQueries({ queryKey: ["threads"] });
     if (replyTo) void queryClient.invalidateQueries({ queryKey: ["thread", replyTo.threadId] });
   }, (sendAt || instant ? 0 : result.dispatchAt - Date.now()) + 500);
+}
+
+/** "Follow up": set when to be reminded if nobody replies; once set it shows
+ *  the time, and × clears it. */
+function FollowUpButton({
+  at,
+  disabled,
+  onOpen,
+  onClear,
+  labelClassName,
+}: {
+  at: number | null;
+  disabled: boolean;
+  onOpen: () => void;
+  onClear: () => void;
+  /** Lets a narrow footer show the bell alone (BETA). */
+  labelClassName?: string;
+}) {
+  const { t } = useTranslation();
+  if (at == null) {
+    return (
+      <Button
+        icon="bell"
+        onClick={onOpen}
+        disabled={disabled}
+        aria-label={t("compose:followUp.button")}
+        title={`${t("compose:followUp.button")} · ${t("compose:followUp.hint")}`}
+      >
+        <span className={labelClassName}>{t("compose:followUp.button")}</span>
+      </Button>
+    );
+  }
+  // Compact, so the footer stays on one line: the weekday within a week,
+  // else the date; the bell and the tooltip say what it is.
+  const soon = at - Date.now() < 6 * 24 * 3600_000;
+  const when = new Date(at).toLocaleString(
+    undefined,
+    soon
+      ? { weekday: "short", hour: "numeric", minute: "2-digit" }
+      : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" },
+  );
+  return (
+    <span className="inline-flex items-center">
+      <Button
+        icon="bell"
+        onClick={onOpen}
+        disabled={disabled}
+        title={`${t("compose:followUp.set", { when })} · ${t("compose:followUp.hint")}`}
+      >
+        {when}
+      </Button>
+      <IconButton icon="close" label={t("compose:followUp.clear")} onClick={onClear} disabled={disabled} />
+    </span>
+  );
+}
+
+/** One key per "Keep this draft?" button: each label's first letter when
+ *  those are distinct Latin letters, else s / d / k. */
+export function confirmKeyLetters(labels: string[]): string[] {
+  const firsts = labels.map((l) => l.trim().charAt(0).toLowerCase());
+  const usable = firsts.every((c) => /^[a-z]$/.test(c)) && new Set(firsts).size === firsts.length;
+  return usable ? firsts : ["s", "d", "k"];
+}
+
+/** A button label with its key: the first letter underlined when it is the
+ *  key, else the key shown after the label. */
+function KeyLabel({ label, hotkey }: { label: string; hotkey: string }) {
+  if (label.trim().charAt(0).toLowerCase() === hotkey) {
+    const text = label.trim();
+    return (
+      <span>
+        <span style={{ textDecoration: "underline", textUnderlineOffset: 2 }}>{text.charAt(0)}</span>
+        {text.slice(1)}
+      </span>
+    );
+  }
+  return (
+    <span>
+      {label} <span style={{ opacity: 0.6 }}>({hotkey.toUpperCase()})</span>
+    </span>
+  );
 }
 
 function quote(m: MessageDetail): string {
@@ -330,11 +423,26 @@ function ComposerSession({ state, inline }: ComposerProps) {
   const [subject, setSubject] = useState(init.subject);
   /** rich HTML body (plain-text fallback is derived at save/send time) */
   const [body, setBody] = useState(init.bodyHtml);
-  const [showCc, setShowCc] = useState(init.cc.length > 0 || init.bcc.length > 0);
+  // Cc and Bcc each stay hidden behind their own button until used (#188).
+  const [showCc, setShowCc] = useState(init.cc.length > 0);
+  const [showBcc, setShowBcc] = useState(init.bcc.length > 0);
+  /** The field a Cc / Bcc button just revealed, to focus it. */
+  const [revealed, setRevealed] = useState<"cc" | "bcc" | null>(null);
+  const reveal = (field: "cc" | "bcc") => {
+    if (field === "cc") setShowCc(true);
+    else setShowBcc(true);
+    setRevealed(field);
+  };
   const [saves] = useState(() => new DraftSaves(state.draftId ?? null));
   const finishing = useRef(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [sendLaterOpen, setSendLaterOpen] = useState(false);
+  // "Remind me if no reply" (#188): sent along with the mail, so the thread
+  // comes back to the inbox if nobody answers by then.
+  const [followUpAt, setFollowUpAt] = useState<number | null>(null);
+  const [followUpOpen, setFollowUpOpen] = useState(false);
+  const followUpRef = useRef<number | null>(null);
+  followUpRef.current = followUpAt;
   const [snippetOpen, setSnippetOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [attachments, setAttachmentState] = useState<DraftAttachment[]>(
@@ -459,6 +567,24 @@ function ComposerSession({ state, inline }: ComposerProps) {
       setAccountId(accounts[0].id);
     }
   }, [accounts, accountId]);
+
+  // New mail starts from the account last used to write to its first
+  // recipient (#184), until the user picks a From account themselves.
+  const fromPicked = useRef(state.accountId != null || state.mode !== "new" || state.draftId != null);
+  const firstTo = to[0]?.email?.toLowerCase() ?? "";
+  useEffect(() => {
+    if (fromPicked.current || !firstTo || (accounts ?? []).length < 2) return;
+    let live = true;
+    void call("last_sending_account", { email: firstTo })
+      .then((id) => {
+        if (!live || fromPicked.current || id == null) return;
+        if ((accounts ?? []).some((a) => a.id === id)) setAccountId(id);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [firstTo, accounts]);
 
   // Manual signature override for this compose: undefined = follow the mode
   // default, null = explicitly none, string = a specific signature id.
@@ -626,7 +752,9 @@ function ComposerSession({ state, inline }: ComposerProps) {
       try {
         const id = await saveDraft();
         const sendAt = opts.instant ? Date.now() : opts.sendAt;
-        const res = await call("queue_send", { args: { draftId: id, sendAt } });
+        const res = await call("queue_send", {
+          args: { draftId: id, sendAt, followUpAt: followUpRef.current ?? undefined },
+        });
         const sent: QueuedSend = {
           result: res,
           draftId: id,
@@ -989,13 +1117,15 @@ function ComposerSession({ state, inline }: ComposerProps) {
 
   // Inline snippet expansion: typing ";shortcut " in the editor expands in
   // place (RichBody handles the caret surgery, we resolve the shortcut).
+  const accountsRef = useRef(accounts);
+  accountsRef.current = accounts;
   const expandShortcut = useCallback(
     (name: string): string | null => {
       const snip = snippets?.find((s) => s.shortcut?.toLowerCase() === name.toLowerCase());
       if (!snip) return null;
       void call("use_snippet", { snippetId: snip.id });
       markDirty();
-      return snip.bodyText;
+      return fillSnippet(snip.bodyText, snippetPeople());
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [snippets],
@@ -1024,7 +1154,40 @@ function ComposerSession({ state, inline }: ComposerProps) {
     markDirty();
     void call("use_snippet", { snippetId: snip.id });
     setSnippetOpen(false);
-    requestAnimationFrame(() => bodyRef.current?.insertText(snip.bodyText));
+    const text = fillSnippet(snip.bodyText, snippetPeople());
+    requestAnimationFrame(() => bodyRef.current?.insertText(text));
+  };
+
+  // "Save as snippet" (#167): this email's text (without the signature or
+  // quote) becomes a snippet, named after the subject, to edit in Settings.
+  const saveAsSnippet = async () => {
+    setSnippetOpen(false);
+    const text = htmlToText(stripSignature(fieldsRef.current.body)).trim();
+    if (!text) return;
+    const subj = fieldsRef.current.subject.trim();
+    try {
+      await call("save_snippet", {
+        snippet: {
+          id: null,
+          name: subj || text.split("\n")[0].slice(0, 40),
+          shortcut: null,
+          subject: subj || null,
+          bodyText: text,
+        },
+      });
+      void queryClient.invalidateQueries({ queryKey: ["snippets"] });
+      pushToast({ kind: "info", message: t("compose:snippetSaved"), durationMs: 2500 });
+    } catch (err) {
+      pushToast({ kind: "error", message: errorMessage(err) });
+    }
+  };
+
+  // Who a snippet's {first_name} / {my_name} placeholders refer to: the first
+  // To recipient and the From account (#167).
+  const snippetPeople = (): SnippetPeople => {
+    const f = fieldsRef.current;
+    const from = accountsRef.current?.find((a) => a.id === f.accountId);
+    return { to: f.to[0] ?? null, from: from ? { name: from.displayName, email: from.email } : null };
   };
 
   const discard = async () => {
@@ -1071,6 +1234,31 @@ function ComposerSession({ state, inline }: ComposerProps) {
       pushToast({ kind: "error", message: errorMessage(err) });
     }
   };
+
+  // "Keep this draft?" answers by key (#176): the first letter of each
+  // button (S / D / K in English), underlined; S / D / K where the labels
+  // don't start with distinct letters (e.g. Chinese).
+  const confirmLabels = [t("compose:saveDraftButton"), t("compose:discard"), t("compose:keepWriting")];
+  const confirmKeys = confirmKeyLetters(confirmLabels);
+  const confirmActions = useRef<(() => void)[]>([]);
+  confirmActions.current = [
+    () => void saveAndClose(),
+    () => void discard(),
+    () => set({ composerConfirmOpen: false }),
+  ];
+  useEffect(() => {
+    if (!confirmOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      const i = confirmKeys.indexOf(e.key.toLowerCase());
+      if (i < 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      confirmActions.current[i]?.();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [confirmOpen, confirmKeys.join("")]);
 
   // Pop out: save, hand the saved draft to a window of its own, and close
   // this composer. The draft keeps its id, so nothing is duplicated.
@@ -1139,6 +1327,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
         aria-label={t("compose:fromAccount")}
         value={accountId}
         onChange={(e) => {
+          fromPicked.current = true;
           setAccountId(Number(e.target.value));
           markDirty();
         }}
@@ -1199,6 +1388,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
             else window.setTimeout(() => (accountMenuOpenRef.current = false), 0);
           }}
           onValueChange={(v) => {
+            fromPicked.current = true;
             setAccountId(Number(v));
             markDirty();
           }}
@@ -1238,7 +1428,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
                 {betaAccountSelect}
               </div>
             )}
-            <div className={c.recipients} data-cc-toggle={!showCc || undefined}>
+            <div className={c.recipients} data-cc-toggle={!(showCc && showBcc) || undefined}>
               <div className={c.recipientsMain}>
                 <RecipientRow
                   to={to}
@@ -1256,15 +1446,26 @@ function ComposerSession({ state, inline }: ComposerProps) {
                     setBcc(v);
                     markDirty();
                   }}
-                  showCc={showCc}
+                  showCc={showCc || cc.length > 0}
+                  showBcc={showBcc || bcc.length > 0}
+                  revealed={revealed}
                   autoFocusTo={state.mode === "new" || state.mode === "forward"}
                   suggestAccountId={aiSettings?.contactSuggestAllAccounts ? undefined : accountId}
                 />
               </div>
-              {!showCc && (
-                <Button variant="ghost" size="sm" className={c.ccToggle} tabIndex={-1} onClick={() => setShowCc(true)}>
-                  {t("compose:ccBcc")}
-                </Button>
+              {!(showCc && showBcc) && (
+                <span className={c.ccToggle}>
+                  {!showCc && cc.length === 0 && (
+                    <Button variant="ghost" size="sm" tabIndex={-1} onClick={() => reveal("cc")}>
+                      {t("compose:cc")}
+                    </Button>
+                  )}
+                  {!showBcc && bcc.length === 0 && (
+                    <Button variant="ghost" size="sm" tabIndex={-1} onClick={() => reveal("bcc")}>
+                      {t("compose:bcc")}
+                    </Button>
+                  )}
+                </span>
               )}
             </div>
 
@@ -1578,6 +1779,22 @@ function ComposerSession({ state, inline }: ComposerProps) {
               {t("compose:send")}
             </Button>
             <Button
+              icon="clock"
+              onClick={() => setSendLaterOpen(true)}
+              disabled={busy}
+              aria-label={t("compose:sendLater")}
+              title={withShortcut(t("compose:sendLater"), hint("send-later"))}
+            >
+              <span className={c.footLabel}>{t("compose:sendLater")}</span>
+            </Button>
+            <FollowUpButton
+              at={followUpAt}
+              disabled={busy}
+              onOpen={() => setFollowUpOpen(true)}
+              onClear={() => setFollowUpAt(null)}
+              labelClassName={c.footLabel}
+            />
+            <Button
               icon="paperclip"
               onClick={() => void attachFiles()}
               title={withShortcut(t("compose:attach"), hint("attach-files"))}
@@ -1681,12 +1898,14 @@ function ComposerSession({ state, inline }: ComposerProps) {
                 <span className={c.confirmText}>{t("compose:keepDraft")}</span>
                 <div className={c.confirmActions}>
                   <Button ref={confirmPrimaryRef} variant="primary" onClick={() => void saveAndClose()}>
-                    {t("compose:saveDraftButton")}
+                    <KeyLabel label={confirmLabels[0]} hotkey={confirmKeys[0]} />
                   </Button>
                   <Button variant="danger" onClick={() => void discard()}>
-                    {t("compose:discard")}
+                    <KeyLabel label={confirmLabels[1]} hotkey={confirmKeys[1]} />
                   </Button>
-                  <Button onClick={() => set({ composerConfirmOpen: false })}>{t("compose:keepWriting")}</Button>
+                  <Button onClick={() => set({ composerConfirmOpen: false })}>
+                    <KeyLabel label={confirmLabels[2]} hotkey={confirmKeys[2]} />
+                  </Button>
                 </div>
               </div>
             </div>
@@ -1702,6 +1921,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
             <TimePopover
               title={t("compose:sendLater")}
               verb={t("compose:send")}
+              note={t("compose:sendLaterNote")}
               onClose={() => setSendLaterOpen(false)}
               onPick={(at) => {
                 setSendLaterOpen(false);
@@ -1709,9 +1929,26 @@ function ComposerSession({ state, inline }: ComposerProps) {
               }}
             />
           )}
+          {followUpOpen && (
+            <TimePopover
+              title={t("compose:followUp.title")}
+              verb={t("compose:followUp.verb")}
+              note={t("compose:followUp.note")}
+              onClose={() => setFollowUpOpen(false)}
+              onPick={(at) => {
+                setFollowUpOpen(false);
+                setFollowUpAt(at);
+              }}
+            />
+          )}
 
           {snippetOpen && (
-            <SnippetPicker snippets={snippets ?? []} onClose={() => setSnippetOpen(false)} onPick={insertSnippet} />
+            <SnippetPicker
+              snippets={snippets ?? []}
+              onClose={() => setSnippetOpen(false)}
+              onPick={insertSnippet}
+              onSaveCurrent={bodyEmpty ? undefined : () => void saveAsSnippet()}
+            />
           )}
 
           {availabilityOpen && (
@@ -1797,19 +2034,26 @@ function ComposerSession({ state, inline }: ComposerProps) {
                   setBcc(v);
                   markDirty();
                 }}
-                showCc={showCc}
+                showCc={showCc || cc.length > 0}
+                showBcc={showBcc || bcc.length > 0}
+                revealed={revealed}
                 autoFocusTo={state.mode === "new" || state.mode === "forward"}
                 suggestAccountId={aiSettings?.contactSuggestAllAccounts ? undefined : accountId}
               />
             </div>
-            {!showCc && (
-              <button
-                className="mt-2 shrink-0 text-xs text-ink-faint hover:text-accent"
-                tabIndex={-1}
-                onClick={() => setShowCc(true)}
-              >
-                {t("compose:ccBcc")}
-              </button>
+            {!(showCc && showBcc) && (
+              <span className="mt-2 flex shrink-0 gap-2">
+                {!showCc && cc.length === 0 && (
+                  <button className="text-xs text-ink-faint hover:text-accent" tabIndex={-1} onClick={() => reveal("cc")}>
+                    {t("compose:cc")}
+                  </button>
+                )}
+                {!showBcc && bcc.length === 0 && (
+                  <button className="text-xs text-ink-faint hover:text-accent" tabIndex={-1} onClick={() => reveal("bcc")}>
+                    {t("compose:bcc")}
+                  </button>
+                )}
+              </span>
             )}
           </div>
 
@@ -2110,6 +2354,20 @@ function ComposerSession({ state, inline }: ComposerProps) {
             {t("compose:send")}
           </Button>
           <Button
+            icon="clock"
+            onClick={() => setSendLaterOpen(true)}
+            disabled={busy}
+            title={withShortcut(t("compose:sendLater"), hint("send-later"))}
+          >
+            {t("compose:sendLater")}
+          </Button>
+          <FollowUpButton
+            at={followUpAt}
+            disabled={busy}
+            onOpen={() => setFollowUpOpen(true)}
+            onClear={() => setFollowUpAt(null)}
+          />
+          <Button
             icon="paperclip"
             onClick={() => void attachFiles()}
             title={withShortcut(t("compose:attach"), hint("attach-files"))}
@@ -2208,13 +2466,13 @@ function ComposerSession({ state, inline }: ComposerProps) {
               <span className="text-base text-ink">{t("compose:keepDraft")}</span>
               <div className="flex gap-2">
                 <Button ref={confirmPrimaryRef} variant="primary" onClick={() => void saveAndClose()}>
-                  {t("compose:saveDraftButton")}
+                  <KeyLabel label={confirmLabels[0]} hotkey={confirmKeys[0]} />
                 </Button>
                 <Button variant="danger" onClick={() => void discard()}>
-                  {t("compose:discard")}
+                  <KeyLabel label={confirmLabels[1]} hotkey={confirmKeys[1]} />
                 </Button>
                 <Button onClick={() => set({ composerConfirmOpen: false })}>
-                  {t("compose:keepWriting")}
+                  <KeyLabel label={confirmLabels[2]} hotkey={confirmKeys[2]} />
                 </Button>
               </div>
             </div>
@@ -2233,10 +2491,23 @@ function ComposerSession({ state, inline }: ComposerProps) {
         <TimePopover
           title={t("compose:sendLater")}
           verb={t("compose:send")}
+          note={t("compose:sendLaterNote")}
           onClose={() => setSendLaterOpen(false)}
           onPick={(at) => {
             setSendLaterOpen(false);
             void doSend({ sendAt: at });
+          }}
+        />
+      )}
+      {followUpOpen && (
+        <TimePopover
+          title={t("compose:followUp.title")}
+          verb={t("compose:followUp.verb")}
+          note={t("compose:followUp.note")}
+          onClose={() => setFollowUpOpen(false)}
+          onPick={(at) => {
+            setFollowUpOpen(false);
+            setFollowUpAt(at);
           }}
         />
       )}
@@ -2246,6 +2517,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
           snippets={snippets ?? []}
           onClose={() => setSnippetOpen(false)}
           onPick={insertSnippet}
+          onSaveCurrent={isHtmlEmpty(stripSignature(body)) ? undefined : () => void saveAsSnippet()}
         />
       )}
 
@@ -2271,6 +2543,9 @@ function RecipientRow(props: {
   bcc: Address[];
   setBcc: (v: Address[]) => void;
   showCc: boolean;
+  showBcc: boolean;
+  /** The field a Cc / Bcc button just revealed; it takes focus. */
+  revealed: "cc" | "bcc" | null;
   autoFocusTo: boolean;
   /** Scope contact autocomplete to this account; undefined shows all accounts. */
   suggestAccountId?: number;
@@ -2280,10 +2555,22 @@ function RecipientRow(props: {
     <>
       <RecipientField label={t("compose:to")} value={props.to} onChange={props.setTo} autoFocus={props.autoFocusTo} accountId={props.suggestAccountId} />
       {props.showCc && (
-        <>
-          <RecipientField label={t("compose:cc")} value={props.cc} onChange={props.setCc} accountId={props.suggestAccountId} />
-          <RecipientField label={t("compose:bcc")} value={props.bcc} onChange={props.setBcc} accountId={props.suggestAccountId} />
-        </>
+        <RecipientField
+          label={t("compose:cc")}
+          value={props.cc}
+          onChange={props.setCc}
+          autoFocus={props.revealed === "cc"}
+          accountId={props.suggestAccountId}
+        />
+      )}
+      {props.showBcc && (
+        <RecipientField
+          label={t("compose:bcc")}
+          value={props.bcc}
+          onChange={props.setBcc}
+          autoFocus={props.revealed === "bcc"}
+          accountId={props.suggestAccountId}
+        />
       )}
     </>
   );
@@ -2314,10 +2601,13 @@ function SnippetPicker({
   snippets,
   onClose,
   onPick,
+  onSaveCurrent,
 }: {
   snippets: Snippet[];
   onClose: () => void;
   onPick: (id: number) => void;
+  /** Save the email being written as a new snippet. */
+  onSaveCurrent?: () => void;
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
@@ -2382,6 +2672,11 @@ function SnippetPicker({
               </button>
             ))}
           </div>
+          {onSaveCurrent && (
+            <button type="button" className={c.option} onClick={onSaveCurrent}>
+              <span className={c.optionName}>{t("compose:saveAsSnippet")}</span>
+            </button>
+          )}
         </div>
       </div>
     );
@@ -2425,6 +2720,15 @@ function SnippetPicker({
             </button>
           ))}
         </div>
+        {onSaveCurrent && (
+          <button
+            type="button"
+            className="co-hairline-t flex w-full rounded-control px-3 py-2 text-left text-sm text-ink-muted hover:bg-bg2"
+            onClick={onSaveCurrent}
+          >
+            {t("compose:saveAsSnippet")}
+          </button>
+        )}
       </div>
     </div>
   );

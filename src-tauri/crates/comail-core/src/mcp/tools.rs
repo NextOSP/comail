@@ -604,6 +604,7 @@ pub(crate) async fn call_as(core: &Core, caller: Caller, name: &str, args: Value
                 .queue_send(QueueSendArgs {
                     draft_id,
                     send_at: Some(crate::models::now_ms() + undo * 1000),
+                    follow_up_at: None,
                 })
                 .await?;
             json!({
@@ -1002,6 +1003,7 @@ mod tests {
             via: None,
             send_state: None,
             send_error: None,
+            send_at: None,
             verification_code: None,
         };
         let d = reply_draft(&original, "Sounds good", true, &["me@example.com".into()]);

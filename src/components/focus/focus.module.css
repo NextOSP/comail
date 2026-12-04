@@ -579,6 +579,37 @@ button.sync:hover {
   text-overflow: ellipsis;
 }
 
+.noReply {
+  flex: none;
+  border-radius: var(--radius-pill);
+  padding: 1px 8px;
+  background: color-mix(in oklab, var(--warning) 14%, transparent);
+  color: var(--warning);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.accountTag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  max-width: 120px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  padding: 1px 8px 1px 6px;
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accountDot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
 .end {
   display: flex;
   min-width: 64px;

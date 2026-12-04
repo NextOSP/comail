@@ -18,6 +18,8 @@ fn summary_from_row(row: &Row) -> rusqlite::Result<ThreadSummary> {
         is_starred: row.get::<_, i64>("starred_count")? > 0,
         has_attachments: row.get::<_, i64>("attachment_count")? > 0,
         snoozed_until: row.get("snoozed_until")?,
+        follow_up_at: row.get("follow_up_at")?,
+        follow_up_due: row.get::<_, Option<i64>>("follow_up_fired")?.is_some(),
         labels: parse_id_list(
             &row.get::<_, Option<String>>("label_ids")?
                 .unwrap_or_default(),
@@ -39,6 +41,10 @@ const SUMMARY_SELECT: &str = "
            t.snippet, t.participants_json, t.last_message_at, t.message_count,
            t.unread_count, t.starred_count, t.attachment_count,
            s.wake_at AS snoozed_until,
+           (SELECT f.remind_at FROM follow_ups f JOIN messages fm ON fm.id = f.message_id
+              WHERE fm.thread_id = t.id ORDER BY f.remind_at LIMIT 1) AS follow_up_at,
+           (SELECT MAX(f.fired_at) FROM follow_ups f JOIN messages fm ON fm.id = f.message_id
+              WHERE fm.thread_id = t.id) AS follow_up_fired,
            (SELECT group_concat(DISTINCT ml.label_id) FROM message_labels ml
               JOIN visible_messages ml_m ON ml_m.id = ml.message_id
               WHERE ml_m.thread_id = t.id) AS label_ids
@@ -346,10 +352,17 @@ const AUTO_BUCKET: &str = "(SELECT m.is_automated FROM visible_messages m
         WHERE m.thread_id = t.id AND m.is_draft = 0 AND m.is_outgoing = 0
         ORDER BY m.date DESC, m.id DESC LIMIT 1) = 1";
 
+/// Threads whose "remind me if no reply" came due (#188): they sit in the
+/// inbox, under Important, until archived or answered.
+const FOLLOW_UP_DUE: &str = "t.id IN (SELECT fm.thread_id FROM follow_ups f
+        JOIN messages fm ON fm.id = f.message_id
+        WHERE f.fired_at IS NOT NULL AND fm.thread_id IS NOT NULL)";
+
 fn important_tab_predicate() -> String {
     format!(
         "(t.routed_tab = 'important'
-        OR ((t.routed_tab IS NULL OR t.routed_tab = 'pending') AND ({HUMAN_BUCKET})))"
+        OR ((t.routed_tab IS NULL OR t.routed_tab = 'pending') AND ({HUMAN_BUCKET}))
+        OR {FOLLOW_UP_DUE})"
     )
 }
 
@@ -409,7 +422,7 @@ pub fn list(conn: &Connection, args: &ListArgs) -> Result<ThreadPage> {
     match args.view {
         View::Inbox => {
             let c = role_exists(roles::INBOX, &mut bind);
-            where_clauses.push(c);
+            where_clauses.push(format!("({c} OR {FOLLOW_UP_DUE})"));
             where_clauses.push("s.thread_id IS NULL".into());
         }
         View::Starred => where_clauses.push(HAS_VISIBLE_STAR.into()),

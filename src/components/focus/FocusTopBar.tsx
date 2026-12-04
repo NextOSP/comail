@@ -35,6 +35,7 @@ import {
   useFolders,
   useGmailLabelFolders,
   useLabels,
+  useSenderAvatar,
   useSettings,
   useSplits,
   useTabTotals,
@@ -341,20 +342,13 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
 
   const current = accounts?.find((a) => a.id === accountFilter);
   const showAccountChoice = (accounts ?? []).length > 1;
-  const accountAvatar = (account: NonNullable<typeof current>) => {
-    const color = accountColor(account, settings?.accountColors);
-    return (
-      <Avatar
-        size="sm"
-        name={accountLabel(account)}
-        data-account-avatar
-        style={{
-          background: `color-mix(in oklab, ${color} 18%, var(--surface-muted))`,
-          borderColor: `color-mix(in oklab, ${color} 32%, var(--border))`,
-        }}
-      />
-    );
-  };
+  const accountAvatar = (account: NonNullable<typeof current>) => (
+    <AccountPhotoAvatar
+      account={account}
+      color={accountColor(account, settings?.accountColors)}
+      photos={settings?.showSenderPhotos ?? true}
+    />
+  );
   const accountItems: DropdownItem[] = [
     ...(showAccountChoice ? [{
       id: "all-accounts",
@@ -425,6 +419,10 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
                   className={s.mailbox}
                   aria-label={label}
                   aria-current={here ? "page" : undefined}
+                  // A click must not leave focus here: the next keyboard
+                  // shortcut would turn on this button's focus ring after
+                  // the view moved elsewhere (#171). Tab focus still works.
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => go(v)}
                 >
                   <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -517,5 +515,31 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
         </div>
       </div>
     </header>
+  );
+}
+
+/** An account's avatar: its own photo (Gravatar etc., the same lookup as a
+ *  sender's) over its colour, else its initials on that colour (#173). */
+function AccountPhotoAvatar({
+  account,
+  color,
+  photos,
+}: {
+  account: { id: number; email: string; displayName: string | null };
+  color: string;
+  photos: boolean;
+}) {
+  const { data: src } = useSenderAvatar(account.email, photos);
+  return (
+    <Avatar
+      size="sm"
+      name={accountLabel(account)}
+      src={src ?? undefined}
+      data-account-avatar
+      style={{
+        background: `color-mix(in oklab, ${color} 18%, var(--surface-muted))`,
+        borderColor: `color-mix(in oklab, ${color} 32%, var(--border))`,
+      }}
+    />
   );
 }

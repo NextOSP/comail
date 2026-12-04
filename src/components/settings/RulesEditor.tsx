@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { call } from "../../ipc/commands";
 import { errorMessage } from "../../ipc/errors";
@@ -127,6 +127,13 @@ export function RulesEditor({
   const describeAction = useDescribeAction();
   const [draft, setDraft] = useState<AiAutomationRule | null>(null);
   const rules = settings.aiAutomationRules;
+  // A rule started elsewhere ("Create rule…" on a thread) opens here once.
+  const seed = useUi((st) => st.ruleSeed);
+  useEffect(() => {
+    if (!seed) return;
+    setDraft(seed);
+    useUi.getState().set({ ruleSeed: null });
+  }, [seed]);
 
   if (draft) {
     return (

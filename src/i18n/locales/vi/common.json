@@ -350,7 +350,9 @@
     "move": "Chuyển đến...",
     "label": "Nhãn...",
     "trash": "Thùng rác",
-    "spam": "Đánh dấu là spam"
+    "spam": "Đánh dấu là spam",
+    "createRule": "Tạo quy tắc…",
+    "ruleName": "Thư từ {{sender}}"
   },
   "sidebar": {
     "pin": "Ghim menu",
@@ -597,5 +599,14 @@
       "sendBack": "Gửi lại",
       "cancel": "Huỷ"
     }
+  },
+  "followUp": {
+    "noReply": "Chưa trả lời",
+    "dueHint": "Bạn đã yêu cầu được nhắc nếu không ai trả lời",
+    "dueToast": "Thư bạn đang theo dõi vẫn chưa có trả lời",
+    "open": "Mở",
+    "badge": "Nhắc lại {{when}}",
+    "cancel": "Hủy nhắc lại",
+    "cancelled": "Đã hủy nhắc lại"
   }
 }

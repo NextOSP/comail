@@ -398,6 +398,7 @@
     "shortNameHint": "Nom court affiché sur les lignes de la boîte de réception pour repérer ce compte.",
     "colorHint": "Couleur du repère de ce compte dans la boîte de réception. Cliquez sur la couleur sélectionnée pour revenir en automatique.",
     "colorAuto": "Auto",
+    "colorCustom": "Couleur personnalisée",
     "remove": "Supprimer",
     "reallyRemove": "Vraiment supprimer ?",
     "removed": "{{email}} supprimé",
@@ -462,6 +463,7 @@
     "subjectPlaceholder": "Remplit l’objet s’il est vide",
     "bodyLabel": "Corps",
     "bodyPlaceholder": "Texte de l’extrait…",
+    "placeholdersHint": "Variables : {first_name}, {last_name}, {full_name}, {email} pour le destinataire ; {my_first_name}, {my_name} pour vous. Tout autre texte entre accolades, comme {company}, est sélectionné pour que vous le remplaciez.",
     "saving": "Enregistrement…",
     "saveChanges": "Enregistrer les modifications",
     "create": "Créer l’extrait",
@@ -680,6 +682,14 @@
   "autoAdvance": {
     "label": "Avance automatique",
     "hint": "Après Terminé/Reporter dans une conversation, ouvrir la conversation suivante au lieu de revenir à la liste."
+  },
+  "leaveAfterReply": {
+    "label": "Quitter après avoir répondu",
+    "hint": "Après l'envoi d'une réponse, ouvre la conversation suivante (ou revient à la liste si Avance automatique est désactivée) au lieu d'y rester."
+  },
+  "archiveMarksRead": {
+    "label": "Marquer comme lu à l'archivage",
+    "hint": "Archiver ou supprimer une conversation marque aussi ses messages non lus comme lus."
   },
   "selectAdvance": {
     "label": "Avancer après sélection",

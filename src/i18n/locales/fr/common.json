@@ -350,7 +350,9 @@
     "move": "Déplacer vers...",
     "label": "Libellé...",
     "trash": "Corbeille",
-    "spam": "Marquer comme spam"
+    "spam": "Marquer comme spam",
+    "createRule": "Créer une règle…",
+    "ruleName": "E-mails de {{sender}}"
   },
   "sidebar": {
     "snippets": "Extraits",
@@ -597,5 +599,14 @@
       "sendBack": "Renvoyer",
       "cancel": "Annuler"
     }
+  },
+  "followUp": {
+    "noReply": "Sans réponse",
+    "dueHint": "Vous avez demandé un rappel si personne ne répondait",
+    "dueToast": "Toujours pas de réponse à un message que vous relancez",
+    "open": "Ouvrir",
+    "badge": "Relance {{when}}",
+    "cancel": "Annuler la relance",
+    "cancelled": "Relance annulée"
   }
 }

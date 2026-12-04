@@ -350,7 +350,9 @@
     "move": "Mover a...",
     "label": "Etiqueta...",
     "trash": "Papelera",
-    "spam": "Marcar como spam"
+    "spam": "Marcar como spam",
+    "createRule": "Crear regla…",
+    "ruleName": "Correo de {{sender}}"
   },
   "sidebar": {
     "snippets": "Fragmentos",
@@ -597,5 +599,14 @@
       "sendBack": "Devolver",
       "cancel": "Cancelar"
     }
+  },
+  "followUp": {
+    "noReply": "Sin respuesta",
+    "dueHint": "Pediste un recordatorio si nadie respondía",
+    "dueToast": "Aún no hay respuesta a un mensaje al que das seguimiento",
+    "open": "Abrir",
+    "badge": "Seguimiento {{when}}",
+    "cancel": "Cancelar seguimiento",
+    "cancelled": "Seguimiento cancelado"
   }
 }

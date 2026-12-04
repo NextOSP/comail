@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { OPEN_PLACEHOLDER } from "../../lib/snippetFill";
 import { useTranslation } from "react-i18next";
 import { captureOutsideSelection } from "../../lib/selection";
 import { stripFormatting, textToHtml } from "../../lib/richtext";
@@ -36,12 +37,13 @@ export interface RichBodyHandle {
  *  just after the inserted content. Engine-independent - the Range API works
  *  reliably in WebKitGTK where a programmatic execCommand("insertText") can be a
  *  silent no-op. */
-function replaceRangeWithText(range: Range, sel: Selection, text: string) {
+function replaceRangeWithText(range: Range, sel: Selection, text: string): Text[] {
   range.deleteContents();
   const frag = document.createDocumentFragment();
+  const nodes: Text[] = [];
   text.split("\n").forEach((part, i) => {
     if (i > 0) frag.appendChild(document.createElement("br"));
-    frag.appendChild(document.createTextNode(part));
+    nodes.push(frag.appendChild(document.createTextNode(part)));
   });
   const last = frag.lastChild;
   range.insertNode(frag);
@@ -56,6 +58,23 @@ function replaceRangeWithText(range: Range, sel: Selection, text: string) {
   after.collapse(true);
   sel.removeAllRanges();
   sel.addRange(after);
+  return nodes;
+}
+
+/** Select the first placeholder still to fill ("{company}") in text just
+ *  inserted from a snippet, so typing replaces it (#167). */
+function selectOpenPlaceholder(nodes: Text[], sel: Selection): boolean {
+  for (const node of nodes) {
+    const m = OPEN_PLACEHOLDER.exec(node.textContent ?? "");
+    if (!m) continue;
+    const range = document.createRange();
+    range.setStart(node, m.index);
+    range.setEnd(node, m.index + m[0].length);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    return true;
+  }
+  return false;
 }
 
 type Cmd =
@@ -377,7 +396,7 @@ export const RichBody = forwardRef<
       if (!ensureCaret()) return;
       const sel = document.getSelection();
       if (!sel || sel.rangeCount === 0) return;
-      replaceRangeWithText(sel.getRangeAt(0), sel, text);
+      selectOpenPlaceholder(replaceRangeWithText(sel.getRangeAt(0), sel, text), sel);
       emit();
     },
     insertHtml: (html: string) => {
@@ -464,8 +483,53 @@ export const RichBody = forwardRef<
     const range = document.createRange();
     range.setStart(startNode, startIdx);
     range.setEnd(node, offset);
-    replaceRangeWithText(range, sel, replacement + m[2]);
+    const inserted = replaceRangeWithText(range, sel, replacement + m[2]);
+    selectOpenPlaceholder(inserted, sel);
     emit();
+    return true;
+  };
+
+  /**
+   * Markdown list shortcuts (#174): "* " or "- " at the start of a line
+   * starts a bulleted list, "1. " a numbered one. The marker is removed with
+   * execCommand so a single undo (⌘Z / Ctrl+Z) brings the literal text back.
+   */
+  const maybeStartList = (): boolean => {
+    const el = elRef.current;
+    const sel = document.getSelection();
+    if (!el || !sel || !sel.isCollapsed || sel.rangeCount === 0) return false;
+    const node = sel.anchorNode;
+    const offset = sel.anchorOffset;
+    if (!node || node.nodeType !== Node.TEXT_NODE || !el.contains(node)) return false;
+    // Only in a plain line: not inside a list, quote, link or styled span.
+    const parent = node.parentElement;
+    if (!parent || (parent !== el && !/^(DIV|P)$/.test(parent.tagName))) return false;
+    if (parent.closest("li, ul, ol, blockquote, .co-signature")) return false;
+    // Text from the start of the line to the caret (WebKit may split it into
+    // several text nodes); a line starts at the parent's start or after a <br>.
+    let upto = (node.textContent ?? "").slice(0, offset);
+    let prev = node.previousSibling;
+    while (prev?.nodeType === Node.TEXT_NODE && upto.length < 4) {
+      upto = (prev.textContent ?? "") + upto;
+      prev = prev.previousSibling;
+    }
+    if (prev && prev.nodeName !== "BR") return false;
+    const m = /^([*-]|1\.)[ \u00a0]$/.exec(upto);
+    if (!m) return false;
+    // Select the marker (it may span nodes) and delete it as one edit.
+    const range = document.createRange();
+    let startNode: Node = node;
+    let startOffset = offset - upto.length;
+    while (startOffset < 0 && startNode.previousSibling) {
+      startNode = startNode.previousSibling;
+      startOffset += startNode.textContent?.length ?? 0;
+    }
+    range.setStart(startNode, Math.max(0, startOffset));
+    range.setEnd(node, offset);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    document.execCommand("delete", false);
+    document.execCommand(m[1] === "1." ? "insertOrderedList" : "insertUnorderedList", false);
     return true;
   };
 
@@ -641,6 +705,14 @@ export const RichBody = forwardRef<
     setLinkOpen(true);
   };
 
+  /** Close the link popover without changing anything; back to the text.
+   *  Its Escape stops there: the global Escape would also close the
+   *  composer (#175). */
+  const cancelLink = () => {
+    setLinkOpen(false);
+    restoreSelection();
+  };
+
   const applyLink = () => {
     const raw = linkUrl.trim();
     restoreSelection();
@@ -772,7 +844,7 @@ export const RichBody = forwardRef<
                   onChange={(e) => setLinkUrl(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") { e.preventDefault(); applyLink(); }
-                    else if (e.key === "Escape") { e.preventDefault(); setLinkOpen(false); }
+                    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelLink(); }
                   }}
                   placeholder={t("compose:fmt.linkPlaceholder")}
                 />
@@ -845,7 +917,7 @@ export const RichBody = forwardRef<
               onChange={(e) => setLinkUrl(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") { e.preventDefault(); applyLink(); }
-                else if (e.key === "Escape") { e.preventDefault(); setLinkOpen(false); }
+                else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelLink(); }
               }}
               placeholder={t("compose:fmt.linkPlaceholder")}
               className="h-7 w-56 rounded-control border border-hairline bg-bg0 px-2 text-base text-ink outline-none focus:border-accent"
@@ -909,6 +981,7 @@ export const RichBody = forwardRef<
             }
             if (e.key === "Escape") {
               e.preventDefault();
+              e.stopPropagation();
               closeMention();
               return;
             }
@@ -935,7 +1008,8 @@ export const RichBody = forwardRef<
           // WebKit would drop or duplicate the composed text. The
           // compositionend handler below re-runs the check.
           if (!(e.nativeEvent as InputEvent).isComposing) {
-            maybeExpandSnippet();
+            const typed = (e.nativeEvent as InputEvent).inputType === "insertText";
+            if (!(typed && maybeStartList())) maybeExpandSnippet();
             detectMention();
           }
           emit();
@@ -968,6 +1042,19 @@ export const RichBody = forwardRef<
             return;
           }
           pastePlainRef.current = false;
+          // A URL pasted over selected text links that text (#185).
+          const url = plain.trim();
+          const sel = document.getSelection();
+          if (
+            /^(https?:\/\/|mailto:)\S+$/i.test(url) &&
+            sel && !sel.isCollapsed && sel.rangeCount &&
+            elRef.current?.contains(sel.getRangeAt(0).commonAncestorContainer)
+          ) {
+            e.preventDefault();
+            document.execCommand("createLink", false, url);
+            emit();
+            return;
+          }
           // Pasted images (screenshots) land inline.
           const item = [...(e.clipboardData?.items ?? [])].find((i) =>
             i.type.startsWith("image/"),

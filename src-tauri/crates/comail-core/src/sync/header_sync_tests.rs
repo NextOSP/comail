@@ -998,7 +998,7 @@ async fn gmail_inbox_alias_moves_a_message_first_stored_from_all_mail() {
         .db
         .write(|conn| {
             conn.execute(
-                "UPDATE accounts SET provider='gmail', auth_kind='oauth' WHERE id=1",
+                "UPDATE accounts SET provider='gmail', auth_kind='oauth2' WHERE id=1",
                 [],
             )?;
             let all = repo::folders::upsert(conn, 1, "[Gmail]/All Mail", None, Some("all"))?;

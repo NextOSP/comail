@@ -86,6 +86,9 @@ fn emit(app: &AppHandle, ev: CoreEvent) {
         CoreEvent::ThreadWoke { thread_id } => {
             let _ = app.emit("thread:woke", json!({ "threadId": thread_id }));
         }
+        CoreEvent::FollowUpDue { thread_id } => {
+            let _ = app.emit("followup:due", json!({ "threadId": thread_id }));
+        }
         CoreEvent::NetworkState { online } => {
             let _ = app.emit("network:state", json!({ "online": online }));
         }

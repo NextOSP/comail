@@ -6,7 +6,7 @@ import { errorMessage } from "../../ipc/errors";
 import type { Account, Provider, Settings, SyncState } from "../../ipc/types";
 import { accountColor, accountLabel } from "../../lib/format";
 import { queryClient } from "../../queries/client";
-import { useAccounts, useSettings } from "../../queries/hooks";
+import { useAccounts, useSenderAvatar, useSettings } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
 import { Icon } from "../ui/Icon";
 import { Modal } from "../ui/Modal";
@@ -271,10 +271,11 @@ function AccountRow({
     <li className={`group flex items-center gap-3 px-4 py-3 ${signedOut ? "bg-danger/5" : ""}`}>
       <span className="relative shrink-0" aria-hidden>
         <span
-          className="flex size-9 items-center justify-center rounded-full text-sm font-semibold text-white"
+          className="relative flex size-9 items-center justify-center overflow-hidden rounded-full text-sm font-semibold text-white"
           style={{ background: color }}
         >
           {name.slice(0, 1).toUpperCase()}
+          <AccountPhoto email={a.email} enabled={settings?.showSenderPhotos ?? true} />
         </span>
         <span
           className="absolute -right-0.5 -bottom-0.5 flex size-4 items-center justify-center rounded-full border border-hairline bg-bg1"
@@ -475,6 +476,27 @@ function AccountDialog({
               <span className="size-2.5 rounded-full" style={{ background: accountColor(a) }} />
               {t("settings:accounts.colorAuto")}
             </FxButton>
+            {/* Any colour, beyond the presets (#165). */}
+            <label
+              className={`relative flex size-7 cursor-pointer items-center justify-center overflow-hidden rounded-full transition ${
+                color && !SWATCHES.includes(color) ? "ring-2 ring-accent ring-offset-2 ring-offset-bg1" : "hover:scale-110"
+              }`}
+              style={{
+                background: color && !SWATCHES.includes(color)
+                  ? color
+                  : "conic-gradient(#ef4444, #f59e0b, #22c55e, #06b6d4, #6366f1, #d946ef, #ef4444)",
+              }}
+              title={t("settings:accounts.colorCustom")}
+            >
+              <input
+                type="color"
+                aria-label={t("settings:accounts.colorCustom")}
+                className="absolute inset-0 size-full cursor-pointer opacity-0"
+                value={/^#[0-9a-f]{6}$/i.test(color) ? color : accountColor(a)}
+                onChange={(e) => setColor(e.target.value)}
+              />
+              {color && !SWATCHES.includes(color) && <Icon name="check" size={12} className="text-white" />}
+            </label>
             {SWATCHES.map((c) => (
               <button
                 key={c}
@@ -538,5 +560,21 @@ function AccountDialog({
         </Button>
       </footer>
     </Modal>
+  );
+}
+
+/** The account's own picture over its initial, when one is found (#173). */
+function AccountPhoto({ email, enabled }: { email: string; enabled: boolean }) {
+  const { data: src } = useSenderAvatar(email, enabled);
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!src || failed === src) return null;
+  return (
+    <img
+      src={src}
+      alt=""
+      draggable={false}
+      className="absolute inset-0 size-full bg-white object-cover"
+      onError={() => setFailed(src)}
+    />
   );
 }

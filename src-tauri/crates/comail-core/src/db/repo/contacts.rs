@@ -1,7 +1,7 @@
 use crate::error::Result;
 use crate::models::{Address, ContactSuggestion};
 use crate::search::fold;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 /// Record an address seen in mail headers on `account_id`'s mail. `sent` = we
 /// sent to them. A display name only replaces the stored one when `when_ms` is
@@ -535,5 +535,61 @@ mod tests {
         harvest(&c, 1, &addr("anna@acme.com", Some("Anna")), true, 100).unwrap();
         let hits = suggest_at(&c, "an", Some(1), 10, 100).unwrap();
         assert_eq!(emails(&hits), ["anna@acme.com", "joan@acme.com"]);
+    }
+}
+
+/// The account whose sent mail most recently went to `email` (To or Cc).
+/// Drafts don't count; only accounts that still exist are returned.
+pub fn last_sending_account(conn: &Connection, email: &str) -> Result<Option<i64>> {
+    let id = conn
+        .query_row(
+            "SELECT m.account_id FROM messages m
+             JOIN accounts a ON a.id = m.account_id
+             WHERE m.is_outgoing = 1 AND m.is_draft = 0
+               AND EXISTS (
+                 SELECT 1 FROM json_each(m.to_json) j
+                 WHERE lower(json_extract(j.value, '$.email')) = ?1
+                 UNION ALL
+                 SELECT 1 FROM json_each(m.cc_json) j
+                 WHERE lower(json_extract(j.value, '$.email')) = ?1)
+             ORDER BY m.date DESC LIMIT 1",
+            [email],
+            |r| r.get::<_, i64>(0),
+        )
+        .optional()?;
+    Ok(id)
+}
+
+#[cfg(test)]
+mod last_sending_account_tests {
+    use super::*;
+    use crate::db::testutil;
+
+    #[test]
+    fn finds_the_account_that_last_wrote_to_an_address() {
+        let c = testutil::conn();
+        testutil::seed_account(&c);
+        c.execute(
+            "INSERT INTO accounts (id, email, provider, auth_kind, username,
+             imap_host, imap_port, smtp_host, smtp_port, created_at)
+             VALUES (2,'two@test.dev','imap','password','two','h',993,'h',587,0)",
+            [],
+        )
+        .unwrap();
+        let (thread, _) = testutil::seed_message(&c, "bob@x.dev", "hi", false);
+        let sent = |account: i64, to: &str, date: i64, draft: i64| {
+            c.execute(
+                "INSERT INTO messages (thread_id, account_id, folder_id, uid, message_id, subject,
+                 from_addr, to_json, cc_json, date, is_read, is_automated, is_draft, is_outgoing)
+                 VALUES (?1, ?2, NULL, NULL, 'sent-' || ?4, 's', 'me@test.dev', ?3, '[]', ?4, 1, 0, ?5, 1)",
+                rusqlite::params![thread, account, format!("[{{\"email\":\"{to}\"}}]"), date, draft],
+            )
+            .unwrap();
+        };
+        assert_eq!(last_sending_account(&c, "bob@x.dev").unwrap(), None);
+        sent(1, "Bob@x.dev", 100, 0);
+        sent(2, "bob@x.dev", 200, 0);
+        sent(1, "bob@x.dev", 300, 1); // a draft doesn't count
+        assert_eq!(last_sending_account(&c, "bob@x.dev").unwrap(), Some(2));
     }
 }

@@ -43,6 +43,7 @@
     "useReply": "Use as reply"
   },
   "draftBadge": "Draft",
+  "scheduledBadge": "Scheduled · {{when}}",
   "editDraft": "Edit draft",
   "editQueuedDraft": "Cancel send and edit",
   "draftOpenFailed": "Couldn’t open draft: {{detail}}",

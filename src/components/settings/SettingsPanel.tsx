@@ -164,6 +164,8 @@ const DEFAULT_SETTINGS: Settings = {
   notificationBodyExcerpt: false,
   copyVerificationCodes: true,
   autoAdvance: true,
+  archiveMarksRead: false,
+  leaveAfterReply: false,
   selectAdvance: true,
   expandAllMessages: false,
   composeInWindow: false,
@@ -649,6 +651,16 @@ export function SettingsPanel() {
       tab: "reading",
       label: t("settings:autoAdvance.label"),
       keywords: "auto advance next thread cursor",
+    },
+    {
+      tab: "reading",
+      label: t("settings:leaveAfterReply.label"),
+      keywords: "after sending reply send return list next leave conversation",
+    },
+    {
+      tab: "reading",
+      label: t("settings:archiveMarksRead.label"),
+      keywords: "mark read archive archiving delete trash unread",
     },
     {
       tab: "appearance",
@@ -1329,6 +1341,26 @@ export function SettingsPanel() {
                 label={t("settings:autoAdvance.label")}
                 checked={s.autoAdvance}
                 onChange={(autoAdvance) => void updateSettings({ autoAdvance })}
+              />
+            </SettingRow>
+            <SettingRow
+              label={t("settings:leaveAfterReply.label")}
+              hint={t("settings:leaveAfterReply.hint")}
+            >
+              <Toggle
+                label={t("settings:leaveAfterReply.label")}
+                checked={s.leaveAfterReply}
+                onChange={(leaveAfterReply) => void updateSettings({ leaveAfterReply })}
+              />
+            </SettingRow>
+            <SettingRow
+              label={t("settings:archiveMarksRead.label")}
+              hint={t("settings:archiveMarksRead.hint")}
+            >
+              <Toggle
+                label={t("settings:archiveMarksRead.label")}
+                checked={s.archiveMarksRead}
+                onChange={(archiveMarksRead) => void updateSettings({ archiveMarksRead })}
               />
             </SettingRow>
             <SettingRow

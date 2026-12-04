@@ -2368,6 +2368,7 @@ mod tests {
             via: None,
             send_state: None,
             send_error: None,
+            send_at: None,
             verification_code: None,
         }
     }

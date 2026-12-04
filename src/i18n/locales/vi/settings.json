@@ -398,6 +398,7 @@
     "shortNameHint": "Tên ngắn hiển thị trên các dòng hộp thư để đánh dấu tài khoản này.",
     "colorHint": "Màu đánh dấu cho các dòng hộp thư của tài khoản này. Nhấp vào màu đang chọn để trở về tự động.",
     "colorAuto": "Tự động",
+    "colorCustom": "Màu tùy chọn",
     "remove": "Xóa",
     "reallyRemove": "Thực sự xóa?",
     "removed": "Đã xóa {{email}}",
@@ -462,6 +463,7 @@
     "subjectPlaceholder": "Điền chủ đề nếu đang trống",
     "bodyLabel": "Nội dung",
     "bodyPlaceholder": "Nội dung mẫu…",
+    "placeholdersHint": "Biến: {first_name}, {last_name}, {full_name}, {email} cho người nhận; {my_first_name}, {my_name} cho bạn. Mọi nội dung khác trong ngoặc nhọn, như {company}, sẽ được chọn sẵn để bạn gõ đè.",
     "saving": "Đang lưu…",
     "saveChanges": "Lưu thay đổi",
     "create": "Tạo mẫu",
@@ -680,6 +682,14 @@
   "autoAdvance": {
     "label": "Tự động chuyển tiếp",
     "hint": "Sau khi Hoàn tất/Tạm ẩn một cuộc hội thoại, mở cuộc hội thoại tiếp theo thay vì quay về danh sách."
+  },
+  "leaveAfterReply": {
+    "label": "Rời đi sau khi trả lời",
+    "hint": "Sau khi gửi trả lời, mở cuộc trò chuyện tiếp theo (hoặc quay về danh sách nếu tắt Tự động chuyển tiếp) thay vì ở lại."
+  },
+  "archiveMarksRead": {
+    "label": "Đánh dấu đã đọc khi lưu trữ",
+    "hint": "Lưu trữ hoặc xóa một cuộc trò chuyện cũng đánh dấu thư chưa đọc trong đó là đã đọc."
   },
   "selectAdvance": {
     "label": "Chuyển tiếp sau khi chọn",

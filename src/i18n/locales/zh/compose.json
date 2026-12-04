@@ -60,6 +60,7 @@
   "discard": "丢弃",
   "keepWriting": "继续撰写",
   "sendLater": "稍后发送",
+  "sendLaterNote": "Comail 从这台电脑发送邮件，因此届时 Comail 需要保持打开、电脑不能休眠。如果 Comail 已关闭或电脑在休眠，邮件会在下次打开 Comail 时发出。",
   "insertSnippet": "插入片段…",
   "noSnippets": "暂无片段",
   "to": "收件人",
@@ -181,5 +182,16 @@
     "changed_other": "{{count}} 处修改",
     "words_other": "{{count}} 词",
     "emptyResult": "模型返回了空的改写。"
+  },
+  "saveAsSnippet": "将此邮件保存为片段",
+  "snippetSaved": "已保存为片段",
+  "followUp": {
+    "button": "跟进",
+    "set": "跟进 · {{when}}",
+    "title": "无人回复时提醒我",
+    "verb": "提醒",
+    "hint": "若届时无人回复，将此会话放回收件箱",
+    "clear": "取消跟进",
+    "note": "提醒在这台电脑上的 Comail 中运行。如果届时 Comail 已关闭或电脑在休眠，提醒会在下次打开 Comail 时出现。"
   }
 }

@@ -350,7 +350,9 @@
     "move": "移动到...",
     "label": "标签...",
     "trash": "删除",
-    "spam": "标记为垃圾邮件"
+    "spam": "标记为垃圾邮件",
+    "createRule": "创建规则…",
+    "ruleName": "来自 {{sender}} 的邮件"
   },
   "sidebar": {
     "snippets": "片段",
@@ -597,5 +599,14 @@
       "sendBack": "退回",
       "cancel": "取消"
     }
+  },
+  "followUp": {
+    "noReply": "未回复",
+    "dueHint": "你设置了无人回复时提醒",
+    "dueToast": "你在跟进的邮件仍未收到回复",
+    "open": "打开",
+    "badge": "跟进 {{when}}",
+    "cancel": "取消跟进",
+    "cancelled": "已取消跟进"
   }
 }
