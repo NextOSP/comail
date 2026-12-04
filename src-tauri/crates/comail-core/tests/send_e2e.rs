@@ -183,6 +183,7 @@ async fn reply_send_reaches_smtp_and_sent_folder() {
         .queue_send(QueueSendArgs {
             draft_id,
             send_at: Some(now_ms()),
+            follow_up_at: None,
         })
         .await
         .expect("queue send");

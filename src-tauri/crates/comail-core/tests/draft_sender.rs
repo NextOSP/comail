@@ -65,6 +65,7 @@ async fn changing_sender_moves_saved_reply_and_queues_under_selected_account() {
     let queue = || QueueSendArgs {
         draft_id,
         send_at: Some(now_ms() + 86_400_000),
+        follow_up_at: None,
     };
     let action_id = core.queue_send(queue()).await.unwrap().action_id;
     assert_eq!(core.queue_send(queue()).await.unwrap().action_id, action_id);
@@ -127,6 +128,7 @@ async fn changing_sender_moves_saved_reply_and_queues_under_selected_account() {
         .queue_send(QueueSendArgs {
             draft_id: other_draft,
             send_at: queue().send_at,
+            follow_up_at: None,
         })
         .await
         .unwrap()
@@ -169,6 +171,7 @@ async fn changing_sender_moves_saved_reply_and_queues_under_selected_account() {
             core.queue_send(QueueSendArgs {
                 draft_id: stale_id,
                 send_at: queue().send_at,
+                follow_up_at: None,
             })
             .await
             .is_err()
@@ -261,6 +264,7 @@ async fn changing_remote_draft_sender_keeps_the_source_identity_in_its_account()
             .queue_send(QueueSendArgs {
                 draft_id,
                 send_at: Some(now_ms() + 86_400_000),
+                follow_up_at: None,
             })
             .await
             .unwrap()
@@ -378,6 +382,7 @@ async fn imported_drafts_require_complete_content_before_editing_or_sending() {
         let send = QueueSendArgs {
             draft_id,
             send_at: Some(now_ms() + 86_400_000),
+            follow_up_at: None,
         };
         let errors = [
             core.get_draft(draft_id).await.unwrap_err(),
