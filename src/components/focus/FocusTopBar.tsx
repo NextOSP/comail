@@ -1,5 +1,5 @@
 import {
-  Archive, CalendarDays, Check, Clock3, FileText, Folder, Inbox, Keyboard, Layers3,
+  Archive, CalendarDays, Check, Clock3, Download, FileText, Folder, Inbox, Keyboard, Layers3,
   Mail, MailMinus, Mails, PanelTop, PenLine, Search, Send, Settings, ShieldAlert,
   Star, Trash2, TriangleAlert, WifiOff,
 } from "lucide-react";
@@ -8,6 +8,8 @@ import { useTranslation } from "react-i18next";
 import type { View } from "../../ipc/types";
 import { buildCommandContext } from "../../keyboard/context";
 import { displayShortcut, getCommands, useShortcutHint } from "../../keyboard/registry";
+import { useAvailableUpdate } from "../../lib/availableUpdate";
+import { useInstallUpdate, useUpdateInstallStatus } from "../../lib/useInstallUpdate";
 import { useMediaQuery } from "../../lib/useMediaQuery";
 import { useModHeld } from "../../lib/useModHeld";
 import { useTabNewMail } from "../../lib/useTabNewMail";
@@ -349,6 +351,13 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
       photos={settings?.showSenderPhotos ?? true}
     />
   );
+  const availableVersion = useAvailableUpdate();
+  const installUpdate = useInstallUpdate();
+  const installation = useUpdateInstallStatus();
+  const installing = installation?.kind === "installing";
+  const updateDescription = availableVersion
+    ? t("settings:about.updateAvailable", { version: availableVersion })
+    : undefined;
   const accountItems: DropdownItem[] = [
     ...(showAccountChoice ? [{
       id: "all-accounts",
@@ -368,7 +377,16 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
         onSelect: () => showAccountChoice && setAccountFilter(a.id),
       };
     }),
-    { label: t("common:focus.settings"), icon: menuIcon(Settings), separatorBefore: !!accounts?.length, onSelect: () => set({ panel: "settings" }) },
+    ...(updateDescription ? [{
+      id: "download-update",
+      label: t("settings:about.downloadRestart"),
+      detail: installing ? installation.message : updateDescription,
+      icon: menuIcon(Download),
+      separatorBefore: !!accounts?.length,
+      disabled: installing,
+      onSelect: installUpdate,
+    }] : []),
+    { label: t("common:focus.settings"), icon: menuIcon(Settings), separatorBefore: !updateDescription && !!accounts?.length, onSelect: () => set({ panel: "settings" }) },
     { label: t("common:focus.shortcuts"), icon: menuIcon(Keyboard), onSelect: () => run("help") },
     { label: t("common:focus.classicUi"), icon: menuIcon(PanelTop), separatorBefore: true, onSelect: () => setBetaUi(false) },
   ];
@@ -511,7 +529,18 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
           </Button>
         )}
         <div className={s.account} data-avatar={triggerAccount ? "" : undefined}>
-          <DropdownMenu label={accountName} items={accountItems} iconOnly={iconOnly} icon={triggerAccount ? accountAvatar(triggerAccount) : menuIcon(Layers3)} />
+          <DropdownMenu
+            label={accountName}
+            description={updateDescription}
+            items={accountItems}
+            iconOnly={iconOnly}
+            icon={
+              <span className={s.accountTriggerIcon}>
+                {triggerAccount ? accountAvatar(triggerAccount) : menuIcon(Layers3)}
+                {updateDescription && <span className={s.accountUpdateDot} aria-hidden="true" />}
+              </span>
+            }
+          />
         </div>
       </div>
     </header>

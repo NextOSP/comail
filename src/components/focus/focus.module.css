@@ -98,6 +98,21 @@
   width: 15px;
   height: 15px;
 }
+.accountTriggerIcon {
+  position: relative;
+  display: inline-flex;
+}
+.accountUpdateDot {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--surface);
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: none;
+}
 /* The account pill: the 28px avatar sits flush in the rounded end, 3px from
    the edge all round, so the circle and the pill share one center. "All
    accounts" shows a line icon instead, which keeps the regular pill padding. */

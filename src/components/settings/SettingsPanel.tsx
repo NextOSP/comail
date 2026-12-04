@@ -9,7 +9,8 @@ import i18n, {
 import { TRANSLATE_LANGUAGES, baseLanguage, languageName } from "../../lib/translate";
 import { call } from "../../ipc/commands";
 import { errorMessage } from "../../ipc/errors";
-import { appVersion, checkForUpdate, type UpdateInfo } from "../../ipc/updater";
+import { appVersion } from "../../ipc/updater";
+import { refreshAvailableUpdate, useAvailableUpdate } from "../../lib/availableUpdate";
 import { HEATMAP_OPACITY, heatmapLevel } from "../../lib/heatmap";
 import { clearUpdateInstallError, useInstallUpdate, useUpdateInstallStatus } from "../../lib/useInstallUpdate";
 import type {
@@ -1971,7 +1972,6 @@ const AI_PROVIDER_PRESETS: {
 
 type UpdateCheck =
   | { kind: "idle" | "checking" | "current" }
-  | { kind: "available"; update: UpdateInfo }
   | { kind: "error"; message: string };
 
 /** Version readout plus a manual "check for updates" against GitHub Releases. */
@@ -1979,6 +1979,7 @@ function AboutSection() {
   const { t } = useTranslation();
   const pushToast = useUi((s) => s.pushToast);
   const install = useInstallUpdate("inline");
+  const availableVersion = useAvailableUpdate();
   const installation = useUpdateInstallStatus();
   const [version, setVersion] = useState("");
   const [check, setCheck] = useState<UpdateCheck>({ kind: "idle" });
@@ -1991,8 +1992,8 @@ function AboutSection() {
     clearUpdateInstallError();
     setCheck({ kind: "checking" });
     try {
-      const update = await checkForUpdate();
-      setCheck(update ? { kind: "available", update } : { kind: "current" });
+      const update = await refreshAvailableUpdate();
+      setCheck({ kind: update ? "idle" : "current" });
     } catch (err) {
       setCheck({ kind: "error", message: errorMessage(err) });
     }
@@ -2008,12 +2009,12 @@ function AboutSection() {
 
   const checking = check.kind === "checking";
   const installing = installation?.kind === "installing";
-  const offer = check.kind === "available" && installation?.kind !== "error" ? check.update : null;
-  const checkMessage = check.kind === "available"
-    ? t("settings:about.updateAvailable", { version: check.update.version })
-    : check.kind === "current"
-      ? t("settings:about.upToDate")
-      : check.kind === "error" ? check.message : "";
+  const offer = availableVersion && installation?.kind !== "error";
+  const checkMessage = check.kind === "error"
+    ? check.message
+    : availableVersion
+      ? t("settings:about.updateAvailable", { version: availableVersion })
+      : check.kind === "current" ? t("settings:about.upToDate") : "";
   const message = installation?.message ?? checkMessage;
   const error = installation?.kind === "error" || (!installation && check.kind === "error");
 
@@ -2046,7 +2047,7 @@ function AboutSection() {
             size="sm"
             variant={offer ? "primary" : "secondary"}
             busy={checking || installing}
-            onClick={offer ? () => install(offer) : () => void onCheck()}
+            onClick={offer ? install : () => void onCheck()}
           >
             {t(offer ? "settings:about.restartInstall" : checking ? "settings:about.checking" : "settings:about.checkUpdates")}
           </Button>

@@ -840,6 +840,7 @@
     "upToDate": "You're on the latest version.",
     "updateAvailable": "Version {{version}} is available.",
     "restartInstall": "Restart & install",
+    "downloadRestart": "Download & restart",
     "preparingUpdate": "Preparing update…",
     "downloading": "Downloading update… {{percent}}%",
     "downloadingUnknown": "Downloading update…",

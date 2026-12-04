@@ -2,7 +2,8 @@ import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { create } from "zustand";
 import { errorMessage } from "../ipc/errors";
-import { installUpdate, type UpdateInfo } from "../ipc/updater";
+import { checkForUpdate, installUpdate } from "../ipc/updater";
+import { setAvailableUpdate } from "./availableUpdate";
 import { useUi } from "../stores/ui";
 
 type InstallStatus =
@@ -29,7 +30,7 @@ export function useInstallUpdate(presentation: "toast" | "inline" = "toast") {
   const dismissToast = useUi((s) => s.dismissToast);
 
   return useCallback(
-    (update: UpdateInfo) => {
+    () => {
       if (useInstallation.getState().status?.kind === "installing") return;
       const message = t("settings:about.preparingUpdate");
       useInstallation.setState({ status: { kind: "installing", message, progress: null } });
@@ -37,18 +38,35 @@ export function useInstallUpdate(presentation: "toast" | "inline" = "toast") {
         ? pushToast({ kind: "info", message, progress: null, durationMs: 10 * 60 * 1000 })
         : null;
 
-      void installUpdate(update, ({ fraction }) => {
-        const percent = fraction != null ? Math.round(fraction * 100) : null;
-        const message = percent == null
-          ? t("settings:about.downloadingUnknown")
-          : percent >= 100
-            ? t("settings:about.installing")
-            : t("settings:about.downloading", { percent });
-        // Installation itself has no measurable total.
-        const progress = percent != null && percent >= 100 ? null : fraction;
-        useInstallation.setState({ status: { kind: "installing", message, progress } });
-        if (id != null) updateToast(id, { message, progress });
-      }).catch((err) => {
+      const download = async () => {
+        // Get a fresh signed offer when the user chooses to download.
+        const update = await checkForUpdate();
+        setAvailableUpdate(update?.version ?? null);
+        if (!update) {
+          useInstallation.setState({ status: null });
+          if (id != null) dismissToast(id);
+          return;
+        }
+        try {
+          await installUpdate(update, ({ fraction }) => {
+            const percent = fraction != null ? Math.round(fraction * 100) : null;
+            const message = percent == null
+              ? t("settings:about.downloadingUnknown")
+              : percent >= 100
+                ? t("settings:about.installing")
+                : t("settings:about.downloading", { percent });
+            // Installation itself has no measurable total.
+            const progress = percent != null && percent < 100 ? percent / 100 : null;
+            const previous = useInstallation.getState().status;
+            if (previous?.kind === "installing" && previous.message === message && previous.progress === progress) return;
+            useInstallation.setState({ status: { kind: "installing", message, progress } });
+            if (id != null) updateToast(id, { message, progress });
+          });
+        } finally {
+          await update.close().catch(() => {});
+        }
+      };
+      void download().catch((err) => {
         const message = errorMessage(err);
         useInstallation.setState({ status: { kind: "error", message } });
         if (id != null) {
