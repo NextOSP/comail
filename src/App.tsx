@@ -1,5 +1,5 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { useEffect, useLayoutEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { CalendarDrawer } from "./components/calendar/CalendarDrawer";
 import { CalendarScreen } from "./components/calendar/CalendarScreen";
@@ -48,7 +48,7 @@ import {
 } from "./keyboard/registry";
 import { call } from "./ipc/commands";
 import { errorMessage } from "./ipc/errors";
-import { checkForUpdate } from "./ipc/updater";
+import { refreshAvailableUpdate, useAvailableUpdate } from "./lib/availableUpdate";
 import { useInstallUpdate } from "./lib/useInstallUpdate";
 import { applyAccent, DEFAULT_ACCENT } from "./lib/accent";
 import { applyFont } from "./lib/font";
@@ -68,7 +68,7 @@ export default function App() {
   useDockBadge();
   useThemeSync();
   useKeyOverridesSync();
-  useStartupUpdateCheck();
+  useAppUpdateChecks();
   useDataLocationNotice();
   useComposeWindows();
 
@@ -196,37 +196,49 @@ export default function App() {
   );
 }
 
-/**
- * On launch, quietly ask GitHub whether a newer signed build exists. If one
- * does, offer it as a toast with a "Restart & install" action. Failures
- * (offline, no published release, mock mode) are swallowed - this is best
- * effort and must never interrupt startup.
- */
-function useStartupUpdateCheck() {
+const UPDATE_CHECK_INTERVAL = 60 * 60 * 1000;
+
+function useAppUpdateChecks() {
   const { t } = useTranslation();
+  const version = useAvailableUpdate();
   const pushToast = useUi((s) => s.pushToast);
   const install = useInstallUpdate();
+  const lastCheck = useRef<number | null>(null);
+  const notified = useRef<string | null>(null);
+
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const update = await checkForUpdate();
-        if (!update || cancelled) return;
-        pushToast({
-          kind: "info",
-          message: t("settings:about.updateAvailable", { version: update.version }),
-          actionLabel: t("settings:about.restartInstall"),
-          onAction: () => install(update),
-          durationMs: 30000,
-        });
-      } catch {
-        // best effort; ignore
-      }
-    })();
-    return () => {
-      cancelled = true;
+    const check = () => {
+      if (document.hidden || !navigator.onLine) return;
+      const now = Date.now();
+      if (lastCheck.current != null && now - lastCheck.current < UPDATE_CHECK_INTERVAL) return;
+      lastCheck.current = now;
+      void refreshAvailableUpdate().catch(() => {});
     };
-  }, [t, pushToast, install]);
+    check();
+    const timer = window.setInterval(check, UPDATE_CHECK_INTERVAL);
+    window.addEventListener("focus", check);
+    window.addEventListener("online", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", check);
+      window.removeEventListener("online", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!version || version === notified.current) return;
+    notified.current = version;
+    if (useUi.getState().panel === "settings") return;
+    pushToast({
+      kind: "info",
+      message: t("settings:about.updateAvailable", { version }),
+      actionLabel: t("settings:about.restartInstall"),
+      onAction: install,
+      durationMs: 30000,
+    });
+  }, [version, t, pushToast, install]);
 }
 
 let dataNoticeShown = false;

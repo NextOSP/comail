@@ -16,21 +16,22 @@ export interface UpdateInfo {
   currentVersion: string;
   /** Opaque handle used by installUpdate(); kept off the public shape. */
   download: (onProgress?: (p: DownloadProgress) => void) => Promise<void>;
+  close: () => Promise<void>;
 }
 
 /**
  * Ask the configured GitHub Releases endpoint whether a newer signed build
- * exists. Returns null when we're up to date, running in browser mock mode,
- * or the check fails (offline, rate-limited, no published release yet).
+ * exists. Returns null when we are up to date or running in browser mock mode.
  */
 export async function checkForUpdate(): Promise<UpdateInfo | null> {
   if (MOCK_MODE) return null;
   const { check } = await import("@tauri-apps/plugin-updater");
-  const update = await check();
+  const update = await check({ timeout: 15_000 });
   if (!update) return null;
   return {
     version: update.version,
     currentVersion: update.currentVersion,
+    close: () => update.close(),
     download: async (onProgress) => {
       // The plugin streams three event kinds: Started (carries the total, when
       // the server sends one), Progress (one per chunk), and Finished. We tally
