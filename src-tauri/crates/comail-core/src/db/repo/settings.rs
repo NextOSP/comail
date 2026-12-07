@@ -54,6 +54,7 @@ mod tests {
     fn defaults_when_unset_and_roundtrip() {
         let c = testutil::conn();
         let d = get(&c).unwrap();
+        assert!(!d.load_remote_images);
         assert!(d.notifications_enabled);
         assert!(d.auto_advance);
         assert!(d.auto_labels_enabled);
@@ -203,6 +204,19 @@ mod tests {
         assert!(!back.sound_enabled);
         assert!(back.send_sound_enabled);
         assert!(back.notification_body_excerpt);
+    }
+
+    #[test]
+    fn missing_remote_image_setting_preserves_other_preferences() {
+        let c = testutil::conn();
+        c.execute(
+            "INSERT INTO app_settings (key, value) VALUES ('settings', ?1)",
+            [r#"{"theme":"snow","undoSendSeconds":20}"#],
+        )
+        .unwrap();
+        let settings = get(&c).unwrap();
+        assert!(!settings.load_remote_images);
+        assert_eq!(settings.undo_send_seconds, 20);
     }
 
     /// Blobs written before new fields existed must deserialize with defaults.

@@ -1982,7 +1982,7 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   tabCounts: "unread",
   inlineBundles: false,
   undoSendSeconds: 10,
-  loadRemoteImages: true,
+  loadRemoteImages: false,
   aiBaseUrl: "https://openrouter.ai/api/v1",
   aiZeroRetention: true,
   aiModel: "mock/gpt",

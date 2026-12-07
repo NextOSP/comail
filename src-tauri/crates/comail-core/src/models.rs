@@ -1181,6 +1181,7 @@ pub struct Settings {
     #[serde(default)]
     pub inline_bundles: bool,
     pub undo_send_seconds: i64,
+    #[serde(default)]
     pub load_remote_images: bool,
     #[serde(default = "default_ai_base_url")]
     pub ai_base_url: String,
@@ -1657,7 +1658,7 @@ impl Default for Settings {
             tab_counts: default_tab_counts(),
             inline_bundles: false,
             undo_send_seconds: 10,
-            load_remote_images: true,
+            load_remote_images: false,
             ai_base_url: default_ai_base_url(),
             ai_zero_retention: true,
             ai_model: default_ai_model(),
