@@ -6,6 +6,7 @@ import { MOCK_MODE } from "../../ipc/mock";
 import { MOCK_SETTINGS_PATH } from "../../ipc/mockTransfer";
 import { parseError } from "../../ipc/errors";
 import type { SettingsFileInfo, SettingsTransferKind } from "../../ipc/types";
+import { applyPortablePrefs, collectPortablePrefs } from "../../lib/portablePrefs";
 import { queryClient } from "../../queries/client";
 import { useUi } from "../../stores/ui";
 import { Button } from "../ui/Button";
@@ -68,6 +69,7 @@ export function TransferSettings() {
         includeSecrets: withKeys,
         password: encrypt ? pw : null,
         path: dest,
+        local: kind === "all" ? collectPortablePrefs() : undefined,
       });
       pushToast({ kind: "info", message: t(MOCK_MODE ? "settings:transfer.exportedDemo" : "settings:transfer.exported") });
       setPw("");
@@ -147,6 +149,14 @@ export function TransferSettings() {
       });
       setFile(null);
       setImportPw("");
+      // An "all" file may also bring snippets, labels and inbox tabs, which
+      // change what the inbox shows: refresh everything.
+      await queryClient.invalidateQueries();
+      // Interface preferences are read once at startup: reload to apply them.
+      if (applyPortablePrefs(summary.local)) {
+        pushToast({ kind: "info", message: t("settings:transfer.reloading") });
+        window.setTimeout(() => window.location.reload(), 1500);
+      }
     } catch (err) {
       setImportError(errorText(err));
     } finally {

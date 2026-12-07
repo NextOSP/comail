@@ -351,6 +351,7 @@
     "label": "Nhãn...",
     "trash": "Thùng rác",
     "spam": "Đánh dấu là spam",
+    "print": "In…",
     "createRule": "Tạo quy tắc…",
     "ruleName": "Thư từ {{sender}}"
   },
@@ -608,5 +609,12 @@
     "badge": "Nhắc lại {{when}}",
     "cancel": "Hủy nhắc lại",
     "cancelled": "Đã hủy nhắc lại"
+  },
+  "print": {
+    "from": "Từ",
+    "to": "Đến",
+    "cc": "Cc",
+    "date": "Ngày",
+    "attachments": "Tệp đính kèm"
   }
 }

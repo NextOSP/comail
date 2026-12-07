@@ -68,6 +68,7 @@
   "to": "To",
   "cc": "Cc",
   "bcc": "Bcc",
+  "editRecipients": "Edit recipients",
   "recipientPlaceholder": "name@example.com",
   "addRecipient": "Add at least one recipient",
   "queued": "Queued to send",

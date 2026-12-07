@@ -5972,22 +5972,34 @@ impl Core {
 
     /// Write a settings export file (`kind` "ai" | "all"). With
     /// `include_secrets` the AI keys (and, for "all", the OAuth app secrets)
-    /// go in too; a non-empty `password` encrypts the contents.
+    /// go in too; a non-empty `password` encrypts the contents. An "all"
+    /// file also carries snippets, labels, splits, per-account settings and
+    /// `local`, the frontend's own interface preferences.
     pub async fn export_settings(
         &self,
         kind: String,
         include_secrets: bool,
         password: Option<String>,
         path: String,
+        local: serde_json::Map<String, serde_json::Value>,
     ) -> Result<()> {
         let kind = settings_transfer::Kind::parse(&kind)?;
         let settings = self.get_settings().await?;
+        let extras = if kind == settings_transfer::Kind::All {
+            let settings = settings.clone();
+            self.db
+                .read(move |conn| settings_transfer::collect_extras(conn, &settings, local))
+                .await?
+        } else {
+            settings_transfer::Extras::default()
+        };
         let text = settings_transfer::export(
             &settings,
             kind,
             include_secrets,
             password.as_deref(),
             now_ms(),
+            extras,
         )
         .await?;
         // The file can hold API keys and OAuth secrets: owner-only on Unix.
@@ -6033,12 +6045,50 @@ impl Core {
     ) -> Result<settings_transfer::ImportSummary> {
         let current = self.get_settings().await?;
         let current_copy = current.clone();
-        let (merged, secrets, applied, kind) = tokio::task::spawn_blocking(move || {
+        let settings_transfer::Merged {
+            settings: mut merged,
+            secrets,
+            mut applied,
+            kind,
+            extras,
+            imported_rules,
+            tabs_imported,
+        } = tokio::task::spawn_blocking(move || {
             let text = settings_transfer::read_file(std::path::Path::new(&path))?;
             settings_transfer::merge(&current, &text, password.as_deref(), include_secrets)
         })
         .await
         .map_err(|e| CoreError::Other(e.to_string()))??;
+        let local = extras.local.clone();
+        // Snippets, labels and splits go in first: rules and notification
+        // tabs in the merged settings are then pointed at their ids here.
+        let splits_before = if extras.splits.is_empty() {
+            None
+        } else {
+            Some(self.db.read(|conn| repo::splits::list(conn)).await?)
+        };
+        let (merged_back, extra) = self
+            .db
+            .write(move |conn| {
+                let tx = conn.transaction()?;
+                let extra = settings_transfer::apply_extras(
+                    &tx,
+                    &extras,
+                    &mut merged,
+                    &imported_rules,
+                    tabs_imported,
+                )?;
+                tx.commit()?;
+                Ok((merged, extra))
+            })
+            .await?;
+        let merged = merged_back;
+        applied += extra.total();
+        if let Some(before) = splits_before
+            && extra.splits > 0
+        {
+            self.apply_rule_change(before, false).await?;
+        }
         let forget = settings_transfer::keys_to_forget(&current_copy, &merged, &secrets);
         self.set_settings(merged).await?;
         for slot in forget {
@@ -6057,6 +6107,7 @@ impl Core {
             },
             settings_applied: applied,
             secrets_applied,
+            local,
         })
     }
 

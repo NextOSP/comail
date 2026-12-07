@@ -393,6 +393,11 @@
     "themeInherit": "Global default",
     "showBadges": "Account markers",
     "showBadgesHint": "Show a colored account dot on inbox rows when several accounts are connected. Hover it for the account name.",
+    "marker": "Marker style",
+    "markerHint": "On each row: the account's name, a ring around the sender's picture, or a thin bar on the left edge. Hover a ring or bar for the account.",
+    "markerLabel": "Label",
+    "markerRing": "Ring",
+    "markerStripe": "Stripe",
     "shortName": "Short name",
     "shortNameHint": "Short name shown on inbox rows to mark this account.",
     "colorHint": "Marker color for this account's inbox rows. Click the selected swatch to go back to automatic.",
@@ -1309,7 +1314,7 @@
     "what": "What to export",
     "whatHint": {
       "ai": "AI provider, models, translation, decision engine, categories and automation rules.",
-      "all": "Every setting except your signatures, per-account colors and names, and your learned writing voice."
+      "all": "Every setting, plus snippets, labels, inbox tabs and interface preferences. Account colors, names and signatures apply to accounts with the same address. Your learned writing voice stays here."
     },
     "kind": {
       "ai": "AI settings",
@@ -1333,6 +1338,7 @@
     "descriptionDemo": "Export a copy for this demo session. Choose file opens your latest demo export.",
     "exportedDemo": "Demo settings saved for this session",
     "exported": "Settings exported",
+    "reloading": "Settings imported. Reloading to apply your interface preferences…",
     "importLabel": "Import",
     "importHint": "Open a comail settings file. You'll see what's in it before anything changes.",
     "chooseFile": "Choose file…",

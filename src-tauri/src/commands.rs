@@ -1502,6 +1502,14 @@ pub async fn set_settings(state: State<'_, AppState>, settings: Settings) -> Cmd
     state.core.set_settings(settings).await.map_err(err)
 }
 
+/// Open the system print dialog for the calling window (#203). The frontend
+/// has already put the page to print in place; WKWebView ignores
+/// `window.print()`, so it goes through the native webview on every platform.
+#[tauri::command]
+pub async fn print_page(webview: tauri::Webview) -> CmdResult<()> {
+    webview.print().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn export_settings(
     state: State<'_, AppState>,
@@ -1509,10 +1517,17 @@ pub async fn export_settings(
     include_secrets: bool,
     password: Option<String>,
     path: String,
+    local: Option<serde_json::Map<String, serde_json::Value>>,
 ) -> CmdResult<()> {
     state
         .core
-        .export_settings(kind, include_secrets, password, path)
+        .export_settings(
+            kind,
+            include_secrets,
+            password,
+            path,
+            local.unwrap_or_default(),
+        )
         .await
         .map_err(err)
 }

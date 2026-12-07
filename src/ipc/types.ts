@@ -549,6 +549,8 @@ export interface AiAutomationPlan {
   issues: string[];
 }
 
+export type AccountMarker = "label" | "ring" | "stripe";
+
 export interface Settings {
   theme: "snow" | "carbon" | "system";
   /** Accent color preset key (see lib/accent.ts). */
@@ -721,6 +723,9 @@ export interface Settings {
   accountThemes: Record<string, "snow" | "carbon" | "system">;
   /** Show which account each unified-inbox row belongs to (dot + short name). */
   showAccountBadges: boolean;
+  /** How the BETA list marks a row's account: dot and short name, a ring
+   *  around the sender's picture, or a bar on the row's left edge. */
+  accountMarker: AccountMarker;
   /** When comail starts at sign-in, keep the window hidden in the tray (the
    *  Dock on macOS). Starting at sign-in itself is an OS login item. */
   startMinimized: boolean;
@@ -1398,6 +1403,8 @@ export interface SettingsImportSummary {
   kind: SettingsTransferKind;
   settingsApplied: number;
   secretsApplied: number;
+  /** Interface preferences from an "all" file, for localStorage. */
+  local?: Record<string, unknown>;
 }
 
 export interface McpStatus {
@@ -1620,6 +1627,8 @@ export interface Commands {
     includeSecrets: boolean;
     password: string | null;
     path: string;
+    /** "all" only: interface preferences kept in localStorage. */
+    local?: Record<string, string>;
   }): Promise<void>;
   /** Read a settings file's header (and contents once unlocked) without applying it. */
   inspect_settings_file(args: { path: string; password: string | null }): Promise<SettingsFileInfo>;
@@ -1629,6 +1638,8 @@ export interface Commands {
     password: string | null;
     includeSecrets: boolean;
   }): Promise<SettingsImportSummary>;
+  /** Open the system print dialog for this window (#203). */
+  print_page(args: Record<string, never>): Promise<void>;
   mcp_status(args: Record<string, never>): Promise<McpStatus>;
   mcp_get_token(args: Record<string, never>): Promise<string>;
   mcp_regenerate_token(args: Record<string, never>): Promise<string>;

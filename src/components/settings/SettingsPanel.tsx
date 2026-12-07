@@ -219,6 +219,7 @@ const DEFAULT_SETTINGS: Settings = {
   signatureDefaults: {},
   accountThemes: {},
   showAccountBadges: true,
+  accountMarker: "label",
   startMinimized: false,
   showMessagePreviews: true,
   accountColors: {},

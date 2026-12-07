@@ -351,6 +351,7 @@
     "label": "Label...",
     "trash": "Trash",
     "spam": "Mark as spam",
+    "print": "Print…",
     "createRule": "Create rule…",
     "ruleName": "Mail from {{sender}}"
   },
@@ -608,5 +609,12 @@
     "badge": "Follow up {{when}}",
     "cancel": "Cancel follow-up",
     "cancelled": "Follow-up cancelled"
+  },
+  "print": {
+    "from": "From",
+    "to": "To",
+    "cc": "Cc",
+    "date": "Date",
+    "attachments": "Attachments"
   }
 }

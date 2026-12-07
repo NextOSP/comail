@@ -351,6 +351,7 @@
     "label": "标签...",
     "trash": "删除",
     "spam": "标记为垃圾邮件",
+    "print": "打印…",
     "createRule": "创建规则…",
     "ruleName": "来自 {{sender}} 的邮件"
   },
@@ -608,5 +609,12 @@
     "badge": "跟进 {{when}}",
     "cancel": "取消跟进",
     "cancelled": "已取消跟进"
+  },
+  "print": {
+    "from": "发件人",
+    "to": "收件人",
+    "cc": "抄送",
+    "date": "日期",
+    "attachments": "附件"
   }
 }

@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { call } from "../../ipc/commands";
 import { errorMessage } from "../../ipc/errors";
-import type { Account, Provider, Settings, SyncState } from "../../ipc/types";
+import type { Account, AccountMarker, Provider, Settings, SyncState } from "../../ipc/types";
 import { accountColor, accountLabel } from "../../lib/format";
 import { queryClient } from "../../queries/client";
 import { useAccounts, useSenderAvatar, useSettings } from "../../queries/hooks";
@@ -48,6 +48,8 @@ export function AccountsSection() {
   const { t } = useTranslation();
   const { data: accounts } = useAccounts();
   const { data: settings } = useSettings();
+  // The marker style applies to the BETA list; the classic list keeps its dot.
+  const beta = useBetaUi();
   const pushToast = useUi((s) => s.pushToast);
   const [oauthBusy, setOauthBusy] = useState<Provider | null>(null);
   const [editing, setEditing] = useState<Account | null>(null);
@@ -223,6 +225,19 @@ export function AccountsSection() {
             onChange={(showAccountBadges) => void updateSettings({ showAccountBadges })}
           />
         </SettingRow>
+        {beta && (settings?.showAccountBadges ?? true) && (
+          <SettingRow label={t("settings:accounts.marker")} hint={t("settings:accounts.markerHint")}>
+            <Segmented<AccountMarker>
+              value={settings?.accountMarker ?? "label"}
+              options={[
+                { value: "label", label: t("settings:accounts.markerLabel") },
+                { value: "ring", label: t("settings:accounts.markerRing") },
+                { value: "stripe", label: t("settings:accounts.markerStripe") },
+              ]}
+              onChange={(accountMarker) => void updateSettings({ accountMarker })}
+            />
+          </SettingRow>
+        )}
       </SettingsGroup>
 
       {editing &&

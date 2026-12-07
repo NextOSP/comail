@@ -137,7 +137,7 @@ describe("calendar to mail command navigation", () => {
 describe("mail commands use only the workspace on screen", () => {
   const mailCommands = [
     "mark-done", "trash", "star", "read", "snooze", "move-to-folder", "label",
-    "unsubscribe", "reply", "reply-all", "forward", "ai-summarize", "split-by-sender",
+    "unsubscribe", "reply", "reply-all", "forward", "ai-summarize", "split-by-sender", "create-rule-from-thread",
     "select", "select-all", "extend-selection-down", "next-thread", "open-thread", "next-message",
   ];
 
@@ -265,5 +265,16 @@ describe("Esc on an inbox tab (#149)", () => {
     onTab(null);
     buildCommandContext().escape();
     expect(useUi.getState().splitId).toBeNull();
+  });
+});
+
+describe("create-rule-from-thread (#199)", () => {
+  it("is offered for one open thread and not for a multi-selection", () => {
+    const command = ALL_COMMANDS.find((c) => c.id === "create-rule-from-thread")!;
+    useUi.setState({ calendarScreen: false, searchOpen: false, selection: [], openThreadId: 101, visibleThreadIds: [101] });
+    const single = buildCommandContext();
+    expect(single.targets).toEqual([101]);
+    expect(command.when?.(single)).toBe(true);
+    expect(command.when?.(buildCommandContext([101, 103]))).toBe(false);
   });
 });

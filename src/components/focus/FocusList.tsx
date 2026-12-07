@@ -1,8 +1,8 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Bell, Check, ChevronDown, ChevronRight, Clock, Newspaper, Paperclip, Star } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import type { Address, Label, ThreadSummary } from "../../ipc/types";
+import type { AccountMarker, Address, Label, ThreadSummary } from "../../ipc/types";
 import { buildCommandContext } from "../../keyboard/context";
 import { folderLeafName } from "../../lib/folders";
 import {
@@ -424,6 +424,7 @@ export function FocusList({ hidden }: { hidden: boolean }) {
                     selfEmails={selfEmails}
                     labelMap={labelMap}
                     account={accountMeta?.get(th.accountId)}
+                    marker={settings?.accountMarker ?? "label"}
                     photos={photos}
                     showPreview={settings?.showMessagePreviews !== false}
                     compact={compact}
@@ -520,6 +521,7 @@ const FocusRow = memo(function FocusRow({
   selfEmails,
   labelMap,
   account,
+  marker,
   photos,
   showPreview,
   compact,
@@ -538,6 +540,9 @@ const FocusRow = memo(function FocusRow({
   labelMap: Map<number, Label>;
   /** Set when rows from several accounts share the list. */
   account?: { color: string; name: string; email: string };
+  /** How `account` shows (#198). A ring needs a picture, so compact rows
+   *  use the stripe instead. */
+  marker: AccountMarker;
   photos: boolean;
   showPreview: boolean;
   compact: boolean;
@@ -554,6 +559,8 @@ const FocusRow = memo(function FocusRow({
   const unread = thread.unreadCount > 0;
   const who = primaryCorrespondent(thread.participants, selfEmails);
   const stop = (e: MouseEvent) => e.stopPropagation();
+  const markAs = account ? (marker === "ring" && compact ? "stripe" : marker) : null;
+  const accountTitle = account ? `${account.name} · ${account.email}` : undefined;
   return (
     <div
       className={s.row}
@@ -575,8 +582,15 @@ const FocusRow = memo(function FocusRow({
       {/* Avatar rows: the unread dot sits in front of the avatar, like the
           classic list's gutter. Compact rows keep it in the face column. */}
       {!compact && <span className={s.unreadMark} aria-hidden="true" />}
+      {markAs === "stripe" && account && (
+        <span className={s.accountStripe} style={{ background: account.color }} title={accountTitle} />
+      )}
       <span className={s.face}>
-        <span className={s.faceAvatar}>
+        <span
+          className={markAs === "ring" ? `${s.faceAvatar} ${s.accountRing}` : s.faceAvatar}
+          style={markAs === "ring" && account ? ({ "--account-color": account.color } as CSSProperties) : undefined}
+          title={markAs === "ring" ? accountTitle : undefined}
+        >
           {compact ? (
             <span className={s.unreadDot} aria-hidden="true" />
           ) : who ? (
@@ -609,7 +623,7 @@ const FocusRow = memo(function FocusRow({
       </span>
 
       <span className={s.line}>
-        {account && (
+        {account && markAs === "label" && (
           <span
             className={s.accountTag}
             style={{ color: account.color, background: `color-mix(in oklab, ${account.color} 12%, transparent)` }}

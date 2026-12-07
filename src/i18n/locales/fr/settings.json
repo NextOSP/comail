@@ -392,6 +392,11 @@
     "themeInherit": "Valeur globale",
     "showBadges": "Repères de compte",
     "showBadgesHint": "Affiche un point coloré par compte sur les lignes de la boîte de réception quand plusieurs comptes sont connectés. Survolez-le pour voir le nom.",
+    "marker": "Style du repère",
+    "markerHint": "Sur chaque ligne : le nom du compte, un anneau autour de la photo de l'expéditeur ou une fine barre sur le bord gauche. Survolez l'anneau ou la barre pour voir le compte.",
+    "markerLabel": "Étiquette",
+    "markerRing": "Anneau",
+    "markerStripe": "Barre",
     "shortName": "Nom court",
     "shortNameHint": "Nom court affiché sur les lignes de la boîte de réception pour repérer ce compte.",
     "colorHint": "Couleur du repère de ce compte dans la boîte de réception. Cliquez sur la couleur sélectionnée pour revenir en automatique.",
@@ -1305,7 +1310,7 @@
     "what": "Quoi exporter",
     "whatHint": {
       "ai": "Fournisseur IA, modèles, traduction, moteur de décision, catégories et règles d'automatisation.",
-      "all": "Tous les réglages sauf vos signatures, les couleurs et noms par compte et votre style d'écriture appris."
+      "all": "Tous les réglages, plus les extraits, libellés, onglets de la boîte de réception et préférences d'interface. Les couleurs, noms et signatures de compte s'appliquent aux comptes ayant la même adresse. Votre style d'écriture appris reste ici."
     },
     "kind": {
       "ai": "Réglages IA",
@@ -1329,6 +1334,7 @@
     "descriptionDemo": "Exportez une copie pour cette session de démonstration. Choisir un fichier ouvre la dernière copie.",
     "exportedDemo": "Paramètres de démonstration enregistrés pour cette session",
     "exported": "Réglages exportés",
+    "reloading": "Réglages importés. Rechargement pour appliquer vos préférences d'interface…",
     "importLabel": "Importer",
     "importHint": "Ouvrez un fichier de réglages comail. Vous verrez son contenu avant tout changement.",
     "chooseFile": "Choisir un fichier…",

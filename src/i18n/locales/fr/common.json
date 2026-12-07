@@ -351,6 +351,7 @@
     "label": "Libellé...",
     "trash": "Corbeille",
     "spam": "Marquer comme spam",
+    "print": "Imprimer…",
     "createRule": "Créer une règle…",
     "ruleName": "E-mails de {{sender}}"
   },
@@ -608,5 +609,12 @@
     "badge": "Relance {{when}}",
     "cancel": "Annuler la relance",
     "cancelled": "Relance annulée"
+  },
+  "print": {
+    "from": "De",
+    "to": "À",
+    "cc": "Cc",
+    "date": "Date",
+    "attachments": "Pièces jointes"
   }
 }

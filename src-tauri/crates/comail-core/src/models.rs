@@ -1452,6 +1452,11 @@ pub struct Settings {
     /// Show which account each unified-inbox row belongs to (dot + short name).
     #[serde(default = "default_true")]
     pub show_account_badges: bool,
+    /// How the BETA list marks a row's account (#198): "label" (dot and short
+    /// name), "ring" (a colored ring around the sender's picture) or
+    /// "stripe" (a thin bar along the row's left edge).
+    #[serde(default = "default_account_marker")]
+    pub account_marker: String,
     /// When comail starts at sign-in, keep the window hidden (tray / Dock)
     /// instead of opening it. Whether it starts at sign-in at all is an OS
     /// login item, not a setting.
@@ -1588,6 +1593,9 @@ fn default_inbox_ui() -> String {
 }
 fn default_tab_counts() -> String {
     "unread".into()
+}
+fn default_account_marker() -> String {
+    "label".into()
 }
 fn default_ai_base_url() -> String {
     crate::ai::DEFAULT_BASE_URL.into()
@@ -1729,6 +1737,7 @@ impl Default for Settings {
             signature_defaults: std::collections::HashMap::new(),
             account_themes: std::collections::HashMap::new(),
             show_account_badges: true,
+            account_marker: default_account_marker(),
             start_minimized: false,
             show_message_previews: true,
             account_colors: std::collections::HashMap::new(),

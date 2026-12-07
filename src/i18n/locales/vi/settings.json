@@ -392,6 +392,11 @@
     "themeInherit": "Mặc định chung",
     "showBadges": "Đánh dấu tài khoản",
     "showBadgesHint": "Hiển thị chấm màu theo tài khoản trên các dòng hộp thư khi có nhiều tài khoản được kết nối. Di chuột lên chấm để xem tên.",
+    "marker": "Kiểu đánh dấu",
+    "markerHint": "Trên mỗi dòng: tên tài khoản, một vòng quanh ảnh người gửi, hoặc một vạch mảnh ở mép trái. Di chuột lên vòng hoặc vạch để xem tài khoản.",
+    "markerLabel": "Nhãn",
+    "markerRing": "Vòng",
+    "markerStripe": "Vạch",
     "shortName": "Tên ngắn",
     "shortNameHint": "Tên ngắn hiển thị trên các dòng hộp thư để đánh dấu tài khoản này.",
     "colorHint": "Màu đánh dấu cho các dòng hộp thư của tài khoản này. Nhấp vào màu đang chọn để trở về tự động.",
@@ -1305,7 +1310,7 @@
     "what": "Xuất gì",
     "whatHint": {
       "ai": "Nhà cung cấp AI, mô hình, dịch, bộ máy quyết định, danh mục và quy tắc tự động.",
-      "all": "Mọi cài đặt, trừ chữ ký, màu và tên riêng của từng tài khoản, và giọng văn đã học của bạn."
+      "all": "Mọi cài đặt, cùng với đoạn mẫu, nhãn, các tab hộp thư và tùy chọn giao diện. Màu, tên và chữ ký của tài khoản áp dụng cho tài khoản có cùng địa chỉ. Giọng văn đã học vẫn ở lại máy này."
     },
     "kind": {
       "ai": "Cài đặt AI",
@@ -1329,6 +1334,7 @@
     "descriptionDemo": "Xuất một bản sao cho phiên dùng thử này. Chọn tệp sẽ mở bản sao vừa xuất.",
     "exportedDemo": "Đã lưu cài đặt bản thử cho phiên này",
     "exported": "Đã xuất cài đặt",
+    "reloading": "Đã nhập cài đặt. Đang tải lại để áp dụng tùy chọn giao diện…",
     "importLabel": "Nhập",
     "importHint": "Mở một tệp cài đặt comail. Bạn sẽ thấy nội dung trước khi có gì thay đổi.",
     "chooseFile": "Chọn tệp…",

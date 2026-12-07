@@ -66,6 +66,7 @@
   "to": "Đến",
   "cc": "Cc",
   "bcc": "Bcc",
+  "editRecipients": "Sửa người nhận",
   "recipientPlaceholder": "name@example.com",
   "addRecipient": "Thêm ít nhất một người nhận",
   "sent": "Đã gửi",

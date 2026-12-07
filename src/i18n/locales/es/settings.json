@@ -392,6 +392,11 @@
     "themeInherit": "Predeterminado global",
     "showBadges": "Marcadores de cuenta",
     "showBadgesHint": "Muestra un punto de color por cuenta en las filas de la bandeja cuando hay varias cuentas conectadas. Pasa el cursor para ver el nombre.",
+    "marker": "Estilo del marcador",
+    "markerHint": "En cada fila: el nombre de la cuenta, un anillo alrededor de la foto del remitente o una barra fina en el borde izquierdo. Pasa el cursor sobre el anillo o la barra para ver la cuenta.",
+    "markerLabel": "Etiqueta",
+    "markerRing": "Anillo",
+    "markerStripe": "Barra",
     "shortName": "Nombre corto",
     "shortNameHint": "Nombre corto que aparece en las filas de la bandeja para identificar esta cuenta.",
     "colorHint": "Color del marcador de esta cuenta en las filas de la bandeja. Haz clic en el color seleccionado para volver al automático.",
@@ -1305,7 +1310,7 @@
     "what": "Qué exportar",
     "whatHint": {
       "ai": "Proveedor de IA, modelos, traducción, motor de decisiones, categorías y reglas de automatización.",
-      "all": "Todos los ajustes excepto tus firmas, los colores y nombres por cuenta y tu estilo de escritura aprendido."
+      "all": "Todos los ajustes, además de fragmentos, etiquetas, pestañas de la bandeja y preferencias de la interfaz. Los colores, nombres y firmas de cuenta se aplican a las cuentas con la misma dirección. Tu estilo de escritura aprendido se queda aquí."
     },
     "kind": {
       "ai": "Ajustes de IA",
@@ -1329,6 +1334,7 @@
     "descriptionDemo": "Exporta una copia para esta sesión de demostración. Elegir archivo abre la última copia.",
     "exportedDemo": "Ajustes de demostración guardados para esta sesión",
     "exported": "Ajustes exportados",
+    "reloading": "Ajustes importados. Recargando para aplicar tus preferencias de la interfaz…",
     "importLabel": "Importar",
     "importHint": "Abre un archivo de ajustes de comail. Verás su contenido antes de que cambie nada.",
     "chooseFile": "Elegir archivo…",

@@ -507,6 +507,7 @@ pub fn run() {
             commands::export_settings,
             commands::inspect_settings_file,
             commands::import_settings,
+            commands::print_page,
             commands::mcp_status,
             commands::mcp_get_token,
             commands::mcp_regenerate_token,

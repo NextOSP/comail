@@ -36,7 +36,7 @@ import { playSound } from "../../lib/sound";
 import { RichBody, type RichBodyHandle } from "./RichBody";
 import { deleteDrafts, performThreadAction } from "../../queries/actions";
 import { queryClient } from "../../queries/client";
-import { useAccounts, useSettings, useSnippets } from "../../queries/hooks";
+import { useAccounts, useSenderAvatar, useSettings, useSnippets } from "../../queries/hooks";
 import { savedComposer, useUi, workspaceScreen, type ComposerState, type Undoable } from "../../stores/ui";
 import { TimePopover } from "../common/TimePopover";
 import { AvailabilityPicker } from "../calendar/AvailabilityPicker";
@@ -1322,7 +1322,11 @@ function ComposerSession({ state, inline }: ComposerProps) {
       className="relative flex min-w-0 shrink cursor-pointer items-center gap-1.5 rounded-control px-1 text-sm text-ink-faint hover:text-ink-muted has-[select:focus-visible]:text-ink has-[select:focus-visible]:ring-2 has-[select:focus-visible]:ring-accent/40"
     >
       {fromAccount && (
-        <span className="size-2 shrink-0 rounded-full" style={{ background: fromColor(fromAccount) }} aria-hidden />
+        <FromPhotoOrDot
+          email={fromAccount.email}
+          color={fromColor(fromAccount)}
+          photos={aiSettings?.showSenderPhotos ?? true}
+        />
       )}
       <span className="min-w-0 truncate">{fromAccount ? fromName(fromAccount) : ""}</span>
       <Icon name="chevronDown" size={12} className="shrink-0" />
@@ -1372,14 +1376,12 @@ function ComposerSession({ state, inline }: ComposerProps) {
               label: name,
               detail: name === a.email ? undefined : a.email,
               icon: (
-                <Avatar
-                  size="sm"
+                <FromAvatar
                   name={name}
+                  email={a.email}
+                  color={color}
+                  photos={aiSettings?.showSenderPhotos ?? true}
                   className={c.fromAvatar}
-                  style={{
-                    background: `color-mix(in oklab, ${color} 18%, var(--surface-muted))`,
-                    borderColor: `color-mix(in oklab, ${color} 32%, var(--border))`,
-                  }}
                 />
               ),
             };
@@ -2566,9 +2568,58 @@ function RecipientRow(props: {
     dragging: drag?.from === slot ? drag.address.email : null,
     onChipPointerDown: (e: PointerEvent, address: Address) => start(e, address, slot),
   });
+
+  // #188: while you write, the filled fields fold into one line ("To Ana,
+  // Ben · Cc Cleo"); clicking it, or tabbing to it, opens them again. A
+  // reply starts folded, new mail starts open on To.
+  const hasRecipients = props.to.length + props.cc.length + props.bcc.length > 0;
+  const [folded, setFolded] = useState(!props.autoFocusTo && hasRecipients);
+  const [focusTo, setFocusTo] = useState(false);
+  useEffect(() => {
+    if (props.revealed) setFolded(false);
+  }, [props.revealed]);
+  if (folded && hasRecipients && !drag) {
+    const part = (label: string, list: Address[]) =>
+      list.length > 0 && (
+        <span className="min-w-0 truncate">
+          <span className="text-ink-faint">{label}</span>{" "}
+          <span className="text-ink">{list.map(addressName).join(", ")}</span>
+        </span>
+      );
+    return (
+      <button
+        type="button"
+        data-testid="recipients-summary"
+        className="flex w-full min-w-0 items-center gap-3 rounded-control py-1.5 text-left text-sm hover:bg-bg2"
+        title={t("compose:editRecipients")}
+        onClick={() => {
+          setFocusTo(true);
+          setFolded(false);
+        }}
+        onFocus={() => {
+          setFocusTo(true);
+          setFolded(false);
+        }}
+      >
+        {part(t("compose:to"), props.to)}
+        {part(t("compose:cc"), props.cc)}
+        {part(t("compose:bcc"), props.bcc)}
+      </button>
+    );
+  }
   return (
-    <>
-      <RecipientField {...dragProps("to")} label={t("compose:to")} value={props.to} onChange={props.setTo} autoFocus={props.autoFocusTo} accountId={props.suggestAccountId} />
+    <div
+      className="contents"
+      onBlur={(e) => {
+        // Fold once focus moves on to another control (the subject, the
+        // body): not between fields, and not when the window loses focus.
+        const next = e.relatedTarget as Node | null;
+        if (next == null || e.currentTarget.contains(next)) return;
+        setFocusTo(false);
+        setFolded(true);
+      }}
+    >
+      <RecipientField {...dragProps("to")} label={t("compose:to")} value={props.to} onChange={props.setTo} autoFocus={props.autoFocusTo || focusTo} accountId={props.suggestAccountId} />
       {/* A drag reveals the hidden fields so they can take the drop. */}
       {(props.showCc || drag) && (
         <RecipientField
@@ -2600,7 +2651,7 @@ function RecipientRow(props: {
           </div>,
           document.body,
         )}
-    </>
+    </div>
   );
 }
 
@@ -2760,4 +2811,55 @@ function SnippetPicker({
       </div>
     </div>
   );
+}
+
+/** An account in the From picker (#173): its picture, found like a sender's
+ *  (Gravatar and similar, or the Microsoft 365 directory), over its color,
+ *  else its initials on that color. */
+function FromAvatar({
+  name,
+  email,
+  color,
+  photos,
+  className,
+}: {
+  name: string;
+  email: string;
+  color: string;
+  photos: boolean;
+  className?: string;
+}) {
+  const { data: src } = useSenderAvatar(email, photos);
+  return (
+    <Avatar
+      size="sm"
+      name={name}
+      src={src ?? undefined}
+      className={className}
+      style={{
+        background: `color-mix(in oklab, ${color} 18%, var(--surface-muted))`,
+        borderColor: `color-mix(in oklab, ${color} 32%, var(--border))`,
+      }}
+    />
+  );
+}
+
+/** The classic From control: a small picture of the account, else its dot. */
+function FromPhotoOrDot({ email, color, photos }: { email: string; color: string; photos: boolean }) {
+  const { data: src } = useSenderAvatar(email, photos);
+  const [failed, setFailed] = useState<string | null>(null);
+  if (src && failed !== src) {
+    return (
+      <img
+        src={src}
+        alt=""
+        draggable={false}
+        className="size-4 shrink-0 rounded-full bg-white object-cover"
+        style={{ boxShadow: `0 0 0 1.5px ${color}` }}
+        onError={() => setFailed(src)}
+        aria-hidden
+      />
+    );
+  }
+  return <span className="size-2 shrink-0 rounded-full" style={{ background: color }} aria-hidden />;
 }

@@ -630,6 +630,25 @@ button.sync:hover {
   border-radius: 50%;
 }
 
+/* Account marker styles (#198, Settings › Accounts › Marker style). The ring
+   takes its color from --account-color on the avatar wrapper; the inner gap
+   is the page color so it reads on any picture. */
+.accountRing {
+  display: grid;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1.5px var(--background),
+    0 0 0 3px var(--account-color);
+}
+.accountStripe {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+}
+
 .end {
   display: flex;
   min-width: 64px;

@@ -66,6 +66,7 @@
   "to": "收件人",
   "cc": "抄送",
   "bcc": "密送",
+  "editRecipients": "编辑收件人",
   "recipientPlaceholder": "name@example.com",
   "addRecipient": "请至少添加一个收件人",
   "sent": "已发送",

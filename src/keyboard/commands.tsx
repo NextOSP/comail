@@ -4,6 +4,8 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import i18n from "../i18n";
 import { toggleSidebar } from "../lib/sidebar";
+import { createRuleFromThread } from "../lib/ruleFromThread";
+import { printThread } from "../lib/print";
 import { FOCUS_VIEW_MENU_EVENT, isBetaUi, toggleBetaFullWidth, toggleBetaUi } from "../lib/betaUi";
 import { call } from "../ipc/commands";
 import { errorMessage } from "../ipc/errors";
@@ -1380,11 +1382,55 @@ export const ALL_COMMANDS: Command[] = [
   {
     id: "split-by-sender",
     titleKey: "commands:title.splitBySender",
-    aliases: ["split by sender", "split by domain", "new split from thread", "add rule", "split rule", "create rule"],
+    aliases: ["split by sender", "split by domain", "new split from thread", "split rule"],
     keys: [],
     section: "Inbox",
     when: (ctx) => ctx.hasTargets && !ctx.panelOpen && !ctx.composerOpen,
     run: (ctx) => useUi.getState().set({ splitTarget: ctx.targets[0] ?? null }),
+  },
+  {
+    // #203: print the open conversation (or the one under the cursor). The
+    // system dialog also saves it as a PDF.
+    id: "print-thread",
+    titleKey: "commands:title.printThread",
+    aliases: ["print", "printer", "pdf", "save as pdf", "export pdf", "export to pdf"],
+    keys: ["mod+p"],
+    section: "Inbox",
+    when: (ctx) => ctx.targets.length === 1 && !ctx.panelOpen && !ctx.composerOpen,
+    run: (ctx) => {
+      const id = ctx.targets[0];
+      if (id != null) void runPrint(id);
+    },
+  },
+  {
+    // Just the message in focus, e.g. one invoice in a long conversation.
+    id: "print-message",
+    titleKey: "commands:title.printMessage",
+    aliases: ["print message", "print this email", "pdf", "save message as pdf"],
+    keys: [],
+    section: "Inbox",
+    when: (ctx) =>
+      ctx.inConversation && ctx.targets.length === 1 && useUi.getState().focusedMessageId != null &&
+      !ctx.panelOpen && !ctx.composerOpen,
+    run: (ctx) => {
+      const id = ctx.targets[0];
+      const messageId = useUi.getState().focusedMessageId;
+      if (id != null && messageId != null) void runPrint(id, messageId);
+    },
+  },
+  {
+    // #199: the thread menu's "Create rule…", for the open thread or the one
+    // under the cursor. One sender seeds the rule, so it needs one thread.
+    id: "create-rule-from-thread",
+    titleKey: "commands:title.createRuleFromThread",
+    aliases: ["create rule", "new rule", "add rule", "rule from sender", "automation", "filter"],
+    keys: [],
+    section: "Inbox",
+    when: (ctx) => ctx.targets.length === 1 && !ctx.panelOpen && !ctx.composerOpen,
+    run: (ctx) => {
+      const id = ctx.targets[0];
+      if (id != null) void createRuleFromThread(id);
+    },
   },
   {
     id: "theme-snow",
@@ -1411,3 +1457,13 @@ export const ALL_COMMANDS: Command[] = [
     run: (ctx) => ctx.setTheme("system"),
   },
 ];
+
+/** Print a conversation (or one message), with the user's remote-image choice. */
+export async function runPrint(threadId: number, messageId?: number) {
+  try {
+    const settings = queryClient.getQueryData<Settings>(["settings"]);
+    await printThread(threadId, { messageId, loadRemoteImages: settings?.loadRemoteImages === true });
+  } catch (err) {
+    useUi.getState().pushToast({ kind: "error", message: errorMessage(err) });
+  }
+}

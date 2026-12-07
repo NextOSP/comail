@@ -1466,3 +1466,57 @@ textarea {
 :root[data-shortcut-hints="off"] :is(kbd, .co-kbd):not([data-keep-shortcuts], [data-keep-shortcuts] *) {
   display: none !important;
 }
+
+/* ---- Print (#203, src/lib/print.ts) -------------------------------------
+   Printing shows only the page built in .co-print-root: the app's fixed,
+   full-height layout would otherwise print as one clipped screen. */
+.co-print-root {
+  display: none;
+}
+@media print {
+  @page {
+    margin: 16mm 14mm;
+  }
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  body > :not(.co-print-root) {
+    display: none !important;
+  }
+  .co-print-root {
+    display: block;
+    color: #111;
+    font: 13px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .co-print-subject {
+    margin: 0 0 12px;
+    font-size: 18px;
+    font-weight: 600;
+  }
+  .co-print-message + .co-print-message {
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px solid #ccc;
+  }
+  .co-print-head {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 2px 12px;
+    margin: 0 0 12px;
+    color: #333;
+    font-size: 12px;
+  }
+  .co-print-head dt {
+    color: #666;
+  }
+  .co-print-head dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}

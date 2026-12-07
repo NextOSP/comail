@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { captureOutsideSelection } from "../../lib/selection";
 import { stripFormatting, textToHtml } from "../../lib/richtext";
 import { activeMention } from "../../lib/mentions";
+import { matchBlockMarker, matchInlineMarkdown } from "../../lib/markdownShortcuts";
 import { addressName, IS_MAC } from "../../lib/format";
 import { call } from "../../ipc/commands";
 import type { Address } from "../../ipc/types";
@@ -490,9 +491,10 @@ export const RichBody = forwardRef<
   };
 
   /**
-   * Markdown list shortcuts (#174): "* " or "- " at the start of a line
-   * starts a bulleted list, "1. " a numbered one. The marker is removed with
-   * execCommand so a single undo (⌘Z / Ctrl+Z) brings the literal text back.
+   * Markdown line shortcuts (#174): "* " or "- " at the start of a line
+   * starts a bulleted list, "1. " a numbered one, "> " a quote, and "# " to
+   * "### " a heading. The marker is removed with execCommand so a single undo
+   * (⌘Z / Ctrl+Z) brings the literal text back.
    */
   const maybeStartList = (): boolean => {
     const el = elRef.current;
@@ -509,13 +511,13 @@ export const RichBody = forwardRef<
     // several text nodes); a line starts at the parent's start or after a <br>.
     let upto = (node.textContent ?? "").slice(0, offset);
     let prev = node.previousSibling;
-    while (prev?.nodeType === Node.TEXT_NODE && upto.length < 4) {
+    while (prev?.nodeType === Node.TEXT_NODE && upto.length < 5) {
       upto = (prev.textContent ?? "") + upto;
       prev = prev.previousSibling;
     }
     if (prev && prev.nodeName !== "BR") return false;
-    const m = /^([*-]|1\.)[ \u00a0]$/.exec(upto);
-    if (!m) return false;
+    const marker = matchBlockMarker(upto);
+    if (!marker) return false;
     // Select the marker (it may span nodes) and delete it as one edit.
     const range = document.createRange();
     let startNode: Node = node;
@@ -529,7 +531,42 @@ export const RichBody = forwardRef<
     sel.removeAllRanges();
     sel.addRange(range);
     document.execCommand("delete", false);
-    document.execCommand(m[1] === "1." ? "insertOrderedList" : "insertUnorderedList", false);
+    if (marker === "ul" || marker === "ol") {
+      document.execCommand(marker === "ol" ? "insertOrderedList" : "insertUnorderedList", false);
+    } else {
+      // Angle brackets: the only form WebKit and Gecko both accept.
+      document.execCommand("formatBlock", false, marker === "quote" ? "<blockquote>" : `<${marker}>`);
+    }
+    refreshActive();
+    return true;
+  };
+
+  /**
+   * Inline Markdown (#174): "**bold**", "__bold__", "*italic*", "_italic_"
+   * and "~~struck~~" turn into formatting as the closing marker is typed.
+   * One insertHTML edit, so a single undo brings the characters back.
+   */
+  const maybeInlineFormat = (): boolean => {
+    const el = elRef.current;
+    const sel = document.getSelection();
+    if (!el || !sel || !sel.isCollapsed || sel.rangeCount === 0) return false;
+    const node = sel.anchorNode;
+    const offset = sel.anchorOffset;
+    if (!node || node.nodeType !== Node.TEXT_NODE || !el.contains(node)) return false;
+    if (node.parentElement?.closest("a, code, pre, .co-signature, .co-mention")) return false;
+    const m = matchInlineMarkdown((node.textContent ?? "").slice(0, offset));
+    if (!m) return false;
+    const range = document.createRange();
+    range.setStart(node, m.start);
+    range.setEnd(node, offset);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    const tag = m.style === "bold" ? "b" : m.style === "italic" ? "i" : "s";
+    document.execCommand("insertHTML", false, `<${tag}>${escapeHtml(m.text)}</${tag}>`);
+    // What's typed next is plain again. A collapsed toggle only changes the
+    // typing style, so it adds no undo step.
+    if (document.queryCommandState(m.style)) document.execCommand(m.style, false);
+    refreshActive();
     return true;
   };
 
@@ -1009,7 +1046,7 @@ export const RichBody = forwardRef<
           // compositionend handler below re-runs the check.
           if (!(e.nativeEvent as InputEvent).isComposing) {
             const typed = (e.nativeEvent as InputEvent).inputType === "insertText";
-            if (!(typed && maybeStartList())) maybeExpandSnippet();
+            if (!(typed && (maybeStartList() || maybeInlineFormat()))) maybeExpandSnippet();
             detectMention();
           }
           emit();
@@ -1141,3 +1178,7 @@ export const RichBody = forwardRef<
     </div>
   );
 });
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}

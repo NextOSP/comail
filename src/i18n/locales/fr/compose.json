@@ -68,6 +68,7 @@
   "to": "À",
   "cc": "Cc",
   "bcc": "Cci",
+  "editRecipients": "Modifier les destinataires",
   "recipientPlaceholder": "name@example.com",
   "addRecipient": "Ajoutez au moins un destinataire",
   "sent": "Envoyé",

@@ -351,6 +351,7 @@
     "label": "Etiqueta...",
     "trash": "Papelera",
     "spam": "Marcar como spam",
+    "print": "Imprimir…",
     "createRule": "Crear regla…",
     "ruleName": "Correo de {{sender}}"
   },
@@ -608,5 +609,12 @@
     "badge": "Seguimiento {{when}}",
     "cancel": "Cancelar seguimiento",
     "cancelled": "Seguimiento cancelado"
+  },
+  "print": {
+    "from": "De",
+    "to": "Para",
+    "cc": "Cc",
+    "date": "Fecha",
+    "attachments": "Adjuntos"
   }
 }

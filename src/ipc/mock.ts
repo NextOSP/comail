@@ -2062,6 +2062,7 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   signatureDefaults: {},
   accountThemes: {},
   showAccountBadges: true,
+  accountMarker: "label",
   startMinimized: false,
   showMessagePreviews: true,
   accountColors: {},
@@ -4324,6 +4325,8 @@ export async function mockInvoke(
     case "sender_avatar":
       // Offline SVG portraits and brand tiles; a few senders stay initials.
       return delay(mockAvatar(a.email as string), 30);
+    case "print_page":
+      return delay(undefined);
     case "get_settings":
       return delay({ ...settings });
 
