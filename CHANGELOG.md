@@ -9,17 +9,48 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.56] - 2026-12-07
+
 ### Added
 
+- **Print or save as PDF.** ⌘P (Ctrl+P), **Print…** in a conversation's
+  right-click menu, or **Print this message…** in ⌘K prints the conversation
+  with its headers, through the system dialog, which can also save a PDF.
+  Remote images stay out unless you load them. (#203)
+- **Create a rule from ⌘K.** **Create rule from sender…** in the command bar
+  opens a new automation rule for the open or highlighted conversation's
+  sender, like the right-click menu. (#199)
+- **Markdown while you type.** `**bold**`, `*italic*`, `_italic_` and
+  `~~struck~~` format as you close them, and `> `, `# `, `## ` and `### ` at
+  the start of a line make a quote or heading. ⌘Z brings back the characters.
+  (#174)
+- **Account marker style** (Focus layout, Settings > Accounts): the account
+  shows as a label (as before), a ring around the sender's picture, or a thin
+  stripe on the row's edge. (#198)
+- **Your accounts' pictures in the composer's From menu.** (#173)
 - Drag recipient chips between To, Cc and Bcc while composing. Cc and Bcc
   appear as drop targets during the drag, and Escape cancels it.
+- The About page shows the result of an update check and can install the
+  update, and the account menu shows when one is ready.
+
+### Changed
+
+- **Recipients fold into one line while you write.** A reply opens with To,
+  Cc and Bcc as one line ("To Ana, Ben · Cc Cleo"); click or Tab to it to edit
+  them, and they fold again when you move to the subject or body. (#188)
+- **An "All settings" export now brings everything along.** Interface choices
+  (layout, command bar, toolbar icons, shortcut hints, colours), snippets,
+  labels, inbox tabs, and each account's colour, short name, theme and
+  signatures. On import, labels and tabs are matched by name, rules and
+  notification tabs point at this computer's labels, and account settings go
+  only to the account with the same address. Nothing is deleted. (#204)
 
 ### Fixed
 
 - A release no longer leaves a platform out of its update file. Two release
   builds that finished at the same moment could drop each other's entry:
   v0.2.55 left out Windows, so "Check for updates" showed an error on
-  Windows. The release now rebuilds the file once every build is done.
+  Windows. The release now rebuilds the file once every build is done. (#201)
 
 ## [0.2.55] - 2026-12-04
 
