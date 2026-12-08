@@ -47,6 +47,7 @@
   },
   "create": {
     "title": "Create event",
+    "discardChanges": "Discard changes?",
     "saveHint": "⌘/Ctrl+Enter saves",
     "quickPlaceholder": "Try: lunch with sam tomorrow 1pm 45m",
     "quickApply": "Enter fills the form",

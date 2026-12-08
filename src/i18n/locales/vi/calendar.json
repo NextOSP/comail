@@ -46,6 +46,7 @@
     "declined": "Đã từ chối - đã gửi phản hồi cho người tổ chức"
   },
   "create": {
+    "discardChanges": "Bỏ các thay đổi?",
     "title": "Tạo sự kiện",
     "saveHint": "⌘/Ctrl+Enter để lưu",
     "quickPlaceholder": "Thử: an trua voi sam tomorrow 1pm 45m",

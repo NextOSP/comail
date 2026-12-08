@@ -46,6 +46,7 @@
     "declined": "Rechazado - respuesta enviada al organizador"
   },
   "create": {
+    "discardChanges": "¿Descartar los cambios?",
     "title": "Crear evento",
     "saveHint": "⌘/Ctrl+Entrar guarda",
     "quickPlaceholder": "Prueba: comida con sam mañana 1pm 45m",
