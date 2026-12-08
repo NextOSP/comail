@@ -9,6 +9,62 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.57] - 2026-12-08
+
+### Added
+
+- **Outbox.** A view in the mailbox menu and sidebar (or ⌘K > "Go to Outbox")
+  with every email that's scheduled, being sent or failed to send, with a
+  count while anything is waiting. (#218)
+- **More Send later options.** **Mark as done when scheduled** archives a
+  scheduled reply's conversation right away (remembered), and **Don't
+  schedule yet** keeps the time on the draft: it shows in the footer, Send
+  says **Schedule**, and × removes it. Opening a scheduled email to edit it
+  keeps its time. (#218)
+- **Set aside.** Shift+H (or ⌘K > "Set aside") takes a conversation out of
+  the inbox into a tray at its bottom, one click away. Shift+E brings it
+  back. Kept on this computer, like snooze. (#212)
+- **Date and time format** (Settings > Appearance > Language): follow the
+  language or pick a region, and choose a 12- or 24-hour clock. Used in the
+  list, conversations, calendar and every time picker. (#217)
+- **Hide the tab bar** when other tabs show at the top as bundles. (#209)
+- **Hide when empty** for each inbox tab (Settings > Split inbox): the tab
+  leaves the bar while it holds no mail. (#211)
+- **Recent searches** on the empty Search page, with × and Clear. Clearing
+  search history in Settings clears them too. (#208)
+- **Find mail by contact.** A search button beside each address in a
+  conversation's details finds mail from or to that person. `to:` now also
+  matches Cc. (#207)
+
+### Changed
+
+- Bundle rows in the Focus layout show the first three people with their
+  pictures, then "+N". (#210)
+- Among equally good search matches, newer mail ranks first. (#206)
+- Esc in Starred, Snoozed, Drafts, Sent, Done, All mail or a folder goes back
+  to the inbox. (#221)
+- Move to inbox (Shift+E) on a snoozed conversation also ends the snooze.
+- Remote images are off by default for new installs; existing choices are
+  kept. (#214)
+- The search index ring fills in as the index builds. (#213)
+- CC and BCC are written in capitals. (#188)
+
+### Fixed
+
+- A quote in the middle of an email no longer hides the text after it, and a
+  short signature after a quote stays visible. (#220, #222)
+- Email written in Outlook no longer shows an empty line between every line.
+  (#222)
+- Deleting a scheduled email, from All mail or anywhere, cancels its send
+  instead of coming back. (#219)
+- Long addresses no longer break the folded recipients line, and its Cc and
+  Bcc buttons line up. (#188)
+- Settings import applies per-account theme, colour and short name properly,
+  and carries Open at login. (#204)
+- AI replies finish as soon as the response is complete. (#216)
+- The shortcuts dialog, Classic search focus ring, composer hints and
+  calendar title look right again. (#223)
+
 ## [0.2.56] - 2026-12-07
 
 ### Added
@@ -1243,7 +1299,9 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.55...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.57...HEAD
+[0.2.57]: https://github.com/NextOSP/comail/compare/v0.2.56...v0.2.57
+[0.2.56]: https://github.com/NextOSP/comail/compare/v0.2.55...v0.2.56
 [0.2.55]: https://github.com/NextOSP/comail/compare/v0.2.54...v0.2.55
 [0.2.54]: https://github.com/NextOSP/comail/compare/v0.2.53...v0.2.54
 [0.2.53]: https://github.com/NextOSP/comail/compare/v0.2.52...v0.2.53
