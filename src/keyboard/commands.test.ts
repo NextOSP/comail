@@ -246,6 +246,15 @@ describe("Esc on an inbox tab (#149)", () => {
     expect(useUi.getState()).toMatchObject({ splitId: SPLIT_IMPORTANT, labelFilter: null });
   });
 
+  it("returns from a unified folder to the inbox (#221)", () => {
+    useUi.setState({
+      calendarScreen: false, calendarDrawer: null, searchOpen: false, openThreadId: null,
+      view: "sent", splitId: null, labelFilter: null, folderFilter: null, selection: [],
+    });
+    buildCommandContext().escape();
+    expect(useUi.getState()).toMatchObject({ view: "inbox", splitId: SPLIT_IMPORTANT });
+  });
+
   it("closes the email or clears the selection first", () => {
     onTab(-2);
     useUi.setState({ openThreadId: 5 });

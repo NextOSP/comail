@@ -8,6 +8,7 @@ import { motionTokens } from "../kit/lib/motion-tokens";
 import { ToolMark } from "../kit/tool-call/tool-call-marks";
 import { stepTitles } from "./steps";
 import s from "./assistant.module.css";
+import { dateLocale } from "../../lib/dateLocale";
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -18,15 +19,15 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function fmtTime(iso: string, lang: string) {
+function fmtTime(iso: string) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(lang, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleString(dateLocale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 /** What the action will do, laid out like the thing it makes. */
 function Preview({ preview }: { preview: ApprovalPreview }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   switch (preview.kind) {
     case "draft":
     case "send":
@@ -43,7 +44,7 @@ function Preview({ preview }: { preview: ApprovalPreview }) {
     case "threads": {
       const action = t(`common:assistant.threadAction.${preview.action}`, {
         target: preview.target ?? "",
-        until: preview.until ? fmtTime(preview.until, i18n.language) : "",
+        until: preview.until ? fmtTime(preview.until) : "",
         defaultValue: preview.action.replace(/_/g, " "),
       });
       return (
@@ -65,7 +66,7 @@ function Preview({ preview }: { preview: ApprovalPreview }) {
         <dl className={s.previewList}>
           <Row label={t("common:assistant.approval.title")}>{preview.title}</Row>
           <Row label={t("common:assistant.approval.when")}>
-            {fmtTime(preview.start, i18n.language)} – {fmtTime(preview.end, i18n.language)}
+            {fmtTime(preview.start)} – {fmtTime(preview.end)}
           </Row>
           {preview.location && <Row label={t("common:assistant.approval.where")}>{preview.location}</Row>}
           {preview.attendees.length > 0 && (

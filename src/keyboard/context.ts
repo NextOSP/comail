@@ -462,7 +462,7 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
 
   const escape = () => {
     const state = useUi.getState();
-    // esc-stack: palette > attachment-preview > event-detail > day-list > snooze/move/help > event-create/availability > calendar > subscriptions > add-account > panel > composer > conversation > search > selection > folder > inbox tab
+    // esc-stack: palette > attachment-preview > event-detail > day-list > snooze/move/help > event-create/availability > calendar > subscriptions > add-account > panel > composer > conversation > search > selection > folder > unified folder > inbox tab
     if (state.paletteOpen) return state.set({ paletteOpen: false });
     if (state.contextMenu) return state.set({ contextMenu: null });
     // Focus lives inside the preview's sandboxed iframe (bounced to the app by
@@ -500,6 +500,9 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     // A user folder is a detour off the inbox; once nothing else is open, Esc
     // returns home to the default inbox rather than sitting on the folder.
     if (state.folderFilter != null) return state.setView("inbox");
+    // So is a unified folder (Sent, Drafts, Starred, All mail...) (#221),
+    // unless the key just closed a menu or popover there.
+    if (state.view !== "inbox" && !escapeWasConsumed()) return state.setView("inbox");
     // Likewise another inbox tab (Newsletters, Other...): Esc steps back to
     // Important, unless the key just closed a menu or popover.
     if (

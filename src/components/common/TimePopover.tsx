@@ -9,6 +9,7 @@ import { Input as KitInput } from "../kit/input/input";
 import { TimePicker } from "../kit/time-picker/time-picker";
 import { Modal } from "../ui/Modal";
 import s from "./overlays.module.css";
+import { dateLocale, uses12HourClock } from "../../lib/dateLocale";
 
 /**
  * Shared time picker for Snooze (H) and Send later (Cmd+Shift+L):
@@ -18,6 +19,7 @@ export function TimePopover({
   title,
   verb,
   note,
+  extra,
   onPick,
   onClose,
 }: {
@@ -25,6 +27,8 @@ export function TimePopover({
   verb: string;
   /** A caveat under the choices, e.g. that Send later needs the app open. */
   note?: string;
+  /** Options under the choices, e.g. Send later's "Don't schedule yet". */
+  extra?: React.ReactNode;
   onPick: (at: number, label: string) => void;
   onClose: () => void;
 }) {
@@ -75,6 +79,7 @@ export function TimePopover({
           ))}
         </div>
         <CustomTime verb={verb} onPick={onPick} />
+        {extra}
         {note && (
           <p className={s.timeNote} role="note">
             <Info size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -120,6 +125,7 @@ export function TimePopover({
           </button>
         ))}
       </div>
+      {extra}
       {note && (
         <p role="note" className="mt-2 border-t border-hairline px-1 pt-2 text-xs leading-relaxed text-ink-faint">
           {note}
@@ -133,12 +139,12 @@ const DAY = 86_400_000;
 const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
 /** Same wording as the parsed and preset labels ("Tomorrow, 9:00 AM"). */
-function formatPick(d: Date, lang: string, t: (key: string, opts?: Record<string, string>) => string) {
-  const time = d.toLocaleTimeString(lang, { hour: "numeric", minute: "2-digit" });
+function formatPick(d: Date, t: (key: string, opts?: Record<string, string>) => string) {
+  const time = d.toLocaleTimeString(dateLocale(), { hour: "numeric", minute: "2-digit" });
   const days = Math.round((midnight(d).getTime() - midnight(new Date()).getTime()) / DAY);
   if (days === 0) return t("common:snoozeFmt.today", { time });
   if (days === 1) return t("common:snoozeFmt.tomorrow", { time });
-  const date = d.toLocaleDateString(lang, { weekday: "short", month: "short", day: "numeric" });
+  const date = d.toLocaleDateString(dateLocale(), { weekday: "short", month: "short", day: "numeric" });
   return t("common:snoozeFmt.dateAt", { date, time });
 }
 
@@ -149,19 +155,12 @@ function CustomTime({ verb, onPick }: { verb: string; onPick: (at: number, label
   const [day, setDay] = useState(() => new Date(Date.now() + DAY));
   const [time, setTime] = useState("09:00");
   const today = useMemo(() => midnight(new Date()), []);
-  const hour12 = useMemo(() => {
-    try {
-      const opts = new Intl.DateTimeFormat(i18n.language, { hour: "numeric" }).resolvedOptions() as { hourCycle?: string };
-      const cycle = opts.hourCycle;
-      return cycle === "h11" || cycle === "h12";
-    } catch {
-      return true;
-    }
-  }, [i18n.language]);
+  // The clock the date format uses (#217): 24-hour in Germany, or as set.
+  const hour12 = useMemo(() => uses12HourClock(), [i18n.language]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [h, m] = time.split(":").map(Number);
   const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h || 0, m || 0);
-  const label = formatPick(at, i18n.language, t);
+  const label = formatPick(at, t);
   const future = at.getTime() > Date.now();
 
   if (!open) {
@@ -200,7 +199,7 @@ function CustomTime({ verb, onPick }: { verb: string; onPick: (at: number, label
           {verb}
         </KitButton>
       </div>
-      <Calendar value={day} onChange={setDay} minDate={today} locale={i18n.language} />
+      <Calendar value={day} onChange={setDay} minDate={today} locale={dateLocale()} />
       <div className={s.pickNote} data-ok={future || undefined}>
         {label}
       </div>

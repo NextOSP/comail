@@ -10,6 +10,7 @@
     "Meta": "其他"
   },
   "title": {
+    "setAside": "暂放一边",
     "translateMessage": "翻译这封邮件（或显示原文）",
     "markDone": "标记为完成",
     "moveToInbox": "移动到收件箱",
@@ -37,6 +38,7 @@
     "goInbox": "前往收件箱",
     "goStarred": "前往已加星标",
     "goDrafts": "前往草稿",
+    "goOutbox": "前往发件箱",
     "goSent": "前往已发送",
     "goDone": "前往已完成",
     "goSnoozed": "前往已暂停",
@@ -125,6 +127,7 @@
     "noMeetingToJoin": "没有带会议链接的近期会议"
   },
   "actionLabel": {
+    "setAside": "已暂放",
     "markedDone": "已标记完成",
     "movedToInbox": "已移动到收件箱",
     "movedToTrash": "已移动到垃圾箱",

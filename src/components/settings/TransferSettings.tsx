@@ -6,13 +6,19 @@ import { MOCK_MODE } from "../../ipc/mock";
 import { MOCK_SETTINGS_PATH } from "../../ipc/mockTransfer";
 import { parseError } from "../../ipc/errors";
 import type { SettingsFileInfo, SettingsTransferKind } from "../../ipc/types";
-import { applyPortablePrefs, collectPortablePrefs } from "../../lib/portablePrefs";
+import {
+  applyPortablePrefs,
+  AUTOSTART_PREF,
+  autostartPref,
+  collectPortablePrefs,
+} from "../../lib/portablePrefs";
 import { queryClient } from "../../queries/client";
 import { useUi } from "../../stores/ui";
 import { Button } from "../ui/Button";
 import { Segmented, Toggle } from "../ui/Field";
 import { FxInput, useBetaUi } from "./betaKit";
 import { SettingRow, SettingsGroup } from "./panelKit";
+import { dateLocale } from "../../lib/dateLocale";
 
 /** Stable ids from settings_transfer.rs -> translated text. */
 const KNOWN_ERRORS = new Set([
@@ -34,6 +40,19 @@ const inputCls =
  * password-encrypted) to keep as a backup or share with a friend, and read
  * one back.
  */
+/** This device's interface preferences, plus "Open at login" (#204). */
+async function localPrefs(): Promise<Record<string, string>> {
+  const prefs = collectPortablePrefs();
+  if (!MOCK_MODE) {
+    try {
+      prefs[AUTOSTART_PREF] = (await call("autostart_enabled", {})) ? "1" : "0";
+    } catch {
+      /* no login item support here */
+    }
+  }
+  return prefs;
+}
+
 export function TransferSettings() {
   const { t } = useTranslation();
   const pushToast = useUi((s) => s.pushToast);
@@ -69,7 +88,7 @@ export function TransferSettings() {
         includeSecrets: withKeys,
         password: encrypt ? pw : null,
         path: dest,
-        local: kind === "all" ? collectPortablePrefs() : undefined,
+        local: kind === "all" ? await localPrefs() : undefined,
       });
       pushToast({ kind: "info", message: t(MOCK_MODE ? "settings:transfer.exportedDemo" : "settings:transfer.exported") });
       setPw("");
@@ -152,6 +171,16 @@ export function TransferSettings() {
       // An "all" file may also bring snippets, labels and inbox tabs, which
       // change what the inbox shows: refresh everything.
       await queryClient.invalidateQueries();
+      const autostart = autostartPref(summary.local);
+      if (autostart != null && !MOCK_MODE) {
+        try {
+          if ((await call("autostart_enabled", {})) !== autostart) {
+            await call("set_autostart", { enabled: autostart });
+          }
+        } catch {
+          /* the OS refused the login item: the rest still applies */
+        }
+      }
       // Interface preferences are read once at startup: reload to apply them.
       if (applyPortablePrefs(summary.local)) {
         pushToast({ kind: "info", message: t("settings:transfer.reloading") });
@@ -243,7 +272,7 @@ export function TransferSettings() {
           label={fileName}
           hint={t("settings:transfer.fileSummary", {
             kind: t(`settings:transfer.kind.${file.info.kind}`),
-            date: new Date(file.info.exportedAt).toLocaleString(),
+            date: new Date(file.info.exportedAt).toLocaleString(dateLocale()),
             version: file.info.appVersion,
           })}
           stacked

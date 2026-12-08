@@ -13,6 +13,7 @@ import bs from "./calendar-beta.module.css";
 import { CalendarEventsStatus } from "./CalendarEventsStatus";
 import { tint, useEventHex } from "./calendarColor";
 import { eventEnd, isCancelled, timeLabel, timeRange } from "./eventUtils";
+import { dateLocale } from "../../lib/dateLocale";
 
 function startOfToday(): number {
   const d = new Date();
@@ -23,7 +24,7 @@ function startOfToday(): number {
 function dayHeading(dayStart: number, todayStart: number): string {
   if (dayStart === todayStart) return i18n.t("calendar:today");
   if (dayStart === startOfDayMs(todayStart, 1)) return i18n.t("calendar:tomorrow");
-  return new Date(dayStart).toLocaleDateString(i18n.language, { weekday: "long", month: "short", day: "numeric" });
+  return new Date(dayStart).toLocaleDateString(dateLocale(), { weekday: "long", month: "short", day: "numeric" });
 }
 
 /** Right-side calendar peek: `0` = today, `2` = next 7 days. `-`/`=` page
@@ -68,7 +69,7 @@ export function CalendarDrawer() {
       ? dayHeading(anchor, todayStart)
       : anchor === todayStart
         ? t("calendar:thisWeek")
-        : `${new Date(anchor).toLocaleDateString(i18n.language, { month: "short", day: "numeric" })} – ${new Date(startOfDayMs(rangeEnd, -1)).toLocaleDateString(i18n.language, { month: "short", day: "numeric" })}`;
+        : `${new Date(anchor).toLocaleDateString(dateLocale(), { month: "short", day: "numeric" })} – ${new Date(startOfDayMs(rangeEnd, -1)).toLocaleDateString(dateLocale(), { month: "short", day: "numeric" })}`;
 
   if (beta) {
     return (

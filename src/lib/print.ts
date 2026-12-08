@@ -2,6 +2,7 @@ import i18n from "../i18n";
 import { call } from "../ipc/commands";
 import { MOCK_MODE } from "../ipc/mock";
 import type { Address, MessageDetail } from "../ipc/types";
+import { dateLocale } from "./dateLocale";
 
 /**
  * Print a conversation, or one message of it (#203). The system print dialog
@@ -66,7 +67,7 @@ function printMessage(m: MessageDetail, loadRemoteImages: boolean): HTMLElement 
   row(i18n.t("common:print.cc"), formatAddresses(m.cc));
   row(
     i18n.t("common:print.date"),
-    new Date(m.date).toLocaleString(i18n.language, { dateStyle: "full", timeStyle: "short" }),
+    new Date(m.date).toLocaleString(dateLocale(), { dateStyle: "full", timeStyle: "short" }),
   );
   section.appendChild(head);
 
@@ -82,7 +83,10 @@ function printMessage(m: MessageDetail, loadRemoteImages: boolean): HTMLElement 
   style.textContent = `:host { display: block; color: #111; font: 13px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow-wrap: break-word; }
 img, table { max-width: 100% !important; height: auto; }
 pre { white-space: pre-wrap; font: inherit; margin: 0; }
-blockquote { margin: 0 0 0 0.8em; padding-left: 0.8em; border-left: 2px solid #ccc; color: #444; }`;
+blockquote { margin: 0 0 0 0.8em; padding-left: 0.8em; border-left: 2px solid #ccc; color: #444; }${
+    // Outlook spaces lines with empty paragraphs, not margins (#222).
+    m.htmlBody && /data-comail-outlook|\bmso-[a-z-]+\s*:/i.test(m.htmlBody) ? "\np { margin: 0; }" : ""
+  }`;
   shadow.appendChild(style);
   shadow.appendChild(bodyNode(m, loadRemoteImages));
   section.appendChild(host);

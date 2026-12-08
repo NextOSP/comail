@@ -10,6 +10,7 @@
     "Meta": "Meta"
   },
   "title": {
+    "setAside": "Mettre de côté",
     "translateMessage": "Traduire cet e-mail (ou afficher l'original)",
     "markDone": "Marquer terminé",
     "moveToInbox": "Déplacer vers la boîte de réception",
@@ -37,6 +38,7 @@
     "goInbox": "Aller à la boîte de réception",
     "goStarred": "Aller aux suivis",
     "goDrafts": "Aller aux brouillons",
+    "goOutbox": "Aller à la boîte d’envoi",
     "goSent": "Aller aux envoyés",
     "goDone": "Aller aux terminés",
     "goSnoozed": "Aller aux messages en attente",
@@ -125,6 +127,7 @@
     "noMeetingToJoin": "Aucune réunion à venir avec un lien de connexion"
   },
   "actionLabel": {
+    "setAside": "Mis de côté",
     "markedDone": "Marqué terminé",
     "movedToInbox": "Déplacé vers la boîte de réception",
     "movedToTrash": "Mis à la corbeille",

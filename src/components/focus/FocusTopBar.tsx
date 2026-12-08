@@ -1,7 +1,5 @@
 import {
-  Archive, CalendarDays, Check, Clock3, Download, FileText, Folder, Inbox, Keyboard, Layers3,
-  Mail, MailMinus, Mails, PanelTop, PenLine, Search, Send, Settings, ShieldAlert,
-  Star, Trash2, TriangleAlert, WifiOff,
+  Archive, CalendarClock, CalendarDays, Check, Clock3, Download, FileText, Folder, Inbox, Keyboard, Layers3, Mail, MailMinus, Mails, PanelTop, PenLine, Search, Send, Settings, ShieldAlert, Star, Trash2, TriangleAlert, WifiOff, Pin,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -52,13 +50,16 @@ import SegmentedControl from "../kit/segmented-control/segmented-control";
 import { Tooltip } from "../kit/tooltip/tooltip";
 import { openRagSettings, useRagIndexing } from "../common/RagIndexing";
 import s from "./focus.module.css";
+import { useVisibleInboxTabs } from "../../lib/hideEmptyTabs";
 
-const VIEWS: View[] = ["inbox", "starred", "snoozed", "drafts", "sent", "done", "all", "spam", "trash"];
+const VIEWS: View[] = ["inbox", "starred", "snoozed", "drafts", "outbox", "aside", "sent", "done", "all", "spam", "trash"];
 const VIEW_ICONS = {
   inbox: Inbox,
   starred: Star,
   snoozed: Clock3,
   drafts: FileText,
+  outbox: CalendarClock,
+  aside: Pin,
   sent: Send,
   done: Archive,
   all: Mails,
@@ -233,8 +234,15 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
           : activeLabel
             ? activeLabel.name
             : t(`common:view.${view}`);
+  // Outbox and Set aside say how much they hold, so waiting mail is seen.
+  const { data: viewCounts } = useUnreadCounts(accountFilter);
+  const viewCount = (v: View) => {
+    const n = v === "outbox" || v === "aside" ? (viewCounts?.views[v] ?? 0) : 0;
+    return n > 0 ? String(n) : undefined;
+  };
   const viewItem = (v: View): DropdownItem => ({
     label: t(`common:view.${v}`),
+    detail: viewCount(v),
     icon: menuIcon(VIEW_ICONS[v]),
     current: !onCalendar && !searchOpen && screen === "inbox" && folderFilter == null && !activeLabel && view === v,
     onSelect: () => go(v),
@@ -289,14 +297,17 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
   // Inbox tabs: the same order as the classic tab bar.
   const autoLabels = settings?.autoLabelsEnabled !== false;
   const gmailFolders = useGmailLabelFolders(accountFilter);
-  const tabs = useMemo(
+  const allTabs = useMemo(
     () => inboxTabOrder(splits, labels, autoLabels, gmailFolders).map((item) => inboxNavTab(item, {
       important: t("inbox:split.important"),
       other: t("inbox:split.other"),
     })),
     [splits, labels, autoLabels, gmailFolders, t],
   );
-  const activeKey = activeInboxTabKey(splitId, labelFilter, folderFilter) ?? tabs[0]?.key ?? "";
+  const openTabKey = activeInboxTabKey(splitId, labelFilter, folderFilter);
+  // Tabs marked "Hide when empty" leave while they hold no mail (#211).
+  const tabs = useVisibleInboxTabs(allTabs, accountFilter, openTabKey);
+  const activeKey = openTabKey ?? tabs[0]?.key ?? "";
 
   // Same counts as the classic tab bar (unread, or totals when set to "all"),
   // and holding ⌘/Ctrl swaps each count for its ⌘1–9 jump key.
@@ -318,8 +329,8 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
   };
   // "Mix bundles into the list" puts every other tab inside Important, so the
   // tab bar steps aside there, as in the classic layout.
-  const { inline: inlineBundles } = useBundles();
-  const showTabs = view === "inbox" && screen === "inbox" && !searchOpen && tabs.length > 1 && !inlineBundles;
+  const { hideTabs } = useBundles();
+  const showTabs = view === "inbox" && screen === "inbox" && !searchOpen && tabs.length > 1 && !hideTabs;
 
   const sync = aggregateSyncStatuses(syncStatuses, accountFilter);
   const selectedStatuses = Object.values(syncStatuses).filter((status) => accountFilter == null || status.accountId === accountFilter);
@@ -336,10 +347,24 @@ export function FocusTopBar({ screen }: { screen: Screen }) {
   );
   const progressLabel = !indexing && progress != null
     ? t("common:ragIndexing.label", { pct: progress }) : statusTitle;
-  const ring = (
-    <span className={s.syncRing} data-measured={progress != null || undefined} aria-hidden="true">
-      {progress != null && `${progress}%`}
+  // Measured work draws its share as a solid arc over the dotted track (#213).
+  const ring = progress != null ? (
+    <span className={s.syncRing} data-measured aria-hidden="true">
+      <svg className={s.syncRingArc} viewBox="0 0 36 36">
+        <circle className={s.syncRingTrack} cx="18" cy="18" r="16" pathLength={100} />
+        <circle
+          className={s.syncRingDone}
+          cx="18"
+          cy="18"
+          r="16"
+          pathLength={100}
+          strokeDasharray={`${progress} 100`}
+        />
+      </svg>
+      {progress}%
     </span>
+  ) : (
+    <span className={s.syncRing} aria-hidden="true" />
   );
 
   const current = accounts?.find((a) => a.id === accountFilter);

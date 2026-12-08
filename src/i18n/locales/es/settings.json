@@ -478,6 +478,8 @@
     "cancel": "Cancelar"
   },
   "splits": {
+    "hideWhenEmpty": "Ocultar si está vacía",
+    "hideWhenEmptyHint": "Sale de la barra mientras no tenga correo. Vuelve con el siguiente.",
     "title": "Bandeja dividida",
     "describe": {
       "from": "de {{senders}}",
@@ -778,6 +780,10 @@
     "label": "Mezclar los grupos en la lista",
     "hint": "Coloca cada grupo entre tu correo Importante según su mensaje más reciente y ábrelo en su sitio, en lugar de fijar los grupos arriba. Oculta la barra de pestañas en Importante."
   },
+  "hideTabsWithBundles": {
+    "label": "Ocultar la barra de pestañas",
+    "hint": "Los grupos ya llevan a cada pestaña, así que Importante puede prescindir de las pestañas de arriba. Las demás pestañas la siguen mostrando para volver."
+  },
   "groupByDate": {
     "label": "Agrupar por fecha",
     "hint": "Muestra encabezados Hoy / Ayer / … entre conversaciones en la lista."
@@ -1035,7 +1041,7 @@
     "reindexToast_one": "Reindexando {{count}} mensaje…",
     "reindexToast_other": "Reindexando {{count}} mensajes…",
     "historyLabel": "Personalización de la búsqueda",
-    "historyHint": "La búsqueda aprende de los resultados que abres para que el correo y las personas que buscas aparezcan antes. Solo se guarda en este dispositivo.",
+    "historyHint": "La búsqueda aprende de los resultados que abres para que el correo y las personas que buscas aparezcan antes. Solo se guarda en este dispositivo. Al borrarlo también se vacían tus búsquedas recientes.",
     "historyClear": "Borrar historial",
     "historyCleared": "Historial de búsqueda borrado",
     "cpuWarning": "La indexación ejecuta el modelo en este equipo. El primer índice, una reconstrucción o un cambio de modelo pueden usar mucha CPU (y batería) hasta terminar; los modelos más grandes tardan más."
@@ -1413,5 +1419,15 @@
   "shortcutHints": {
     "label": "Mostrar atajos de teclado",
     "hint": "Muestra teclas como ⌘1 en las pestañas y Esc junto a Cerrar. Los atajos siguen funcionando y aparecen en las descripciones y en la lista de atajos."
+  },
+  "dateFormat": {
+    "label": "Formato de fecha y hora",
+    "hint": "Cómo se muestran fechas y horas en Comail, por ejemplo {{example}}.",
+    "sameAsLanguage": "Igual que el idioma",
+    "clock": "Reloj",
+    "clockHint": "También al escribir o elegir una hora, como en Enviar más tarde.",
+    "clockAuto": "Automático",
+    "clock24": "24 horas",
+    "clock12": "12 horas"
   }
 }

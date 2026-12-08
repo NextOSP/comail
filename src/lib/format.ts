@@ -1,5 +1,6 @@
 import i18n from "../i18n";
 import type { Address } from "../ipc/types";
+import { dateLocale, hourCycle } from "./dateLocale";
 
 export const IS_MAC =
   typeof navigator !== "undefined" &&
@@ -14,16 +15,21 @@ export function relativeTime(ms: number, now = Date.now()): string {
   const nowD = new Date(now);
   const startOfToday = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate()).getTime();
   if (ms >= startOfToday) {
-    return d.toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit", hour12: false });
+    // The list column fits "09:42": 24-hour unless the user asked for 12.
+    return d.toLocaleTimeString(dateLocale(), {
+      hour: "2-digit",
+      minute: "2-digit",
+      ...(hourCycle() === "h12" ? {} : { hour12: false }),
+    });
   }
   const days = Math.floor((startOfToday - ms) / 86_400_000) + 1;
   if (days <= 6) {
-    return d.toLocaleDateString(i18n.language, { weekday: "short" });
+    return d.toLocaleDateString(dateLocale(), { weekday: "short" });
   }
   if (d.getFullYear() === nowD.getFullYear()) {
-    return d.toLocaleDateString(i18n.language, { month: "short", day: "numeric" });
+    return d.toLocaleDateString(dateLocale(), { month: "short", day: "numeric" });
   }
-  return d.toLocaleDateString(i18n.language, { month: "short", day: "numeric", year: "2-digit" });
+  return d.toLocaleDateString(dateLocale(), { month: "short", day: "numeric", year: "2-digit" });
 }
 
 /** Date-header bucket for a thread-list row: a stable `key` (so consecutive
@@ -45,12 +51,12 @@ export function dateGroup(ms: number, now = Date.now()): { key: string; label: s
     d.getFullYear() === nowD.getFullYear()
       ? { month: "long" }
       : { month: "long", year: "numeric" };
-  return { key, label: d.toLocaleDateString(i18n.language, opts) };
+  return { key, label: d.toLocaleDateString(dateLocale(), opts) };
 }
 
 /** Full calendar day for a date heading, e.g. "Tuesday, 8 Jan". */
 export function longDate(ms: number): string {
-  return new Date(ms).toLocaleDateString(i18n.language, {
+  return new Date(ms).toLocaleDateString(dateLocale(), {
     weekday: "long",
     day: "numeric",
     month: "short",
@@ -59,7 +65,7 @@ export function longDate(ms: number): string {
 
 /** Long-form timestamp for message headers. */
 export function longTime(ms: number): string {
-  return new Date(ms).toLocaleString(i18n.language, {
+  return new Date(ms).toLocaleString(dateLocale(), {
     weekday: "short",
     month: "short",
     day: "numeric",
@@ -70,7 +76,7 @@ export function longTime(ms: number): string {
 }
 
 export function friendlyDate(ms: number): string {
-  return new Date(ms).toLocaleDateString(i18n.language, {
+  return new Date(ms).toLocaleDateString(dateLocale(), {
     weekday: "long",
     month: "long",
     day: "numeric",

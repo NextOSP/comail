@@ -14,6 +14,7 @@
   "messages_other": "{{count}} messages",
   "jumpToLatest": "Jump to latest message",
   "snoozedBadge": "Snoozed",
+  "asideBadge": "Set aside",
   "positionOf": "{{pos}} of {{total}}",
   "footer": {
     "replyAll": "reply all",
@@ -71,7 +72,9 @@
     "copyAll": "Copy all",
     "copyAllHint": "Copy all addresses",
     "copiedAll": "Copied {{count}} addresses",
-    "copyFailed": "Couldn’t copy to clipboard"
+    "copyFailed": "Couldn’t copy to clipboard",
+    "findFrom": "Find all email from {{name}}",
+    "findTo": "Find all email to {{name}}"
   },
   "loadingMessage": "Loading message…",
   "messageBodyTitle": "Message body",

@@ -1744,21 +1744,34 @@ impl Core {
             .db
             .write(move |conn| {
                 let tx = conn.transaction()?;
-                let draft = load_draft(&tx, draft_id)?;
+                let mut draft = load_draft(&tx, draft_id)?;
                 let pending = tx
                     .query_row(
-                        "SELECT id FROM pending_actions WHERE kind = 'send' AND message_id = ?1
+                        "SELECT id, not_before FROM pending_actions WHERE kind = 'send' AND message_id = ?1
                  AND state IN ('pending', 'inflight') AND send_phase IS NULL",
                         [draft_id],
-                        |row| row.get::<_, i64>(0),
+                        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
                     )
                     .optional()?;
-                if let Some(action_id) = pending
+                if let Some((action_id, _)) = pending
                     && !repo::actions::try_cancel(&tx, action_id)?
                 {
                     return Err(CoreError::ActionDeferred("delivery in progress".into())
                         .localized("draft_delivery_in_progress"));
                 }
+                // Editing a scheduled email keeps its time (#218): Send
+                // schedules it again for then. A send still in its undo
+                // window was meant to go now, so it keeps none.
+                if let Some((_, not_before)) = pending
+                    && not_before > now_ms() + 60_000
+                {
+                    tx.execute(
+                        "UPDATE drafts_meta SET planned_send_at = ?2 WHERE message_id = ?1",
+                        rusqlite::params![draft_id, not_before],
+                    )?;
+                    draft.planned_send_at = Some(not_before);
+                }
+                let pending = pending.map(|(id, _)| id);
                 // An in-flight or unresolved delivery must not be edited in place.
                 let row = editable_draft(&tx, draft_id)?;
                 tx.commit()?;
@@ -3340,6 +3353,8 @@ impl Core {
                     file_path: tmp_path.to_string_lossy().into_owned(),
                     filename: "invite.ics".into(),
                 }],
+                planned_send_at: None,
+                planned_done: false,
             })
             .await?;
         // The draft staged its own copy; the temp file can go.
@@ -6514,7 +6529,7 @@ fn load_draft(conn: &rusqlite::Connection, draft_id: i64) -> Result<SaveDraftArg
             "SELECT m.account_id, m.to_json, m.cc_json, m.bcc_json, m.subject,
                     COALESCE(b.text_body, ''), b.html_body,
                     COALESCE(dm.mode, 'new'), dm.in_reply_to_message_id,
-                    m.is_draft
+                    m.is_draft, dm.planned_send_at, COALESCE(dm.planned_done, 0)
              FROM messages m
              LEFT JOIN message_bodies b ON b.message_id = m.id
              LEFT JOIN drafts_meta dm ON dm.message_id = m.id
@@ -6535,6 +6550,8 @@ fn load_draft(conn: &rusqlite::Connection, draft_id: i64) -> Result<SaveDraftArg
                         mode: row.get(7)?,
                         in_reply_to_message_id: row.get(8)?,
                         attachments: Vec::new(),
+                        planned_send_at: row.get(10)?,
+                        planned_done: row.get::<_, i64>(11)? != 0,
                     },
                     is_draft,
                 ))
@@ -6725,10 +6742,12 @@ fn persist_draft(
         )?;
     }
     tx.execute(
-        "INSERT INTO drafts_meta (message_id, mode, in_reply_to_message_id)
-         VALUES (?1, ?2, ?3)
-         ON CONFLICT(message_id) DO UPDATE SET in_reply_to_message_id = excluded.in_reply_to_message_id",
-        rusqlite::params![draft_id, args.mode, parent_id],
+        "INSERT INTO drafts_meta (message_id, mode, in_reply_to_message_id, planned_send_at, planned_done)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(message_id) DO UPDATE SET in_reply_to_message_id = excluded.in_reply_to_message_id,
+                                               planned_send_at = excluded.planned_send_at,
+                                               planned_done = excluded.planned_done",
+        rusqlite::params![draft_id, args.mode, parent_id, args.planned_send_at, args.planned_done],
     )?;
 
     tx.execute(
@@ -7285,6 +7304,159 @@ mod trash_regression_tests {
         );
     }
 
+    /// #219: deleting a scheduled email cancels the send and bins the
+    /// draft. A reply in its Undo Send window keeps going.
+    #[test]
+    fn trash_cancels_a_scheduled_send_but_not_an_undo_window_one() {
+        for (not_before, scheduled) in [(now_ms() + 3_600_000, true), (now_ms() + 10_000, false)] {
+            let mut c = testutil::conn();
+            testutil::seed_account(&c);
+            c.execute_batch(
+                "INSERT INTO folders(id,account_id,imap_name,role) VALUES
+                (2,1,'Trash','trash'),(3,1,'Drafts','drafts');",
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO threads (account_id, subject_norm, last_message_at) VALUES (1,'later',1000)",
+                [],
+            )
+            .unwrap();
+            let tid = c.last_insert_rowid();
+            c.execute(
+                "INSERT INTO messages (thread_id, account_id, folder_id, uid, subject, from_addr,
+                 date, is_read, is_automated, is_draft, is_outgoing)
+                 VALUES (?1, 1, 3, 5, 'later', 'me@test.dev', 1000, 1, 0, 1, 1)",
+                [tid],
+            )
+            .unwrap();
+            let draft = c.last_insert_rowid();
+            c.execute(
+                "INSERT INTO pending_actions (account_id, kind, message_id, thread_id, not_before, created_at)
+                 VALUES (1, 'send', ?1, ?2, ?3, 0)",
+                rusqlite::params![draft, tid, not_before],
+            )
+            .unwrap();
+            let send = c.last_insert_rowid();
+            repo::threads::recompute(&c, tid).unwrap();
+
+            apply_thread_action(&mut c, tid, ActionKind::Trash, None).unwrap();
+            let state: String = c
+                .query_row(
+                    "SELECT state FROM pending_actions WHERE id=?1",
+                    [send],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            let folder: i64 = c
+                .query_row("SELECT folder_id FROM messages WHERE id=?1", [draft], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            if scheduled {
+                assert_eq!(state, "cancelled");
+                assert_eq!(folder, 2, "the draft goes to the Bin");
+            } else {
+                assert_eq!(state, "pending", "a reply about to go keeps going");
+                assert_eq!(folder, 3);
+            }
+        }
+    }
+
+    #[test]
+    fn set_aside_leaves_the_inbox_for_its_own_view_until_moved_back() {
+        let mut c = testutil::conn();
+        testutil::seed_account(&c);
+        let (tid, _) = testutil::seed_message(&c, "sender@test.dev", "voucher", false);
+        let ids = |c: &rusqlite::Connection, view| {
+            repo::threads::list(
+                c,
+                &repo::threads::ListArgs {
+                    view,
+                    tab: None,
+                    account_id: Some(1),
+                    folder_id: None,
+                    cursor: None,
+                    limit: 50,
+                },
+            )
+            .unwrap()
+            .threads
+            .iter()
+            .map(|t| t.id)
+            .collect::<Vec<_>>()
+        };
+        let params = ActionParams {
+            wake_at: Some(repo::snoozes::ASIDE_AT),
+            target_folder_id: None,
+            label_id: None,
+        };
+        apply_thread_action(&mut c, tid, ActionKind::Snooze, Some(&params)).unwrap();
+        assert_eq!(ids(&c, View::Aside), vec![tid]);
+        assert!(ids(&c, View::Inbox).is_empty());
+        assert!(ids(&c, View::Snoozed).is_empty(), "set aside isn't snoozed");
+        let counts = repo::counts::unread_counts(&c, Some(1), &[], &[]).unwrap();
+        assert_eq!(counts.views["aside"], 1);
+        assert_eq!(counts.views["snoozed"], 0);
+
+        apply_thread_action(&mut c, tid, ActionKind::Unarchive, None).unwrap();
+        assert!(ids(&c, View::Aside).is_empty());
+        assert_eq!(ids(&c, View::Inbox), vec![tid]);
+    }
+
+    #[test]
+    fn outbox_lists_mail_waiting_to_go_out() {
+        let c = testutil::conn();
+        testutil::seed_account(&c);
+        c.execute_batch(
+            "INSERT INTO folders(id,account_id,imap_name,role) VALUES (3,1,'Drafts','drafts');",
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO threads (account_id, subject_norm, last_message_at) VALUES (1,'later',1000)",
+            [],
+        )
+        .unwrap();
+        let tid = c.last_insert_rowid();
+        c.execute(
+            "INSERT INTO messages (thread_id, account_id, folder_id, uid, subject, from_addr,
+             date, is_read, is_automated, is_draft, is_outgoing)
+             VALUES (?1, 1, 3, 5, 'later', 'me@test.dev', 1000, 1, 0, 1, 1)",
+            [tid],
+        )
+        .unwrap();
+        let draft = c.last_insert_rowid();
+        repo::threads::recompute(&c, tid).unwrap();
+        let outbox = |c: &rusqlite::Connection| {
+            let page = repo::threads::list(
+                c,
+                &repo::threads::ListArgs {
+                    view: View::Outbox,
+                    tab: None,
+                    account_id: Some(1),
+                    folder_id: None,
+                    cursor: None,
+                    limit: 50,
+                },
+            )
+            .unwrap();
+            let count = repo::counts::unread_counts(c, Some(1), &[], &[])
+                .unwrap()
+                .views["outbox"];
+            (page.threads.len(), count)
+        };
+        assert_eq!(outbox(&c), (0, 0), "a plain draft isn't waiting to go out");
+        c.execute(
+            "INSERT INTO pending_actions (account_id, kind, message_id, thread_id, not_before, created_at)
+             VALUES (1, 'send', ?1, ?2, ?3, 0)",
+            rusqlite::params![draft, tid, now_ms() + 3_600_000],
+        )
+        .unwrap();
+        assert_eq!(outbox(&c), (1, 1));
+        c.execute("UPDATE pending_actions SET state='cancelled'", [])
+            .unwrap();
+        assert_eq!(outbox(&c), (0, 0));
+    }
+
     #[test]
     fn trash_moves_custom_folder_mail_and_hides_it_from_normal_views() {
         let mut c = testutil::conn();
@@ -7316,6 +7488,8 @@ mod trash_regression_tests {
             View::Snoozed,
             View::Sent,
             View::Drafts,
+            View::Outbox,
+            View::Aside,
             View::Done,
             View::Spam,
             View::Trash,
@@ -7694,6 +7868,27 @@ fn apply_thread_action_tx(
         |r| r.get(0),
     )?;
 
+    // Deleting a scheduled email cancels its send, so the draft below goes
+    // to the Bin with the rest (#219). A reply still in its Undo Send window
+    // (at most 30 seconds) keeps going: deleting the conversation right
+    // after replying must not take the reply back.
+    if kind == ActionKind::Trash {
+        let mut stmt = tx.prepare(
+            "SELECT p.id FROM pending_actions p JOIN messages m ON m.id = p.message_id
+             WHERE m.thread_id = ?1 AND m.is_draft = 1 AND p.kind = 'send'
+               AND p.state = 'pending' AND p.send_phase IS NULL AND p.not_before > ?2",
+        )?;
+        let scheduled = stmt
+            .query_map(rusqlite::params![thread_id, now_ms() + 60_000], |r| {
+                r.get::<_, i64>(0)
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        drop(stmt);
+        for id in scheduled {
+            repo::actions::try_cancel(tx, id)?;
+        }
+    }
+
     // Most thread actions intentionally ignore drafts. Archive and Trash are
     // exceptions: users can file or discard a draft from the Drafts view, and
     // excluding it here made the optimistic removal snap back on reconciliation.
@@ -7870,6 +8065,11 @@ fn apply_thread_action_tx(
         ActionKind::Unarchive | ActionKind::NotSpam => {
             let target = folder_of(tx, account_id, roles::INBOX)?
                 .ok_or_else(|| CoreError::NotFound("no inbox folder".into()))?;
+            // Moving a snoozed or set-aside thread to the inbox shows it
+            // there now (#212).
+            if kind == ActionKind::Unarchive {
+                repo::snoozes::clear(tx, thread_id)?;
+            }
             let from_role = if kind == ActionKind::Unarchive {
                 roles::ARCHIVE
             } else {

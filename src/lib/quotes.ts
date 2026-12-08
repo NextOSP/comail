@@ -114,13 +114,66 @@ export function splitQuotedHtml(html: string): [string, string | null] {
     const idx = lower.indexOf(marker.toLowerCase());
     if (idx !== -1) take(html.lastIndexOf("<", idx));
   }
-  take(lower.indexOf("<blockquote"));
   take(replyHeaderCut(html));
 
+  // Quotes in a blockquote. Only the last quote is a tail: a reply written
+  // between quotes (#220) shows in full. A short signature after a single
+  // quote stays in view with the quote collapsed above it (#222).
+  const quotes = topLevelBlockquotes(html);
+  let middle: { start: number; end: number } | null = null;
+  if (quotes.length > 0) {
+    let first = quotes.length - 1;
+    const end = quotes[first].end;
+    // Quotes with nothing visible between them collapse together.
+    while (first > 0 && !hasVisibleContent(html.slice(quotes[first - 1].end, quotes[first].start))) first--;
+    const after = html.slice(end);
+    if (!hasVisibleContent(after)) take(quotes[first].start);
+    else if (first === 0 && isSignatureSized(after)) middle = { start: quotes[0].start, end };
+  }
+
+  if (middle && (cut === -1 || middle.start < cut)) {
+    const visible = html.slice(0, middle.start) + html.slice(middle.end);
+    if (!hasVisibleContent(html.slice(0, middle.start)) && !hasVisibleContent(html.slice(middle.end))) {
+      return [html, null];
+    }
+    return [visible, html.slice(middle.start, middle.end)];
+  }
   if (cut <= 0) return [html, null];
   const visible = html.slice(0, cut);
   if (!hasVisibleContent(visible)) return [html, null];
   return [visible, html.slice(cut)];
+}
+
+/** The outermost blockquotes, as [start of the open tag, end of the close tag]. */
+function topLevelBlockquotes(html: string): { start: number; end: number }[] {
+  const out: { start: number; end: number }[] = [];
+  const re = /<(\/?)blockquote\b[^>]*>/gi;
+  let depth = 0;
+  let start = -1;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html)) !== null) {
+    if (m[1]) {
+      if (depth === 0) continue; // a stray close tag
+      depth--;
+      if (depth === 0) out.push({ start, end: re.lastIndex });
+    } else {
+      if (depth === 0) start = m.index;
+      depth++;
+    }
+  }
+  if (depth > 0 && start !== -1) out.push({ start, end: html.length });
+  return out;
+}
+
+/** Text after a quote short enough to be a sign-off or signature, rather
+ *  than more of the message. */
+function isSignatureSized(html: string): boolean {
+  const text = html
+    .replace(/<br\s*\/?>|<\/(?:p|div|tr|li)>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;|&#160;/g, " ");
+  const lines = text.split("\n").filter((l) => l.trim() !== "");
+  return text.trim().length <= 400 && lines.length <= 10;
 }
 
 /** Drop trailing empty markup - blank `<div>`/`<p>` spacers, `<br>` runs and

@@ -26,6 +26,16 @@ export const PORTABLE_PREF_KEYS = [
 
 const PORTABLE = new Set<string>(PORTABLE_PREF_KEYS);
 
+/** "Open at login" lives in the OS, not in storage: it travels in the file
+ *  under this key, "1" or "0", and the import switches it on or off. */
+export const AUTOSTART_PREF = "comail:autostart";
+
+/** The file's "Open at login" choice, or null when the file has none. */
+export function autostartPref(prefs: Record<string, unknown> | undefined): boolean | null {
+  const value = prefs?.[AUTOSTART_PREF];
+  return value === "1" ? true : value === "0" ? false : null;
+}
+
 /** The preferences set on this device, by storage key. */
 export function collectPortablePrefs(storage: Storage = localStorage): Record<string, string> {
   const out: Record<string, string> = {};

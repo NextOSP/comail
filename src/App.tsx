@@ -52,6 +52,7 @@ import { refreshAvailableUpdate, useAvailableUpdate } from "./lib/availableUpdat
 import { useInstallUpdate } from "./lib/useInstallUpdate";
 import { applyAccent, DEFAULT_ACCENT } from "./lib/accent";
 import { applyFont } from "./lib/font";
+import { setDateFormat } from "./lib/dateLocale";
 import { initSounds } from "./lib/sound";
 import { zoomPercent } from "./lib/zoom";
 import { inlineThreadOrder } from "./lib/listItems";
@@ -68,6 +69,7 @@ export default function App() {
   useDockBadge();
   useThemeSync();
   useKeyOverridesSync();
+  useDateFormatSync();
   useAppUpdateChecks();
   useDataLocationNotice();
   useComposeWindows();
@@ -375,6 +377,17 @@ function ThreadOrderSync() {
   }, [ids, set]);
 
   return null;
+}
+
+/** Applies the date and time format (#217). Formatting reads it at render
+ *  time, so a change re-renders every translated screen to pick it up. */
+export function useDateFormatSync() {
+  const { data: settings } = useSettings();
+  const region = settings?.dateRegion;
+  const cycle = settings?.hourCycle;
+  useEffect(() => {
+    if (setDateFormat({ region, hourCycle: cycle })) i18n.emit("languageChanged", i18n.language);
+  }, [region, cycle]);
 }
 
 /** Feeds the user's rebound shortcuts (Settings > Shortcuts) to the keymap. */

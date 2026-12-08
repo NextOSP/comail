@@ -26,6 +26,8 @@ import { Kbd } from "../kit/kbd/kbd";
 import { FIND_EVENT, FindInConversation } from "./FindInConversation";
 import { MessageCard } from "./MessageCard";
 import st from "./thread.module.css";
+import { dateLocale } from "../../lib/dateLocale";
+import { isSetAside } from "../../lib/aside";
 
 /** Any of these means the user took over scrolling, ending the on-open
  *  auto-align (wheel/trackpad, touch, keyboard nav, scrollbar drag). */
@@ -425,8 +427,8 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
                   </>
                 )}
                 {data.thread.snoozedUntil && data.thread.snoozedUntil > Date.now() && (
-                  <Badge size="sm" tone="info" icon={<Icon name="clock" size={12} />}>
-                    {t("thread:snoozedBadge")}
+                  <Badge size="sm" tone="info" icon={<Icon name={isSetAside(data.thread.snoozedUntil) ? "pin" : "clock"} size={12} />}>
+                    {isSetAside(data.thread.snoozedUntil) ? t("thread:asideBadge") : t("thread:snoozedBadge")}
                   </Badge>
                 )}
                 <FollowUpBadge threadId={threadId} at={data.thread.followUpAt} due={data.thread.followUpDue} />
@@ -491,7 +493,9 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
                 </>
               )}
               {data.thread.snoozedUntil && data.thread.snoozedUntil > Date.now() && (
-                <span className="ml-2 text-accent">{t("thread:snoozedBadge")}</span>
+                <span className="ml-2 text-accent">
+                  {isSetAside(data.thread.snoozedUntil) ? t("thread:asideBadge") : t("thread:snoozedBadge")}
+                </span>
               )}
               <FollowUpBadge threadId={threadId} at={data.thread.followUpAt} due={data.thread.followUpDue} />
             </p>
@@ -640,7 +644,7 @@ function AiThreadSummary({
   threadId: number;
   onUseReply: (text: string) => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const entry = useUi((s) => s.aiSummaries[threadId]);
   const set = useUi((s) => s.set);
   const [collapsed, setCollapsed] = useState(false);
@@ -740,7 +744,7 @@ function AiThreadSummary({
                   <div className={st.box}>
                     <p className={st.boxTitle}>{suggestedEvent.title}</p>
                     <p className={st.boxMeta}>
-                      {new Date(eventPrefill.startsAt).toLocaleString(i18n.language, {
+                      {new Date(eventPrefill.startsAt).toLocaleString(dateLocale(), {
                         dateStyle: "medium",
                         ...(suggestedEvent.allDay ? {} : { timeStyle: "short" as const }),
                       })}
@@ -849,7 +853,7 @@ function AiThreadSummary({
               <div className="rounded-control border border-hairline bg-bg0 px-3 py-2.5">
                 <p className="text-sm font-medium text-ink">{suggestedEvent.title}</p>
                 <p className="mt-1 text-xs leading-snug text-ink-muted">
-                  {new Date(eventPrefill.startsAt).toLocaleString(i18n.language, {
+                  {new Date(eventPrefill.startsAt).toLocaleString(dateLocale(), {
                     dateStyle: "medium",
                     ...(suggestedEvent.allDay ? {} : { timeStyle: "short" as const }),
                   })}
@@ -896,7 +900,7 @@ function AiThreadSummary({
 function FollowUpBadge({ threadId, at, due }: { threadId: number; at?: number | null; due?: boolean }) {
   const { t } = useTranslation();
   if (at == null) return null;
-  const when = new Date(at).toLocaleString(undefined, {
+  const when = new Date(at).toLocaleString(dateLocale(), {
     weekday: "short",
     month: "short",
     day: "numeric",

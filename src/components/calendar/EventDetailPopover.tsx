@@ -2,7 +2,6 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import type { ReactNode } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import i18n from "../../i18n";
 import { errorMessage } from "../../ipc/errors";
 import { isBetaUi, useBetaUi } from "../../lib/betaUi";
 import type { CalendarEvent, EventAttendee, RsvpResponse } from "../../ipc/types";
@@ -17,11 +16,12 @@ import bs from "./calendar-beta.module.css";
 import { tint, useEventHex } from "./calendarColor";
 import { eventEditorState, eventEnd, isCancelled, recurrenceKey, rsvpKind, timeRange } from "./eventUtils";
 import { CalIcon, type CalIconName } from "./icons";
+import { dateLocale } from "../../lib/dateLocale";
 
 const CARD_W = 360;
 
 function dayLabel(ms: number): string {
-  return new Date(ms).toLocaleDateString(i18n.language, {
+  return new Date(ms).toLocaleDateString(dateLocale(), {
     weekday: "long",
     month: "short",
     day: "numeric",

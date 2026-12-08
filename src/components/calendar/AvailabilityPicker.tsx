@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import i18n from "../../i18n";
 import {
   availabilityDays,
   computeFreeSlots,
@@ -19,6 +18,7 @@ import { Button } from "../ui/Button";
 import bs from "./calendar-beta.module.css";
 import { CalendarEventsStatus } from "./CalendarEventsStatus";
 import { useNow } from "./useNow";
+import { dateLocale } from "../../lib/dateLocale";
 
 function slotKey(s: Slot): string {
   return `${s.start}`;
@@ -71,12 +71,12 @@ export function AvailabilityPicker({
 
   const insert = () => {
     if (chosen.length === 0) return;
-    onInsert(formatSlotsHtml(chosen, i18n.language, t("calendar:availability.leadIn")));
+    onInsert(formatSlotsHtml(chosen, dateLocale(), t("calendar:availability.leadIn")));
     onClose();
   };
 
   const fmtTime = (ms: number) =>
-    new Date(ms).toLocaleTimeString(i18n.language, { hour: "numeric", minute: "2-digit" });
+    new Date(ms).toLocaleTimeString(dateLocale(), { hour: "numeric", minute: "2-digit" });
 
   if (beta) {
     const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -128,7 +128,7 @@ export function AvailabilityPicker({
                 byDay.map(([day, list]) => (
                   <section key={day} className={bs.availDay}>
                     <h3 className={bs.availDayHead}>
-                      {new Date(day).toLocaleDateString(i18n.language, {
+                      {new Date(day).toLocaleDateString(dateLocale(), {
                         weekday: "long",
                         month: "short",
                         day: "numeric",
@@ -228,7 +228,7 @@ export function AvailabilityPicker({
             byDay.map(([day, list]) => (
               <section key={day} className="mb-2.5">
                 <h3 className="mb-1 text-[11.5px] font-semibold tracking-[0.12em] text-ink-faint uppercase">
-                  {new Date(day).toLocaleDateString(i18n.language, {
+                  {new Date(day).toLocaleDateString(dateLocale(), {
                     weekday: "long",
                     month: "short",
                     day: "numeric",

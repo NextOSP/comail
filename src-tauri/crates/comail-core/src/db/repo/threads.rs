@@ -397,6 +397,12 @@ pub(super) const HAS_VISIBLE_MAIL: &str = "EXISTS (
     WHERE vm.thread_id = t.id AND COALESCE(vf.role, '') NOT IN ('trash', 'spam'))";
 
 /// A star on discarded mail must not qualify a live, unstarred reply.
+/// Threads with an email waiting to go out (#218): a draft whose send is
+/// scheduled, on its way, or failed and waiting for the user.
+pub(crate) const OUTBOX_THREADS: &str = "SELECT m.thread_id FROM visible_messages m
+     JOIN pending_actions pa ON pa.message_id = m.id
+     WHERE m.is_draft = 1 AND pa.kind = 'send' AND pa.state IN ('pending', 'inflight', 'failed')";
+
 pub(super) const HAS_VISIBLE_STAR: &str = "EXISTS (
     SELECT 1 FROM visible_messages vm LEFT JOIN folders vf ON vf.id = vm.folder_id
     WHERE vm.thread_id = t.id AND vm.is_starred = 1
@@ -426,7 +432,11 @@ pub fn list(conn: &Connection, args: &ListArgs) -> Result<ThreadPage> {
             where_clauses.push("s.thread_id IS NULL".into());
         }
         View::Starred => where_clauses.push(HAS_VISIBLE_STAR.into()),
-        View::Snoozed => where_clauses.push("s.thread_id IS NOT NULL".into()),
+        View::Snoozed => where_clauses.push(format!(
+            "s.thread_id IS NOT NULL AND s.wake_at < {}",
+            super::snoozes::ASIDE_AT
+        )),
+        View::Aside => where_clauses.push(format!("s.wake_at >= {}", super::snoozes::ASIDE_AT)),
         View::Sent => {
             let c = role_exists(roles::SENT, &mut bind);
             where_clauses.push(format!(
@@ -443,6 +453,7 @@ pub fn list(conn: &Connection, args: &ListArgs) -> Result<ThreadPage> {
                 bind.len()
             ));
         }
+        View::Outbox => where_clauses.push(format!("t.id IN ({OUTBOX_THREADS})")),
         View::Done => {
             let c = role_exists(roles::ARCHIVE, &mut bind);
             let inbox = role_exists(roles::INBOX, &mut bind);
@@ -463,7 +474,12 @@ pub fn list(conn: &Connection, args: &ListArgs) -> Result<ThreadPage> {
     // Explicit folders are concrete mailboxes; do not hide Trash/Spam when
     // requested through a folder id. Other folder-specific views already scope
     // membership by their role.
-    if args.folder_id.is_none() && matches!(args.view, View::All | View::Starred | View::Snoozed) {
+    if args.folder_id.is_none()
+        && matches!(
+            args.view,
+            View::All | View::Starred | View::Snoozed | View::Aside
+        )
+    {
         where_clauses.push(HAS_VISIBLE_MAIL.into());
     }
 

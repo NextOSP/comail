@@ -28,6 +28,7 @@ import { Textarea } from "../kit/textarea/textarea";
 import { TimePicker } from "../kit/time-picker/time-picker";
 import { normalizeHex } from "./calendarColor";
 import bs from "./calendar-beta.module.css";
+import { dateLocale, uses12HourClock } from "../../lib/dateLocale";
 
 const H_MS = 3_600_000;
 
@@ -327,7 +328,7 @@ export function EventCreate() {
     };
     const tags = splitAttendees(attendeesRaw);
     const invalid = tags.filter((s) => !s.includes("@"));
-    const locale = i18n.language;
+    const locale = dateLocale();
     const calendarOptions = (accounts ?? []).flatMap((a) => {
       const cals = writable.filter((c) => c.accountId === a.id);
       const multi = (accounts?.length ?? 0) > 1;
@@ -406,7 +407,7 @@ export function EventCreate() {
                 {quickPreview && (
                   <>
                     {quickPreview.summary} ·{" "}
-                    {new Date(quickPreview.startsAt).toLocaleString(locale, {
+                    {new Date(quickPreview.startsAt).toLocaleString(dateLocale(), {
                       weekday: "short",
                       month: "short",
                       day: "numeric",
@@ -435,7 +436,7 @@ export function EventCreate() {
                 onChange={(d) => setWhen(moveEventDate(when, d ? dateInput(d.getTime()) : ""))}
               />
               {!allDay && (
-                <TimePicker label={t("calendar:create.start")} format="24h" value={time}
+                <TimePicker label={t("calendar:create.start")} format={uses12HourClock() ? "12h" : "24h"} value={time}
                   onChange={(next) => setWhen(moveEventStartTime(when, next, original))} />
               )}
               <DatePicker
@@ -447,7 +448,7 @@ export function EventCreate() {
                 onChange={(d) => setWhen({ ...when, endDate: d ? dateInput(d.getTime()) : "" })}
               />
               {!allDay && (
-                <TimePicker label={t("calendar:create.end")} format="24h" value={endTime} onChange={(next) => setWhen(changeEventEndTime(when, next))} />
+                <TimePicker label={t("calendar:create.end")} format={uses12HourClock() ? "12h" : "24h"} value={endTime} onChange={(next) => setWhen(changeEventEndTime(when, next))} />
               )}
             </div>
             <div className={bs.whenMeta}>
@@ -639,7 +640,7 @@ export function EventCreate() {
           {quickPreview && (
             <>
               {quickPreview.summary} ·{" "}
-              {new Date(quickPreview.startsAt).toLocaleString(i18n.language, {
+              {new Date(quickPreview.startsAt).toLocaleString(dateLocale(), {
                 weekday: "short",
                 month: "short",
                 day: "numeric",

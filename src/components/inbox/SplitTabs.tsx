@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { displayShortcut, useShortcutHint } from "../../keyboard/registry";
 import { activeInboxTabKey, inboxNavTab, inboxTabOrder } from "../../lib/splitOrder";
 import { useModHeld } from "../../lib/useModHeld";
+import { useVisibleInboxTabs } from "../../lib/hideEmptyTabs";
 import { useTabNewMail } from "../../lib/useTabNewMail";
 import {
   formatTabCount,
@@ -38,7 +39,7 @@ export function SplitTabs() {
 
   const autoLabels = settings?.autoLabelsEnabled !== false;
   const gmailFolders = useGmailLabelFolders(accountFilter);
-  const tabs = useMemo(
+  const allTabs = useMemo(
     () => inboxTabOrder(splits, labels, autoLabels, gmailFolders).map((item) => inboxNavTab(item, {
       important: t("inbox:split.important"),
       other: t("inbox:split.other"),
@@ -47,6 +48,7 @@ export function SplitTabs() {
   );
   // null = the sidebar's unsplit "Inbox": no tab is highlighted (see activeInboxTabKey).
   const activeKey = activeInboxTabKey(splitId, labelFilter, folderFilter);
+  const tabs = useVisibleInboxTabs(allTabs, accountFilter, activeKey);
   // Roving tabindex: the active tab, or the first one while none is active.
   const focusKey = activeKey != null && tabs.some((tab) => tab.key === activeKey) ? activeKey : tabs[0]?.key;
 

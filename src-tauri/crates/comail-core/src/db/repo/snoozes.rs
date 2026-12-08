@@ -1,6 +1,11 @@
 use crate::error::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 
+/// "Set aside" (#212) is a snooze with no time to come back: the thread
+/// leaves the inbox for the tray under it until moved back. Stored as a
+/// wake time far in the future (year 3000) so every snooze rule still holds.
+pub const ASIDE_AT: i64 = 32_503_680_000_000;
+
 pub fn set(
     conn: &Connection,
     thread_id: i64,

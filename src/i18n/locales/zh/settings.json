@@ -478,6 +478,8 @@
     "cancel": "取消"
   },
   "splits": {
+    "hideWhenEmpty": "为空时隐藏",
+    "hideWhenEmptyHint": "此标签没有邮件时不在标签栏显示，收到下一封邮件后恢复。",
     "title": "分栏收件箱",
     "describe": {
       "from": "来自 {{senders}}",
@@ -778,6 +780,10 @@
     "label": "将分组混入列表",
     "hint": "按最新邮件时间将每个分组放在重要邮件之间，并在原处展开，而不是固定在顶部。在“重要”中隐藏标签栏。"
   },
+  "hideTabsWithBundles": {
+    "label": "隐藏标签栏",
+    "hint": "捆绑已可通往每个标签，所以“重要”无需上方的标签栏。其他标签仍会显示它，方便返回。"
+  },
   "groupByDate": {
     "label": "按日期分组",
     "hint": "在列表的会话之间显示“今天 / 昨天 / …”标题。"
@@ -1035,7 +1041,7 @@
     "reindexToast_one": "正在重新索引 {{count}} 封邮件…",
     "reindexToast_other": "正在重新索引 {{count}} 封邮件…",
     "historyLabel": "搜索个性化",
-    "historyHint": "搜索会根据你打开的结果进行学习，让你常找的邮件和联系人排得更靠前。仅保存在本设备上。",
+    "historyHint": "搜索会根据你打开的结果进行学习，让你常找的邮件和联系人排得更靠前。仅保存在本设备上。清除时也会清空最近搜索。",
     "historyClear": "清除历史",
     "historyCleared": "已清除搜索历史",
     "cpuWarning": "索引会在这台电脑上运行模型。首次索引、重建或更换模型时，完成前可能占用大量 CPU（和电量）；模型越大耗时越长。"
@@ -1413,5 +1419,15 @@
   "shortcutHints": {
     "label": "显示快捷键提示",
     "hint": "在标签上显示 ⌘1、在关闭按钮旁显示 Esc 等按键标记。快捷键仍然可用，提示和快捷键列表中仍会显示。"
+  },
+  "dateFormat": {
+    "label": "日期和时间格式",
+    "hint": "Comail 中日期和时间的显示方式，例如 {{example}}。",
+    "sameAsLanguage": "与语言相同",
+    "clock": "时钟",
+    "clockHint": "输入或选择时间时也会使用，例如稍后发送。",
+    "clockAuto": "自动",
+    "clock24": "24 小时制",
+    "clock12": "12 小时制"
   }
 }

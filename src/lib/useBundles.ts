@@ -21,7 +21,7 @@ import { inboxTabOrder } from "./splitOrder";
  * open in place. Shared by the list and ThreadOrderSync so J/K walks the
  * threads of expanded bundles in display order.
  */
-export function useBundles(): { bundles: Bundle[]; show: boolean; inline: boolean } {
+export function useBundles(): { bundles: Bundle[]; show: boolean; inline: boolean; hideTabs: boolean } {
   const { t } = useTranslation();
   const view = useUi((s) => s.view);
   const splitId = useUi((s) => s.splitId);
@@ -78,5 +78,9 @@ export function useBundles(): { bundles: Bundle[]; show: boolean; inline: boolea
       }),
     [tabs, pages, counts, totals, countMode, splits],
   );
-  return { bundles, show, inline: show && settings?.inlineBundles === true };
+  const inline = show && settings?.inlineBundles === true;
+  // Inline bundles always replace the tab bar on Important; bundles on top
+  // do when the user asks (#209). Other tabs keep it, to get back.
+  const hideTabs = inline || (show && settings?.hideTabsWithBundles === true);
+  return { bundles, show, inline, hideTabs };
 }

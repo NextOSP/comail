@@ -1981,6 +1981,8 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   showBundles: true,
   tabCounts: "unread",
   inlineBundles: false,
+  hideTabsWithBundles: false,
+  hideEmptyTabs: [],
   undoSendSeconds: 10,
   loadRemoteImages: false,
   aiBaseUrl: "https://openrouter.ai/api/v1",
@@ -2063,6 +2065,8 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   accountThemes: {},
   showAccountBadges: true,
   accountMarker: "label",
+  dateRegion: "",
+  hourCycle: "auto",
   startMinimized: false,
   showMessagePreviews: true,
   accountColors: {},
@@ -2565,6 +2569,10 @@ function inView(t: MockThread, view: View): boolean {
     case "drafts":
       // A reply draft shares its conversation with the original inbox or sent message.
       return t.folder !== "trash" && t.folder !== "spam" && t.messages.some((m) => m.isDraft);
+    case "aside":
+      return t.folder !== "trash" && (t.snoozedUntil ?? 0) >= 32_503_680_000_000;
+    case "outbox":
+      return t.folder !== "trash" && t.messages.some((m) => m.isDraft && pendingSends.has(m.id));
     case "done":
       return t.folder === "done";
     case "trash":
@@ -4110,6 +4118,8 @@ export async function mockInvoke(
             .length,
           spam: pool.filter((t) => inView(t, "spam") && isUnread(t)).length,
           drafts: pool.filter((t) => inView(t, "drafts")).length,
+          outbox: pool.filter((t) => inView(t, "outbox")).length,
+          aside: pool.filter((t) => inView(t, "aside")).length,
         },
       });
     }

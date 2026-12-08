@@ -542,6 +542,8 @@ pub(crate) async fn call_as(core: &Core, caller: Caller, name: &str, args: Value
                     mode: "new".into(),
                     in_reply_to_message_id: None,
                     attachments: Vec::new(),
+                    planned_send_at: None,
+                    planned_done: false,
                 })
                 .await?;
             json!({ "draft_id": draft_id, "status": "saved to Drafts in comail (not sent)" })
@@ -904,6 +906,8 @@ pub(crate) fn reply_draft(
         mode: if reply_all { "reply_all" } else { "reply" }.into(),
         in_reply_to_message_id: Some(original.id),
         attachments: Vec::new(),
+        planned_send_at: None,
+        planned_done: false,
     }
 }
 

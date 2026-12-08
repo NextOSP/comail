@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useKeyOverridesSync, useThemeSync } from "../../App";
+import { useDateFormatSync, useKeyOverridesSync, useThemeSync } from "../../App";
 import { call } from "../../ipc/commands";
 import { MOCK_MODE } from "../../ipc/mock";
 import { closeThisWindow } from "../../lib/composeWindow";
@@ -41,6 +41,7 @@ async function reveal() {
 export function ComposeWindow() {
   useThemeSync();
   useKeyOverridesSync();
+  useDateFormatSync();
   useEffect(() => installKeyboard(), []);
   useEffect(() => installIframeFocusGuard(), []);
   useEffect(() => initSounds(), []);

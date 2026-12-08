@@ -3,6 +3,7 @@
 
 import { openUrl } from "@tauri-apps/plugin-opener";
 import i18n from "../i18n";
+import { ASIDE_AT } from "../lib/aside";
 import { toggleSidebar } from "../lib/sidebar";
 import { createRuleFromThread } from "../lib/ruleFromThread";
 import { printThread } from "../lib/print";
@@ -442,6 +443,15 @@ export const ALL_COMMANDS: Command[] = [
     run: (ctx) => ctx.openSnooze(),
   },
   {
+    id: "set-aside",
+    titleKey: "commands:title.setAside",
+    aliases: ["aside", "keep", "park", "tray"],
+    keys: ["shift+h"],
+    section: "Triage",
+    when: listOrConvo,
+    run: (ctx) => ctx.act("snooze", { wakeAt: ASIDE_AT }, i18n.t("commands:actionLabel.setAside")),
+  },
+  {
     id: "star",
     titleKey: "commands:title.starUnstar",
     aliases: ["favorite", "flag"],
@@ -759,6 +769,15 @@ export const ALL_COMMANDS: Command[] = [
     section: "Go to",
     when: noOverlay,
     run: (ctx) => ctx.goto("drafts"),
+  },
+  {
+    id: "go-outbox",
+    titleKey: "commands:title.goOutbox",
+    aliases: ["outbox", "scheduled", "send later"],
+    keys: [],
+    section: "Go to",
+    when: noOverlay,
+    run: (ctx) => ctx.goto("outbox"),
   },
   {
     id: "go-sent",

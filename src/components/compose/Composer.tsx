@@ -59,6 +59,7 @@ import { Select as KitSelect } from "../kit/select/select";
 import { Switch as KitSwitch } from "../kit/switch/switch";
 import { Textarea as KitTextarea } from "../kit/textarea/textarea";
 import c from "./compose.module.css";
+import { dateLocale } from "../../lib/dateLocale";
 
 type SendUndo = Extract<Undoable, { type: "send" }>;
 
@@ -147,7 +148,7 @@ export function afterQueued({ result, draftId, replyTo, sendAt, instant, markDon
     ui.pushToast({
       kind: "info",
       message: i18n.t("compose:scheduled", {
-        date: new Date(result.dispatchAt).toLocaleString(undefined, {
+        date: new Date(result.dispatchAt).toLocaleString(dateLocale(), {
           weekday: "short",
           hour: "numeric",
           minute: "2-digit",
@@ -182,6 +183,55 @@ export function afterQueued({ result, draftId, replyTo, sendAt, instant, markDon
   }, (sendAt || instant ? 0 : result.dispatchAt - Date.now()) + 500);
 }
 
+const LATER_DONE_KEY = "comail:sendLaterDone";
+
+/** A time as the footer shows it: the weekday within a week, else the date. */
+function footerTime(at: number) {
+  const soon = at - Date.now() < 6 * 24 * 3600_000;
+  return new Date(at).toLocaleString(
+    dateLocale(),
+    soon
+      ? { weekday: "short", hour: "numeric", minute: "2-digit" }
+      : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" },
+  );
+}
+
+/** "Send later"; with a time kept on the draft (#218) it shows that time,
+ *  and × takes it off so Send sends now. */
+function SendLaterButton({
+  planned,
+  disabled,
+  title,
+  onOpen,
+  onClear,
+  labelClassName,
+}: {
+  planned: { at: number; done: boolean } | null;
+  disabled: boolean;
+  title: string;
+  onOpen: () => void;
+  onClear: () => void;
+  labelClassName?: string;
+}) {
+  const { t } = useTranslation();
+  if (!planned) {
+    return (
+      <Button icon="clock" onClick={onOpen} disabled={disabled} aria-label={t("compose:sendLater")} title={title}>
+        <span className={labelClassName}>{t("compose:sendLater")}</span>
+      </Button>
+    );
+  }
+  const when = footerTime(planned.at);
+  return (
+    <span className="inline-flex items-center">
+      <Button icon="clock" onClick={onOpen} disabled={disabled} title={t("compose:plannedHint", { when })}>
+        {when}
+      </Button>
+      <IconButton icon="close" label={t("compose:plannedClear")} onClick={onClear} disabled={disabled} />
+    </span>
+  );
+}
+
 /** "Follow up": set when to be reminded if nobody replies; once set it shows
  *  the time, and × clears it. */
 function FollowUpButton({
@@ -212,15 +262,9 @@ function FollowUpButton({
       </Button>
     );
   }
-  // Compact, so the footer stays on one line: the weekday within a week,
-  // else the date; the bell and the tooltip say what it is.
-  const soon = at - Date.now() < 6 * 24 * 3600_000;
-  const when = new Date(at).toLocaleString(
-    undefined,
-    soon
-      ? { weekday: "short", hour: "numeric", minute: "2-digit" }
-      : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" },
-  );
+  // Compact, so the footer stays on one line; the bell and the tooltip
+  // say what it is.
+  const when = footerTime(at);
   return (
     <span className="inline-flex items-center">
       <Button
@@ -444,6 +488,11 @@ function ComposerSession({ state, inline }: ComposerProps) {
   // comes back to the inbox if nobody answers by then.
   const [followUpAt, setFollowUpAt] = useState<number | null>(null);
   const [followUpOpen, setFollowUpOpen] = useState(false);
+  // A send time set without scheduling yet, or kept from a scheduled email
+  // opened to edit (#218): Send schedules it then.
+  const [planned, setPlanned] = useState(state.plannedSend ?? null);
+  const plannedRef = useRef(planned);
+  plannedRef.current = planned;
   const followUpRef = useRef<number | null>(null);
   followUpRef.current = followUpAt;
   const [snippetOpen, setSnippetOpen] = useState(false);
@@ -703,6 +752,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
           mode: state.mode,
           inReplyToMessageId: state.replyTo?.id ?? null,
           attachments: files,
+          plannedSendAt: plannedRef.current?.at ?? null,
+          plannedDone: plannedRef.current?.done ?? false,
         },
       });
       return result.draftId;
@@ -747,6 +798,18 @@ function ComposerSession({ state, inline }: ComposerProps) {
         return;
       }
       if (finishing.current) return;
+      // Send with a time set ahead schedules it for then (#218); a time
+      // that has passed sends now.
+      const plan = plannedRef.current;
+      if (plan && opts.sendAt == null && !opts.instant) {
+        opts = {
+          sendAt: plan.at > Date.now() + 60_000 ? plan.at : undefined,
+          markDone: opts.markDone || plan.done,
+        };
+      }
+      // Kept on the draft, so opening it again from the Outbox keeps the
+      // time and Send + done.
+      if (opts.sendAt != null) plannedRef.current = { at: opts.sendAt, done: opts.markDone === true };
       finishing.current = true;
       setBusy(true);
       // Play the "whoosh" synchronously on the user's send gesture - webviews
@@ -784,6 +847,41 @@ function ComposerSession({ state, inline }: ComposerProps) {
       }
     },
     [saveDraft, state.replyTo, closeComposer, pushToast, t],
+  );
+
+  // Send later options (#218): Send + done for a reply, remembered; and
+  // "Don't schedule yet", which keeps the time on the draft until Send.
+  const [laterDone, setLaterDone] = useState(() => localStorage.getItem(LATER_DONE_KEY) === "1");
+  const [laterHold, setLaterHold] = useState(false);
+  const pickSendLater = (at: number) => {
+    setSendLaterOpen(false);
+    const done = state.replyTo != null && laterDone;
+    if (laterHold) {
+      setPlanned({ at, done });
+      markDirty();
+      return;
+    }
+    void doSend({ sendAt: at, markDone: done });
+  };
+  const laterOptions = (
+    <div className="flex flex-col gap-1.5 px-1 pt-2">
+      {state.replyTo && (
+        <Checkbox
+          checked={laterDone}
+          label={t("compose:laterDone")}
+          onChange={(v) => {
+            setLaterDone(v);
+            localStorage.setItem(LATER_DONE_KEY, v ? "1" : "0");
+          }}
+        />
+      )}
+      <Checkbox
+        checked={laterHold}
+        label={t("compose:laterHold")}
+        hint={t("compose:laterHoldHint")}
+        onChange={setLaterHold}
+      />
+    </div>
   );
 
   // Merge picked/dropped paths into the attachment list, skipping dupes.
@@ -1619,7 +1717,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
                     case "create_event": {
                       const prefill = calendarPrefill(action);
                       if (!prefill) return null;
-                      const when = new Date(prefill.startsAt).toLocaleString(i18n.language, {
+                      const when = new Date(prefill.startsAt).toLocaleString(dateLocale(), {
                         weekday: "short",
                         month: "short",
                         day: "numeric",
@@ -1781,17 +1879,19 @@ function ComposerSession({ state, inline }: ComposerProps) {
 
           <div className={c.foot}>
             <Button variant="primary" onClick={() => void doSend()} disabled={busy} title={sendKeys || undefined}>
-              {t("compose:send")}
+              {planned ? t("compose:schedule") : t("compose:send")}
             </Button>
-            <Button
-              icon="clock"
-              onClick={() => setSendLaterOpen(true)}
+            <SendLaterButton
+              planned={planned}
               disabled={busy}
-              aria-label={t("compose:sendLater")}
               title={withShortcut(t("compose:sendLater"), hint("send-later"))}
-            >
-              <span className={c.footLabel}>{t("compose:sendLater")}</span>
-            </Button>
+              onOpen={() => setSendLaterOpen(true)}
+              onClear={() => {
+                setPlanned(null);
+                markDirty();
+              }}
+              labelClassName={c.footLabel}
+            />
             <FollowUpButton
               at={followUpAt}
               disabled={busy}
@@ -1928,10 +2028,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
               verb={t("compose:send")}
               note={t("compose:sendLaterNote")}
               onClose={() => setSendLaterOpen(false)}
-              onPick={(at) => {
-                setSendLaterOpen(false);
-                void doSend({ sendAt: at });
-              }}
+              extra={laterOptions}
+              onPick={pickSendLater}
             />
           )}
           {followUpOpen && (
@@ -2010,7 +2108,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
           {inline && (
             <div className="flex items-baseline gap-1.5 pb-1.5">
               {/* Superhuman-style draft header: green "Draft" + muted recipients. */}
-              <span className="text-md font-semibold text-ok">{t("compose:draftLabel")}</span>
+              <span className="shrink-0 whitespace-nowrap text-md font-semibold text-ok">{t("compose:draftLabel")}</span>
               {to.length > 0 && (
                 <span className="min-w-0 truncate text-md text-ink-muted">
                   {t("compose:draftTo", { names: to.map(addressName).join(", ") })}
@@ -2196,7 +2294,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
                   case "create_event": {
                     const prefill = calendarPrefill(action);
                     if (!prefill) return null;
-                    const when = new Date(prefill.startsAt).toLocaleString(i18n.language, {
+                    const when = new Date(prefill.startsAt).toLocaleString(dateLocale(), {
                       weekday: "short",
                       month: "short",
                       day: "numeric",
@@ -2356,16 +2454,18 @@ function ComposerSession({ state, inline }: ComposerProps) {
         {/* footer */}
         <div className="mt-1 flex shrink-0 items-center gap-3 border-t border-hairline pt-3">
           <Button variant="primary" className="px-4" onClick={() => void doSend()} disabled={busy}>
-            {t("compose:send")}
+            {planned ? t("compose:schedule") : t("compose:send")}
           </Button>
-          <Button
-            icon="clock"
-            onClick={() => setSendLaterOpen(true)}
+          <SendLaterButton
+            planned={planned}
             disabled={busy}
             title={withShortcut(t("compose:sendLater"), hint("send-later"))}
-          >
-            {t("compose:sendLater")}
-          </Button>
+            onOpen={() => setSendLaterOpen(true)}
+            onClear={() => {
+              setPlanned(null);
+              markDirty();
+            }}
+          />
           <FollowUpButton
             at={followUpAt}
             disabled={busy}
@@ -2504,10 +2604,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
           verb={t("compose:send")}
           note={t("compose:sendLaterNote")}
           onClose={() => setSendLaterOpen(false)}
-          onPick={(at) => {
-            setSendLaterOpen(false);
-            void doSend({ sendAt: at });
-          }}
+          extra={laterOptions}
+          onPick={pickSendLater}
         />
       )}
       {followUpOpen && (
@@ -2587,16 +2685,17 @@ function RecipientRow(props: {
   if (folded && hasRecipients && !drag) {
     const part = (label: string, list: Address[]) =>
       list.length > 0 && (
-        <span className="min-w-0 truncate">
-          <span className="text-ink-faint">{label}</span>{" "}
-          <span className="text-ink">{list.map(addressName).join(", ")}</span>
+        <span className="flex min-w-0 items-baseline gap-1">
+          <span className="shrink-0 text-ink-faint">{label}</span>
+          <span className="min-w-0 truncate text-ink">{list.map(addressName).join(", ")}</span>
         </span>
       );
     return (
       <button
         type="button"
         data-testid="recipients-summary"
-        className="flex w-full min-w-0 items-center gap-3 rounded-control py-1.5 text-left text-sm hover:bg-bg2"
+        data-recipients-summary=""
+        className="flex h-[var(--control-height-md,2.25rem)] w-full min-w-0 items-center gap-3 overflow-hidden rounded-control px-2 text-left text-sm hover:bg-bg2"
         title={t("compose:editRecipients")}
         onClick={() => {
           setFocusTo(true);

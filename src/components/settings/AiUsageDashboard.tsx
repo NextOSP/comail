@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { niceCeiling, usageSeries, type UsageBucket, type UsageRange } from "../../lib/aiUsageSeries";
 import { useAiUsage } from "../../queries/hooks";
 import { Segmented, SettingsGroup } from "./panelKit";
+import { dateLocale } from "../../lib/dateLocale";
 
 const CHART_HEIGHT = 140;
 
@@ -23,7 +24,7 @@ export function AiUsageDashboard() {
   const compact = (n: number) =>
     new Intl.NumberFormat(lang, { notation: n >= 10_000 ? "compact" : "standard", maximumFractionDigits: 1 }).format(n);
   const full = (n: number) => Math.round(n).toLocaleString(lang);
-  const shortDate = (d: Date) => d.toLocaleDateString(lang, { month: "short", day: "numeric" });
+  const shortDate = (d: Date) => d.toLocaleDateString(dateLocale(), { month: "short", day: "numeric" });
   const periodName = t(`settings:ai.usage.period.${range}`);
 
   const change = (() => {
@@ -48,7 +49,7 @@ export function AiUsageDashboard() {
   const bucketLabel = (b: UsageBucket) =>
     series.unit === "week"
       ? t("settings:ai.usage.weekOf", { date: shortDate(b.start) })
-      : b.start.toLocaleDateString(lang, { weekday: "short", month: "short", day: "numeric" });
+      : b.start.toLocaleDateString(dateLocale(), { weekday: "short", month: "short", day: "numeric" });
   // A few evenly spaced dates under the axis: first, middle and last bucket.
   const xLabels = n > 0 ? [0, Math.floor((n - 1) / 2), n - 1] : [];
 
@@ -199,7 +200,7 @@ export function AiUsageDashboard() {
                     }}
                   >
                     {series.unit === "week"
-                      ? series.buckets[i].start.toLocaleDateString(lang, { month: "short", year: "numeric" })
+                      ? series.buckets[i].start.toLocaleDateString(dateLocale(), { month: "short", year: "numeric" })
                       : shortDate(series.buckets[i].start)}
                   </span>
                 ))}

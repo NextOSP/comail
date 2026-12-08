@@ -38,3 +38,13 @@ describe("portable interface preferences (#204)", () => {
     expect(localStorage.getItem("comail.viewer.wrap")).toBeNull();
   });
 });
+
+describe("autostartPref", () => {
+  it("reads the file's Open at login choice", async () => {
+    const { autostartPref, AUTOSTART_PREF } = await import("./portablePrefs");
+    expect(autostartPref({ [AUTOSTART_PREF]: "1" })).toBe(true);
+    expect(autostartPref({ [AUTOSTART_PREF]: "0" })).toBe(false);
+    expect(autostartPref({})).toBeNull();
+    expect(autostartPref(undefined)).toBeNull();
+  });
+});

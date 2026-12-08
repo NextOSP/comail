@@ -18,7 +18,7 @@ import { useShortcutHint } from "../../keyboard/registry";
 import { Icon } from "../ui/Icon";
 import { AccountSwitcher, ACCOUNT_MENU_ATTR } from "./AccountSwitcher";
 
-const VIEWS: View[] = ["starred", "snoozed", "drafts", "sent", "done", "spam", "trash", "all"];
+const VIEWS: View[] = ["starred", "snoozed", "drafts", "outbox", "aside", "sent", "done", "spam", "trash", "all"];
 
 /** Left drawer: mailboxes, splits, and management panels. */
 export function Sidebar({ docked = false }: { docked?: boolean }) {

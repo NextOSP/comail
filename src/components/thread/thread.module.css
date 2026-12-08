@@ -896,3 +896,19 @@
   white-space: nowrap;
   pointer-events: none;
 }
+
+/* "Find all email from/to" beside an address chip (#207). */
+.addrFind {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+}
+.addrFind:hover {
+  background: var(--surface);
+  color: var(--foreground);
+}

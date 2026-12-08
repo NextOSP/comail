@@ -48,6 +48,8 @@ fn args(attachment: Option<DraftAttachmentIn>) -> SaveDraftArgs {
         mode: "new".into(),
         in_reply_to_message_id: None,
         attachments: attachment.into_iter().collect(),
+        planned_send_at: None,
+        planned_done: false,
     }
 }
 
@@ -77,6 +79,58 @@ async fn saved_draft_can_be_reloaded_without_losing_editable_fields() {
     assert_eq!(loaded.attachments.len(), 1);
     assert_eq!(loaded.attachments[0].filename, "notes.txt");
     assert_ne!(loaded.attachments[0].file_path, source.to_string_lossy());
+}
+
+#[tokio::test]
+async fn a_draft_keeps_its_send_time_and_reopening_a_scheduled_one_keeps_it() {
+    let (_tmp, core) = setup().await;
+    let mut planned = args(None);
+    planned.planned_send_at = Some(4_000_000_000_000);
+    planned.planned_done = true;
+    let draft_id = core.save_draft(planned).await.unwrap();
+    let loaded = core.get_draft(draft_id).await.unwrap();
+    assert_eq!(loaded.planned_send_at, Some(4_000_000_000_000));
+    assert!(loaded.planned_done);
+
+    // Scheduled, then opened to edit: the send is withdrawn, the time stays.
+    let mut plain = args(None);
+    plain.draft_id = Some(draft_id);
+    core.save_draft(plain).await.unwrap();
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+        + 3_600_000;
+    core.queue_send(comail_core::models::QueueSendArgs {
+        draft_id,
+        send_at: Some(at),
+        follow_up_at: None,
+    })
+    .await
+    .unwrap();
+    let reopened = core.reopen_draft(draft_id).await.unwrap();
+    assert_eq!(reopened.planned_send_at, Some(at));
+    assert_eq!(
+        core.get_draft(draft_id).await.unwrap().planned_send_at,
+        Some(at)
+    );
+}
+
+#[tokio::test]
+async fn undoing_a_send_in_its_undo_window_keeps_no_send_time() {
+    let (_tmp, core) = setup().await;
+    let draft_id = core.save_draft(args(None)).await.unwrap();
+    // No send time: it goes out after the undo window, so it isn't scheduled.
+    core.queue_send(comail_core::models::QueueSendArgs {
+        draft_id,
+        send_at: None,
+        follow_up_at: None,
+    })
+    .await
+    .unwrap();
+    let reopened = core.reopen_draft(draft_id).await.unwrap();
+    assert_eq!(reopened.planned_send_at, None);
+    assert!(!reopened.planned_done);
 }
 
 #[tokio::test]

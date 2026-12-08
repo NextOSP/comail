@@ -35,6 +35,7 @@ import { Badge, type BadgeTone } from "../kit/badge/badge";
 import { CopyGlyph } from "../kit/copy-button/copy-button";
 import { Skeleton } from "../kit/skeleton/skeleton";
 import s from "./thread.module.css";
+import { dateLocale } from "../../lib/dateLocale";
 
 /** Clean, vertically-centered three-dot glyph for the "show trimmed content"
  *  toggle (the raw "⋯" character renders as a cramped, off-center box). */
@@ -114,7 +115,7 @@ export function MessageCard({
         ? t("thread:sendingBadge")
         : scheduledAt != null
           ? t("thread:scheduledBadge", {
-              when: new Date(scheduledAt).toLocaleString(undefined, {
+              when: new Date(scheduledAt).toLocaleString(dateLocale(), {
                 weekday: "short",
                 month: "short",
                 day: "numeric",
@@ -592,7 +593,40 @@ async function copyToClipboard(text: string, confirmation: string) {
 /** One recipient rendered as a copy-to-clipboard pill: display name plus the
  *  faint address, clicking copies the bare email. A transient check confirms
  *  the copy in place so it reads even with the toast off-screen. */
-function AddressChip({ address }: { address: Address }) {
+/** "Find all email from/to this person" (#207): a search for the address,
+ *  with the results ready for the keyboard. */
+function FindByContact({ address, role }: { address: Address; role: "from" | "to" }) {
+  const { t } = useTranslation();
+  const beta = useBetaUi();
+  const label = t(role === "from" ? "thread:details.findFrom" : "thread:details.findTo", {
+    name: addressName(address),
+  });
+  return (
+    <button
+      type="button"
+      className={beta ? s.addrFind : "inline-flex size-6 shrink-0 items-center justify-center rounded-full text-ink-faint transition-colors hover:bg-bg1 hover:text-accent"}
+      title={label}
+      aria-label={label}
+      onClick={(e) => {
+        e.stopPropagation();
+        useUi.getState().openSearch({ query: `${role}:${address.email}`, focusList: true });
+      }}
+    >
+      <Icon name="search" size={12} />
+    </button>
+  );
+}
+
+function AddressChip({ address, role }: { address: Address; role: "from" | "to" }) {
+  return (
+    <span className="inline-flex max-w-full items-center gap-0.5">
+      <AddressCopyChip address={address} />
+      <FindByContact address={address} role={role} />
+    </span>
+  );
+}
+
+function AddressCopyChip({ address }: { address: Address }) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
@@ -655,7 +689,7 @@ function AddressChip({ address }: { address: Address }) {
 
 /** A row of recipient chips with a trailing "copy all" when there's more than
  *  one address to grab in a single click. */
-function AddressRow({ addresses }: { addresses: Address[] }) {
+function AddressRow({ addresses, role }: { addresses: Address[]; role: "from" | "to" }) {
   const { t } = useTranslation();
   const beta = useBetaUi();
   if (addresses.length === 0) return <span className={beta ? s.dash : "text-ink-faint"}>-</span>;
@@ -663,7 +697,7 @@ function AddressRow({ addresses }: { addresses: Address[] }) {
     return (
       <div className={s.addrRow}>
         {addresses.map((a, i) => (
-          <AddressChip key={`${a.email}-${i}`} address={a} />
+          <AddressChip key={`${a.email}-${i}`} address={a} role={role} />
         ))}
         {addresses.length > 1 && (
           <Button
@@ -686,7 +720,7 @@ function AddressRow({ addresses }: { addresses: Address[] }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {addresses.map((a, i) => (
-        <AddressChip key={`${a.email}-${i}`} address={a} />
+        <AddressChip key={`${a.email}-${i}`} address={a} role={role} />
       ))}
       {addresses.length > 1 && (
         <button
@@ -719,11 +753,11 @@ function MessageDetails({ message, viaDomain }: { message: MessageDetail; viaDom
   const { t } = useTranslation();
   const beta = useBetaUi();
   // Address rows render as copyable chips; text rows stay plain.
-  const addressRows: Array<[string, Address[]]> = [
-    [t("thread:details.from"), [message.from]],
-    [t("thread:details.to"), message.to],
+  const addressRows: Array<[string, Address[], "from" | "to"]> = [
+    [t("thread:details.from"), [message.from], "from"],
+    [t("thread:details.to"), message.to, "to"],
   ];
-  if (message.cc.length > 0) addressRows.push([t("thread:details.cc"), message.cc]);
+  if (message.cc.length > 0) addressRows.push([t("thread:details.cc"), message.cc, "to"]);
   const textRows: Array<[string, string]> = [];
   if (viaDomain) {
     // Full via identity when we have one (an email); just the domain otherwise.
@@ -737,13 +771,13 @@ function MessageDetails({ message, viaDomain }: { message: MessageDetail; viaDom
   if (beta) {
     return (
       <div className={`co-fade-in ${s.details}`}>
-        {addressRows.map(([label, addresses]) => (
+        {addressRows.map(([label, addresses, role]) => (
           <div key={label} className="contents">
             <span className={`${s.detailLabel} ${s.detailLabelAddr}`}>
               <span className={s.detailLabelText}>{label}</span>
               {addresses.length > 2 && <span className={s.detailCount}>{addresses.length}</span>}
             </span>
-            <AddressRow addresses={addresses} />
+            <AddressRow addresses={addresses} role={role} />
           </div>
         ))}
         {textRows.map(([label, value]) => (
@@ -759,13 +793,13 @@ function MessageDetails({ message, viaDomain }: { message: MessageDetail; viaDom
   }
   return (
     <div className="co-fade-in mx-5 mb-3 grid grid-cols-[max-content_1fr] items-center gap-x-3 gap-y-2.5 rounded-control border border-hairline bg-bg2/50 px-3.5 py-3 text-sm select-text">
-      {addressRows.map(([label, addresses]) => (
+      {addressRows.map(([label, addresses, role]) => (
         <div key={label} className="contents">
           <span className="self-start pt-1 text-right text-2xs font-semibold tracking-wide text-ink-faint uppercase">
             {label}
             {addresses.length > 2 && <span className="ml-1 font-normal tabular-nums">{addresses.length}</span>}
           </span>
-          <AddressRow addresses={addresses} />
+          <AddressRow addresses={addresses} role={role} />
         </div>
       ))}
       {textRows.map(([label, value]) => (
@@ -925,6 +959,15 @@ function syncEmailTextColors(root: HTMLElement, style: CSSStyleDeclaration) {
   root.style.setProperty("--comail-muted", style.getPropertyValue("--text-muted").trim());
 }
 
+/** Outlook zeroes paragraph margins in a stylesheet the sanitizer drops, and
+ *  spaces lines with empty paragraphs instead: without this rule every line
+ *  gets a blank line's margin (#222). Older stored mail has no marker, but
+ *  Outlook's inline mso- properties give it away. */
+const OUTLOOK_PARAGRAPH_CSS = "  p { margin: 0; }";
+function outlookParagraphs(html: string): boolean {
+  return html.includes("data-comail-outlook") || /\bmso-[a-z-]+\s*:/i.test(html);
+}
+
 /** Sanitized HTML rendered inside a sandboxed iframe with theme-matched CSS.
  *  The trailing quoted/forwarded reply is collapsed behind a "⋯" toggle so a
  *  message shows just its new content, matching the plaintext path. */
@@ -1042,8 +1085,9 @@ function HtmlBody({ html: fullHtml, messageId }: { html: string; messageId: numb
   blockquote { border-left: 3px solid color-mix(in srgb, ${accent} 45%, transparent);
     margin: 0.8em 0; padding: 2px 0 2px 14px; color: var(--comail-muted, ${muted}); }
   table { max-width: 100%; }
+${outlookParagraphs(fullHtml) ? OUTLOOK_PARAGRAPH_CSS : ""}
 </style></head><body>${body}</body></html>`;
-  }, [html, loadRemoteImages, theme]);
+  }, [html, fullHtml, loadRemoteImages, theme]);
 
   useEffect(() => {
     const root = iframeRef.current?.contentDocument?.documentElement;

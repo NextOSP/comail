@@ -6,7 +6,7 @@ import { runAvailableCommand } from "../../keyboard/registry";
 import { queryClient } from "../../queries/client";
 import { useUi, type ComposerState } from "../../stores/ui";
 import { openConversationDraft } from "../thread/ConversationScreen";
-import { showSendUndo } from "./Composer";
+import { afterQueued, showSendUndo } from "./Composer";
 
 vi.mock(import("../../ipc/mock"), async (original) => ({ ...await original(), MOCK_MODE: true }));
 vi.mock(import("../../ipc/commands"), { spy: true });
@@ -222,4 +222,31 @@ it("lets a newer draft request finish while an older send cancellation is pendin
   expect(call).toHaveBeenCalledWith("reopen_draft", { draftId: scheduled.draftId });
   expect(call).not.toHaveBeenCalledWith("get_draft", { draftId: queued.draftId });
   expect(ui().composer?.draftId).toBe(scheduled.draftId);
+});
+
+it("Send + done on a scheduled reply archives the conversation right away (#218)", async () => {
+  const replyTo = await replyTarget();
+  const queued = await queueDraft("Later and done", replyTo);
+  afterQueued({
+    result: { actionId: queued.actionId, dispatchAt: queued.dispatchAt },
+    draftId: queued.draftId,
+    replyTo,
+    sendAt: Date.now() + 3_600_000,
+    markDone: true,
+  });
+  expect(call).toHaveBeenCalledWith("perform_action", {
+    args: { kind: "archive", threadIds: [replyTo.threadId], params: undefined },
+  });
+});
+
+it("a scheduled reply without Send + done leaves the conversation where it is", async () => {
+  const replyTo = await replyTarget();
+  const queued = await queueDraft("Later", replyTo);
+  afterQueued({
+    result: { actionId: queued.actionId, dispatchAt: queued.dispatchAt },
+    draftId: queued.draftId,
+    replyTo,
+    sendAt: Date.now() + 3_600_000,
+  });
+  expect(call).not.toHaveBeenCalledWith("perform_action", expect.anything());
 });

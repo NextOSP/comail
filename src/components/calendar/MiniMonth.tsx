@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import i18n from "../../i18n";
 import {
   addMonths,
   monthGridDays,
@@ -13,6 +12,7 @@ import { useUi } from "../../stores/ui";
 import { CalendarEventsStatus } from "./CalendarEventsStatus";
 import { groupByDay } from "./eventUtils";
 import { CalIcon } from "./icons";
+import { dateLocale } from "../../lib/dateLocale";
 
 /** Sidebar month picker: shows the visible range, event dots, and moves the
  *  main calendar's focus day on click. */
@@ -53,7 +53,7 @@ export function MiniMonth() {
   const inRange = (day: number) => day >= rangeStart && day < rangeEnd;
 
   const monthIndex = new Date(month).getMonth();
-  const title = new Date(month).toLocaleDateString(i18n.language, {
+  const title = new Date(month).toLocaleDateString(dateLocale(), {
     month: "long",
     year: "numeric",
   });
@@ -85,7 +85,7 @@ export function MiniMonth() {
             key={day}
             className="flex h-6 items-center justify-center text-[10.5px] text-ink-faint"
           >
-            {new Date(day).toLocaleDateString(i18n.language, { weekday: "narrow" })}
+            {new Date(day).toLocaleDateString(dateLocale(), { weekday: "narrow" })}
           </div>
         ))}
         {days.map((day, i) => {
@@ -107,7 +107,7 @@ export function MiniMonth() {
               <button
                 type="button"
                 onClick={() => useUi.getState().set({ calendarFocusDay: day })}
-                aria-label={date.toLocaleDateString(i18n.language, { dateStyle: "full" })}
+                aria-label={date.toLocaleDateString(dateLocale(), { dateStyle: "full" })}
                 aria-current={isToday ? "date" : undefined}
                 className={`relative flex h-6 w-6 items-center justify-center rounded-full text-[11.5px] tabular-nums ${
                   isToday

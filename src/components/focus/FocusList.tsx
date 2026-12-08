@@ -32,6 +32,7 @@ import { SPLIT_IMPORTANT, SPLIT_OTHER, useUi } from "../../stores/ui";
 import { Avatar } from "../kit/avatar/avatar";
 import { Skeleton } from "../kit/skeleton/skeleton";
 import { bundleSenders } from "../inbox/BundleRow";
+import { AsideTray } from "../common/AsideTray";
 import s from "./focus.module.css";
 
 const ROW = 48;
@@ -395,6 +396,7 @@ export function FocusList({ hidden }: { hidden: boolean }) {
                       bundle={item.bundle}
                       expanded={inline ? (item.expanded ?? false) : undefined}
                       selfEmails={selfEmails}
+                      photos={photos}
                       onOpen={onOpenBundle}
                     />
                   </div>
@@ -442,6 +444,7 @@ export function FocusList({ hidden }: { hidden: boolean }) {
           {isFetchingNextPage && <div className={s.loadingMore}>{t("common:loading")}</div>}
         </div>
       )}
+      <AsideTray className={s.asideTray} />
     </div>
   );
 }
@@ -456,12 +459,14 @@ const FocusBundleRow = memo(function FocusBundleRow({
   bundle,
   expanded,
   selfEmails,
+  photos,
   onOpen,
 }: {
   bundle: Bundle;
   /** Inline bundles: open in place or not. Undefined: the row opens the tab. */
   expanded?: boolean;
   selfEmails: Set<string>;
+  photos: boolean;
   onOpen: (bundle: Bundle) => void;
 }) {
   const { t } = useTranslation();
@@ -499,11 +504,9 @@ const FocusBundleRow = memo(function FocusBundleRow({
                 <span className={s.bundleText}>{th.subject || t("inbox:pane.noSubject")}</span>
               </span>
             ))
-          : bundleSenders(bundle.threads, selfEmails).map((p) => (
-              <span key={p.address.email} className={s.bundlePart} data-unread={p.unread || undefined}>
-                <span className={s.bundleText}>{addressName(p.address)}</span>
-              </span>
-            ))}
+          : (
+              <BundlePeople bundle={bundle} selfEmails={selfEmails} photos={photos} />
+            )}
       </span>
       <span className={s.end} />
     </button>
@@ -680,6 +683,36 @@ const FocusRow = memo(function FocusRow({
     </div>
   );
 });
+
+/** Who a bundle holds (#210): the first few people in full, each with their
+ *  picture so names stay apart, then "+N" for the rest of its mail. */
+const BUNDLE_PEOPLE = 3;
+function BundlePeople({ bundle, selfEmails, photos }: { bundle: Bundle; selfEmails: Set<string>; photos: boolean }) {
+  const people = bundleSenders(bundle.threads, selfEmails).slice(0, BUNDLE_PEOPLE);
+  const shown = new Set(people.map((p) => p.address.email.toLowerCase()));
+  const rest = bundle.threads.filter((th) => {
+    const who = primaryCorrespondent(th.participants, selfEmails);
+    return !who || !shown.has(who.email.toLowerCase());
+  }).length;
+  return (
+    <>
+      {people.map((p) => (
+        <span key={p.address.email} className={s.bundlePerson} data-unread={p.unread || undefined}>
+          <span className={s.bundleFace}>
+            <SenderAvatar address={p.address} photos={photos} />
+          </span>
+          <span className={s.bundleText}>{addressName(p.address)}</span>
+        </span>
+      ))}
+      {rest > 0 && (
+        <span className={s.bundleRest}>
+          +{rest}
+          {bundle.hasMore ? "+" : ""}
+        </span>
+      )}
+    </>
+  );
+}
 
 /** kit avatar with the sender's picture when comail has one cached. */
 function SenderAvatar({ address, photos }: { address: Address; photos: boolean }) {

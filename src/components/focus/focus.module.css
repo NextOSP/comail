@@ -287,11 +287,37 @@ button.sync:hover {
   border-radius: 50%;
 }
 .syncRing[data-measured] {
+  position: relative;
   width: 33px;
   height: 33px;
+  border: none;
   font-size: 10px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+.syncRingArc {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke: currentColor;
+}
+.syncRingTrack {
+  stroke-width: 2;
+  stroke-dasharray: 0.6 2.4;
+  stroke-linecap: round;
+  opacity: 0.55;
+}
+.syncRingDone {
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.4s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .syncRingDone {
+    transition: none;
+  }
 }
 .sync:has(.syncRing[data-measured]) {
   height: var(--bar-control);
@@ -1058,4 +1084,57 @@ button.row:hover {
   height: 9px;
   margin: 0 3.5px;
   border-radius: var(--radius-pill);
+}
+
+/* Bundle rows name their people with a small picture each (#210). */
+.bundlePerson {
+  display: inline-flex;
+  min-width: 0;
+  flex-shrink: 0;
+  max-width: 34%;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+.bundlePerson[data-unread] {
+  color: var(--foreground);
+  font-weight: 500;
+}
+.bundleFace {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.bundleFace > * {
+  width: 18px !important;
+  height: 18px !important;
+  min-width: 0 !important;
+  font-size: 8px !important;
+}
+.bundleRest {
+  flex: none;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The tray under the inbox for mail set aside (#212). */
+.asideTray {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 20px;
+  border: none;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  text-align: start;
+  cursor: default;
+}
+.asideTray:hover {
+  background: var(--surface);
+  color: var(--foreground);
 }

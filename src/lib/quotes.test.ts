@@ -149,6 +149,27 @@ describe("splitQuotedHtml", () => {
     expect(quoted).toBe("<blockquote>earlier</blockquote>");
   });
 
+  it("keeps a reply written between quotes in view (#220)", () => {
+    const html = "<p>Hi Ana,</p><blockquote>Can you come?</blockquote><p>Yes, at 3.</p>" +
+      "<blockquote>Bring the slides.</blockquote><p>Will do.</p><p>Thanks, Ben</p>";
+    expect(splitQuotedHtml(html)).toEqual([html, null]);
+  });
+
+  it("collapses only the last quote after inline replies", () => {
+    const reply = "<p>Hi</p><blockquote>q1</blockquote><p>answer</p>";
+    const [visible, quoted] = splitQuotedHtml(`${reply}<blockquote>history</blockquote>`);
+    expect(visible).toBe(reply);
+    expect(quoted).toBe("<blockquote>history</blockquote>");
+  });
+
+  it("keeps a signature below the quote in view (#222)", () => {
+    const html = "<p>Sounds good.</p><blockquote>On Monday you wrote: …<blockquote>older</blockquote></blockquote>" +
+      "<p>--<br>Jan Weber<br>ACME GmbH</p>";
+    const [visible, quoted] = splitQuotedHtml(html);
+    expect(visible).toBe("<p>Sounds good.</p><p>--<br>Jan Weber<br>ACME GmbH</p>");
+    expect(quoted).toContain("older");
+  });
+
   it("keeps everything when the pre-quote part is empty (bare forward)", () => {
     const html = '<div class="gmail_quote"><blockquote>only a quote</blockquote></div>';
     const [visible, quoted] = splitQuotedHtml(html);

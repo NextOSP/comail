@@ -14,6 +14,7 @@
   "messages_other": "{{count}} thư",
   "jumpToLatest": "Đến thư mới nhất",
   "snoozedBadge": "Đã tạm ẩn",
+  "asideBadge": "Đã để riêng",
   "positionOf": "{{pos}} trên {{total}}",
   "footer": {
     "replyAll": "trả lời tất cả",
@@ -71,7 +72,9 @@
     "copyAll": "Sao chép tất cả",
     "copyAllHint": "Sao chép tất cả địa chỉ",
     "copiedAll": "Đã sao chép {{count}} địa chỉ",
-    "copyFailed": "Không thể sao chép vào bộ nhớ tạm"
+    "copyFailed": "Không thể sao chép vào bộ nhớ tạm",
+    "findFrom": "Tìm mọi email từ {{name}}",
+    "findTo": "Tìm mọi email gửi {{name}}"
   },
   "loadingMessage": "Đang tải thư…",
   "messageBodyTitle": "Nội dung thư",

@@ -1,6 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import i18n from "../../i18n";
 import { startOfDayMs, placePopover } from "../../lib/calendarGrid";
 import { useOverlayExit } from "../../lib/exitAnimation";
 import { useVisibleCalendarEvents } from "../../queries/hooks";
@@ -9,6 +8,7 @@ import { CalendarEventsStatus } from "./CalendarEventsStatus";
 import { tint, useEventHex } from "./calendarColor";
 import { eventEnd, isCancelled, rsvpKind, timeRange } from "./eventUtils";
 import { CalIcon } from "./icons";
+import { dateLocale } from "../../lib/dateLocale";
 
 const WIDTH = 280;
 
@@ -60,7 +60,7 @@ export function DayListPopover() {
       <div
         ref={cardExit}
         role="dialog"
-        aria-label={date.toLocaleDateString(i18n.language, { dateStyle: "full" })}
+        aria-label={date.toLocaleDateString(dateLocale(), { dateStyle: "full" })}
         className="co-pop-in fixed z-40 flex max-h-[70vh] flex-col rounded-xl border border-hairline bg-bg1"
         style={{
           width: WIDTH,
@@ -74,10 +74,10 @@ export function DayListPopover() {
         <div className="flex shrink-0 items-center gap-2 px-3 pt-2.5 pb-1.5">
           <div className="min-w-0 flex-1">
             <div className="text-[11px] font-medium tracking-wide text-ink-faint uppercase">
-              {date.toLocaleDateString(i18n.language, { weekday: "long" })}
+              {date.toLocaleDateString(dateLocale(), { weekday: "long" })}
             </div>
             <div className="text-[13px] font-semibold text-ink">
-              {date.toLocaleDateString(i18n.language, { month: "long", day: "numeric" })}
+              {date.toLocaleDateString(dateLocale(), { month: "long", day: "numeric" })}
               {query.isSuccess && (
                 <span className="ml-1.5 font-normal text-ink-faint">
                   {t("calendar:nEvents", { count: list.length })}

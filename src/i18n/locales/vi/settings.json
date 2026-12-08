@@ -478,6 +478,8 @@
     "cancel": "Hủy"
   },
   "splits": {
+    "hideWhenEmpty": "Ẩn khi trống",
+    "hideWhenEmptyHint": "Rời thanh tab khi tab này không có thư. Hiện lại khi có email mới.",
     "title": "Hộp thư chia tab",
     "describe": {
       "from": "từ {{senders}}",
@@ -778,6 +780,10 @@
     "label": "Xếp các nhóm vào danh sách",
     "hint": "Đặt mỗi nhóm giữa các thư Quan trọng theo thư mới nhất của nhóm và mở ngay tại chỗ, thay vì ghim các nhóm ở trên cùng. Ẩn thanh tab ở Quan trọng."
   },
+  "hideTabsWithBundles": {
+    "label": "Ẩn thanh tab",
+    "hint": "Các nhóm đã dẫn tới mọi tab, nên Quan trọng không cần thanh tab phía trên. Các tab khác vẫn hiện nó để quay lại."
+  },
   "groupByDate": {
     "label": "Nhóm theo ngày",
     "hint": "Hiển thị tiêu đề Hôm nay / Hôm qua / … giữa các cuộc hội thoại trong danh sách."
@@ -1035,7 +1041,7 @@
     "reindexToast_one": "Đang lập lại chỉ mục {{count}} thư…",
     "reindexToast_other": "Đang lập lại chỉ mục {{count}} thư…",
     "historyLabel": "Cá nhân hóa tìm kiếm",
-    "historyHint": "Tìm kiếm học từ những kết quả bạn mở, để thư và người bạn hay tìm được xếp cao hơn. Chỉ lưu trên thiết bị này.",
+    "historyHint": "Tìm kiếm học từ những kết quả bạn mở, để thư và người bạn hay tìm được xếp cao hơn. Chỉ lưu trên thiết bị này. Xoá lịch sử cũng xoá các tìm kiếm gần đây.",
     "historyClear": "Xóa lịch sử",
     "historyCleared": "Đã xóa lịch sử tìm kiếm",
     "cpuWarning": "Việc lập chỉ mục chạy mô hình trên máy tính này. Lần lập chỉ mục đầu, khi xây dựng lại hoặc đổi mô hình có thể dùng nhiều CPU (và pin) cho đến khi xong; mô hình lớn hơn mất nhiều thời gian hơn."
@@ -1413,5 +1419,15 @@
   "shortcutHints": {
     "label": "Hiện gợi ý phím tắt",
     "hint": "Hiện các nhãn phím như ⌘1 trên các tab và Esc cạnh nút Đóng. Phím tắt vẫn hoạt động, chú thích và danh sách phím tắt vẫn hiện chúng."
+  },
+  "dateFormat": {
+    "label": "Định dạng ngày giờ",
+    "hint": "Cách hiển thị ngày giờ trong Comail, ví dụ {{example}}.",
+    "sameAsLanguage": "Theo ngôn ngữ",
+    "clock": "Đồng hồ",
+    "clockHint": "Cũng dùng khi bạn gõ hoặc chọn giờ, như khi Gửi sau.",
+    "clockAuto": "Tự động",
+    "clock24": "24 giờ",
+    "clock12": "12 giờ"
   }
 }

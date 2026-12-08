@@ -10,6 +10,7 @@
     "Meta": "Meta"
   },
   "title": {
+    "setAside": "Set aside",
     "translateMessage": "Translate this email (or show the original)",
     "markDone": "Mark done",
     "moveToInbox": "Move to inbox",
@@ -37,6 +38,7 @@
     "goInbox": "Go to Inbox",
     "goStarred": "Go to Starred",
     "goDrafts": "Go to Drafts",
+    "goOutbox": "Go to Outbox",
     "goSent": "Go to Sent",
     "goDone": "Go to Done",
     "goSnoozed": "Go to Snoozed",
@@ -125,6 +127,7 @@
     "noMeetingToJoin": "No upcoming meeting with a join link"
   },
   "actionLabel": {
+    "setAside": "Set aside",
     "markedDone": "Marked done",
     "movedToInbox": "Moved to inbox",
     "movedToTrash": "Moved to trash",

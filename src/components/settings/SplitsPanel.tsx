@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { call } from "../../ipc/commands";
 import { errorMessage } from "../../ipc/errors";
@@ -18,7 +18,8 @@ import {
 } from "../../lib/ruleCondition";
 import { mergeTabOrder, nextTabPosition } from "../../lib/splitOrder";
 import { queryClient } from "../../queries/client";
-import { useLabels, useSplits } from "../../queries/hooks";
+import { useLabels, useSettings, useSplits } from "../../queries/hooks";
+import { updateSettings } from "../../queries/settings";
 import { SPLIT_IMPORTANT, useUi } from "../../stores/ui";
 import { Icon } from "../ui/Icon";
 import {
@@ -516,6 +517,9 @@ export function SplitInboxSection() {
                     </span>
                   )}
                 </span>
+                {(it.kind === "label" || it.rule.target == null) && (
+                  <HideWhenEmpty tabKey={`${it.kind === "label" ? "l" : "s"}${it.id}`} />
+                )}
                 {it.kind === "label" ? (
                   <>
                     <span className="rounded bg-bg2 px-1.5 py-px text-2xs font-semibold tracking-wide text-ink-faint uppercase">
@@ -585,7 +589,9 @@ export function SplitInboxSection() {
               name={t("settings:splits.builtin.otherName")}
               desc={t("settings:splits.builtin.otherDesc")}
               badge={t("settings:splits.builtin.lastBadge")}
-            />
+            >
+              <HideWhenEmpty tabKey="other" />
+            </BuiltinRow>
           </SettingsGroup>
         </>
       )}
@@ -594,20 +600,45 @@ export function SplitInboxSection() {
 }
 
 /** A fixed, non-reorderable bucket (Important / Other) inside the tab list. */
+/** "Hide when empty" for one inbox tab (#211): the tab leaves the bar while
+ *  it holds no mail and comes back with the next email. */
+function HideWhenEmpty({ tabKey }: { tabKey: string }) {
+  const { t } = useTranslation();
+  const { data: settings } = useSettings();
+  const on = settings?.hideEmptyTabs?.includes(tabKey) ?? false;
+  return (
+    <span className="shrink-0 text-xs" title={t("settings:splits.hideWhenEmptyHint")}>
+      <Checkbox
+        checked={on}
+        label={t("settings:splits.hideWhenEmpty")}
+        onChange={(next) =>
+          void updateSettings((cur) => {
+            const rest = (cur.hideEmptyTabs ?? []).filter((k) => k !== tabKey);
+            return { hideEmptyTabs: next ? [...rest, tabKey] : rest };
+          })
+        }
+      />
+    </span>
+  );
+}
+
 function BuiltinRow({
   name,
   desc,
   badge,
+  children,
 }: {
   name: string;
   desc: string;
   badge: string;
+  children?: ReactNode;
 }) {
   return (
     <div className="flex items-center gap-2.5 bg-bg2/60">
       <span className="text-base text-ink-muted">{name}</span>
       <span className="text-xs text-ink-faint">{desc}</span>
-      <span className="ms-auto rounded bg-bg3 px-1.5 py-px text-2xs font-semibold tracking-wide text-ink-faint uppercase">
+      {children && <span className="ms-auto">{children}</span>}
+      <span className={`${children ? "" : "ms-auto "}rounded bg-bg3 px-1.5 py-px text-2xs font-semibold tracking-wide text-ink-faint uppercase`}>
         {badge}
       </span>
     </div>

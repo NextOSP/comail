@@ -8,6 +8,7 @@
 
 import i18n from "../i18n";
 import { addDays, startOfDayMs } from "./calendarGrid";
+import { dateLocale } from "./dateLocale";
 
 export interface ParsedTime {
   at: number; // ms epoch
@@ -24,12 +25,12 @@ function at(base: Date, hour: number, minute = 0): Date {
 
 function fmt(d: Date): string {
   const now = new Date();
-  const time = d.toLocaleTimeString(i18n.language, { hour: "numeric", minute: "2-digit" });
+  const time = d.toLocaleTimeString(dateLocale(), { hour: "numeric", minute: "2-digit" });
   const startToday = at(now, 0).getTime();
   const day = at(d, 0).getTime();
   if (day === startToday) return i18n.t("common:snoozeFmt.today", { time });
   if (day === startOfDayMs(startToday, 1)) return i18n.t("common:snoozeFmt.tomorrow", { time });
-  const date = d.toLocaleDateString(i18n.language, { weekday: "short", month: "short", day: "numeric" });
+  const date = d.toLocaleDateString(dateLocale(), { weekday: "short", month: "short", day: "numeric" });
   return i18n.t("common:snoozeFmt.dateAt", { date, time });
 }
 

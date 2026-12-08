@@ -111,8 +111,12 @@ fn append_operator_clauses(
         where_clauses.push("m.is_outgoing = 1".into());
     }
     if let Some(to) = &q.to {
+        // Cc is a recipient too: "Find all email to …" on a Cc'd person (#207).
         bind.push(Box::new(format!("%{}%", to.to_lowercase())));
-        where_clauses.push(format!("LOWER(m.to_json) LIKE ?{}", bind.len()));
+        where_clauses.push(format!(
+            "(LOWER(m.to_json) LIKE ?{0} OR LOWER(m.cc_json) LIKE ?{0})",
+            bind.len()
+        ));
     }
     // Every `label:` must hold. A label lives on messages (`message_labels`)
     // or, for auto-routed categories, on the thread (`routed_tab`). An unknown
@@ -778,7 +782,7 @@ fn rank_score(idx: Option<usize>) -> f32 {
 /// match can never be outranked by a weaker one. Within a tier (or by date,
 /// for `sort:` and operator-only queries):
 ///
-/// `0.60·match + 0.28·personal + 0.12·recency`
+/// `0.60·match + 0.20·personal + 0.20·recency`
 ///
 /// - match: how well and where the terms matched (subject/sender quality,
 ///   bm25 position, agreement from semantic search)
@@ -910,7 +914,9 @@ pub fn rank(
             id,
             tier,
             reason,
-            score: 0.60 * matched + 0.28 * personal + 0.12 * recency,
+            // Recency outweighs personal history (#206): mail from the same
+            // person last month beats a thread you replied to a year ago.
+            score: 0.60 * matched + 0.20 * personal + 0.20 * recency,
             latest: f.latest,
         });
     }
@@ -1120,6 +1126,50 @@ mod tests {
         assert_eq!(
             out.iter().map(|t| t.id).collect::<Vec<_>>(),
             vec![subj_thread, body_thread]
+        );
+    }
+
+    /// #206: newer mail from the person searched for comes before an old
+    /// thread with them, even one the user replied to and opened from this
+    /// search before.
+    #[test]
+    fn newer_mail_from_the_same_person_ranks_first() {
+        let c = testutil::conn();
+        testutil::seed_account(&c);
+        let now = chrono::Utc::now().timestamp_millis();
+        let day = 86_400_000i64;
+        let (old_thread, old_msg) =
+            testutil::seed_message(&c, "anna@test.dev", "Lunch plans", false);
+        let (new_thread, new_msg) =
+            testutil::seed_message(&c, "anna@test.dev", "Budget review", false);
+        c.execute(
+            "UPDATE messages SET date = ?1 WHERE id = ?2",
+            params![now - 400 * day, old_msg],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE messages SET date = ?1 WHERE id = ?2",
+            params![now - 20 * day, new_msg],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO messages (thread_id, account_id, folder_id, uid, message_id, subject,
+             from_addr, date, is_read, is_automated, is_draft, is_outgoing)
+             VALUES (?1, 1, 1, 900, 'reply-old', 'Re: Lunch plans', 'me@test.dev', ?2, 1, 0, 0, 1)",
+            params![old_thread, now - 399 * day],
+        )
+        .unwrap();
+        index_message(&c, old_msg).unwrap();
+        index_message(&c, new_msg).unwrap();
+        // ...and opened it from this same search before.
+        for _ in 0..2 {
+            super::super::search_history::record(&c, "anna", old_thread, now - 30 * day).unwrap();
+        }
+        let q = crate::search::parse("anna");
+        let out = hybrid(&c, &q, &[], 20).unwrap();
+        assert_eq!(
+            out.iter().map(|t| t.id).collect::<Vec<_>>(),
+            vec![new_thread, old_thread]
         );
     }
 

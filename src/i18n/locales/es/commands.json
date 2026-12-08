@@ -10,6 +10,7 @@
     "Meta": "Meta"
   },
   "title": {
+    "setAside": "Apartar",
     "translateMessage": "Traducir este correo (o mostrar el original)",
     "markDone": "Marcar como hecho",
     "moveToInbox": "Mover a la bandeja de entrada",
@@ -37,6 +38,7 @@
     "goInbox": "Ir a Bandeja de entrada",
     "goStarred": "Ir a Destacados",
     "goDrafts": "Ir a Borradores",
+    "goOutbox": "Ir a Bandeja de salida",
     "goSent": "Ir a Enviados",
     "goDone": "Ir a Hecho",
     "goSnoozed": "Ir a Pospuestos",
@@ -125,6 +127,7 @@
     "noMeetingToJoin": "No hay reuniones próximas con enlace para unirse"
   },
   "actionLabel": {
+    "setAside": "Apartado",
     "markedDone": "Marcado como hecho",
     "movedToInbox": "Movido a la bandeja de entrada",
     "movedToTrash": "Movido a la papelera",

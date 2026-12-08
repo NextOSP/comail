@@ -89,6 +89,8 @@ span.fromAvatar {
   padding-bottom: var(--space-3);
 }
 .draftLabel {
+  flex-shrink: 0;
+  white-space: nowrap;
   color: var(--success);
   font-size: var(--text-base);
   font-weight: 500;
@@ -130,7 +132,8 @@ span.fromAvatar {
 .recipients[data-cc-toggle] {
   position: relative;
 }
-.recipients[data-cc-toggle] .recipientsMain .control {
+.recipients[data-cc-toggle] .recipientsMain .control,
+.recipients[data-cc-toggle] .recipientsMain [data-recipients-summary] {
   padding-right: 96px;
 }
 .ccToggle {

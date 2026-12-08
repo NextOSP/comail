@@ -119,6 +119,10 @@ pub enum View {
     Snoozed,
     Sent,
     Drafts,
+    /// Mail waiting to go out (#218): scheduled, sending, or failed.
+    Outbox,
+    /// Set aside (#212): out of the inbox, kept in reach in a tray.
+    Aside,
     Done,
     Trash,
     Spam,
@@ -384,6 +388,13 @@ pub struct SaveDraftArgs {
     pub in_reply_to_message_id: Option<i64>,
     #[serde(default)]
     pub attachments: Vec<DraftAttachmentIn>,
+    /// A send time kept on the draft without scheduling it (#218): Send
+    /// schedules it then. Also kept when a scheduled email is reopened.
+    #[serde(default)]
+    pub planned_send_at: Option<i64>,
+    /// Send + done for that planned time: archive the conversation too.
+    #[serde(default)]
+    pub planned_done: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1180,6 +1191,14 @@ pub struct Settings {
     /// message and open them in place, instead of pinning them on top.
     #[serde(default)]
     pub inline_bundles: bool,
+    /// Avatar inbox UI with bundles on top: hide the tab bar on Important,
+    /// since the bundles already lead to every tab (#209).
+    #[serde(default)]
+    pub hide_tabs_with_bundles: bool,
+    /// Inbox tabs hidden while they hold no mail (#211), by route key
+    /// ("s3" for a split, "l7" for a label tab, "other").
+    #[serde(default)]
+    pub hide_empty_tabs: Vec<String>,
     pub undo_send_seconds: i64,
     #[serde(default)]
     pub load_remote_images: bool,
@@ -1458,6 +1477,13 @@ pub struct Settings {
     /// "stripe" (a thin bar along the row's left edge).
     #[serde(default = "default_account_marker")]
     pub account_marker: String,
+    /// Region format for dates and times (#217), a BCP 47 tag like "de-DE";
+    /// empty follows the interface language.
+    #[serde(default)]
+    pub date_region: String,
+    /// "auto" (the region's clock), "h12" or "h23".
+    #[serde(default = "default_hour_cycle")]
+    pub hour_cycle: String,
     /// When comail starts at sign-in, keep the window hidden (tray / Dock)
     /// instead of opening it. Whether it starts at sign-in at all is an OS
     /// login item, not a setting.
@@ -1598,6 +1624,9 @@ fn default_tab_counts() -> String {
 fn default_account_marker() -> String {
     "label".into()
 }
+fn default_hour_cycle() -> String {
+    "auto".into()
+}
 fn default_ai_base_url() -> String {
     crate::ai::DEFAULT_BASE_URL.into()
 }
@@ -1657,6 +1686,8 @@ impl Default for Settings {
             show_bundles: true,
             tab_counts: default_tab_counts(),
             inline_bundles: false,
+            hide_tabs_with_bundles: false,
+            hide_empty_tabs: Vec::new(),
             undo_send_seconds: 10,
             load_remote_images: false,
             ai_base_url: default_ai_base_url(),
@@ -1739,6 +1770,8 @@ impl Default for Settings {
             account_themes: std::collections::HashMap::new(),
             show_account_badges: true,
             account_marker: default_account_marker(),
+            date_region: String::new(),
+            hour_cycle: default_hour_cycle(),
             start_minimized: false,
             show_message_previews: true,
             account_colors: std::collections::HashMap::new(),

@@ -1,5 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import i18n, {
   setLanguage,
@@ -29,6 +29,7 @@ import { inboxTabOrder } from "../../lib/splitOrder";
 import { EMBEDDING_MODELS, modelDownloadNeeded, modelPhase } from "../../lib/embeddingModels";
 import { queryClient } from "../../queries/client";
 import { updateSettings } from "../../queries/settings";
+import { clearRecentSearches } from "../../lib/recentSearches";
 import {
   useAccounts,
   useAiModels,
@@ -115,6 +116,7 @@ import {
   SettingsGroup,
   Toggle,
 } from "./panelKit";
+import { dateLocale, REGION_FORMATS } from "../../lib/dateLocale";
 
 /** Endonyms for the language picker - a language is named in its own language. */
 const LANGUAGE_NAMES: Record<string, string> = {
@@ -138,6 +140,8 @@ const DEFAULT_SETTINGS: Settings = {
   showBundles: true,
   tabCounts: "unread",
   inlineBundles: false,
+  hideTabsWithBundles: false,
+  hideEmptyTabs: [],
   undoSendSeconds: 10,
   loadRemoteImages: false,
   aiBaseUrl: "",
@@ -220,6 +224,8 @@ const DEFAULT_SETTINGS: Settings = {
   accountThemes: {},
   showAccountBadges: true,
   accountMarker: "label",
+  dateRegion: "",
+  hourCycle: "auto",
   startMinimized: false,
   showMessagePreviews: true,
   accountColors: {},
@@ -602,6 +608,11 @@ export function SettingsPanel() {
       tab: "appearance",
       label: t("settings:language.label"),
       keywords: "locale translation",
+    },
+    {
+      tab: "appearance",
+      label: t("settings:dateFormat.label"),
+      keywords: "date time format region locale 24 hour 12 hour clock am pm day month order",
     },
     {
       tab: "appearance",
@@ -1110,6 +1121,18 @@ export function SettingsPanel() {
                 />
               </SettingRow>
             )}
+            {s.inboxUi === "avatar" && s.showBundles && !s.inlineBundles && (
+              <SettingRow
+                label={t("settings:hideTabsWithBundles.label")}
+                hint={t("settings:hideTabsWithBundles.hint")}
+              >
+                <Toggle
+                  label={t("settings:hideTabsWithBundles.label")}
+                  checked={s.hideTabsWithBundles}
+                  onChange={(hideTabsWithBundles) => void updateSettings({ hideTabsWithBundles })}
+                />
+              </SettingRow>
+            )}
             <SettingRow label={t("settings:shortcutHints.label")} hint={t("settings:shortcutHints.hint")}>
               <Toggle label={t("settings:shortcutHints.label")} checked={showHints} onChange={setShowShortcutHints} />
             </SettingRow>
@@ -1168,6 +1191,7 @@ export function SettingsPanel() {
                 ))}
               </Select>
             </SettingRow>
+            <DateFormatRows settings={s} />
             </SettingsGroup>
             <StartupSection settings={s} />
           </>
@@ -1619,6 +1643,58 @@ export function SettingsPanel() {
 
 /** Accent swatches (each previews its color under the active theme), plus a
  *  rainbow swatch that opens the system color picker for any custom color. */
+/** Region format and clock for dates and times (#217), with a sample. */
+function DateFormatRows({ settings: s }: { settings: Settings }) {
+  const { t, i18n } = useTranslation();
+  const names = useMemo(() => {
+    try {
+      return new Intl.DisplayNames([i18n.language], { type: "language" });
+    } catch {
+      return null;
+    }
+  }, [i18n.language]);
+  const sample = new Date(new Date().getFullYear(), 11, 31, 14, 30);
+  const example = sample.toLocaleString(dateLocale(), {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return (
+    <>
+      <SettingRow
+        label={t("settings:dateFormat.label")}
+        hint={t("settings:dateFormat.hint", { example })}
+      >
+        <Select
+          value={s.dateRegion ?? ""}
+          onChange={(e) => void updateSettings({ dateRegion: e.target.value })}
+          className="!w-[200px]"
+        >
+          <option value="">{t("settings:dateFormat.sameAsLanguage")}</option>
+          {REGION_FORMATS.map((code) => (
+            <option key={code} value={code}>
+              {names?.of(code) ?? code}
+            </option>
+          ))}
+        </Select>
+      </SettingRow>
+      <SettingRow label={t("settings:dateFormat.clock")} hint={t("settings:dateFormat.clockHint")}>
+        <Segmented
+          value={s.hourCycle ?? "auto"}
+          options={[
+            { value: "auto", label: t("settings:dateFormat.clockAuto") },
+            { value: "h23", label: t("settings:dateFormat.clock24") },
+            { value: "h12", label: t("settings:dateFormat.clock12") },
+          ]}
+          onChange={(hourCycle) => void updateSettings({ hourCycle })}
+        />
+      </SettingRow>
+    </>
+  );
+}
+
 function AccentPicker({
   value,
   onChange,
@@ -2316,7 +2392,7 @@ function EmailStatsDashboard() {
   const busiest = windowCounts[busiestIndex] > 0 ? heatmapDays[busiestIndex] : null;
   const average = yearTotal / heatmapDays.length;
   const heatColor = metric === "sent" ? "var(--ok)" : metric === "received" ? "var(--info)" : "var(--accent)";
-  const fullDate = (date: Date) => date.toLocaleDateString(lang, { year: "numeric", month: "short", day: "numeric" });
+  const fullDate = (date: Date) => date.toLocaleDateString(dateLocale(), { year: "numeric", month: "short", day: "numeric" });
 
   // A month's name over the first week column it starts in; the first column
   // only gets one when the next label is far enough away not to collide.
@@ -2327,10 +2403,10 @@ function EmailStatsDashboard() {
     monthLabels.push(
       previous == null
         ? first.getDate() <= 14
-          ? first.toLocaleDateString(lang, { month: "short" })
+          ? first.toLocaleDateString(dateLocale(), { month: "short" })
           : null
         : first.getMonth() !== previous.getMonth()
-          ? first.toLocaleDateString(lang, { month: "short" })
+          ? first.toLocaleDateString(dateLocale(), { month: "short" })
           : null,
     );
   }
@@ -3109,6 +3185,7 @@ function SemanticSearchSection({ settings }: { settings: Settings }) {
     setClearingHistory(true);
     try {
       await call("clear_search_history", {});
+      clearRecentSearches();
       pushToast({ kind: "info", message: t("settings:rag.historyCleared"), durationMs: 2500 });
       void queryClient.invalidateQueries({ queryKey: ["search"] });
     } catch (err) {
@@ -3310,7 +3387,7 @@ function VoiceSection({ settings, children }: { settings: Settings; children?: R
         hint={
           learned
             ? t("settings:voice.learnedOn", {
-                date: new Date(settings.voiceLearnedAt).toLocaleDateString(i18n.language),
+                date: new Date(settings.voiceLearnedAt).toLocaleDateString(dateLocale()),
               })
             : t("settings:voice.notLearned")
         }

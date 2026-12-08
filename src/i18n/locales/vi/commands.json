@@ -10,6 +10,7 @@
     "Meta": "Khác"
   },
   "title": {
+    "setAside": "Để riêng",
     "translateMessage": "Dịch email này (hoặc xem bản gốc)",
     "markDone": "Đánh dấu hoàn tất",
     "moveToInbox": "Chuyển vào hộp thư đến",
@@ -37,6 +38,7 @@
     "goInbox": "Đến Hộp thư đến",
     "goStarred": "Đến Gắn sao",
     "goDrafts": "Đến Bản nháp",
+    "goOutbox": "Đi tới Hộp thư đi",
     "goSent": "Đến Đã gửi",
     "goDone": "Đến Hoàn tất",
     "goSnoozed": "Đến Tạm ẩn",
@@ -125,6 +127,7 @@
     "noMeetingToJoin": "Không có cuộc họp sắp tới nào có liên kết tham gia"
   },
   "actionLabel": {
+    "setAside": "Đã để riêng",
     "markedDone": "Đã đánh dấu hoàn tất",
     "movedToInbox": "Đã chuyển vào hộp thư đến",
     "movedToTrash": "Đã chuyển vào thùng rác",

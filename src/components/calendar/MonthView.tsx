@@ -1,6 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import i18n from "../../i18n";
 import type { CalendarEvent } from "../../ipc/types";
 import {
   monthGridDays,
@@ -16,6 +15,7 @@ import { tint, useEventHex } from "./calendarColor";
 import { CalendarEventsStatus } from "./CalendarEventsStatus";
 import { DayListPopover } from "./DayListPopover";
 import { eventEnd, groupByDay, isCancelled, rsvpKind, timeLabel, timeRange } from "./eventUtils";
+import { dateLocale } from "../../lib/dateLocale";
 
 /** Height of the day-number strip at the top of each cell. */
 const HEAD_PX = 28;
@@ -171,7 +171,7 @@ export function MonthView({
                 wd === 0 || wd === 6 ? "bg-bg2/40" : ""
               }`}
             >
-              {new Date(day).toLocaleDateString(i18n.language, { weekday: "short" })}
+              {new Date(day).toLocaleDateString(dateLocale(), { weekday: "short" })}
             </div>
           );
         })}

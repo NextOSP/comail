@@ -19,6 +19,7 @@ import { AiSparkle } from "../ui/Ai";
 import { ApprovalCard } from "./ApprovalCard";
 import { citedNumbers, formatElapsed, stepTitles, stepsSummary, toToolCall } from "./steps";
 import s from "./assistant.module.css";
+import { dateLocale } from "../../lib/dateLocale";
 
 const SUGGESTIONS = ["s1", "s2", "s3", "s4"] as const;
 
@@ -286,17 +287,17 @@ function Composer({
   );
 }
 
-function relativeTime(ms: number, lang: string) {
+function relativeTime(ms: number) {
   const d = new Date(ms);
   const now = new Date();
   if (d.toDateString() === now.toDateString()) {
-    return d.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit" });
   }
-  return d.toLocaleDateString(lang, { day: "numeric", month: "short" });
+  return d.toLocaleDateString(dateLocale(), { day: "numeric", month: "short" });
 }
 
 function ChatList({ activeId, onOpen }: { activeId: string | null; onOpen: (id: string | null) => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { data: chats } = useAssistantChats();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [title, setTitle] = useState("");
@@ -351,7 +352,7 @@ function ChatList({ activeId, onOpen }: { activeId: string | null; onOpen: (id: 
                 title={c.title}
               >
                 <span className={s.chatTitle}>{c.title}</span>
-                <span className={s.chatDate}>{relativeTime(c.updatedAt, i18n.language)}</span>
+                <span className={s.chatDate}>{relativeTime(c.updatedAt)}</span>
               </button>
             )}
             {renaming !== c.id && (

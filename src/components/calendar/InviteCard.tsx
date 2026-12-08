@@ -1,7 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import i18n from "../../i18n";
 import { errorMessage } from "../../ipc/errors";
 import type { CalendarEvent, RsvpResponse } from "../../ipc/types";
 import { hasConflict } from "../../lib/availability";
@@ -14,9 +13,10 @@ import { Button } from "../ui/Button";
 import bs from "./calendar-beta.module.css";
 import { CalendarEventsStatus } from "./CalendarEventsStatus";
 import { eventEnd, recurrenceKey } from "./eventUtils";
+import { dateLocale } from "../../lib/dateLocale";
 
 function whenLabel(ev: CalendarEvent): string {
-  const day = new Date(ev.startsAt).toLocaleDateString(i18n.language, {
+  const day = new Date(ev.startsAt).toLocaleDateString(dateLocale(), {
     weekday: "long",
     month: "short",
     day: "numeric",
@@ -24,7 +24,7 @@ function whenLabel(ev: CalendarEvent): string {
   });
   if (ev.allDay) return day;
   const time = (ms: number) =>
-    new Date(ms).toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit", hour12: false });
+    new Date(ms).toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit", hour12: false });
   return ev.endsAt != null
     ? `${day} · ${time(ev.startsAt)} – ${time(ev.endsAt)}`
     : `${day} · ${time(ev.startsAt)}`;
@@ -105,7 +105,7 @@ function InviteEvent({ event }: { event: CalendarEvent }) {
         <div className={bs.inviteMain}>
           <div className={bs.dateBlock} aria-hidden>
             <span className={bs.dateMonth}>
-              {start.toLocaleDateString(i18n.language, { month: "short" })}
+              {start.toLocaleDateString(dateLocale(), { month: "short" })}
             </span>
             <span className={bs.dateDay}>{start.getDate()}</span>
           </div>
@@ -225,7 +225,7 @@ function InviteEvent({ event }: { event: CalendarEvent }) {
       <div className="flex items-start gap-3">
         <div className="flex size-9 shrink-0 flex-col items-center justify-center rounded-md border border-hairline bg-bg1">
           <span className="text-[8px] font-semibold tracking-wide text-danger uppercase">
-            {new Date(event.startsAt).toLocaleDateString(i18n.language, { month: "short" })}
+            {new Date(event.startsAt).toLocaleDateString(dateLocale(), { month: "short" })}
           </span>
           <span className="text-[14px] leading-none font-bold text-ink tabular-nums">
             {new Date(event.startsAt).getDate()}

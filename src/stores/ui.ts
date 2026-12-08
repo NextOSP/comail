@@ -117,6 +117,8 @@ export interface ComposerState {
     bodyHtml?: string;
     attachments?: DraftAttachment[];
   };
+  /** A send time the draft keeps without being scheduled (#218). */
+  plannedSend?: { at: number; done: boolean };
 }
 
 /** Open the writer's saved body and durable attachment paths, including after Undo Send. */
@@ -135,6 +137,9 @@ export function savedComposer(draft: SaveDraftArgs, replyTo?: MessageDetail, cop
       bodyHtml: draft.bodyHtml ?? undefined,
       attachments: draft.attachments,
     },
+    plannedSend: draft.plannedSendAt != null && !copy
+      ? { at: draft.plannedSendAt, done: draft.plannedDone === true }
+      : undefined,
   };
 }
 

@@ -1,10 +1,10 @@
 // Event predicates and labels shared by every calendar surface (week/day grid,
 // month view, drawer, detail popover, invite card).
 
-import i18n from "../../i18n";
 import { calendarEditSnapshot } from "../../lib/calendarEdit";
 import type { CalendarEvent } from "../../ipc/types";
 import { startOfDayMs } from "../../lib/calendarGrid";
+import { dateLocale } from "../../lib/dateLocale";
 
 /** Default length of an event without an end time. */
 export const DEFAULT_EVENT_MS = 30 * 60_000;
@@ -62,7 +62,7 @@ export function rsvpKind(ev: CalendarEvent): RsvpKind | null {
 }
 
 export const timeLabel = (ms: number) =>
-  new Date(ms).toLocaleTimeString(i18n.language, {
+  new Date(ms).toLocaleTimeString(dateLocale(), {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,

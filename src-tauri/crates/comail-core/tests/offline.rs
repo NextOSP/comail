@@ -197,6 +197,8 @@ async fn offline_actions_queue_locally_and_survive_restart() {
             mode: "new".into(),
             in_reply_to_message_id: None,
             attachments: vec![],
+            planned_send_at: None,
+            planned_done: false,
         })
         .await
         .expect("save draft offline");

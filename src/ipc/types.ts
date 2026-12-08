@@ -34,6 +34,8 @@ export type View =
   | "snoozed"
   | "sent"
   | "drafts"
+  | "outbox" // scheduled, sending or failed (#218)
+  | "aside" // set aside (#212): out of the inbox, in the tray under it
   | "done" // archive
   | "trash"
   | "spam"
@@ -260,6 +262,11 @@ export interface SaveDraftArgs {
   /** message being replied to / forwarded, for References headers + quoting */
   inReplyToMessageId: number | null;
   attachments: DraftAttachment[];
+  /** A send time kept on the draft without scheduling it (#218); Send
+   *  schedules it then. Also kept when a scheduled email is reopened. */
+  plannedSendAt?: number | null;
+  /** Send + done at that time: the conversation is archived too. */
+  plannedDone?: boolean;
 }
 
 export interface QueueSendArgs {
@@ -577,6 +584,11 @@ export interface Settings {
   /** Avatar inbox UI: bundles sit among Important mail by their newest message
    *  and open in place; the tab bar is hidden on Important. */
   inlineBundles: boolean;
+  /** Bundles on top: hide the tab bar on Important (#209). */
+  hideTabsWithBundles: boolean;
+  /** Inbox tabs hidden while they hold no mail (#211), by route key
+   *  ("s3" for a split, "l7" for a label tab, "other"). */
+  hideEmptyTabs: string[];
   undoSendSeconds: number;
   loadRemoteImages: boolean;
   aiBaseUrl: string;
@@ -726,6 +738,11 @@ export interface Settings {
   /** How the BETA list marks a row's account: dot and short name, a ring
    *  around the sender's picture, or a bar on the row's left edge. */
   accountMarker: AccountMarker;
+  /** Region format for dates and times, like "de-DE"; "" follows the
+   *  interface language (#217). */
+  dateRegion: string;
+  /** The clock: the region's own, or forced 12- or 24-hour. */
+  hourCycle: "auto" | "h12" | "h23";
   /** When comail starts at sign-in, keep the window hidden in the tray (the
    *  Dock on macOS). Starting at sign-in itself is an OS login item. */
   startMinimized: boolean;

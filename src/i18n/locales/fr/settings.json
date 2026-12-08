@@ -478,6 +478,8 @@
     "cancel": "Annuler"
   },
   "splits": {
+    "hideWhenEmpty": "Masquer si vide",
+    "hideWhenEmptyHint": "Quitte la barre tant que l’onglet est vide. Il revient avec le prochain e-mail.",
     "title": "Boîte de réception scindée",
     "describe": {
       "from": "de {{senders}}",
@@ -778,6 +780,10 @@
     "label": "Mêler les groupes à la liste",
     "hint": "Place chaque groupe parmi vos e-mails Importants selon son message le plus récent et l'ouvre sur place, au lieu d'épingler les groupes en haut. Masque la barre d'onglets dans Important."
   },
+  "hideTabsWithBundles": {
+    "label": "Masquer la barre d’onglets",
+    "hint": "Vos groupes mènent déjà à chaque onglet : Important peut se passer des onglets au-dessus. Les autres onglets l’affichent toujours, pour revenir."
+  },
   "groupByDate": {
     "label": "Grouper par date",
     "hint": "Afficher des en-têtes Aujourd'hui / Hier / … entre les conversations dans la liste."
@@ -1035,7 +1041,7 @@
     "reindexToast_one": "Réindexation de {{count}} message…",
     "reindexToast_other": "Réindexation de {{count}} messages…",
     "historyLabel": "Personnalisation de la recherche",
-    "historyHint": "La recherche apprend des résultats que vous ouvrez pour mieux classer les messages et les personnes que vous cherchez. Stocké uniquement sur cet appareil.",
+    "historyHint": "La recherche apprend des résultats que vous ouvrez pour mieux classer les messages et les personnes que vous cherchez. Stocké uniquement sur cet appareil. L’effacer vide aussi vos recherches récentes.",
     "historyClear": "Effacer l'historique",
     "historyCleared": "Historique de recherche effacé",
     "cpuWarning": "L'indexation exécute le modèle sur cet ordinateur. Le premier index, une reconstruction ou un changement de modèle peuvent utiliser beaucoup de processeur (et de batterie) jusqu'à la fin ; les modèles plus grands prennent plus de temps."
@@ -1413,5 +1419,15 @@
   "shortcutHints": {
     "label": "Afficher les raccourcis",
     "hint": "Affiche les touches comme ⌘1 sur les onglets et Échap à côté de Fermer. Les raccourcis fonctionnent toujours et restent visibles dans les infobulles et la liste des raccourcis."
+  },
+  "dateFormat": {
+    "label": "Format de la date et de l’heure",
+    "hint": "L’écriture des dates et heures dans Comail, par exemple {{example}}.",
+    "sameAsLanguage": "Comme la langue",
+    "clock": "Horloge",
+    "clockHint": "Aussi quand vous saisissez ou choisissez une heure, comme pour Envoyer plus tard.",
+    "clockAuto": "Automatique",
+    "clock24": "24 heures",
+    "clock12": "12 heures"
   }
 }

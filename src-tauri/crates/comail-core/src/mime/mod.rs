@@ -1088,6 +1088,12 @@ mod selective_section_tests {
         // Senders can't fake the marker: the sanitizer drops the attribute.
         let fake = r#"<div data-comail-scheme="light"></div><p>x</p>"#;
         assert!(!sanitize_html(fake).contains("data-comail-scheme"));
+        // #222: Outlook's paragraphs are marked so the reader can space them.
+        let outlook = r#"<style>p.MsoNormal{margin:0}</style><p class=MsoNormal>Hi</p>"#;
+        assert!(sanitize_html(outlook).starts_with(OUTLOOK_MARKER));
+        assert!(!sanitize_html("<p>plain</p>").contains("data-comail-outlook"));
+        let spoof = r#"<div data-comail-outlook=""></div><p>x</p>"#;
+        assert!(!sanitize_html(spoof).contains("data-comail-outlook"));
     }
 
     #[test]
@@ -1456,8 +1462,21 @@ pub fn declares_light_only(html: &str) -> bool {
         })
 }
 
+/// Marker the reader looks for to lay out Outlook's paragraphs. Outlook
+/// spaces lines with empty paragraphs and zeroes every paragraph's margins
+/// in a `<style>` block (`p.MsoNormal`), which the sanitizer drops: without
+/// it, each line gets a blank line's worth of margin (#222).
+pub const OUTLOOK_MARKER: &str = r#"<div data-comail-outlook=""></div>"#;
+
+fn written_by_outlook(html: &str) -> bool {
+    html.contains("MsoNormal") || html.contains("urn:schemas-microsoft-com:office")
+}
+
 pub fn sanitize_html(html: &str) -> String {
-    let clean = SANITIZER.clean(html).to_string();
+    let mut clean = SANITIZER.clean(html).to_string();
+    if written_by_outlook(html) {
+        clean = format!("{OUTLOOK_MARKER}{clean}");
+    }
     if declares_light_only(html) {
         format!("{LIGHT_ONLY_MARKER}{clean}")
     } else {

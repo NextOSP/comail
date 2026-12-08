@@ -14,6 +14,7 @@
   "messages_other": "{{count}} messages",
   "jumpToLatest": "Aller au dernier message",
   "snoozedBadge": "En attente",
+  "asideBadge": "Mis de côté",
   "positionOf": "{{pos}} sur {{total}}",
   "footer": {
     "replyAll": "répondre à tous",
@@ -71,7 +72,9 @@
     "copyAll": "Tout copier",
     "copyAllHint": "Copier toutes les adresses",
     "copiedAll": "{{count}} adresses copiées",
-    "copyFailed": "Impossible de copier dans le presse-papiers"
+    "copyFailed": "Impossible de copier dans le presse-papiers",
+    "findFrom": "Trouver tous les e-mails de {{name}}",
+    "findTo": "Trouver tous les e-mails envoyés à {{name}}"
   },
   "loadingMessage": "Chargement du message…",
   "messageBodyTitle": "Corps du message",

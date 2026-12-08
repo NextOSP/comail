@@ -15,6 +15,7 @@ import {
 import { useBetaUi } from "../../lib/betaUi";
 import { overlayExit } from "../../lib/exitAnimation";
 import { useModHeld } from "../../lib/useModHeld";
+import { clearRecentSearches, forgetSearch, loadRecentSearches, rememberSearch } from "../../lib/recentSearches";
 import { MOD_LABEL } from "../../lib/format";
 import { useUi } from "../../stores/ui";
 import { Avatar as KitAvatar } from "../kit/avatar/avatar";
@@ -197,12 +198,64 @@ export function SearchScreen() {
   // sender, higher.
   const openThreadId = useUi((s) => s.openThreadId);
   const lastRecorded = useRef<number | null>(null);
+  const [recent, setRecent] = useState(loadRecentSearches);
   useEffect(() => {
     if (openThreadId == null || openThreadId === lastRecorded.current) return;
     if (!storedQuery.trim() || !rows.some((r) => r.id === openThreadId)) return;
     lastRecorded.current = openThreadId;
     void call("record_search_open", { query: storedQuery, threadId: openThreadId }).catch(() => {});
+    setRecent(rememberSearch(storedQuery));
   }, [openThreadId, storedQuery, rows]);
+
+  // Recent searches (#208): a query that found mail and was left to read for
+  // a moment, or that a result was opened from, shows on the empty page.
+  useEffect(() => {
+    if (mode !== "search" || !storedQuery.trim() || rows.length === 0) return;
+    const timer = setTimeout(() => setRecent(rememberSearch(storedQuery)), 2500);
+    return () => clearTimeout(timer);
+  }, [mode, storedQuery, rows.length]);
+  const recentList = (variant: "beta" | "classic") =>
+    recent.length === 0 ? null : (
+      <div className={variant === "beta" ? css.recent : "mx-auto mt-4 flex w-full max-w-md flex-col gap-1 text-left"}>
+        <div className={variant === "beta" ? css.recentHead : "flex items-center justify-between px-2 text-xs text-ink-faint"}>
+          <span>{t("common:search.recent")}</span>
+          <button
+            type="button"
+            className={variant === "beta" ? css.recentClear : "text-xs text-ink-faint hover:text-ink"}
+            onClick={() => {
+              clearRecentSearches();
+              setRecent([]);
+            }}
+          >
+            {t("common:search.recentClear")}
+          </button>
+        </div>
+        {recent.map((q) => (
+          <div key={q} className={variant === "beta" ? css.recentRow : "group flex items-center rounded-control hover:bg-bg2"}>
+            <button
+              type="button"
+              className={variant === "beta" ? css.recentItem : "flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-sm text-ink"}
+              onClick={() => {
+                setInput(q);
+                inputRef.current?.focus();
+              }}
+            >
+              <SearchIcon size={14} strokeWidth={1.75} aria-hidden="true" className="shrink-0 opacity-50" />
+              <span className="truncate">{q}</span>
+            </button>
+            <button
+              type="button"
+              className={variant === "beta" ? css.recentRemove : "px-2 text-ink-faint opacity-0 group-hover:opacity-100 hover:text-ink focus-visible:opacity-100"}
+              aria-label={t("common:search.recentRemove", { query: q })}
+              title={t("common:search.recentRemove", { query: q })}
+              onClick={() => setRecent(forgetSearch(q))}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+        ))}
+      </div>
+    );
 
   // For a list-focused entry ("View all from sender"), put the cursor on the
   // first result once it loads so there's a visible highlight and single-row
@@ -787,6 +840,7 @@ export function SearchScreen() {
                   <SearchIcon size={20} strokeWidth={1.75} aria-hidden="true" />
                 </span>
                 <p className={css.emptyHint}>{t("common:search.emptyHint")}</p>
+                {recentList("beta")}
               </div>
             ) : rows.length === 0 && !isFetching && suggestions.length > 0 ? null : rows.length === 0 && !isFetching ? (
               <div className={css.empty}>
@@ -1221,9 +1275,10 @@ export function SearchScreen() {
             </div>
           )}
           {storedQuery.trim() === "" ? (
-            <p className="px-6 py-10 text-center text-base text-ink-faint">
-              {t("common:search.emptyHint")}
-            </p>
+            <div className="px-6 py-10 text-center">
+              <p className="text-base text-ink-faint">{t("common:search.emptyHint")}</p>
+              {recentList("classic")}
+            </div>
           ) : rows.length === 0 && !isFetching && suggestions.length > 0 ? (
             // Mid-completion (`label:` with its value list open): a bare
             // operator matches nothing yet, which isn't worth announcing.

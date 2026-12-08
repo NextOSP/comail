@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import i18n from "../../i18n";
 import {
   addMonths,
   startOfDayMs,
@@ -13,6 +12,7 @@ import { CalendarSidebar } from "./CalendarSidebar";
 import { CalIcon } from "./icons";
 import { MonthView } from "./MonthView";
 import { TimeGrid } from "./TimeGrid";
+import { dateLocale } from "../../lib/dateLocale";
 
 /** One horizontal wheel burst (|Δx|>|Δy| or shift+wheel) = one page. */
 function usePageWheel(ref: React.RefObject<HTMLElement | null>, page: (dir: 1 | -1) => void) {
@@ -187,7 +187,7 @@ export function CalendarScreen() {
 
 function headingFor(view: CalendarView, anchor: number, days: number[]): string {
   const fmt = (ms: number, o: Intl.DateTimeFormatOptions) =>
-    new Date(ms).toLocaleDateString(i18n.language, o);
+    new Date(ms).toLocaleDateString(dateLocale(), o);
   if (view === "day") {
     return fmt(anchor, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
   }

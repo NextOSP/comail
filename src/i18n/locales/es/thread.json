@@ -14,6 +14,7 @@
   "messages_other": "{{count}} mensajes",
   "jumpToLatest": "Ir al mensaje más reciente",
   "snoozedBadge": "Pospuesto",
+  "asideBadge": "Apartado",
   "positionOf": "{{pos}} de {{total}}",
   "footer": {
     "replyAll": "responder a todos",
@@ -71,7 +72,9 @@
     "copyAll": "Copiar todo",
     "copyAllHint": "Copiar todas las direcciones",
     "copiedAll": "{{count}} direcciones copiadas",
-    "copyFailed": "No se pudo copiar al portapapeles"
+    "copyFailed": "No se pudo copiar al portapapeles",
+    "findFrom": "Buscar todos los correos de {{name}}",
+    "findTo": "Buscar todos los correos para {{name}}"
   },
   "loadingMessage": "Cargando mensaje…",
   "messageBodyTitle": "Cuerpo del mensaje",

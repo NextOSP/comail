@@ -1,7 +1,6 @@
 import { calendarEditSnapshot } from "../../lib/calendarEdit";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import i18n from "../../i18n";
 import type { CalendarEvent } from "../../ipc/types";
 import {
   atLocalMinute,
@@ -29,6 +28,7 @@ import {
 import { CalIcon } from "./icons";
 import { useGridDrag, type AnchorRect } from "./useGridDrag";
 import { useNow } from "./useNow";
+import { dateLocale } from "../../lib/dateLocale";
 
 /** All-day bars shown before the row collapses behind a "+N" toggle. */
 const ALL_DAY_ROWS = 2;
@@ -134,7 +134,7 @@ export function TimeGrid({ days }: { days: number[] }) {
                     isToday ? "text-accent" : "text-ink-faint"
                   }`}
                 >
-                  {d.toLocaleDateString(i18n.language, { weekday: single ? "long" : "short" })}
+                  {d.toLocaleDateString(dateLocale(), { weekday: single ? "long" : "short" })}
                 </span>
                 <span
                   className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[13px] font-semibold tabular-nums ${
@@ -235,7 +235,7 @@ export function TimeGrid({ days }: { days: number[] }) {
                   className="absolute right-2 -translate-y-1/2 text-[11px] text-ink-faint tabular-nums"
                   style={{ top: h * HOUR_PX }}
                 >
-                  {new Date(h * 3_600_000).toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" })}
+                  {new Date(h * 3_600_000).toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" })}
                 </div>
               ) : null,
             )}

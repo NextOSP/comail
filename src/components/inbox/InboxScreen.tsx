@@ -17,6 +17,7 @@ import { useBundles } from "../../lib/useBundles";
 import { ReauthBanner } from "../common/ReauthBanner";
 import { InboxZero } from "./InboxZero";
 import { SplitTabs } from "./SplitTabs";
+import { AsideTray } from "../common/AsideTray";
 import { ThreadList } from "./ThreadList";
 import { TipsBar } from "./TipsBar";
 
@@ -89,7 +90,7 @@ export function InboxScreen() {
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const avatarUi = settings?.inboxUi === "avatar";
-  const { bundles, show: showBundles, inline } = useBundles();
+  const { bundles, show: showBundles, inline, hideTabs } = useBundles();
   const expandedBundles = useUi((s) => s.expandedBundles);
   const toggleBundle = useUi((s) => s.toggleBundle);
   // Inline: expanded bundles' threads join the list, in display order, so the
@@ -108,7 +109,7 @@ export function InboxScreen() {
   return (
     <div className="relative z-10 flex min-h-0 flex-1 flex-col">
       <ReauthBanner />
-      {view === "inbox" && !inline && <SplitTabs />}
+      {view === "inbox" && !hideTabs && <SplitTabs />}
 
       {empty ? (
         <InboxZero viewTitle={emptyTitle} />
@@ -130,6 +131,7 @@ export function InboxScreen() {
           onShowAllBundle={selectInboxTab}
         />
       )}
+      <AsideTray />
       {view === "inbox" && <TipsBar />}
     </div>
   );

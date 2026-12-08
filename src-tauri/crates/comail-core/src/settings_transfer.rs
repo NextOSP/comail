@@ -213,17 +213,6 @@ pub struct AccountPrefs {
     pub signature_defaults: Option<SignatureDefaults>,
 }
 
-impl AccountPrefs {
-    fn is_empty(&self) -> bool {
-        self.color.is_none()
-            && self.short_name.is_none()
-            && self.theme.is_none()
-            && self.signature.is_none()
-            && self.signatures.is_empty()
-            && self.signature_defaults.is_none()
-    }
-}
-
 /// Limits on the frontend's preferences, which arrive from the webview.
 const MAX_LOCAL_KEYS: usize = 64;
 const MAX_LOCAL_VALUE: usize = 64 * 1024;
@@ -284,9 +273,10 @@ pub fn collect_extras(
                 .collect(),
             signature_defaults: settings.signature_defaults.get(&key).cloned(),
         };
-        if !prefs.is_empty() {
-            accounts.insert(account.email.trim().to_lowercase(), prefs);
-        }
+        // Every account goes in, even one with nothing set: on import, its
+        // colour, name and theme then replace whatever the other computer
+        // had, including an override this computer never set (#204).
+        accounts.insert(account.email.trim().to_lowercase(), prefs);
     }
     Ok(Extras {
         local: clean_local(local),
@@ -295,6 +285,17 @@ pub fn collect_extras(
         splits,
         accounts,
     })
+}
+
+fn set_or_clear(map: &mut HashMap<String, String>, key: &str, value: &Option<String>) {
+    match value {
+        Some(v) => {
+            map.insert(key.to_string(), v.clone());
+        }
+        None => {
+            map.remove(key);
+        }
+    }
 }
 
 /// What [`apply_extras`] changed.
@@ -576,15 +577,12 @@ pub fn apply_extras(
                 continue;
             };
             let key = account.id.to_string();
-            if let Some(color) = &prefs.color {
-                merged.account_colors.insert(key.clone(), color.clone());
-            }
-            if let Some(name) = &prefs.short_name {
-                merged.account_short_names.insert(key.clone(), name.clone());
-            }
-            if let Some(theme) = &prefs.theme {
-                merged.account_themes.insert(key.clone(), theme.clone());
-            }
+            // How the account looks follows the file exactly: an override the
+            // file doesn't have is cleared, or it would hide the imported
+            // global theme and colours.
+            set_or_clear(&mut merged.account_colors, &key, &prefs.color);
+            set_or_clear(&mut merged.account_short_names, &key, &prefs.short_name);
+            set_or_clear(&mut merged.account_themes, &key, &prefs.theme);
             if let Some(sig) = &prefs.signature {
                 merged.signatures.insert(key.clone(), sig.clone());
             }
@@ -1024,6 +1022,50 @@ mod tests {
         .unwrap()
     }
 
+    /// Every setting an "all" file may carry comes back unchanged (#204).
+    #[tokio::test]
+    async fn all_file_round_trips_every_carried_setting() {
+        let mut source = serde_json::to_value(Settings::default()).unwrap();
+        let obj = source.as_object_mut().unwrap();
+        for (k, v) in obj.iter_mut() {
+            *v = match v.take() {
+                Value::Bool(b) => Value::Bool(!b),
+                Value::String(s) if k == "theme" => Value::String(if s == "carbon" {
+                    "snow".into()
+                } else {
+                    "carbon".into()
+                }),
+                other => other,
+            };
+        }
+        obj.insert("zoomPercent".into(), serde_json::json!(125));
+        obj.insert("inboxUi".into(), serde_json::json!("avatar"));
+        obj.insert("fontFamily".into(), serde_json::json!("Inter"));
+        obj.insert("accentColor".into(), serde_json::json!("#ff8800"));
+        let source: Settings = serde_json::from_value(source).unwrap();
+        let text = export(&source, Kind::All, false, None, 1, Extras::default())
+            .await
+            .unwrap();
+        let merged = merge(&Settings::default(), &text, None, false)
+            .unwrap()
+            .settings;
+        let want = serde_json::to_value(&source).unwrap();
+        let got = serde_json::to_value(&merged).unwrap();
+        let lost: Vec<&String> = want
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter(|(k, v)| {
+                !NEVER_EXPORT.contains(&k.as_str())
+                    && !SECRET_SETTINGS.contains(&k.as_str())
+                    && !k.starts_with("mcp")
+                    && got.get(k.as_str()) != Some(v)
+            })
+            .map(|(k, _)| k)
+            .collect();
+        assert!(lost.is_empty(), "not carried: {lost:?}");
+    }
+
     #[tokio::test]
     async fn ai_kind_only_carries_ai_keys_and_skips_personal() {
         let text = export(&sample(), Kind::Ai, false, None, 1, Extras::default())
@@ -1227,6 +1269,8 @@ mod tests {
             ..
         } = merge(&sample(), &text, None, false).unwrap();
         assert_eq!(extras.local.len(), 1, "only comail keys travel");
+        // A theme override only this computer has would hide the file's theme.
+        merged.account_themes.insert("2".into(), "snow".into());
         let applied =
             apply_extras(&dst, &extras, &mut merged, &imported_rules, tabs_imported).unwrap();
         assert_eq!(
@@ -1262,6 +1306,7 @@ mod tests {
             merged.account_colors.get("2").map(String::as_str),
             Some("#00ff00")
         );
+        assert!(!merged.account_themes.contains_key("2"));
         assert_eq!(merged.signature_list.len(), 1);
         assert_eq!(merged.signature_list[0].account_id, 2);
         assert_eq!(

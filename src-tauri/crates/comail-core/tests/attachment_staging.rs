@@ -43,6 +43,8 @@ fn draft_args(account_id: i64, atts: Vec<DraftAttachmentIn>) -> SaveDraftArgs {
         mode: "new".into(),
         in_reply_to_message_id: None,
         attachments: atts,
+        planned_send_at: None,
+        planned_done: false,
     }
 }
 

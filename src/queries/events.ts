@@ -18,6 +18,7 @@ import { normalizeSyncStatus } from "../lib/syncStatus";
 import { useUi } from "../stores/ui";
 import { queryClient } from "./client";
 import { handlePermanentDeleteState } from "./permanentDelete";
+import { dateLocale } from "../lib/dateLocale";
 
 let notifyPermission: boolean | null = null;
 
@@ -72,7 +73,7 @@ async function notifyMeetingReminder(event: CalendarEvent, occurrenceStart: numb
     if (!(await notificationsAllowed())) return;
     const plugin = await import("@tauri-apps/plugin-notification");
 
-    const time = new Date(occurrenceStart).toLocaleTimeString(i18n.language, {
+    const time = new Date(occurrenceStart).toLocaleTimeString(dateLocale(), {
       hour: "2-digit",
       minute: "2-digit",
       hour12: false,
@@ -98,11 +99,11 @@ async function notifyNewEvents(events: NewEventInfo[]) {
     if (events.length === 1) {
       const ev = events[0];
       const when = ev.allDay
-        ? new Date(ev.startsAt).toLocaleDateString(i18n.language, {
+        ? new Date(ev.startsAt).toLocaleDateString(dateLocale(), {
             month: "short",
             day: "numeric",
           })
-        : new Date(ev.startsAt).toLocaleString(i18n.language, {
+        : new Date(ev.startsAt).toLocaleString(dateLocale(), {
             month: "short",
             day: "numeric",
             hour: "2-digit",

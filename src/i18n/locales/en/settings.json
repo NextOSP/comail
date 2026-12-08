@@ -479,6 +479,8 @@
     "cancel": "Cancel"
   },
   "splits": {
+    "hideWhenEmpty": "Hide when empty",
+    "hideWhenEmptyHint": "Leave the tab bar while this tab holds no mail. It comes back with the next email.",
     "title": "Inbox splits",
     "describe": {
       "from": "from {{senders}}",
@@ -779,6 +781,10 @@
     "label": "Mix bundles into the list",
     "hint": "Place each bundle among your Important mail by its newest message and open it in place, instead of pinning bundles on top. Hides the tab bar on Important."
   },
+  "hideTabsWithBundles": {
+    "label": "Hide the tab bar",
+    "hint": "Your bundles already lead to every tab, so Important can do without the tabs above it. Other tabs still show it, to get back."
+  },
   "groupByDate": {
     "label": "Group by date",
     "hint": "Show Today / Yesterday / … headers between conversations in the list."
@@ -1039,7 +1045,7 @@
     "reindexToast_one": "Re-indexing {{count}} message…",
     "reindexToast_other": "Re-indexing {{count}} messages…",
     "historyLabel": "Search personalization",
-    "historyHint": "Search learns from the results you open, so the mail and people you look for rank higher. Stored only on this device.",
+    "historyHint": "Search learns from the results you open, so the mail and people you look for rank higher. Stored only on this device. Clearing it also empties your recent searches.",
     "historyClear": "Clear history",
     "historyCleared": "Search history cleared",
     "cpuWarning": "Indexing runs the model on this computer. The first index, a Rebuild, or a model change can use a lot of CPU (and battery) until it finishes; larger models take longer."
@@ -1417,5 +1423,15 @@
   "shortcutHints": {
     "label": "Show shortcut hints",
     "hint": "Show key badges like ⌘1 on tabs and Esc next to Close. Shortcuts still work, and tooltips and the shortcuts list still show them."
+  },
+  "dateFormat": {
+    "label": "Date and time format",
+    "hint": "How dates and times read across Comail, for example {{example}}.",
+    "sameAsLanguage": "Same as language",
+    "clock": "Clock",
+    "clockHint": "Also used when you type or pick a time, like for Send later.",
+    "clockAuto": "Automatic",
+    "clock24": "24-hour",
+    "clock12": "12-hour"
   }
 }

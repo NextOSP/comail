@@ -200,7 +200,18 @@ pub fn unread_counts(
     views.insert(
         "snoozed".to_string(),
         Q::unread(account_id)
-            .clause("s.thread_id IS NOT NULL")
+            .clause(format!(
+                "s.thread_id IS NOT NULL AND s.wake_at < {}",
+                super::snoozes::ASIDE_AT
+            ))
+            .clause(super::threads::HAS_VISIBLE_MAIL)
+            .run(conn)?,
+    );
+    // Set aside (#212): the tray under the inbox shows how many it holds.
+    views.insert(
+        "aside".to_string(),
+        Q::any(account_id)
+            .clause(format!("s.wake_at >= {}", super::snoozes::ASIDE_AT))
             .clause(super::threads::HAS_VISIBLE_MAIL)
             .run(conn)?,
     );
@@ -216,6 +227,14 @@ pub fn unread_counts(
                 "t.id IN (SELECT m.thread_id FROM visible_messages m JOIN folders f ON f.id = m.folder_id
                           WHERE m.is_draft = 1 AND f.role = 'drafts')",
             )
+            .run(conn)?,
+    );
+
+    // Outbox badge = every conversation with mail waiting to go out.
+    views.insert(
+        "outbox".to_string(),
+        Q::any(account_id)
+            .clause(format!("t.id IN ({})", super::threads::OUTBOX_THREADS))
             .run(conn)?,
     );
 

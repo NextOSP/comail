@@ -9,6 +9,8 @@ const views = {
   snoozed: true,
   sent: true,
   drafts: true,
+  outbox: true,
+  aside: true,
   done: true,
   trash: true,
   spam: true,

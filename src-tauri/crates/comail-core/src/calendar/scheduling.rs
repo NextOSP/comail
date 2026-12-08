@@ -596,6 +596,8 @@ fn prepare_notice(conn: &Connection, row: &SyncRow, kind: NoticeKind) -> Result<
         mode: "new".into(),
         in_reply_to_message_id: None,
         attachments: vec![],
+        planned_send_at: None,
+        planned_done: false,
     };
     Ok(PreparedNotice { draft, ics })
 }
