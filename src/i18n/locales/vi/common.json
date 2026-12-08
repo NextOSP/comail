@@ -341,8 +341,7 @@
     "hasAttachments": "Có tệp đính kèm",
     "attachment": "Tệp đính kèm",
     "starred": "Gắn sao",
-    "select": "Chọn",
-    "deselect": "Bỏ chọn"
+    "selectSubject": "Chọn {{subject}}"
   },
   "contextMenu": {
     "open": "Mở",

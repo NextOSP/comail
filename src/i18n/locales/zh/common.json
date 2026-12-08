@@ -341,8 +341,7 @@
     "hasAttachments": "含附件",
     "attachment": "附件",
     "starred": "已加星标",
-    "select": "选择",
-    "deselect": "取消选择"
+    "selectSubject": "选择{{subject}}"
   },
   "contextMenu": {
     "open": "打开",

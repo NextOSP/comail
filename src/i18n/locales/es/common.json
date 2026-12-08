@@ -341,8 +341,7 @@
     "hasAttachments": "Tiene adjuntos",
     "attachment": "Adjunto",
     "starred": "Destacado",
-    "select": "Seleccionar",
-    "deselect": "Deseleccionar"
+    "selectSubject": "Seleccionar {{subject}}"
   },
   "contextMenu": {
     "open": "Abrir",
