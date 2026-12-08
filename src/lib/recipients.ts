@@ -1,10 +1,26 @@
 import type { Address } from "../ipc/types";
+import { isValidEmail } from "./format";
 
 export type RecipientSlot = "to" | "cc" | "bcc";
 
 export type RecipientLists = Record<RecipientSlot, Address[]>;
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+export function resolveRecipient(
+  input: string,
+  suggestions: Address[],
+  cursor: number | null,
+  acceptFirst: boolean,
+): Address | null {
+  const email = input.trim().replace(/,$/, "");
+  if (!email) return null;
+  if (cursor != null && suggestions[cursor]) return suggestions[cursor];
+  if (isValidEmail(email)) {
+    return suggestions.find((contact) => same(contact.email, email)) ?? { name: null, email };
+  }
+  return acceptFirst ? suggestions[0] ?? null : null;
+}
 
 /**
  * Move one recipient to another field, appended at the end. If the target

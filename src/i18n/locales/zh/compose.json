@@ -75,6 +75,7 @@
   "editRecipients": "编辑收件人",
   "recipientPlaceholder": "name@example.com",
   "addRecipient": "请至少添加一个收件人",
+  "invalidRecipient": "请更正未完成的收件人地址",
   "sent": "已发送",
   "queued": "已加入发送队列",
   "scheduled": "已计划。将于 {{date}} 发送",

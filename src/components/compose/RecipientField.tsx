@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import { useTranslation } from "react-i18next";
 import { call } from "../../ipc/commands";
 import type { Address } from "../../ipc/types";
-import { addressName, isValidEmail } from "../../lib/format";
+import { addressName } from "../../lib/format";
 import { useBetaUi } from "../../lib/betaUi";
 import { overlayExit } from "../../lib/exitAnimation";
-import type { RecipientSlot } from "../../lib/recipients";
+import { resolveRecipient, type RecipientSlot } from "../../lib/recipients";
 import { Avatar } from "../inbox/Avatar";
 import { Icon } from "../ui/Icon";
 import c from "./compose.module.css";
@@ -20,6 +20,8 @@ export function RecipientField({
   dropTarget,
   dragging,
   onChipPointerDown,
+  onPendingChange,
+  registerInput,
 }: {
   label: string;
   value: Address[];
@@ -34,28 +36,27 @@ export function RecipientField({
   /** Address of the chip being dragged out of this field. */
   dragging: string | null;
   onChipPointerDown: (e: PointerEvent, address: Address) => void;
+  onPendingChange: (value: string) => void;
+  registerInput: (input: HTMLInputElement | null) => void;
 }) {
   const { t } = useTranslation();
   const [input, setInput] = useState("");
-  const [suggestions, setSuggestions] = useState<Address[]>([]);
-  const [cursor, setCursor] = useState(0);
+  const [result, setResult] = useState<{ query: string; accountId?: number; items: Address[] } | null>(null);
+  const [cursor, setCursor] = useState<number | null>(null);
   const [focused, setFocused] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const beta = useBetaUi();
+  const suggestions = result?.accountId === accountId && result?.query === input.trim() ? result.items : [];
 
   // Debounced contact autocomplete.
   useEffect(() => {
     const q = input.trim();
-    if (!q) {
-      setSuggestions([]);
-      return;
-    }
+    if (!q) return;
     let cancelled = false;
     const t = setTimeout(() => {
       void call("list_contacts", { prefix: q, accountId, limit: 6 }).then((hits) => {
         if (!cancelled) {
-          setSuggestions(hits.filter((h) => !value.some((v) => v.email === h.email)));
-          setCursor(0);
+          setResult({ query: q, accountId, items: hits.filter((h) => !value.some((v) => v.email === h.email)) });
         }
       });
     }, 150);
@@ -65,40 +66,40 @@ export function RecipientField({
     };
   }, [input, value, accountId]);
 
+  const updateInput = (value: string) => {
+    setInput(value);
+    onPendingChange(value);
+    setCursor(null);
+  };
+
   const commit = (a: Address) => {
     if (!value.some((v) => v.email.toLowerCase() === a.email.toLowerCase())) {
       onChange([...value, a]);
     }
-    setInput("");
-    setSuggestions([]);
+    updateInput("");
   };
 
-  const commitRaw = () => {
-    const raw = input.trim().replace(/,$/, "");
-    if (!raw) return true;
-    if (suggestions[cursor]) {
-      commit(suggestions[cursor]);
-      return true;
-    }
-    if (isValidEmail(raw)) {
-      commit({ name: null, email: raw });
-      return true;
-    }
-    return false;
+  const commitRaw = (acceptFirst: boolean) => {
+    const address = resolveRecipient(input, suggestions, cursor, acceptFirst);
+    if (!address) return false;
+    commit(address);
+    return true;
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "ArrowDown" && suggestions.length > 0) {
       e.preventDefault();
-      setCursor((c) => Math.min(suggestions.length - 1, c + 1));
+      setCursor((c) => Math.min(suggestions.length - 1, (c ?? 0) + 1));
     } else if (e.key === "ArrowUp" && suggestions.length > 0) {
       e.preventDefault();
-      setCursor((c) => Math.max(0, c - 1));
-    } else if (e.key === "Enter" || e.key === "," || (e.key === "Tab" && input.trim())) {
+      setCursor((c) => Math.max(0, (c ?? 0) - 1));
+    } else if (e.key === "Enter" || e.key === ",") {
       if (input.trim()) {
         e.preventDefault();
-        commitRaw();
+        commitRaw(!e.metaKey && !e.ctrlKey && !e.altKey);
       }
+    } else if (e.key === "Tab" && !e.shiftKey && input.trim()) {
+      if (commitRaw(true)) e.preventDefault();
     } else if (e.key === "Backspace" && input === "" && value.length > 0) {
       onChange(value.slice(0, -1));
     }
@@ -144,18 +145,18 @@ export function RecipientField({
             </span>
           ))}
           <input
-            ref={inputRef}
+            ref={(node) => { inputRef.current = node; registerInput(node); }}
             value={input}
             autoFocus={autoFocus}
             aria-label={label}
             role="combobox"
             aria-expanded={menuOpen}
             aria-autocomplete="list"
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => updateInput(e.target.value)}
             onFocus={() => setFocused(true)}
             onBlur={() => {
               setFocused(false);
-              commitRaw();
+              commitRaw(false);
             }}
             onKeyDown={onKeyDown}
             className={c.input}
@@ -170,8 +171,8 @@ export function RecipientField({
                 key={s.email}
                 type="button"
                 role="option"
-                aria-selected={i === cursor}
-                data-active={i === cursor || undefined}
+                aria-selected={i === (cursor ?? 0)}
+                data-active={i === (cursor ?? 0) || undefined}
                 className={c.option}
                 onMouseDown={(e) => {
                   e.preventDefault();
@@ -217,14 +218,14 @@ export function RecipientField({
         </span>
       ))}
       <input
-        ref={inputRef}
+        ref={(node) => { inputRef.current = node; registerInput(node); }}
         value={input}
         autoFocus={autoFocus}
-        onChange={(e) => setInput(e.target.value)}
+        onChange={(e) => updateInput(e.target.value)}
         onFocus={() => setFocused(true)}
         onBlur={() => {
           setFocused(false);
-          commitRaw();
+          commitRaw(false);
         }}
         onKeyDown={onKeyDown}
         className="min-w-32 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-ink-faint"
@@ -240,7 +241,7 @@ export function RecipientField({
             <button
               key={s.email}
               className={`flex w-full items-baseline gap-2 rounded-control px-2.5 py-1.5 text-left ${
-                i === cursor ? "bg-[var(--selected-bg)]" : "hover:bg-bg2"
+                i === (cursor ?? 0) ? "bg-[var(--selected-bg)]" : "hover:bg-bg2"
               }`}
               onMouseDown={(e) => {
                 e.preventDefault();
