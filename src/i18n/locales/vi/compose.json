@@ -75,6 +75,7 @@
   "editRecipients": "Sửa người nhận",
   "recipientPlaceholder": "name@example.com",
   "addRecipient": "Thêm ít nhất một người nhận",
+  "invalidRecipient": "Sửa địa chỉ người nhận chưa hoàn chỉnh",
   "sent": "Đã gửi",
   "queued": "Đã xếp hàng gửi",
   "scheduled": "Đã lên lịch. Sẽ gửi {{date}}",

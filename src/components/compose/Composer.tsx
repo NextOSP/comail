@@ -61,6 +61,8 @@ import { Textarea as KitTextarea } from "../kit/textarea/textarea";
 import c from "./compose.module.css";
 import { dateLocale } from "../../lib/dateLocale";
 
+type PendingRecipients = Record<RecipientSlot, { text: string; input: HTMLInputElement | null }>;
+
 type SendUndo = Extract<Undoable, { type: "send" }>;
 
 export function showSendUndo({
@@ -444,6 +446,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
   const { data: snippets } = useSnippets();
   const { data: aiSettings } = useSettings();
   const confirmOpen = useUi((s) => s.composerConfirmOpen);
+  const composerDirty = useUi((s) => s.composerDirty);
   const accountFilter = useUi((s) => s.accountFilter);
   const set = useUi((s) => s.set);
   const closeComposer = useCallback((confirmedDestination?: (() => void) | null) => {
@@ -467,6 +470,10 @@ function ComposerSession({ state, inline }: ComposerProps) {
   const [to, setTo] = useState<Address[]>(init.to);
   const [cc, setCc] = useState<Address[]>(init.cc);
   const [bcc, setBcc] = useState<Address[]>(init.bcc);
+  const pendingRecipients = useRef<PendingRecipients>({
+    to: { text: "", input: null }, cc: { text: "", input: null }, bcc: { text: "", input: null },
+  });
+  const pendingSlot = () => (["to", "cc", "bcc"] as const).find((slot) => pendingRecipients.current[slot].text.trim());
   const [subject, setSubject] = useState(init.subject);
   /** rich HTML body (plain-text fallback is derived at save/send time) */
   const [body, setBody] = useState(init.bodyHtml);
@@ -600,9 +607,15 @@ function ComposerSession({ state, inline }: ComposerProps) {
   // keyboard focus ring around Discard.
   const confirmPrimaryRef = useRef<HTMLButtonElement>(null);
   const confirmWasOpen = useRef(false);
+  const confirmFocusRecipient = useRef<RecipientSlot | null>(null);
   useEffect(() => {
     if (confirmOpen) confirmPrimaryRef.current?.focus();
-    else if (confirmWasOpen.current) requestAnimationFrame(() => bodyRef.current?.focus());
+    else if (confirmWasOpen.current) requestAnimationFrame(() => {
+      const slot = confirmFocusRecipient.current;
+      confirmFocusRecipient.current = null;
+      if (slot) pendingRecipients.current[slot].input?.focus();
+      else bodyRef.current?.focus();
+    });
     confirmWasOpen.current = confirmOpen;
   }, [confirmOpen]);
   const fieldsRef = useRef({
@@ -722,6 +735,12 @@ function ComposerSession({ state, inline }: ComposerProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const updatePendingRecipient = (slot: RecipientSlot, value: string) => {
+    pendingRecipients.current[slot].text = value;
+    const dirty = saves.dirty || pendingSlot() != null;
+    if (useUi.getState().composerDirty !== dirty) set({ composerDirty: dirty });
+  };
+
   const markDirty = () => {
     if (!saves.dirty) set({ composerDirty: true });
     saves.markDirty();
@@ -760,7 +779,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
     });
     if (useUi.getState().composer === state) {
       setSavedAt(Date.now());
-      set({ composerDirty: saves.dirty, editingDraftId: newId });
+      set({ composerDirty: saves.dirty || !!pendingSlot(), editingDraftId: newId });
     }
     return newId;
   }, [saves, state, set]);
@@ -789,6 +808,12 @@ function ComposerSession({ state, inline }: ComposerProps) {
   const doSend = useCallback(
     async (opts: { sendAt?: number; markDone?: boolean; instant?: boolean } = {}) => {
       const f = fieldsRef.current;
+      const unresolved = pendingSlot();
+      if (unresolved) {
+        pendingRecipients.current[unresolved].input?.focus();
+        pushToast({ kind: "error", message: t("compose:invalidRecipient"), durationMs: 3000 });
+        return;
+      }
       if (f.to.length === 0 && f.cc.length === 0 && f.bcc.length === 0) {
         pushToast({ kind: "error", message: t("compose:addRecipient"), durationMs: 3000 });
         return;
@@ -1314,6 +1339,13 @@ function ComposerSession({ state, inline }: ComposerProps) {
 
   const saveAndClose = async () => {
     if (finishing.current) return;
+    const unresolved = pendingSlot();
+    if (unresolved) {
+      confirmFocusRecipient.current = unresolved;
+      set({ composerConfirmOpen: false });
+      pushToast({ kind: "error", message: t("compose:invalidRecipient"), durationMs: 3000 });
+      return;
+    }
     const { composerDestination } = useUi.getState();
     finishing.current = true;
     setBusy(true);
@@ -1365,6 +1397,12 @@ function ComposerSession({ state, inline }: ComposerProps) {
   // this composer. The draft keeps its id, so nothing is duplicated.
   const popOut = async () => {
     if (finishing.current) return;
+    const unresolved = pendingSlot();
+    if (unresolved) {
+      pendingRecipients.current[unresolved].input?.focus();
+      pushToast({ kind: "error", message: t("compose:invalidRecipient"), durationMs: 3000 });
+      return;
+    }
     finishing.current = true;
     setBusy(true);
     try {
@@ -1534,6 +1572,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
             <div className={c.recipients} data-cc-toggle={!(showCc && showBcc) || undefined}>
               <div className={c.recipientsMain}>
                 <RecipientRow
+                  pendingRecipients={pendingRecipients}
+                  onPendingChange={updatePendingRecipient}
                   to={to}
                   setTo={(v) => {
                     setTo(v);
@@ -1942,7 +1982,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
             <div className={c.grow} />
             {/* Left of the buttons: the slot keeps its width while empty, so
                 Discard stays at the edge and nothing moves as autosave runs. */}
-            <SaveStatus dirty={saves.dirty} saved={savedAt != null} className={c.saved} />
+            <SaveStatus dirty={composerDirty} saved={savedAt != null} className={c.saved} />
             <Button
               variant="ghost"
               icon="trash"
@@ -2122,6 +2162,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
               <RecipientRow
+                pendingRecipients={pendingRecipients}
+                onPendingChange={updatePendingRecipient}
                 to={to}
                 setTo={(v) => {
                   setTo(v);
@@ -2567,7 +2609,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
               />
             </Popover>
           )}
-          <SaveStatus dirty={saves.dirty} saved={savedAt != null} className="text-xs text-ink-faint" />
+          <SaveStatus dirty={composerDirty} saved={savedAt != null} className="text-xs text-ink-faint" />
         </div>
 
         {/* discard / save confirm */}
@@ -2645,6 +2687,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
 }
 
 function RecipientRow(props: {
+  pendingRecipients: React.RefObject<PendingRecipients>;
+  onPendingChange: (slot: RecipientSlot, value: string) => void;
   to: Address[];
   setTo: (v: Address[]) => void;
   cc: Address[];
@@ -2668,6 +2712,8 @@ function RecipientRow(props: {
   });
   const dragProps = (slot: RecipientSlot) => ({
     slot,
+    onPendingChange: (value: string) => props.onPendingChange(slot, value),
+    registerInput: (node: HTMLInputElement | null) => { props.pendingRecipients.current[slot].input = node; },
     dropTarget: drag?.over === slot,
     dragging: drag?.from === slot ? drag.address.email : null,
     onChipPointerDown: (e: PointerEvent, address: Address) => start(e, address, slot),
@@ -2719,7 +2765,8 @@ function RecipientRow(props: {
         // Fold once focus moves on to another control (the subject, the
         // body): not between fields, and not when the window loses focus.
         const next = e.relatedTarget as Node | null;
-        if (next == null || e.currentTarget.contains(next)) return;
+        if (next == null || e.currentTarget.contains(next) ||
+            Object.values(props.pendingRecipients.current).some((entry) => entry.text.trim())) return;
         setFocusTo(false);
         setFolded(true);
       }}
