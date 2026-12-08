@@ -189,7 +189,7 @@ textarea {
 /* Focus rings only for keyboard */
 /* Classic UI only: the BETA kit draws its own keyboard focus and keeps each
    control's own corner radius (this rule squared off focused fields). */
-:root:not([data-ui="beta"]) :focus-visible {
+:where(:root:not([data-ui="beta"])) :focus-visible {
   outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
   outline-offset: 1px;
   border-radius: 4px;

@@ -74,16 +74,15 @@ export function ShortcutHelp() {
   if (beta) {
     return (
       <Modal onClose={close} center width={720} className={st.help} title={t("common:shortcutHelp.title")}>
-        <SearchField
-          label={t("common:shortcutHelp.search")}
-          placeholder={t("common:shortcutHelp.search")}
-          value={query}
-          onValueChange={setQuery}
-          autoFocus
-        />
         <div className={st.helpBar}>
-          <span>{t("common:shortcutHelp.escToClose")}</span>
-          <KitButton size="sm" variant="secondary" onClick={customize}>
+          <SearchField
+            label={t("common:shortcutHelp.search")}
+            placeholder={t("common:shortcutHelp.search")}
+            value={query}
+            onValueChange={setQuery}
+            autoFocus
+          />
+          <KitButton variant="secondary" onClick={customize}>
             {t("common:shortcutHelp.customize")}
           </KitButton>
         </div>
