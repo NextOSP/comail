@@ -475,7 +475,10 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     if (state.permanentDeleteTarget) return state.set({ permanentDeleteTarget: null });
     if (state.labelTarget) return state.set({ labelTarget: null });
     if (state.helpOpen) return state.set({ helpOpen: false });
-    if (state.eventCreate) return state.set({ eventCreate: null });
+    if (state.eventCreate) {
+      if (state.eventCreateCloseRequest) return state.eventCreateCloseRequest();
+      return state.set({ eventCreate: null });
+    }
     if (state.availabilityOpen) return state.set({ availabilityOpen: false });
     if (state.calendarDrawer)
       return state.set({ calendarDrawer: null, calendarFocusDay: null });

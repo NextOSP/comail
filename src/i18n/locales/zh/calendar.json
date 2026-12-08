@@ -46,6 +46,7 @@
     "declined": "已拒绝 - 回复已发送给组织者"
   },
   "create": {
+    "discardChanges": "放弃更改？",
     "title": "创建日程",
     "saveHint": "⌘/Ctrl+Enter 保存",
     "quickPlaceholder": "试试：lunch with sam tomorrow 1pm 45m",

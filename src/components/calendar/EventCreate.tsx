@@ -18,6 +18,7 @@ import { Button, IconButton } from "../ui/Button";
 import { Toggle } from "../ui/Field";
 import { Icon, type IconName } from "../ui/Icon";
 import { Spinner } from "../ui/Spinner";
+import { Modal } from "../ui/Modal";
 import { DatePicker } from "../kit/date-picker/date-picker";
 import { Dialog, DialogContent } from "../kit/dialog/dialog";
 import { Input } from "../kit/input/input";
@@ -31,6 +32,19 @@ import bs from "./calendar-beta.module.css";
 import { dateLocale, uses12HourClock } from "../../lib/dateLocale";
 
 const H_MS = 3_600_000;
+
+function trapTabFocus(e: KeyboardEvent<HTMLElement>) {
+  if (e.key !== "Tab") return;
+  const controls = Array.from(
+    e.currentTarget.querySelectorAll<HTMLElement>("button, input, select, textarea, [tabindex]"),
+  ).filter((el) => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length > 0);
+  const first = controls[0];
+  const last = controls[controls.length - 1];
+  if (e.target === (e.shiftKey ? first : last)) {
+    e.preventDefault();
+    (e.shiftKey ? last : first)?.focus();
+  }
+}
 
 /** One form row: muted icon in a fixed gutter, controls to its right
  *  (Proton / Front event editors). */
@@ -91,24 +105,45 @@ export function EventCreate() {
   const create = useCreateEvent();
   const update = useUpdateEvent();
   const quickRef = useRef<HTMLInputElement>(null);
+  const closeRequestRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    const requestClose = () => closeRequestRef.current();
+    useUi.getState().set({ eventCreateCloseRequest: requestClose });
+    return () => {
+      if (useUi.getState().eventCreateCloseRequest === requestClose) {
+        useUi.getState().set({ eventCreateCloseRequest: null });
+      }
+    };
+  }, []);
   const beta = useBetaUi();
   const attendeesId = useId();
   const formatDuration = useMemo(() => calendarDurationFormatter(i18n.language), [i18n.language]);
 
-  const defaultStart = useMemo(() => {
-    const d = new Date();
-    d.setMinutes(0, 0, 0);
-    return d.getTime() + H_MS;
-  }, []);
+  const initial = useMemo(() => {
+    const p = open?.prefill;
+    const hour = new Date();
+    hour.setMinutes(0, 0, 0);
+    return {
+      summary: p?.summary ?? "",
+      when: eventTimeFields(p?.startsAt ?? hour.getTime() + H_MS, p?.endsAt, p?.allDay),
+      attendees: (p?.attendees ?? []).map((a) => a.email).join(", "),
+      location: p?.location ?? "",
+      joinUrl: p?.joinUrl ?? "",
+      description: p?.description ?? "",
+    };
+  }, [open]);
 
   const [summary, setSummary] = useState("");
-  const [when, setWhen] = useState(() => eventTimeFields(defaultStart));
+  const [when, setWhen] = useState(initial.when);
   const { date, time, endDate, endTime, allDay } = when;
   const [attendeesRaw, setAttendeesRaw] = useState("");
   const [location, setLocation] = useState("");
   const [joinUrl, setJoinUrl] = useState("");
   const [description, setDescription] = useState("");
   const [quick, setQuick] = useState("");
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const resumeRef = useRef<HTMLElement | null>(null);
   const [quickAiPending, setQuickAiPending] = useState(false);
   const [teamsPending, setTeamsPending] = useState(false);
   // "cal:<id>" targets a calendar collection, "acct:<id>" an account with no
@@ -118,18 +153,18 @@ export function EventCreate() {
   // Seed from prefill (create-from-email) each time the modal opens.
   useEffect(() => {
     if (!open) return;
-    const p = open.prefill;
-    setSummary(p?.summary ?? "");
-    setWhen(eventTimeFields(p?.startsAt ?? defaultStart, p?.endsAt, p?.allDay));
-    setAttendeesRaw((p?.attendees ?? []).map((a) => a.email).join(", "));
-    setLocation(p?.location ?? "");
-    setJoinUrl(p?.joinUrl ?? "");
-    setDescription(p?.description ?? "");
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setConfirmDiscard(false);
+    setSummary(initial.summary);
+    setWhen(initial.when);
+    setAttendeesRaw(initial.attendees);
+    setLocation(initial.location);
+    setJoinUrl(initial.joinUrl);
+    setDescription(initial.description);
     setQuick("");
     setCalSelection(null);
-    requestAnimationFrame(() => quickRef.current?.focus());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+    quickRef.current?.focus();
+  }, [open, initial]);
 
   const quickPreview = useMemo(() => (quick.trim() ? parseQuickAdd(quick) : null), [quick]);
 
@@ -250,7 +285,43 @@ export function EventCreate() {
     maybeAddMeeting(text, s, startsAt, endsAt);
   };
 
-  const close = () => set({ eventCreate: null });
+  const finishClose = () => {
+    setConfirmDiscard(false);
+    set({ eventCreate: null });
+    requestAnimationFrame(() => {
+      const opener = openerRef.current;
+      if (opener?.isConnected && opener !== document.body && !opener.closest("[inert]")) opener.focus();
+      else document.querySelector<HTMLElement>('[data-testid="calendar-screen"] button')?.focus();
+    });
+  };
+  const close = () => {
+    const pendingAttendee = document.getElementById(attendeesId);
+    const pending = pendingAttendee instanceof HTMLInputElement ? pendingAttendee.value : "";
+    const current = { summary, when, attendees: attendeesRaw, location, joinUrl, description };
+    const calendarChanged = calSelection != null && calSelection !== defaultSelectionFor(fallbackAccountId);
+    if (!quick && !calendarChanged && !pending.trim() && JSON.stringify(current) === JSON.stringify(initial)) {
+      finishClose();
+      return;
+    }
+    resumeRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setConfirmDiscard(true);
+  };
+  const keepEditing = () => {
+    setConfirmDiscard(false);
+    requestAnimationFrame(() => resumeRef.current?.isConnected && resumeRef.current.focus());
+  };
+  closeRequestRef.current = confirmDiscard ? keepEditing : close;
+  const discardPrompt = confirmDiscard && (
+    <Modal onClose={keepEditing} closeOnEsc labelledBy="event-discard-title" className="p-5">
+      <div onKeyDown={beta ? undefined : trapTabFocus}>
+        <h2 id="event-discard-title" className="text-lg font-semibold text-ink">{t("calendar:create.discardChanges")}</h2>
+        <div className="mt-5 flex justify-end gap-3">
+          <Button autoFocus onClick={keepEditing}>{t("common:action.cancel")}</Button>
+          <Button variant="danger" onClick={finishClose}>{t("compose:discard")}</Button>
+        </div>
+      </div>
+    </Modal>
+  );
 
   const saving = create.isPending || update.isPending;
 
@@ -280,7 +351,7 @@ export function EventCreate() {
       attendees,
     };
     const done = (createdKey: "created" | "updated") => {
-      close();
+      finishClose();
       pushToast({
         kind: "info",
         message:
@@ -337,7 +408,7 @@ export function EventCreate() {
         ? [{ value: `acct:${a.id}`, label: `${t("calendar:create.localOnly")}${suffix}` }]
         : cals.map((c) => ({ value: `cal:${c.id}`, label: `${c.displayName ?? c.url}${suffix}` }));
     });
-    return (
+    return (<>
       <Dialog open onOpenChange={(o) => !o && close()}>
         <DialogContent
           title={title}
@@ -559,16 +630,22 @@ export function EventCreate() {
           </div>
         </DialogContent>
       </Dialog>
-    );
+      {discardPrompt}
+    </>);
   }
 
-  return (
+  return (<>
     <div
       ref={overlayExit}
       className="co-overlay flex items-start justify-center pt-[10vh]"
-      onMouseDown={close}
+      onMouseDown={(e) => {
+        e.preventDefault();
+        close();
+      }}
       onKeyDown={(e) => {
-        if (e.key === "Escape") {
+        if (e.key === "Tab") {
+          trapTabFocus(e);
+        } else if (e.key === "Escape") {
           e.stopPropagation();
           close();
         } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -579,6 +656,9 @@ export function EventCreate() {
     >
       <div
         data-testid="event-create"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         className="co-fade-in flex max-h-[84vh] w-[540px] flex-col rounded-xl border border-hairline bg-bg1"
         style={{ boxShadow: "var(--elev-2)" }}
         onMouseDown={(e) => e.stopPropagation()}
@@ -828,5 +908,6 @@ export function EventCreate() {
         </footer>
       </div>
     </div>
-  );
+    {discardPrompt}
+  </>);
 }

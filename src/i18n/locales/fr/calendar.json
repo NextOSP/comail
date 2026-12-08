@@ -46,6 +46,7 @@
     "declined": "Refusé - réponse envoyée à l’organisateur"
   },
   "create": {
+    "discardChanges": "Abandonner les modifications ?",
     "title": "Créer un événement",
     "saveHint": "⌘/Ctrl+Entrée enregistre",
     "quickPlaceholder": "Essayez : déjeuner avec sam demain 13:00 45m",
