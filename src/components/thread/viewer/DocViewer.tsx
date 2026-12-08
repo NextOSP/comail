@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { installFrameMouseNav, reclaimIframeFocus } from "../../../keyboard/registry";
+import { installFrameMouseNav, reclaimIframeFocus, trackFrameSelection } from "../../../keyboard/registry";
 
 /**
  * Ammonia-sanitized HTML (docx / markdown / html conversions) in a sandboxed,
@@ -51,6 +51,7 @@ export function DocViewer({ html }: { html: string }) {
           const doc = e.currentTarget.contentDocument;
           if (!doc) return;
           doc.addEventListener("mouseup", reclaimIframeFocus);
+          trackFrameSelection(doc);
           installFrameMouseNav(doc);
         }}
         className="co-fade-in h-full w-full max-w-[860px] rounded-t-[3px] border-0 bg-white"

@@ -372,6 +372,33 @@ export function reclaimIframeFocus() {
   }, 0);
 }
 
+/** A new selection is starting inside email frame `doc`: drop the selections
+ *  left behind in the other frames and in the app itself. Every document keeps
+ *  its own selection, and the copy rescue below (like threadSelectionText)
+ *  takes the first one it finds - so in a thread, text selected earlier in
+ *  another message would be copied instead of what the user just selected. */
+function clearOtherSelections(doc: Document) {
+  for (const frame of document.querySelectorAll<HTMLIFrameElement>("iframe[data-app-iframe]")) {
+    const other = frame.contentDocument;
+    if (other && other !== doc) other.getSelection()?.removeAllRanges();
+  }
+  const top = window.getSelection();
+  if (top && !top.isCollapsed) {
+    const node = top.anchorNode;
+    const host = node?.nodeType === 1 /* ELEMENT_NODE */ ? (node as Element) : node?.parentElement ?? null;
+    // Leave a selection inside the composer alone; it's the user's draft.
+    if (!host?.closest("[contenteditable='true'], input, textarea")) top.removeAllRanges();
+  }
+}
+
+/** Wire an app iframe's document so a selection started in it replaces the
+ *  ones elsewhere. Called by the iframe owners from `onLoad`. */
+export function trackFrameSelection(doc: Document) {
+  doc.addEventListener("mousedown", (e) => {
+    if (e.button === 0) clearOtherSelections(doc);
+  });
+}
+
 let focusGuardInstalled = false;
 
 export function installIframeFocusGuard() {

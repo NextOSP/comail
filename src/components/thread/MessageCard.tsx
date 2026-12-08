@@ -25,6 +25,7 @@ import {
   dispatchKeyboardEvent,
   installFrameMouseNav,
   reclaimIframeFocus,
+  trackFrameSelection,
 } from "../../keyboard/registry";
 import { ContentThumb } from "./viewer/ContentThumb";
 import { Icon } from "../ui/Icon";
@@ -1203,6 +1204,9 @@ ${outlookParagraphs(fullHtml) ? OUTLOOK_PARAGRAPH_CSS : ""}
     // fire in here, and a click is the only way focus gets in - so reclaim
     // focus for the parent right after each click / completed selection.
     doc.addEventListener("mouseup", reclaimIframeFocus);
+    // Selecting here drops stale selections in the thread's other messages,
+    // so Cmd/Ctrl+C copies this one.
+    trackFrameSelection(doc);
     // Mouse back/forward over the body fire in here, not on the parent window.
     installFrameMouseNav(doc);
     // In Blink, keydowns do fire on this document while it briefly holds
