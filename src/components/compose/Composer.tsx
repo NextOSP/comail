@@ -2400,8 +2400,14 @@ function ComposerSession({ state, inline }: ComposerProps) {
             </Button>
           )}
           {sendHints && (
-            <span className="min-w-0 truncate whitespace-nowrap text-xs text-ink-faint" title={sendHints}>
-              {sendHints}
+            // One line that drops whole hints, never half of one, when the footer runs out of room.
+            <span className="flex h-4 min-w-0 flex-wrap gap-x-1 overflow-hidden text-xs leading-4 text-ink-faint" title={sendHints}>
+              {sendHints.split(" · ").map((part, i) => (
+                <span key={part} className="whitespace-nowrap">
+                  {i > 0 && "· "}
+                  {part}
+                </span>
+              ))}
             </span>
           )}
           <div className="grow" />

@@ -56,9 +56,11 @@ export function TopBar() {
     ? t("inbox:subscriptions.title")
     : searchOpen
       ? t("common:topbar.search")
-      : activeFolder
-        ? folderLeafName(activeFolder)
-        : t(`common:view.${view}`);
+      : calendarScreen
+        ? t("common:sidebar.calendar")
+        : activeFolder
+          ? folderLeafName(activeFolder)
+          : t(`common:view.${view}`);
 
   return (
     <header

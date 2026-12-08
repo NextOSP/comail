@@ -385,7 +385,7 @@ button.sync:hover {
   left: 0;
   z-index: 1;
   height: 96px;
-  background: linear-gradient(to bottom, transparent, var(--background));
+  background: linear-gradient(to bottom, transparent, var(--background) 70%);
   content: "";
   pointer-events: none;
 }
