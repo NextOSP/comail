@@ -1,3 +1,4 @@
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { useBetaUi } from "../../lib/betaUi";
 import { overlayExit } from "../../lib/exitAnimation";
@@ -21,6 +22,7 @@ export function Modal({
   className = "",
   style,
   labelledBy,
+  manageFocus = false,
   closeOnEsc = false,
   title,
   description,
@@ -36,15 +38,16 @@ export function Modal({
   className?: string;
   style?: CSSProperties;
   labelledBy?: string;
+  manageFocus?: boolean;
   closeOnEsc?: boolean;
   /** BETA (kit dialog): shown in the kit's dialog header. Without it the
-   *  children bring their own header and the title is read to screen readers
-   *  only (taken from `labelledBy`'s text when possible). */
+   *  children bring their own header, identified by `labelledBy`. */
   title?: string;
   description?: string;
 }) {
   const beta = useBetaUi();
   const closeRef = useRef(onClose);
+  const openerRef = useRef<HTMLElement | null>(null);
   closeRef.current = onClose;
   useEffect(() => {
     if (!closeOnEsc) return;
@@ -58,16 +61,25 @@ export function Modal({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [closeOnEsc]);
 
+  const focusProps = manageFocus ? {
+    onOpenAutoFocus: () => {
+      const opener = document.activeElement;
+      openerRef.current = opener instanceof HTMLElement ? opener : null;
+    },
+    onCloseAutoFocus: (event: Event) => {
+      event.preventDefault();
+      const opener = openerRef.current;
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    },
+  } : undefined;
+
   if (beta) {
     const w = typeof width === "number" ? `${width}px` : width;
-    const srTitle =
-      title ??
-      (labelledBy ? document.getElementById(labelledBy)?.textContent ?? undefined : undefined) ??
-      "Dialog";
     return (
       <Dialog open onOpenChange={(open) => !open && onClose()}>
         <DialogContent
-          title={srTitle}
+          {...focusProps}
+          title={title ?? "Dialog"}
           description={title ? description : undefined}
           bare={!title}
           aria-labelledby={title ? undefined : labelledBy}
@@ -105,25 +117,39 @@ export function Modal({
     );
   }
 
+  const overlayProps = {
+    className: `co-overlay flex justify-center ${center ? "items-center" : "items-start"}`,
+    style: center ? undefined : { paddingTop: top },
+  };
+  const contentProps = {
+    "aria-modal": true,
+    "aria-labelledby": labelledBy,
+    className: `co-pop-in max-w-[calc(100%-32px)] border border-hairline bg-bg1 shadow-elev-2 ${
+      sheet ? "rounded-sheet" : "rounded-card"
+    } ${className}`,
+    style: { width, ...style },
+  };
+
   return (
-    <div
-      ref={overlayExit}
-      className={`co-overlay flex justify-center ${center ? "items-center" : "items-start"}`}
-      style={center ? undefined : { paddingTop: top }}
-      onMouseDown={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={labelledBy}
-        className={`co-pop-in max-w-[calc(100%-32px)] border border-hairline bg-bg1 shadow-elev-2 ${
-          sheet ? "rounded-sheet" : "rounded-card"
-        } ${className}`}
-        style={{ width, ...style }}
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        {children}
-      </div>
+    <div ref={overlayExit} {...overlayProps} onMouseDown={onClose}>
+      {manageFocus ? (
+        // Classic editors can portal outside this panel and still need pointer and keyboard focus.
+        <DialogPrimitive.Root open modal={false}>
+          <DialogPrimitive.Content
+            {...contentProps}
+            {...focusProps}
+            onEscapeKeyDown={(event) => event.preventDefault()}
+            onInteractOutside={(event) => event.preventDefault()}
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            {children}
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Root>
+      ) : (
+        <div role="dialog" {...contentProps} onMouseDown={(event) => event.stopPropagation()}>
+          {children}
+        </div>
+      )}
     </div>
   );
 }
