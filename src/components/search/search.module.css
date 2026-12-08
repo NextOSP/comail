@@ -112,6 +112,16 @@
   max-width: min(340px, calc(100vw - 20px));
   padding: 5px;
 }
+.classicHelpPop {
+  width: 340px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-card);
+  background: var(--bg1);
+  color: var(--text);
+  box-shadow: var(--elev-2);
+}
 .popTitle {
   margin: 0;
   padding: 6px 11px 4px;
@@ -179,6 +189,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.helpPop .menuDesc,
 .menuItemStack .menuDesc {
   white-space: normal;
 }
