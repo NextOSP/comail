@@ -604,15 +604,18 @@ const FocusRow = memo(function FocusRow({
           type="button"
           className={s.faceCheck}
           tabIndex={-1}
-          aria-label={checked ? t("common:threadRow.deselect") : t("common:threadRow.select")}
+          aria-label={t("common:threadRow.selectSubject", { subject: thread.subject || t("inbox:pane.noSubject") })}
+          aria-pressed={checked}
           onMouseDown={(e) => {
             if (e.button !== 0) return;
             e.preventDefault();
             stop(e);
             onGutterDown(thread.id);
           }}
-          // The press already toggled (or swept) on mouse up.
-          onClick={stop}
+          onClick={(e) => {
+            stop(e);
+            if (e.detail === 0) useUi.getState().toggleSelect(thread.id);
+          }}
         >
           <span className={s.check}>
             <Check size={12} strokeWidth={2.25} aria-hidden="true" />
