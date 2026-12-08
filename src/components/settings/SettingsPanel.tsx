@@ -376,6 +376,7 @@ export function SettingsPanel() {
   const { data: labels } = useLabels();
   const [tab, setTab] = useState<SettingsTab>("appearance");
   const [query, setQuery] = useState("");
+  const focusPageHeading = useRef(false);
   const beta = useBetaUi();
 
   const TAB_KEYS: SettingsTab[] = [
@@ -951,7 +952,10 @@ export function SettingsPanel() {
             {results.map((e, i) => (
               <FxButton
                 key={`${e.tab}-${i}`}
-                onClick={() => goTab(e.tab)}
+                onClick={() => {
+                  focusPageHeading.current = true;
+                  goTab(e.tab);
+                }}
                 fx={fx.row}
                 className="flex items-center justify-between gap-3 rounded-control px-3 py-2 text-left hover:bg-bg2"
               >
@@ -984,6 +988,12 @@ export function SettingsPanel() {
       width={940}
     >
       <PageHeader
+        headingRef={(heading) => {
+          if (heading && focusPageHeading.current) {
+            focusPageHeading.current = false;
+            heading.focus();
+          }
+        }}
         title={TAB_LABELS[sidebarTab]}
         description={
           tab === "stats"

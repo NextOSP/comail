@@ -58,7 +58,7 @@ export function DialogContent({ title, description, children, className, onPoint
   };
   const classes = [styles.content, className].filter(Boolean).join(" ");
   const inner = bare ? <>
-    <DialogPrimitive.Title className={styles.srOnly}>{title}</DialogPrimitive.Title>
+    {!props["aria-labelledby"] && <DialogPrimitive.Title className={styles.srOnly}>{title}</DialogPrimitive.Title>}
     {children}
   </> : <>
     <div className={styles.header}><div><DialogPrimitive.Title className={styles.title}><SwapText text={title}/></DialogPrimitive.Title>{description ? <DialogPrimitive.Description className={styles.description}><SwapText text={description}/></DialogPrimitive.Description> : null}</div><DialogPrimitive.Close className={styles.close} aria-label={t("action.close")}><X size={16} strokeWidth={1.75} aria-hidden="true"/></DialogPrimitive.Close></div>
