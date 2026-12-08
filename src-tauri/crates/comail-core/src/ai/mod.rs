@@ -317,16 +317,14 @@ where
 {
     use tokio::io::AsyncReadExt;
     let mut chunk = [0u8; 8192];
-    loop {
+    while !response_complete(resp) {
         let n = stream.read(&mut chunk).await?;
         if n == 0 {
-            return Ok(());
+            break;
         }
         resp.extend_from_slice(&chunk[..n]);
-        if response_complete(resp) {
-            return Ok(());
-        }
     }
+    Ok(())
 }
 
 /// How an HTTP/1.1 response body is delimited.
@@ -1155,8 +1153,7 @@ async fn http_post_sse(
 }
 
 /// Read a Server-Sent-Events chat stream, invoking `on_chunk` with each parsed
-/// `data:` JSON chunk. The body is decoded on the fly when chunk-encoded and
-/// otherwise runs to EOF (the client always sends `Connection: close`).
+/// `data:` JSON chunk. HTTP framing determines the end of the response body.
 async fn stream_sse<S>(
     mut stream: S,
     req: &str,
@@ -1179,6 +1176,7 @@ where
     let mut received_choice = false;
     let mut choice_finished = false;
     let mut dechunk: Option<ChunkedDecoder> = None;
+    let mut body_left = None;
 
     loop {
         let n = match tokio::time::timeout(idle, stream.read(&mut chunk)).await {
@@ -1191,13 +1189,10 @@ where
             break;
         }
 
-        if header_done {
-            match dechunk.as_mut() {
-                Some(d) => d.feed(&chunk[..n], &mut buf)?,
-                None => buf.extend_from_slice(&chunk[..n]),
-            }
-        } else {
-            buf.extend_from_slice(&chunk[..n]);
+        let initial_body;
+        let mut body = &chunk[..n];
+        if !header_done {
+            buf.extend_from_slice(body);
             let Some((status, framing, start)) = parse_head(&buf) else {
                 continue;
             };
@@ -1214,16 +1209,24 @@ where
                     .err()
                     .unwrap_or_else(|| api_error(&status, b"")));
             }
-            let body = buf.split_off(start);
+            initial_body = buf.split_off(start);
             buf.clear();
-            if framing == BodyFraming::Chunked {
-                let mut d = ChunkedDecoder::default();
-                d.feed(&body, &mut buf)?;
-                dechunk = Some(d);
-            } else {
-                buf = body;
+            body = &initial_body;
+            match framing {
+                BodyFraming::Chunked => dechunk = Some(ChunkedDecoder::default()),
+                BodyFraming::Length(n) => body_left = Some(n),
+                BodyFraming::Eof => {}
             }
             header_done = true;
+        }
+        if let Some(decoder) = dechunk.as_mut() {
+            decoder.feed(body, &mut buf)?;
+        } else if let Some(left) = body_left.as_mut() {
+            let n = body.len().min(*left);
+            buf.extend_from_slice(&body[..n]);
+            *left -= n;
+        } else {
+            buf.extend_from_slice(body);
         }
 
         // Consume whole lines; keep any trailing partial line in `buf`.
@@ -1251,7 +1254,7 @@ where
                 choice_finished |= chat_choice_finished(choice)?;
             }
         }
-        if dechunk.as_ref().is_some_and(ChunkedDecoder::is_done) {
+        if body_left == Some(0) || dechunk.as_ref().is_some_and(ChunkedDecoder::is_done) {
             break;
         }
     }
@@ -2902,6 +2905,45 @@ mod http_tests {
             .await
             .unwrap();
         assert_eq!(parse_response(&raw).unwrap(), "ok");
+    }
+
+    #[tokio::test]
+    async fn read_response_stops_at_body_boundary_when_already_buffered() {
+        let (_peer, mut client) = tokio::io::duplex(64);
+        let mut response = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".to_vec();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            read_response(&mut client, &mut response),
+        )
+        .await
+        .expect("the response is already complete")
+        .unwrap();
+        assert_eq!(parse_response(&response).unwrap(), "ok");
+    }
+
+    #[tokio::test]
+    async fn stream_sse_stops_at_body_boundary_for_content_length() {
+        let event = r#"data: {"choices":[{"delta":{"content":"Hello"},"finish_reason":"stop"}]}"#;
+        let body = format!("{event}\n\n");
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let mut answer = String::new();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            stream_sse(
+                mock_server(response.into_bytes(), true),
+                "POST / HTTP/1.1\r\n\r\n",
+                &mut |event| {
+                    answer.push_str(event["choices"][0]["delta"]["content"].as_str().unwrap());
+                },
+            ),
+        )
+        .await
+        .expect("Content-Length marks the end of the response")
+        .unwrap();
+        assert_eq!(answer, "Hello");
     }
 
     #[tokio::test]
