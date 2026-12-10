@@ -266,6 +266,7 @@ interface UiState {
       calendarId?: number | null;
     };
   } | null;
+  eventCreateCloseRequest: (() => void) | null;
   /** event-detail popover, anchored near the clicked rect when given */
   eventDetail: {
     event: CalendarEvent;
@@ -466,6 +467,7 @@ export const useUi = create<UiState>((set, get) => ({
   calendarDayList: null,
   calendarFocusDay: null,
   eventCreate: null,
+  eventCreateCloseRequest: null,
   eventDetail: null,
   availabilityOpen: false,
   attachmentPreview: null,
