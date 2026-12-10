@@ -69,6 +69,76 @@ type AiFilterState = {
   keyRejected?: boolean;
 };
 
+function SearchFilters({ beta, queryInput, onPick }: {
+  beta: boolean;
+  queryInput: React.RefObject<HTMLInputElement | null>;
+  onPick: React.Dispatch<React.SetStateAction<string>>;
+}) {
+  const { t } = useTranslation();
+  const [showHelp, setShowHelp] = useState(false);
+  const helpTitle = t("common:search.help.title");
+  return (
+    <Popover open={showHelp} onOpenChange={setShowHelp}>
+      <PopoverTrigger
+        title={helpTitle}
+        aria-label={helpTitle}
+        className={beta ? css.helpTrigger : "flex size-5 shrink-0 items-center justify-center rounded-full border border-hairline text-xs font-medium text-ink-faint transition-colors hover:text-ink-muted data-[state=open]:border-accent/60 data-[state=open]:bg-accent/10 data-[state=open]:text-accent"}
+      >
+        {beta ? <CircleHelp size={18} strokeWidth={1.75} aria-hidden="true" /> : "?"}
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        aria-label={helpTitle}
+        className={beta ? css.helpPop : css.classicHelpPop}
+        onKeyDown={(e) => e.stopPropagation()}
+        onEscapeKeyDown={(e) => e.stopPropagation()}
+        onCloseAutoFocus={(e) => {
+          if (document.activeElement === queryInput.current) e.preventDefault();
+        }}
+      >
+        <p className={beta ? css.popTitle : "border-b border-hairline px-3 py-2 text-xs font-medium uppercase tracking-wide text-ink-faint"}>{helpTitle}</p>
+        <div className={beta ? css.popScroll : "max-h-[46vh] overflow-y-auto overscroll-contain py-1"}>
+          {OPERATOR_META.map((m) => (
+            <button
+              key={m.op}
+              type="button"
+              className={beta ? css.menuItem : "flex w-full items-center gap-3 px-3 py-1 text-left hover:bg-bg2"}
+              onClick={() => {
+                onPick((v) => (v.trim() ? `${v.trim()} ${m.op}` : m.op));
+                setShowHelp(false);
+                queryInput.current?.focus();
+              }}
+            >
+              <span className={beta ? `${css.op} ${css.opWide}` : "w-[92px] shrink-0 font-mono text-sm text-ink"}>{m.op}</span>
+              <span className={beta ? css.menuDesc : "min-w-0 flex-1 text-xs text-ink-muted"}>{t(`common:search.ops.${m.descKey}`)}</span>
+            </button>
+          ))}
+          {beta && <div className={css.popDivider} />}
+          <p className={beta ? css.popTitle : "mt-1 border-t border-hairline px-3 pt-2 pb-1 text-xs font-medium uppercase tracking-wide text-ink-faint"}>
+            {t("common:search.help.examples")}
+          </p>
+          {SEARCH_EXAMPLES.map(([ex, key]) => (
+            <button
+              key={ex}
+              type="button"
+              title={ex}
+              className={beta ? `${css.menuItem} ${css.menuItemStack}` : "flex w-full flex-col gap-0.5 px-3 py-1.5 text-left hover:bg-bg2"}
+              onClick={() => {
+                onPick(ex);
+                setShowHelp(false);
+                queryInput.current?.focus();
+              }}
+            >
+              <span className={beta ? css.op : "break-words font-mono text-xs text-ink-muted"}>{ex}</span>
+              <span className={beta ? css.menuDesc : "text-xs text-ink-muted"}>{t(`common:search.help.${key}`)}</span>
+            </button>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function SearchScreen() {
   const { t, i18n } = useTranslation();
   const storedQuery = useUi((s) => s.searchQuery);
@@ -79,8 +149,6 @@ export function SearchScreen() {
 
   const [input, setInput] = useState(storedQuery);
   const mode = useUi((s) => s.searchMode);
-  // The "?" cheat-sheet popover that introduces the search operators.
-  const [showHelp, setShowHelp] = useState(false);
   // Enter guard: false while typing, so Enter never opens an email until you
   // arrow into the list. Arrowing moves the shared cursor (highlight and
   // scrolling live in ThreadList, same as the inbox).
@@ -423,7 +491,7 @@ export function SearchScreen() {
       return;
     }
     // Accept the highlighted operator suggestion with Tab or Enter.
-    if (activeSuggestion && (e.key === "Tab" || e.key === "Enter")) {
+    if (activeSuggestion && (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey))) {
       e.preventDefault();
       applyCompletion(activeSuggestion.insert);
       return;
@@ -510,6 +578,8 @@ export function SearchScreen() {
     />
   );
 
+  const searchHelp = mode === "search" && <SearchFilters beta={beta} queryInput={inputRef} onPick={setInput} />;
+
   if (beta) {
     // BETA (kit): same state, keys and flows as the classic screen below,
     // drawn with kit controls and the Focus list's row rhythm.
@@ -569,56 +639,7 @@ export function SearchScreen() {
                 </span>
               </div>
             )}
-            {mode === "search" && (
-              <Popover open={showHelp} onOpenChange={setShowHelp}>
-                <PopoverTrigger className={css.helpTrigger} title="Search syntax" aria-label="Search syntax">
-                  <CircleHelp size={18} strokeWidth={1.75} aria-hidden="true" />
-                </PopoverTrigger>
-                <PopoverContent
-                  align="end"
-                  className={css.helpPop}
-                  onEscapeKeyDown={(e) => e.preventDefault()}
-                  onCloseAutoFocus={(e) => e.preventDefault()}
-                >
-                  <p className={css.popTitle}>{t("common:search.help.title")}</p>
-                  <div className={css.popScroll}>
-                    {OPERATOR_META.map((m) => (
-                      <button
-                        key={m.op}
-                        type="button"
-                        className={css.menuItem}
-                        onClick={() => {
-                          setInput((v) => (v.trim() ? `${v.trim()} ${m.op}` : m.op));
-                          setShowHelp(false);
-                          focusInput();
-                        }}
-                      >
-                        <span className={`${css.op} ${css.opWide}`}>{m.op}</span>
-                        <span className={css.menuDesc}>{t(`common:search.ops.${m.descKey}`)}</span>
-                      </button>
-                    ))}
-                    <div className={css.popDivider} />
-                    <p className={css.popTitle}>{t("common:search.help.examples")}</p>
-                    {SEARCH_EXAMPLES.map(([ex, key]) => (
-                      <button
-                        key={ex}
-                        type="button"
-                        title={ex}
-                        className={`${css.menuItem} ${css.menuItemStack}`}
-                        onClick={() => {
-                          setInput(ex);
-                          setShowHelp(false);
-                          focusInput();
-                        }}
-                      >
-                        <span className={css.op}>{ex}</span>
-                        <span className={css.menuDesc}>{t(`common:search.help.${key}`)}</span>
-                      </button>
-                    ))}
-                  </div>
-                </PopoverContent>
-              </Popover>
-            )}
+            {searchHelp}
             {/* Same 36px pill as the top bar's controls and inbox tabs. */}
             <div className={css.mode} title={t("common:search.toggleHint")}>
               <SegmentedControl
@@ -903,6 +924,7 @@ export function SearchScreen() {
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={onQueryKey}
                   placeholder={t("common:search.placeholder")}
+                  aria-label={t("common:search.modeSearch")}
                   className="h-full min-w-0 flex-1 bg-transparent text-base text-ink outline-none placeholder:text-ink-faint"
                   spellCheck={false}
                 />
@@ -938,80 +960,7 @@ export function SearchScreen() {
                 </span>
               </div>
             )}
-            {mode === "search" && (
-              <div className="relative shrink-0">
-                <button
-                  type="button"
-                  title="Search syntax"
-                  aria-label="Search syntax"
-                  onClick={() => setShowHelp((v) => !v)}
-                  className={`flex size-5 items-center justify-center rounded-full border text-xs font-medium transition-colors ${
-                    showHelp
-                      ? "border-accent/60 bg-accent/10 text-accent"
-                      : "border-hairline text-ink-faint hover:text-ink-muted"
-                  }`}
-                >
-                  ?
-                </button>
-                {showHelp && (
-                  <>
-                    <div
-                      className="co-no-drag fixed inset-0 z-20"
-                      onClick={() => setShowHelp(false)}
-                    />
-                    <div ref={overlayExit} className="co-pop-in absolute right-0 top-full z-30 mt-2 w-[340px] overflow-hidden rounded-card border border-hairline bg-bg1 shadow-elev-2">
-                      <div className="border-b border-hairline px-3 py-2 text-xs font-medium uppercase tracking-wide text-ink-faint">
-                        {t("common:search.help.title")}
-                      </div>
-                      <div className="max-h-[46vh] overflow-y-auto py-1">
-                        {OPERATOR_META.map((m) => (
-                          <button
-                            key={m.op}
-                            onClick={() => {
-                              setInput((v) =>
-                                v.trim() ? `${v.trim()} ${m.op}` : m.op,
-                              );
-                              setShowHelp(false);
-                              inputRef.current?.focus();
-                            }}
-                            className="flex w-full items-center gap-3 px-3 py-1 text-left hover:bg-bg2"
-                          >
-                            <span className="w-[92px] shrink-0 font-mono text-sm text-ink">
-                              {m.op}
-                            </span>
-                            <span className="min-w-0 flex-1 truncate text-xs text-ink-faint">
-                              {t(`common:search.ops.${m.descKey}`)}
-                            </span>
-                          </button>
-                        ))}
-                        <div className="mt-1 border-t border-hairline px-3 pt-2 pb-1 text-xs font-medium uppercase tracking-wide text-ink-faint">
-                          {t("common:search.help.examples")}
-                        </div>
-                        {SEARCH_EXAMPLES.map(([ex, key]) => (
-                          <button
-                            key={ex}
-                            title={ex}
-                            onClick={() => {
-                              setInput(ex);
-                              setShowHelp(false);
-                              inputRef.current?.focus();
-                            }}
-                            className="flex w-full flex-col gap-0.5 px-3 py-1.5 text-left hover:bg-bg2"
-                          >
-                            <span className="break-words font-mono text-xs text-ink-muted">
-                              {ex}
-                            </span>
-                            <span className="text-xs text-ink-faint">
-                              {t(`common:search.help.${key}`)}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
+            {searchHelp}
             <div className="shrink-0" title={t("common:search.toggleHint")}>
               <Segmented
                 value={mode}
