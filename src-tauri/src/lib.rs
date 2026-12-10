@@ -489,6 +489,7 @@ pub fn run() {
             commands::preview_rule_change,
             commands::find_matching_split,
             commands::explain_route,
+            commands::move_to_tab,
             commands::preview_split_condition,
             commands::reorder_tabs,
             commands::list_labels,

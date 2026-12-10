@@ -282,6 +282,52 @@ function splitTabCommand(n: number): Command {
   };
 }
 
+// ------------------------------------------------------ Move to inbox tab
+
+/** Inbox tabs a conversation can be moved into by hand, with their route keys
+ *  (Gmail label folders are not routed tabs). */
+function movableTabs(): { key: string; name: string }[] {
+  return inboxTabs().flatMap((tab) => {
+    if (tab.labelId != null) return [{ key: `label:${tab.labelId}`, name: tab.name }];
+    if (tab.splitId === -1) return [{ key: "important", name: tab.name }];
+    if (tab.splitId === -2) return [{ key: "other", name: tab.name }];
+    if (tab.splitId != null) return [{ key: `split:${tab.splitId}`, name: tab.name }];
+    return [];
+  });
+}
+
+/** "Move to tab: <name>" (#227): file the selected conversations into an
+ *  inbox tab, where they stay whatever the rules or the AI say. One palette
+ *  slot per tab, like "Go to label". */
+function moveToTabCommand(i: number): Command {
+  return {
+    id: `move-to-tab-${i}`,
+    titleKey: "commands:title.moveToTab",
+    title: () => i18n.t("commands:title.moveToTab", { name: movableTabs()[i]?.name ?? "" }),
+    aliases: ["move to tab", "move to split", "recategorize", "change tab", "file under"],
+    keys: [],
+    section: "Inbox",
+    fixedKeys: true,
+    when: (ctx) => ctx.hasTargets && !ctx.panelOpen && !ctx.composerOpen && movableTabs().length > i,
+    run: (ctx) => {
+      const tab = movableTabs()[i];
+      if (!tab) return;
+      const ids = [...ctx.targets];
+      call("move_to_tab", { threadIds: ids, tab: tab.key })
+        .then(() => {
+          useUi.getState().pushToast({
+            kind: "info",
+            message: i18n.t("commands:toast.movedToTab", { count: ids.length, name: tab.name }),
+          });
+          void queryClient.invalidateQueries({ queryKey: ["threads"] });
+          void queryClient.invalidateQueries({ queryKey: ["thread"] });
+          void queryClient.invalidateQueries({ queryKey: ["unreadCounts"] });
+        })
+        .catch((err) => useUi.getState().pushToast({ kind: "error", message: errorMessage(err) }));
+    },
+  };
+}
+
 // --------------------------------------------------------- Account filter
 
 /** Ctrl+0 = all accounts, Ctrl+1 = first account, Ctrl+2 = second, …
@@ -844,6 +890,8 @@ export const ALL_COMMANDS: Command[] = [
   },
   // Go to a label: one slot per cached label so titles stay live.
   ...Array.from({ length: 9 }, (_, i) => labelSlotCommand(i)),
+  // Move to an inbox tab: one slot per tab.
+  ...Array.from({ length: 16 }, (_, i) => moveToTabCommand(i)),
 
   // -------------------------------------------------------------- Compose
   {

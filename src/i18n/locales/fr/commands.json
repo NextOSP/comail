@@ -108,7 +108,8 @@
     "toggleBetaUi": "Activer ou désactiver l'interface BETA",
     "toggleBetaFullWidth": "Basculer la pleine largeur (BETA)",
     "toggleExpandAll": "Développer ou réduire tous les messages",
-    "findInConversation": "Rechercher dans la conversation"
+    "findInConversation": "Rechercher dans la conversation",
+    "moveToTab": "Déplacer vers l'onglet : {{name}}"
   },
   "toast": {
     "noVerificationCode": "Aucun code de vérification depuis 30 minutes",
@@ -124,7 +125,9 @@
     "archiveSenderMail_other": "Archiver ses {{count}} anciens e-mails",
     "couldNotOpenLink": "Impossible d’ouvrir le lien : {{detail}}",
     "meetingLink": "Lien de la réunion : {{url}}",
-    "noMeetingToJoin": "Aucune réunion à venir avec un lien de connexion"
+    "noMeetingToJoin": "Aucune réunion à venir avec un lien de connexion",
+    "movedToTab_one": "Déplacée vers {{name}}",
+    "movedToTab_other": "{{count}} conversations déplacées vers {{name}}"
   },
   "actionLabel": {
     "setAside": "Mis de côté",

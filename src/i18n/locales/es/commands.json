@@ -108,7 +108,8 @@
     "toggleBetaUi": "Activar o desactivar la interfaz BETA",
     "toggleBetaFullWidth": "Alternar ancho completo (BETA)",
     "toggleExpandAll": "Expandir o contraer todos los mensajes",
-    "findInConversation": "Buscar en la conversación"
+    "findInConversation": "Buscar en la conversación",
+    "moveToTab": "Mover a la pestaña: {{name}}"
   },
   "toast": {
     "noVerificationCode": "No hay códigos de verificación de los últimos 30 minutos",
@@ -124,7 +125,9 @@
     "archiveSenderMail_other": "Archivar sus {{count}} correos anteriores",
     "couldNotOpenLink": "No se pudo abrir el enlace: {{detail}}",
     "meetingLink": "Enlace de la reunión: {{url}}",
-    "noMeetingToJoin": "No hay reuniones próximas con enlace para unirse"
+    "noMeetingToJoin": "No hay reuniones próximas con enlace para unirse",
+    "movedToTab_one": "Movida a {{name}}",
+    "movedToTab_other": "{{count}} conversaciones movidas a {{name}}"
   },
   "actionLabel": {
     "setAside": "Apartado",

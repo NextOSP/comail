@@ -4327,6 +4327,21 @@ impl Core {
             .await
     }
 
+    /// Move threads into an inbox tab by hand (#227): `tab` is a route key,
+    /// "important", "other", "label:<id>" (a category) or "split:<id>".
+    pub async fn move_to_tab(&self, thread_ids: Vec<i64>, tab: String) -> Result<()> {
+        self.db
+            .write(move |conn| {
+                let tx = conn.transaction()?;
+                for id in &thread_ids {
+                    route::move_to_tab(&tx, *id, &tab)?;
+                }
+                tx.commit()?;
+                Ok(())
+            })
+            .await
+    }
+
     /// Why a thread is in its tab: the stored route plus a trace of every split
     /// rule tried. `current` can differ from the rules' verdict when the AI
     /// classifier or the heuristic routed the thread.

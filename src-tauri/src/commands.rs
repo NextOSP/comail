@@ -1369,6 +1369,16 @@ pub async fn find_matching_split(
     state.core.find_matching_split(thread_id).await.map_err(err)
 }
 
+/// Move threads into an inbox tab by hand (#227).
+#[tauri::command]
+pub async fn move_to_tab(
+    state: State<'_, AppState>,
+    thread_ids: Vec<i64>,
+    tab: String,
+) -> CmdResult<()> {
+    state.core.move_to_tab(thread_ids, tab).await.map_err(err)
+}
+
 /// Why a thread is in its tab, with a trace of each split rule tried.
 #[tauri::command]
 pub async fn explain_route(

@@ -1602,6 +1602,9 @@ export interface Commands {
   delete_split(args: { splitId: number; expected?: SplitRule }): Promise<void>;
   /** First rule (position order) matching the thread; null when routed by AI/heuristic. */
   find_matching_split(args: { threadId: number }): Promise<SplitRule | null>;
+  /** Move threads into an inbox tab by hand (#227); they stay there ahead of
+   *  every rule. `tab`: "important" | "other" | "label:<id>" | "split:<id>". */
+  move_to_tab(args: { threadIds: number[]; tab: string }): Promise<void>;
   /** Stored tab plus a trace of every split rule tried for the thread. */
   explain_route(args: { threadId: number }): Promise<RouteExplanation>;
   /** Dry-run a draft condition against recent mail. */

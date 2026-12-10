@@ -171,19 +171,65 @@ pub fn apply_ai_tab(conn: &Connection, thread_id: i64, key: Option<&str>) -> Res
     Ok(true)
 }
 
-/// The tab the user filed a thread into by labelling it with a category (see
-/// [`label_tab_changed`]), while that category still exists. Routing keeps the
-/// thread there ahead of every rule.
+/// The tab the user filed a thread into, by labelling it with a category (see
+/// [`label_tab_changed`]) or by moving it there (see [`move_to_tab`]), while
+/// that tab still exists. Routing keeps the thread there ahead of every rule.
 pub fn tab_override(conn: &Connection, thread_id: i64) -> Result<Option<String>> {
     Ok(conn
         .query_row(
             "SELECT tab_override FROM threads
              WHERE id = ?1
-               AND tab_override IN (SELECT 'label:' || id FROM labels WHERE is_auto = 1)",
+               AND (tab_override IN ('important', 'other')
+                 OR tab_override IN (SELECT 'label:' || id FROM labels WHERE is_auto = 1)
+                 OR tab_override IN (SELECT 'split:' || id FROM split_rules WHERE target IS NULL))",
             params![thread_id],
             |r| r.get(0),
         )
         .optional()?)
+}
+
+/// Whether `key` names an inbox tab a thread can be moved into by hand:
+/// Important, Other, a category or a split that is its own tab.
+pub fn is_movable_tab(conn: &Connection, key: &str) -> Result<bool> {
+    if key == "important" || key == "other" {
+        return Ok(true);
+    }
+    let exists = |sql: &str, id: i64| -> Result<bool> {
+        Ok(conn.query_row(sql, params![id], |r| r.get::<_, i64>(0))? == 1)
+    };
+    if let Some(id) = parse_label_key(key) {
+        return exists(
+            "SELECT EXISTS (SELECT 1 FROM labels WHERE id = ?1 AND is_auto = 1)",
+            id,
+        );
+    }
+    if let Some(id) = key
+        .strip_prefix("split:")
+        .and_then(|s| s.parse::<i64>().ok())
+    {
+        return exists(
+            "SELECT EXISTS (SELECT 1 FROM split_rules WHERE id = ?1 AND target IS NULL)",
+            id,
+        );
+    }
+    Ok(false)
+}
+
+/// Move a thread into an inbox tab by hand (#227): it goes there now and
+/// stays there ahead of every rule, the AI and the heuristic, like a thread
+/// labelled with a category. Moving into a category tab gives it that
+/// category label; any other tab drops its category labels.
+pub fn move_to_tab(conn: &Connection, thread_id: i64, key: &str) -> Result<()> {
+    if !is_movable_tab(conn, key)? {
+        return Err(crate::error::CoreError::Other(format!(
+            "not an inbox tab: {key}"
+        )));
+    }
+    conn.execute(
+        "UPDATE threads SET tab_override = ?2 WHERE id = ?1",
+        params![thread_id, key],
+    )?;
+    apply_tab(conn, thread_id, Some(key))
 }
 
 /// A category label, which is also an inbox tab, was added to or removed from
@@ -1873,6 +1919,43 @@ mod tests {
         assert_eq!(routed(&c, t), None);
         assert_eq!(tab_ids(&c, TabFilter::Other), vec![t]);
         assert!(labels::for_thread(&c, t).unwrap().is_empty());
+    }
+
+    #[test]
+    fn moving_to_a_tab_files_the_thread_and_keeps_it_there() {
+        use crate::db::repo::labels;
+        use crate::db::repo::threads::TabFilter;
+        use crate::models::RouteKey;
+        let c = testutil::conn();
+        testutil::seed_account(&c);
+        // The heuristic files a digest under News, with the News chip.
+        let (t, _msg) = testutil::seed_message(&c, "digest@daily.example", "Your digest", true);
+        let news = label_id(&c, "ComailAutoNews");
+        route_thread_deterministic(&c, &[], Fallback::Heuristic, t).unwrap();
+        assert_eq!(routed(&c, t), Some(format!("label:{news}")));
+
+        // Moved to Important (#227): out of News, chip gone, and it stays put
+        // through a rule for the sender, the heuristic and a full re-sort.
+        move_to_tab(&c, t, "important").unwrap();
+        assert_eq!(routed(&c, t).as_deref(), Some("important"));
+        assert_eq!(tab_ids(&c, TabFilter::Important), vec![t]);
+        assert!(labels::for_thread(&c, t).unwrap().is_empty());
+        let rules = vec![sender_rule(1, "daily.example", Some(RouteKey::Label(news)))];
+        route_thread_deterministic(&c, &rules, Fallback::Heuristic, t).unwrap();
+        let ids = reroute::inbox_thread_ids(&c).unwrap();
+        reroute::apply_diff(&c, &[], &rules, Fallback::Heuristic, &ids).unwrap();
+        assert_eq!(routed(&c, t).as_deref(), Some("important"));
+
+        // Into a category: the chip comes with it.
+        let social = label_id(&c, "ComailAutoSocial");
+        move_to_tab(&c, t, &format!("label:{social}")).unwrap();
+        assert_eq!(routed(&c, t), Some(format!("label:{social}")));
+        assert_eq!(labels::for_thread(&c, t).unwrap(), vec![social]);
+
+        // Not a tab: refused, nothing changes.
+        assert!(move_to_tab(&c, t, "label:999999").is_err());
+        assert!(move_to_tab(&c, t, "trash").is_err());
+        assert_eq!(routed(&c, t), Some(format!("label:{social}")));
     }
 
     #[test]

@@ -108,7 +108,8 @@
     "toggleBetaUi": "Toggle BETA UI",
     "toggleBetaFullWidth": "Toggle full width (BETA)",
     "toggleExpandAll": "Expand or collapse all messages",
-    "findInConversation": "Find in conversation"
+    "findInConversation": "Find in conversation",
+    "moveToTab": "Move to tab: {{name}}"
   },
   "toast": {
     "noVerificationCode": "No verification code in the last 30 minutes",
@@ -124,7 +125,9 @@
     "archiveSenderMail_other": "Archive their {{count}} old emails",
     "couldNotOpenLink": "Couldn't open link: {{detail}}",
     "meetingLink": "Meeting link: {{url}}",
-    "noMeetingToJoin": "No upcoming meeting with a join link"
+    "noMeetingToJoin": "No upcoming meeting with a join link",
+    "movedToTab_one": "Moved to {{name}}",
+    "movedToTab_other": "Moved {{count}} conversations to {{name}}"
   },
   "actionLabel": {
     "setAside": "Set aside",

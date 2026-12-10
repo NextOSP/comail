@@ -4030,6 +4030,18 @@ export async function mockInvoke(
       return delay(undefined);
     }
 
+    case "move_to_tab": {
+      for (const id of a.threadIds) {
+        const t = threads.find((x) => x.id === id);
+        if (!t) continue;
+        t.routedTab = a.tab;
+        const label = a.tab.startsWith("label:") ? Number(a.tab.slice(6)) : null;
+        t.labels = t.labels.filter((l) => l === label || !isTabLabel(l));
+        if (label != null && !t.labels.includes(label)) t.labels = [...t.labels, label];
+      }
+      return delay(undefined);
+    }
+
     case "find_matching_split": {
       const t = threads.find((x) => x.id === a.threadId);
       if (!t) return delay(null);

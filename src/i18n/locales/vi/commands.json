@@ -108,7 +108,8 @@
     "toggleBetaUi": "Bật/tắt giao diện BETA",
     "toggleBetaFullWidth": "Bật/tắt toàn chiều rộng (BETA)",
     "toggleExpandAll": "Mở rộng hoặc thu gọn tất cả thư",
-    "findInConversation": "Tìm trong hội thoại"
+    "findInConversation": "Tìm trong hội thoại",
+    "moveToTab": "Chuyển sang tab: {{name}}"
   },
   "toast": {
     "noVerificationCode": "Không có mã xác minh nào trong 30 phút qua",
@@ -124,7 +125,8 @@
     "archiveSenderMail_other": "Lưu trữ {{count}} email cũ của họ",
     "couldNotOpenLink": "Không thể mở liên kết: {{detail}}",
     "meetingLink": "Liên kết cuộc họp: {{url}}",
-    "noMeetingToJoin": "Không có cuộc họp sắp tới nào có liên kết tham gia"
+    "noMeetingToJoin": "Không có cuộc họp sắp tới nào có liên kết tham gia",
+    "movedToTab_other": "Đã chuyển {{count}} cuộc trò chuyện sang {{name}}"
   },
   "actionLabel": {
     "setAside": "Đã để riêng",
