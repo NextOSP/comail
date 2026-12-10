@@ -3240,6 +3240,42 @@ fn gmail_label_alias(tx: &rusqlite::Transaction, folder_id: Option<i64>) -> Resu
         .is_some_and(|f| matches!(f.role.as_deref(), None | Some(roles::ALL))))
 }
 
+/// The local row of a message Comail sent through Gmail, waiting for its Sent
+/// copy. Gmail files every SMTP submission in Sent itself, so no private copy
+/// is appended and `file_sent` never verifies the snapshot (#228). Only a row
+/// that never held a server identity qualifies, and only when it is the sole
+/// candidate and no row already holds this Gmail message.
+fn gmail_local_send(
+    tx: &rusqlite::Transaction,
+    account_id: i64,
+    folder_id: i64,
+    mid: &str,
+    gm_msgid: &str,
+) -> Result<Option<i64>> {
+    let mut stmt = tx.prepare(
+        "SELECT m.id FROM messages m
+         JOIN private_sent_snapshots s ON s.message_id=m.id AND s.verified=0 AND s.awaiting_uid=1
+         WHERE m.account_id=?1 AND m.message_id=?2 AND m.folder_id=?3 AND m.uid IS NULL
+           AND m.gm_msgid IS NULL AND m.is_outgoing=1 AND m.is_draft=0
+           AND NOT EXISTS(SELECT 1 FROM pending_actions a WHERE a.message_id=m.id
+                          AND a.state IN ('pending','inflight'))
+           AND NOT EXISTS(SELECT 1 FROM reset_message_rows r WHERE r.message_id=m.id)
+           AND NOT EXISTS(SELECT 1 FROM unverified_move_messages u WHERE u.message_id=m.id)
+           AND NOT EXISTS(SELECT 1 FROM messages o WHERE o.account_id=?1 AND o.gm_msgid=?4)
+         LIMIT 2",
+    )?;
+    let ids = stmt
+        .query_map(
+            rusqlite::params![account_id, mid, folder_id, gm_msgid],
+            |r| r.get(0),
+        )?
+        .collect::<rusqlite::Result<Vec<i64>>>()?;
+    Ok(match ids.as_slice() {
+        [id] => Some(*id),
+        _ => None,
+    })
+}
+
 fn reuse_header(
     tx: &rusqlite::Transaction,
     folder: &Folder,
@@ -3260,6 +3296,23 @@ fn reuse_header(
         // short deferral leaves unrelated same-ID mail independently retryable.
         repo::sync_failures::record_header(tx, folder_id, fh.uid.into(), Some(now_ms()+1_000),
             "awaiting private Sent filing")?;
+        return Ok(true);
+    }
+    if gmail
+        && folder.role.as_deref() == Some(roles::SENT)
+        && let Some(gm) = fh.gm_msgid.as_deref()
+        && let Some(local) = gmail_local_send(tx, account_id, folder_id, mid, gm)?
+    {
+        repo::messages::set_uid_and_folder(tx, local, folder_id, Some(fh.uid.into()))?;
+        tx.execute(
+            "UPDATE messages SET gm_msgid=?2 WHERE id=?1",
+            rusqlite::params![local, gm],
+        )?;
+        tx.execute(
+            "UPDATE private_sent_snapshots SET verified=1 WHERE message_id=?1",
+            [local],
+        )?;
+        repo::sync_failures::clear_header(tx, folder_id, fh.uid.into())?;
         return Ok(true);
     }
     let identity = imap::FetchedIdentity {

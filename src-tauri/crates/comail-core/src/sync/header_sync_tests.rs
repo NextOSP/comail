@@ -1048,3 +1048,81 @@ async fn gmail_inbox_alias_moves_a_message_first_stored_from_all_mail() {
         .await
         .unwrap();
 }
+
+/// #228: Gmail files each SMTP submission in Sent itself, so a forward (or
+/// reply) sent from Comail came back as a second row next to the local copy.
+#[tokio::test]
+async fn gmail_sent_copy_binds_to_the_local_send_instead_of_duplicating_it() {
+    let (_dir, ctx, _cfg, _inbox) = fixture().await;
+    let (cfg, sent, all_mail, local) = ctx
+        .db
+        .write(|conn| {
+            conn.execute(
+                "UPDATE accounts SET provider='gmail', auth_kind='oauth2' WHERE id=1",
+                [],
+            )?;
+            let sent = repo::folders::upsert(conn, 1, "[Gmail]/Sent Mail", None, Some("sent"))?;
+            let all = repo::folders::upsert(conn, 1, "[Gmail]/All Mail", None, Some("all"))?;
+            repo::folders::set_uid_state(conn, sent, Some(5), Some(50), None)?;
+            repo::folders::set_uid_state(conn, all, Some(6), Some(50), None)?;
+            // The draft as `send_action` leaves it: filed under Sent, no UID yet.
+            let (thread, id) =
+                testutil::seed_message(conn, "me@test.dev", "Fwd: Your order", false);
+            conn.execute(
+                "UPDATE messages SET folder_id=?2,uid=NULL,is_outgoing=1,is_read=1,
+                 message_id='fwd@test.dev',bcc_json='[{\"email\":\"blind@test.dev\"}]'
+                 WHERE id=?1",
+                params![id, sent],
+            )?;
+            let send = repo::actions::enqueue(
+                conn,
+                1,
+                "send",
+                Some(id),
+                Some(thread),
+                &serde_json::json!({ "draftId": id }),
+                None,
+            )?;
+            repo::actions::set_state(conn, send, "done", None)?;
+            Ok((
+                repo::accounts::get_config(conn, 1)?.unwrap(),
+                repo::folders::get(conn, sent)?.unwrap(),
+                repo::folders::get(conn, all)?.unwrap(),
+                id,
+            ))
+        })
+        .await
+        .unwrap();
+    let gmail = |uid: u32| FetchedHeader {
+        gm_msgid: Some("222".into()),
+        header_bytes:
+            b"From: me@test.dev\r\nMessage-ID: <fwd@test.dev>\r\nSubject: Fwd: Your order\r\n\r\n"
+                .to_vec(),
+        ..header(uid, "Fwd: Your order")
+    };
+    store_headers(&ctx, &cfg, &sent, vec![gmail(5)], None)
+        .await
+        .unwrap();
+    store_headers(&ctx, &cfg, &all_mail, vec![gmail(9)], None)
+        .await
+        .unwrap();
+    let sent_id = sent.id;
+    ctx.db
+        .read(move |conn| {
+            let rows = repo::messages::message_id_candidates(conn, 1, "fwd@test.dev")?;
+            assert_eq!(rows.len(), 1, "one row for the sent forward");
+            assert_eq!(rows[0].id, local, "the local copy keeps its private data");
+            assert_eq!(rows[0].folder_id, Some(sent_id));
+            assert_eq!(rows[0].uid, Some(5));
+            assert_eq!(rows[0].gm_msgid.as_deref(), Some("222"));
+            let bcc: String =
+                conn.query_row("SELECT bcc_json FROM messages WHERE id=?1", [local], |r| {
+                    r.get(0)
+                })?;
+            assert!(bcc.contains("blind@test.dev"));
+            assert!(repo::sync_failures::due_headers(conn, 1, i64::MAX, 10)?.is_empty());
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
