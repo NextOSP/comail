@@ -9,6 +9,41 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.58] - 2026-12-10
+
+### Added
+
+- **A refreshed classic layout.** The inbox tabs sit in the top bar, rows
+  are denser with a blue dot for unread mail, and a contact pane on the
+  right shows who the conversation is with and your recent conversations
+  with them. A conversation opens with Done, Snooze and previous/next
+  buttons in its header, and its messages are cards.
+- **Thread style** for the Focus layout (Settings > App layout, under Focus
+  layout): show conversations the classic way, with the same rows and
+  message cards.
+- **Move to tab** from the command bar: type a tab name (⌘K > "Move to
+  tab: Newsletter") to file a conversation there, including straight into
+  Important. It stays there whatever the rules or the AI decide. (#227)
+- **Inter** is the default font in the classic layout, as in Focus. A font
+  picked in Settings still replaces it.
+
+### Fixed
+
+- The Set aside tray shows in the Focus layout: it now sits in the list
+  header, where the command bar no longer covers it. (#225)
+- Large "All settings" files import again: signatures with pictures made
+  them too big and they were turned away as "not a settings file". (#204)
+- On Gmail, a message sent from Comail (a forward, a reply or a new email)
+  no longer shows twice in Sent and search. (#228)
+- Compose sends to the address you typed and keeps recipients you hadn't
+  finished. (#229)
+- Closing an edited calendar event asks before discarding the changes.
+  (#230)
+- Closing the search filter help keeps your query. (#231)
+- The Settings dialog has a name for screen readers and returns focus when
+  closed. (#232)
+- Screen readers can select and deselect conversations in the list. (#233)
+
 ## [0.2.57] - 2026-12-08
 
 ### Added
@@ -1299,7 +1334,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.57...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.58...HEAD
+[0.2.58]: https://github.com/NextOSP/comail/compare/v0.2.57...v0.2.58
 [0.2.57]: https://github.com/NextOSP/comail/compare/v0.2.56...v0.2.57
 [0.2.56]: https://github.com/NextOSP/comail/compare/v0.2.55...v0.2.56
 [0.2.55]: https://github.com/NextOSP/comail/compare/v0.2.54...v0.2.55
