@@ -341,8 +341,7 @@
     "hasAttachments": "Contient des pièces jointes",
     "attachment": "Pièce jointe",
     "starred": "Suivi",
-    "select": "Sélectionner",
-    "deselect": "Désélectionner"
+    "selectSubject": "Sélectionner {{subject}}"
   },
   "contextMenu": {
     "open": "Ouvrir",

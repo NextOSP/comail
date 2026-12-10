@@ -102,14 +102,18 @@ function ThreadRowImpl({
         }
         onClick={
           onGutterDown
-            ? (e) => e.stopPropagation() // drag controller handles toggle on mouseup
+            ? (e) => {
+                e.stopPropagation();
+                if (e.detail === 0) onToggleCheck(thread.id);
+              }
             : (e) => {
                 e.stopPropagation();
                 onToggleCheck(thread.id);
               }
         }
         tabIndex={-1}
-        aria-label={checked ? t("common:threadRow.deselect") : t("common:threadRow.select")}
+        aria-label={t("common:threadRow.selectSubject", { subject: thread.subject || t("inbox:pane.noSubject") })}
+        aria-pressed={checked}
       >
         {checked || selectionMode ? (
           <span

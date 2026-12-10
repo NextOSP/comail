@@ -266,7 +266,8 @@ const ResultRow = memo(function ResultRow({
           type="button"
           className={s.faceCheck}
           tabIndex={-1}
-          aria-label={checked ? t("common:threadRow.deselect") : t("common:threadRow.select")}
+          aria-label={t("common:threadRow.selectSubject", { subject: thread.subject || t("inbox:pane.noSubject") })}
+          aria-pressed={checked}
           onClick={(e) => {
             stop(e);
             onToggle(thread.id);
