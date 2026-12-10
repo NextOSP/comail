@@ -58,6 +58,9 @@ import { CLIENT_LOGOS } from "./mcpLogos";
 import { DataLocationSettings } from "./DataLocationSettings";
 import {
   setBetaFullWidth,
+  setFocusThreadStyle,
+  useFocusThreadStyle,
+  type FocusThreadStyle,
   setBetaReaderFullWidth,
   setFocusOpenMotion,
   FOCUS_OPEN_DELAYS,
@@ -3657,6 +3660,7 @@ function BetaUiRow() {
   const mailboxBar = useFocusMailboxBar();
   const folderTree = useFocusFolderTree();
   const openMotion = useFocusOpenMotion();
+  const threadStyle = useFocusThreadStyle();
   const focusLabelId = useId();
   return (
     <div>
@@ -3674,6 +3678,16 @@ function BetaUiRow() {
       {/* Focus layout preferences apply only while Focus is enabled. */}
       {beta && (
         <div className={fx.focusSubsettings} role="group" aria-labelledby={focusLabelId}>
+          <SettingRow label={t("settings:betaUi.threadStyleLabel")} hint={t("settings:betaUi.threadStyleHint")}>
+            <Segmented<FocusThreadStyle>
+              value={threadStyle}
+              options={[
+                { value: "focus", label: t("settings:betaUi.threadStyleFocus") },
+                { value: "classic", label: t("settings:betaUi.threadStyleClassic") },
+              ]}
+              onChange={setFocusThreadStyle}
+            />
+          </SettingRow>
           <SettingRow label={t("settings:betaUi.toolbarIconsLabel")} hint={t("settings:betaUi.toolbarIconsHint")}>
             <Toggle label={t("settings:betaUi.toolbarIconsLabel")} checked={toolbarIcons} onChange={setFocusToolbarIcons} />
           </SettingRow>

@@ -723,6 +723,10 @@
     "cancel": "Hủy"
   },
   "betaUi": {
+    "threadStyleLabel": "Kiểu hiển thị cuộc trò chuyện",
+    "threadStyleHint": "Cách cuộc trò chuyện hiển thị trong Focus. Cổ điển dùng các dòng gọn và cuộc trò chuyện phẳng của bố cục cổ điển, với thẻ thư nhẹ nhàng.",
+    "threadStyleFocus": "Focus",
+    "threadStyleClassic": "Cổ điển",
     "toolbarIconsLabel": "Thanh công cụ chỉ có biểu tượng",
     "toolbarIconsHint": "Hiển thị biểu tượng thay cho nhãn của Lịch, Soạn thư và menu tài khoản.",
     "commandBarLabel": "Thanh lệnh",

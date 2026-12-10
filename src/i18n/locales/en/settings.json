@@ -724,6 +724,10 @@
     "cancel": "Cancel"
   },
   "betaUi": {
+    "threadStyleLabel": "Thread style",
+    "threadStyleHint": "How threads look in Focus. Classic uses the classic layout's dense rows and flat conversation, with soft message cards.",
+    "threadStyleFocus": "Focus",
+    "threadStyleClassic": "Classic",
     "toolbarIconsLabel": "Icon-only toolbar",
     "toolbarIconsHint": "Show icons instead of labels for Calendar, Compose, and the account menu.",
     "commandBarLabel": "Command bar",

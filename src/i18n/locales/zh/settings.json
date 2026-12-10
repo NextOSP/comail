@@ -723,6 +723,10 @@
     "cancel": "取消"
   },
   "betaUi": {
+    "threadStyleLabel": "会话样式",
+    "threadStyleHint": "会话在 Focus 中的外观。经典样式使用经典布局的紧凑行和平铺会话，以及柔和的邮件卡片。",
+    "threadStyleFocus": "Focus",
+    "threadStyleClassic": "经典",
     "toolbarIconsLabel": "仅图标工具栏",
     "toolbarIconsHint": "日历、写邮件和账户菜单只显示图标，不显示文字。",
     "commandBarLabel": "命令栏",

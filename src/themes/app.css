@@ -1520,3 +1520,14 @@ textarea {
     overflow-wrap: anywhere;
   }
 }
+
+/* Classic conversation: an open message is a soft, borderless card on the
+   white sheet; in dark it steps up a surface so the card still reads. */
+.co-msg-card {
+  background: var(--bg1);
+  box-shadow: 0 1px 2px rgb(28 30 34 / 0.06), 0 4px 16px rgb(28 30 34 / 0.08);
+}
+:root[data-theme="carbon"] .co-msg-card {
+  background: var(--bg2);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 16px rgb(0 0 0 / 0.3);
+}

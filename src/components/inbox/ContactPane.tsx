@@ -1,8 +1,19 @@
 import type { TFunction } from "i18next";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { ContactCard, ThreadSummary } from "../../ipc/types";
-import { addressName, hueOf, initials, primaryCorrespondent, relativeTime } from "../../lib/format";
-import { useContactCard } from "../../queries/hooks";
+import { addressName, primaryCorrespondent, relativeTime } from "../../lib/format";
+import {
+  flattenThreads,
+  useAccounts,
+  useContactCard,
+  useSettings,
+  useThread,
+  useThreads,
+} from "../../queries/hooks";
+import { useUi, workspaceScreen } from "../../stores/ui";
+import { Icon } from "../ui/Icon";
+import { Avatar } from "./Avatar";
 
 /** vCard TYPE values / labels the pane translates; others show as written. */
 const KNOWN_KINDS = new Set(["home", "work", "cell", "mobile", "fax", "main", "other", "pager"]);
@@ -18,11 +29,59 @@ function kindLabel(kind: string | null, t: TFunction): string | null {
 }
 
 /**
- * Superhuman-style contact pane pinned to the right of the inbox list. Shows
- * the correspondent for the highlighted thread (avatar, name, email) and their
- * recent conversations. The parent derives `thread` and `recent` so this
- * re-renders instantly on J/K / hover; the only query is the address-book card,
- * and it is skipped entirely until a CardDAV server is connected.
+ * The classic layout's right-hand pane, full window height beside the inbox
+ * and the open conversation: who the thread under the cursor (or the open
+ * one) is with, and their other conversations in the current list. Reads the
+ * list's cached pages, so following J/K costs no fetch.
+ */
+export function SidePane({ className = "" }: { className?: string }) {
+  const screen = useUi(workspaceScreen);
+  const openThreadId = useUi((s) => s.openThreadId);
+  const selectedThreadId = useUi((s) => s.selectedThreadId);
+  const view = useUi((s) => s.view);
+  const splitId = useUi((s) => s.splitId);
+  const accountFilter = useUi((s) => s.accountFilter);
+  const labelFilter = useUi((s) => s.labelFilter);
+  const folderFilter = useUi((s) => s.folderFilter);
+  const openThread = useUi((s) => s.openThread);
+  const { data: accounts } = useAccounts();
+  const selfEmails = useMemo(
+    () => new Set((accounts ?? []).map((a) => a.email.toLowerCase())),
+    [accounts],
+  );
+  const list = useThreads(view, view === "inbox" ? splitId : null, accountFilter, labelFilter, folderFilter);
+  const threads = useMemo(() => flattenThreads(list.data), [list.data]);
+  const id = screen === "conversation" ? openThreadId : selectedThreadId;
+  // A conversation opened from outside the list (search, a notification)
+  // still has its own summary.
+  const detail = useThread(screen === "conversation" ? openThreadId : null);
+  const thread = threads.find((t) => t.id === id) ?? (detail.data?.thread.id === id ? detail.data.thread : null);
+
+  const recent = useMemo(() => {
+    const primary = thread ? primaryCorrespondent(thread.participants, selfEmails) : null;
+    if (!thread || !primary) return [];
+    const email = primary.email.toLowerCase();
+    return threads
+      .filter((t) => t.id !== thread.id && t.participants.some((p) => p.email.toLowerCase() === email))
+      .sort((a, b) => b.lastMessageAt - a.lastMessageAt)
+      .slice(0, 6);
+  }, [threads, thread, selfEmails]);
+
+  return (
+    <ContactPane
+      thread={thread}
+      recent={recent}
+      selfEmails={selfEmails}
+      onOpen={openThread}
+      className={className}
+    />
+  );
+}
+
+/**
+ * Contact pane: a name header level with the top bar, the person's picture
+ * and address, address-book extras, then their recent mail. The only query
+ * is the address-book card, skipped until a CardDAV server is connected.
  */
 export function ContactPane({
   thread,
@@ -38,76 +97,62 @@ export function ContactPane({
   className?: string;
 }) {
   const { t } = useTranslation();
+  const photos = useSettings().data?.showSenderPhotos ?? true;
 
   const primary = thread ? primaryCorrespondent(thread.participants, selfEmails) : null;
   const { data: card } = useContactCard(primary?.email ?? null);
 
-  // No selection (or a thread with no participants) - mainly first-paint/defensive,
-  // since InboxScreen keeps a valid cursor whenever the list is non-empty.
   if (!thread || !primary) {
     return (
-      <aside className={`items-center justify-center ${className}`}>
-        <p className="px-6 text-center text-sm text-ink-faint">{t("inbox:pane.empty")}</p>
+      <aside className={`flex-col ${className}`}>
+        <div className="h-12 shrink-0" />
+        <p className="px-5 text-sm text-ink-faint">{t("inbox:pane.empty")}</p>
       </aside>
     );
   }
 
-  const hue = hueOf(primary.email);
+  const subtitle = card && (card.title || card.org) ? [card.title, card.org].filter(Boolean).join(", ") : null;
 
   return (
-    <aside className={`co-fade-in flex-col overflow-y-auto ${className}`}>
+    <aside className={`flex-col overflow-y-auto ${className}`}>
+      <div className="flex h-12 shrink-0 items-center px-5">
+        <span className="truncate text-md font-medium text-ink">{card?.name ?? addressName(primary)}</span>
+      </div>
+
       {/* Identity */}
-      <div className="flex flex-col items-center px-5 pt-9 pb-6">
-        <span
-          className="flex size-14 items-center justify-center rounded-full text-lg font-semibold"
-          style={{
-            background: `color-mix(in srgb, hsl(${hue} 45% 55%) 22%, var(--bg2))`,
-            color: `hsl(${hue} 32% 42%)`,
-          }}
-        >
-          {initials(primary)}
-        </span>
-        <div className="mt-3 max-w-full text-center">
-          <div className="truncate text-md font-semibold text-ink">
-            {card?.name ?? addressName(primary)}
-          </div>
-          <div className="mt-0.5 truncate text-sm text-ink-faint">{primary.email}</div>
-          {card && (card.title || card.org) && (
-            <div className="mt-0.5 truncate text-sm text-ink-muted">
-              {[card.title, card.org].filter(Boolean).join(", ")}
-            </div>
-          )}
+      <div key={primary.email} className="co-fade-in flex items-center gap-3 px-5 pt-1 pb-5">
+        <Avatar address={primary} size={44} photo={photos} className="shrink-0" />
+        <div className="min-w-0">
+          <div className="truncate text-sm font-semibold text-ink select-text">{primary.email}</div>
+          {subtitle && <div className="mt-0.5 truncate text-sm text-ink-muted">{subtitle}</div>}
         </div>
       </div>
 
       {card && <CardDetails card={card} email={primary.email} />}
 
       {/* Recent conversations with this person */}
-      <div className="border-t border-hairline px-4 py-4">
-        <div className="mb-2 px-1 text-xs font-semibold tracking-wide text-ink-faint uppercase">
+      <section className="px-5 pb-5">
+        <div className="mb-1.5 flex items-center gap-2 text-sm font-medium text-ink">
+          <Icon name="mail" size={14} className="text-ink-faint" />
           {t("inbox:pane.recent")}
         </div>
         {recent.length === 0 ? (
-          <p className="px-1 text-sm text-ink-faint">{t("inbox:pane.noRecent")}</p>
+          <p className="ps-[22px] text-sm text-ink-faint">{t("inbox:pane.noRecent")}</p>
         ) : (
-          <div className="flex flex-col">
+          <div className="-mx-2 flex flex-col">
             {recent.map((r) => (
               <button
                 key={r.id}
-                className="flex items-center gap-2 rounded-control px-2 py-1.5 text-left hover:bg-bg2"
+                className="flex items-baseline gap-2 rounded-control py-1 ps-[30px] pe-2 text-left text-ink-muted hover:bg-bg2 hover:text-ink"
                 onClick={() => onOpen(r.id)}
               >
-                <span className="min-w-0 flex-1 truncate text-sm text-ink-muted">
-                  {r.subject || t("inbox:pane.noSubject")}
-                </span>
-                <span className="shrink-0 text-xs text-ink-faint tabular-nums">
-                  {relativeTime(r.lastMessageAt)}
-                </span>
+                <span className="min-w-0 flex-1 truncate text-sm">{r.subject || t("inbox:pane.noSubject")}</span>
+                <span className="shrink-0 text-xs text-ink-faint tabular-nums">{relativeTime(r.lastMessageAt)}</span>
               </button>
             ))}
           </div>
         )}
-      </div>
+      </section>
     </aside>
   );
 }
@@ -118,7 +163,7 @@ function CardDetails({ card, email }: { card: ContactCard; email: string }) {
   const others = card.emails.filter((e) => e.email.toLowerCase() !== email.toLowerCase());
   if (others.length === 0 && card.phones.length === 0) return null;
   return (
-    <div className="border-t border-hairline px-4 py-4">
+    <div className="px-5 pb-4">
       {others.length > 0 && (
         <CardSection
           label={t("inbox:pane.emails")}
@@ -132,28 +177,18 @@ function CardDetails({ card, email }: { card: ContactCard; email: string }) {
         />
       )}
       {card.addressBook && (
-        <p className="mt-1 px-1 text-xs text-ink-faint">
-          {t("inbox:pane.fromBook", { book: card.addressBook })}
-        </p>
+        <p className="mt-1 text-xs text-ink-faint">{t("inbox:pane.fromBook", { book: card.addressBook })}</p>
       )}
     </div>
   );
 }
 
-function CardSection({
-  label,
-  rows,
-}: {
-  label: string;
-  rows: { value: string; kind: string | null }[];
-}) {
+function CardSection({ label, rows }: { label: string; rows: { value: string; kind: string | null }[] }) {
   return (
     <div className="mb-3">
-      <div className="mb-1 px-1 text-xs font-semibold tracking-wide text-ink-faint uppercase">
-        {label}
-      </div>
+      <div className="mb-1 text-sm font-medium text-ink">{label}</div>
       {rows.map((r) => (
-        <div key={r.value} className="flex items-baseline gap-2 px-1 py-0.5 text-sm">
+        <div key={r.value} className="flex items-baseline gap-2 py-0.5 text-sm">
           <span className="min-w-0 flex-1 truncate text-ink-muted select-text">{r.value}</span>
           {r.kind && <span className="shrink-0 text-xs text-ink-faint">{r.kind}</span>}
         </div>

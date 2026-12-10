@@ -1,7 +1,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { CSSProperties } from "react";
 import { useUi, type Screen } from "../../stores/ui";
-import { useBetaFullWidth, useBetaReaderFullWidth, useFocusOpenMotion } from "../../lib/betaUi";
+import { useBetaFullWidth, useBetaReaderFullWidth, useFocusOpenMotion, useFocusThreadStyle } from "../../lib/betaUi";
 import { motionTokens } from "../kit/motion-tokens";
 import { CalendarDrawer } from "../calendar/CalendarDrawer";
 import { CalendarScreen } from "../calendar/CalendarScreen";
@@ -32,6 +32,7 @@ export function FocusShell({ screen }: { screen: Screen }) {
   const fullWidth = useBetaFullWidth();
   const readerFullWidth = useBetaReaderFullWidth();
   const openMotion = useFocusOpenMotion();
+  const threadStyle = useFocusThreadStyle();
 
   // Non-mail screens rise in once; the mail column never re-enters.
   const enter = reduce
@@ -46,6 +47,7 @@ export function FocusShell({ screen }: { screen: Screen }) {
     <div
       className={s.shell}
       data-reading={(mail && openThreadId != null) || undefined}
+      data-thread-style={threadStyle}
       style={{ "--fx-open": `${openMotion.duration}ms` } as CSSProperties}
     >
       <FocusTopBar screen={screen} />

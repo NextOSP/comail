@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
 import { prepareComposeSource } from "../../lib/composeSource";
@@ -9,18 +9,18 @@ import type { MessageDetail } from "../../ipc/types";
 import { deleteDrafts, performThreadAction } from "../../queries/actions";
 import { queryClient } from "../../queries/client";
 import { useSettings, useThread } from "../../queries/hooks";
-import { useBetaUi } from "../../lib/betaUi";
+import { useBetaUi, useKitReader } from "../../lib/betaUi";
 import { savedComposer, useUi } from "../../stores/ui";
 
 import { relativeTime } from "../../lib/format";
-import { getCommands, runAvailableCommand, useShortcutHint } from "../../keyboard/registry";
+import { getCommands, runAvailableCommand, useShortcutHint, withShortcut } from "../../keyboard/registry";
 import { latestUnsubscribeMessage, unsubscribeFromMessage } from "../../lib/unsubscribe";
 import { Composer } from "../compose/Composer";
 import { AiBadge, AiSurface } from "../ui/Ai";
 import { Button, IconButton } from "../ui/Button";
 import { SectionLabel } from "../ui/Field";
 import { Spinner } from "../ui/Spinner";
-import { Icon } from "../ui/Icon";
+import { Icon, type IconName } from "../ui/Icon";
 import { Badge } from "../kit/badge/badge";
 import { Kbd } from "../kit/kbd/kbd";
 import { FIND_EVENT, FindInConversation } from "./FindInConversation";
@@ -79,6 +79,9 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
   // Hover re-targeted whatever the pointer crossed on its way to the command
   // bar's Reply button, so the reply went to the wrong message.
   const beta = useBetaUi();
+  // The kit look, or the classic thread style (classic layout, or Focus with
+  // Settings > Focus layout > Thread style set to classic).
+  const kit = useKitReader();
   // Pointer selection (hover / click) makes a message the reply target without
   // scrolling the view - only keyboard nav (N/P) scrolls the cursor into view.
   const selectMessage = (id: number) => {
@@ -375,7 +378,17 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
   isExpandedRef.current = isExpanded;
 
   return (
-    <div className={`co-fade-in relative flex min-h-0 flex-1 overflow-hidden ${beta ? st.screen : ""}`}>
+    <div className={`co-fade-in relative flex min-h-0 flex-1 overflow-hidden ${beta ? st.screen : "bg-bg1"}`}>
+      {!kit && (
+        <IconButton
+          icon="chevronLeft"
+          size="md"
+          label={t("thread:back")}
+          title={`${t("thread:back")} (Esc)`}
+          className="absolute top-3 left-3 z-10"
+          onClick={() => openThread(null)}
+        />
+      )}
       {findSignal > 0 && (
         <FindInConversation key={`find-${threadId}`} scrollerRef={scrollerRef} focusSignal={findSignal} onClose={() => setFindSignal(0)} />
       )}
@@ -392,9 +405,9 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
       >
       <div
         data-reader-column
-        className={`mx-auto flex max-w-[860px] flex-col gap-4 px-6 py-6 pb-24 ${beta ? st.column : ""}`}
+        className={`mx-auto flex max-w-[860px] flex-col gap-4 px-6 pb-24 ${beta ? st.column : ""} ${kit ? "py-6" : "pt-4"}`}
       >
-        {beta ? (
+        {kit ? (
           <header className={st.header}>
             <div className={st.headerMain}>
               <Button size="sm" variant="ghost" icon="chevronLeft" className={st.back} onClick={() => openThread(null)}>
@@ -457,19 +470,12 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
           </header>
         ) : (
         <header className="flex items-start justify-between gap-4">
-          <div>
-            <button
-              className="mb-2 flex items-center gap-1.5 text-[12px] text-ink-faint hover:text-ink-muted"
-              onClick={() => openThread(null)}
-            >
-              ← {t("thread:back")}
-              <kbd className="co-kbd !text-[10px]">Esc</kbd>
-            </button>
-            <h1 className="text-[23px] leading-tight font-semibold tracking-tight text-ink">
+          <div className="min-w-0">
+            <h1 className="text-[20px] leading-snug font-medium text-ink">
               {data.thread.subject || t("thread:noSubject")}
-              {data.thread.isStarred && <span className="ml-2 align-middle text-[16px] text-star">★</span>}
+              {data.thread.isStarred && <span className="ml-2 align-middle text-[15px] text-star">★</span>}
             </h1>
-            <p className="mt-1 text-[12px] text-ink-faint">
+            <p className="mt-1 text-xs text-ink-faint">
               <button
                 type="button"
                 className="rounded-sm hover:text-ink-muted hover:underline"
@@ -500,17 +506,24 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
               <FollowUpBadge threadId={threadId} at={data.thread.followUpAt} due={data.thread.followUpDue} />
             </p>
           </div>
-          {position >= 0 && (
-            <span className="mt-1 shrink-0 text-[11.5px] whitespace-nowrap text-ink-faint tabular-nums">
-              {t("thread:positionOf", { pos: position + 1, total: visibleThreadIds.length })}
-            </span>
-          )}
+          {/* Thread actions, level with the subject. */}
+          <div className="-mt-0.5 -mr-1.5 flex shrink-0 items-center gap-0.5">
+            {position >= 0 && (
+              <span className="mr-2 text-xs whitespace-nowrap text-ink-faint tabular-nums">
+                {t("thread:positionOf", { pos: position + 1, total: visibleThreadIds.length })}
+              </span>
+            )}
+            <HeaderAction icon="check" command="mark-done" label={t("common:action.done")} />
+            <HeaderAction icon="clock" command="snooze" label={t("common:action.snooze")} />
+            <HeaderAction icon="chevronUp" command="prev-thread" label={t("commands:title.prevThread")} />
+            <HeaderAction icon="chevronDown" command="next-thread" label={t("commands:title.nextThread")} />
+          </div>
         </header>
         )}
 
         {hasSummary && <AiThreadSummary key={threadId} threadId={threadId} onUseReply={useProposedReply} />}
 
-        <div className={beta ? st.messages : "flex flex-col gap-1.5"}>
+        <div className={kit ? st.messages : "flex flex-col gap-1"}>
           {messages.map((m) => (
             <div
               key={m.id}
@@ -555,40 +568,26 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
           </InlineComposerAnchor>
         )}
 
-        {/* BETA: the command bar already shows the shortcuts. */}
-        {!beta && (
-        <footer data-reader-hints className="mt-2 flex items-center gap-2 text-[12px] text-ink-faint">
-          {[
-            { keys: [hint("reply-all")], label: t("thread:footer.replyAll") },
-            { keys: [hint("reply")], label: t("thread:footer.reply") },
-            { keys: [hint("forward")], label: t("thread:footer.forward") },
-            { keys: [hint("mark-done")], label: t("thread:footer.done") },
-            { keys: [hint("snooze")], label: t("thread:footer.snooze") },
-            { keys: [hint("ai-summarize")], label: t("thread:footer.summarize") },
-            {
-              keys: [hint("prev-message", "arrowup"), hint("next-message", "arrowdown")],
-              label: t("thread:footer.message"),
-            },
-            { keys: [hint("next-thread"), hint("prev-thread")], label: t("thread:footer.nextPrev") },
-          ]
-            .map((item) => ({ ...item, keys: item.keys.filter(Boolean) }))
-            .filter((item) => item.keys.length > 0)
-            .map((item, i, items) => (
-              <Fragment key={item.label}>
-                {item.keys.map((k, j) => (
-                  <kbd key={j} className="co-kbd">
-                    {k}
-                  </kbd>
-                ))}
-                {item.label}
-                {i < items.length - 1 && " ·"}
-              </Fragment>
-            ))}
-        </footer>
-        )}
       </div>
       </div>
     </div>
+  );
+}
+
+/** A classic header icon button that runs a keyboard command, its shortcut
+ *  in the tooltip. */
+function HeaderAction({ icon, command, label }: { icon: IconName; command: string; label: string }) {
+  const hint = useShortcutHint();
+  return (
+    <IconButton
+      icon={icon}
+      label={label}
+      title={withShortcut(label, hint(command))}
+      onClick={() => {
+        const cmd = getCommands().find((c) => c.id === command);
+        if (cmd) runAvailableCommand(cmd);
+      }}
+    />
   );
 }
 

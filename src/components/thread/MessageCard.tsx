@@ -29,7 +29,7 @@ import {
 import { ContentThumb } from "./viewer/ContentThumb";
 import { Icon } from "../ui/Icon";
 import { Avatar } from "../inbox/Avatar";
-import { useBetaUi } from "../../lib/betaUi";
+import { useBetaUi, useKitReader } from "../../lib/betaUi";
 import { Button, IconButton } from "../ui/Button";
 import { Badge, type BadgeTone } from "../kit/badge/badge";
 import { CopyGlyph } from "../kit/copy-button/copy-button";
@@ -140,9 +140,8 @@ export function MessageCard({
   // Return-Path or DKIM d=) does NOT align with the From: domain - mailing
   // lists, ESPs, send-on-behalf, and mail whose From: is spoofed.
   const viaDomain = message.via ? (message.via.split("@")[1] ?? message.via) : null;
-  // BETA: every message carries its sender's avatar (hooks stay above the
-  // collapsed/expanded early return).
-  const beta = useBetaUi();
+  // The kit cards, unless the classic thread style is chosen (see useKitReader).
+  const kit = useKitReader();
   const betaPhotos = useSettings().data?.showSenderPhotos ?? true;
   const draftTone: BadgeTone = showSendNotice ? "danger" : isSendPending ? "info" : "neutral";
   const editLabel = sendUnconfirmed
@@ -150,7 +149,7 @@ export function MessageCard({
     : message.sendState === "queued" ? "thread:editQueuedDraft" : "thread:editDraft";
   const onCollapsedClick =
     message.isDraft && !isSendPending && !message.sendState ? onEditDraft ?? onToggle : onToggle;
-  if (!expanded && beta) {
+  if (!expanded && kit) {
     // BETA: the collapsed message is its own kit card (thread.module.css).
     return (
       <div
@@ -182,12 +181,13 @@ export function MessageCard({
         ref={ref}
         data-msg-focused={focused || undefined}
         data-msg-collapsed
-        className={`co-row flex cursor-pointer items-baseline gap-4 rounded-control px-3 py-2.5 transition-colors hover:bg-bg1 ${
-          focused ? "bg-bg1 ring-1 ring-inset ring-accent/60" : ""
-        }`}
+        // Classic: a flat one-line row; the reply target carries the same left
+        // accent bar as the list's cursor row.
+        data-selected={focused}
+        className="co-row flex cursor-pointer items-baseline gap-4 rounded-[4px] px-5 py-2.5"
         onClick={onCollapsedClick}
       >
-        <span className="w-32 shrink-0 truncate text-base font-medium text-ink">
+        <span className="w-40 shrink-0 truncate text-base font-medium text-ink">
           {addressName(message.from)}
         </span>
         <span className="min-w-0 flex-1 truncate text-base text-ink-faint">
@@ -195,7 +195,7 @@ export function MessageCard({
           {message.snippet}
         </span>
         {hasFile && <PaperclipIcon className="self-center" />}
-        <span className="shrink-0 text-xs text-ink-faint tabular-nums">{relativeTime(message.date)}</span>
+        <span className="shrink-0 text-xs tracking-wide text-ink-faint uppercase tabular-nums">{relativeTime(message.date)}</span>
       </div>
     );
   }
@@ -218,7 +218,7 @@ export function MessageCard({
       },
     });
 
-  if (beta) {
+  if (kit) {
     // BETA: the open message renders its own kit card instead of the classic
     // hairline article, so beta.css no longer has to override it.
     return (
@@ -381,11 +381,12 @@ export function MessageCard({
     <article
       ref={ref}
       data-msg-focused={focused || undefined}
-      // Square, uniform hairline - no left accent bar. The selected message
-      // (reply target) reads clearly via a solid accent border plus a soft
-      // accent ring, so it's obvious which message a reply will go to.
-      className={`co-fade-in overflow-hidden border bg-bg1 shadow-card ${
-        focused ? "border-accent ring-2 ring-accent/40" : "border-hairline"
+      // A soft, borderless card. The selected message (reply target) carries
+      // a left accent bar, like the cursor row in the inbox.
+      className={`co-fade-in co-msg-card relative my-1 overflow-hidden rounded-[4px] ${
+        focused
+          ? "before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-accent"
+          : ""
       }`}
     >
       <header

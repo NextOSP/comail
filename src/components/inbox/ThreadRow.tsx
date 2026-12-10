@@ -122,8 +122,8 @@ function ThreadRowImpl({
             <Icon name="check" size={11} />
           </span>
         ) : unread ? (
-          <span className="size-2 rounded-full bg-info" />
-        ) : thread.isStarred ? (
+          <span className={`${avatarUi ? "size-2" : "size-1.5"} rounded-full bg-info`} />
+        ) : thread.isStarred && avatarUi ? (
           <StarIcon />
         ) : (
           <span className="size-2" />
@@ -163,12 +163,11 @@ function ThreadRowImpl({
         </>
       ) : (
         <>
-          <span
-            className="w-[220px] shrink-0 truncate text-base font-medium text-ink"
-          >
+          {/* Senders always read in semibold; the gutter dot marks unread. */}
+          <span className="w-[200px] shrink-0 truncate text-base font-semibold text-ink">
             {participantSummary(thread.participants, selfEmails)}
             {thread.messageCount > 1 && (
-              <span className="ml-1.5 text-xs font-normal text-ink-faint">
+              <span className="ml-1.5 text-sm font-normal text-ink-faint tabular-nums">
                 {thread.messageCount}
               </span>
             )}
@@ -193,7 +192,7 @@ function ThreadRowImpl({
         />
       )}
 
-      {!avatarUi && thread.isStarred && (unread || checked || selectionMode) && (
+      {!avatarUi && thread.isStarred && (
         // Hidden with the timestamp while the quick-action star is showing.
         <span className={onQuickAction && !selectionMode ? "co-row-time" : "contents"}>
           <StarIcon />
@@ -206,9 +205,9 @@ function ThreadRowImpl({
       )}
 
       <span
-        className={`flex shrink-0 justify-end text-right tabular-nums ${
-          "w-[64px] text-sm uppercase"
-        } text-ink-muted`}
+        className={`flex w-[64px] shrink-0 justify-end text-right tabular-nums ${
+          avatarUi ? "text-sm text-ink-muted uppercase" : "text-xs tracking-wide text-ink-faint uppercase"
+        }`}
       >
         {jumpHint ? (
           <kbd className="co-kbd">{jumpHint}</kbd>

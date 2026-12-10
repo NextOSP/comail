@@ -12,6 +12,7 @@ import { AttachmentPreviewModal } from "./components/thread/AttachmentPreviewMod
 import { ConversationScreen } from "./components/thread/ConversationScreen";
 import { FpsMeter } from "./components/common/FpsMeter";
 import { InboxScreen } from "./components/inbox/InboxScreen";
+import { SidePane } from "./components/inbox/ContactPane";
 import { MovePopover } from "./components/common/MovePopover";
 import { PermanentDeleteDialog } from "./components/common/PermanentDeleteDialog";
 import { LabelPopover } from "./components/common/LabelPopover";
@@ -135,7 +136,9 @@ export default function App() {
     <div className="relative isolate flex h-full flex-col bg-bg0 text-ink">
       <ThreadOrderSync />
       {screen === "inbox" && inboxEmpty && !beta && <AppBackdrop />}
-      {screen !== "onboarding" && !beta && <TopBar />}
+      {/* Classic: the top bar heads the main column (below); while accounts
+          load it spans the window. */}
+      {accountsLoading && !PREVIEW_ONBOARDING && screen !== "onboarding" && !beta && <TopBar />}
 
       {accountsLoading && !PREVIEW_ONBOARDING ? (
         <div className="flex flex-1 items-center justify-center">
@@ -150,7 +153,11 @@ export default function App() {
       ) : (
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
           <Sidebar docked={sidebarDocked} />
-          <div className="flex min-w-0 flex-1 overflow-hidden">
+          {/* Main column: top bar over the list. The open conversation draws
+              its own header row instead. */}
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          {screen !== "conversation" && <TopBar />}
+          <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
           <ErrorBoundary resetKey={`${screen}:${openThreadId ?? ""}`}>
             {screen === "compose" ? (
               <Composer
@@ -169,8 +176,14 @@ export default function App() {
               <InboxScreen />
             )}
           </ErrorBoundary>
-          <CalendarDrawer />
           </div>
+          </div>
+          {/* Who the thread is with: full height beside the list and the
+              open conversation, on wide windows. */}
+          {(screen === "conversation" || (screen === "inbox" && !inboxEmpty)) && (
+            <SidePane className="hidden w-[340px] shrink-0 border-l border-hairline bg-bg1 xl:flex" />
+          )}
+          <CalendarDrawer />
         </div>
       )}
       {!beta && <CommandPalette />}

@@ -413,3 +413,46 @@ export function useFocusOpenMotion(): FocusOpenMotion {
     () => DEFAULT_OPEN_MOTION,
   );
 }
+
+// Focus: how threads look. "focus" is the kit look (avatars, message cards,
+// accent times); "classic" uses the classic layout's thread style in Focus
+// too: dense rows with a dot for unread, and an open conversation of flat
+// one-line messages with soft cards and icon actions beside the subject.
+export type FocusThreadStyle = "focus" | "classic";
+const THREAD_STYLE_KEY = "comail:focusThreadStyle";
+const threadStyleListeners = new Set<() => void>();
+let threadStyle: FocusThreadStyle = (() => {
+  try {
+    return typeof window !== "undefined" && localStorage.getItem(THREAD_STYLE_KEY) === "classic" ? "classic" : "focus";
+  } catch {
+    return "focus";
+  }
+})();
+export function setFocusThreadStyle(next: FocusThreadStyle) {
+  if (next === threadStyle) return;
+  threadStyle = next;
+  try {
+    localStorage.setItem(THREAD_STYLE_KEY, next);
+  } catch {
+    /* storage blocked: lasts for this session */
+  }
+  threadStyleListeners.forEach((l) => l());
+}
+export function useFocusThreadStyle(): FocusThreadStyle {
+  return useSyncExternalStore(
+    (n) => {
+      threadStyleListeners.add(n);
+      return () => threadStyleListeners.delete(n);
+    },
+    () => threadStyle,
+    () => "focus",
+  );
+}
+
+/** Whether an open conversation draws its kit (Focus) look: Focus is on and
+ *  its thread style isn't classic. */
+export function useKitReader(): boolean {
+  const beta = useBetaUi();
+  const style = useFocusThreadStyle();
+  return beta && style !== "classic";
+}

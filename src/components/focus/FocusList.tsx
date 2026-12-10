@@ -29,6 +29,7 @@ import {
   useThreads,
 } from "../../queries/hooks";
 import { SPLIT_IMPORTANT, SPLIT_OTHER, useUi } from "../../stores/ui";
+import { useFocusThreadStyle } from "../../lib/betaUi";
 import { Avatar } from "../kit/avatar/avatar";
 import { Skeleton } from "../kit/skeleton/skeleton";
 import { bundleSenders } from "../inbox/BundleRow";
@@ -106,7 +107,9 @@ export function FocusList({ hidden }: { hidden: boolean }) {
   const photos = settings?.showSenderPhotos ?? true;
   // Settings > Appearance > Inbox UI. Classic is the compact list without
   // avatars; Avatar keeps the taller rows with sender photos or initials.
-  const compact = settings?.inboxUi !== "avatar";
+  // Settings > Focus layout > Thread style "classic" always uses it.
+  const classicThreads = useFocusThreadStyle() === "classic";
+  const compact = classicThreads || settings?.inboxUi !== "avatar";
   const rowHeight = compact ? ROW_COMPACT : ROW;
   const selfEmails = useMemo(
     () => new Set((accounts ?? []).map((a) => a.email.toLowerCase())),

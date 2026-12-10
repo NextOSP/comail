@@ -1138,3 +1138,30 @@ button.row:hover {
   background: var(--surface);
   color: var(--foreground);
 }
+
+/* ---- Thread style: classic (Settings > Focus layout) -------------------
+   The classic layout's thread look inside Focus: rows with a blue dot for
+   unread, every sender in semibold, subjects in regular weight and quiet
+   uppercase dates; an open conversation sits on a white page. */
+.shell[data-thread-style="classic"] {
+  --fx-reading-bg: var(--background);
+}
+.shell[data-thread-style="classic"] .unreadDot {
+  width: 6px;
+  height: 6px;
+  background: var(--info, #4c7ecb);
+}
+.shell[data-thread-style="classic"] .row .name {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.shell[data-thread-style="classic"] .row .subject {
+  color: var(--foreground);
+  font-weight: 400;
+}
+.shell[data-thread-style="classic"] .row .time {
+  color: var(--text-muted);
+  font-weight: 400;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}

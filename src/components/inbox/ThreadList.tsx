@@ -12,14 +12,12 @@ import type { Label, ThreadSummary } from "../../ipc/types";
 import { buildCommandContext, mailboxAction } from "../../keyboard/context";
 import { useShortcutHint } from "../../keyboard/registry";
 import { overlayExit } from "../../lib/exitAnimation";
-import { primaryCorrespondent } from "../../lib/format";
 import { buildListItems, bundledThreadIds, type Bundle, type SectionHeader } from "../../lib/listItems";
 import { useRowSweep } from "../../lib/useRowSweep";
 import { prefetchThread } from "../../queries/hooks";
 import { activeMailView, useUi } from "../../stores/ui";
 import { Button } from "../ui/Button";
 import { BundleRow } from "./BundleRow";
-import { ContactPane } from "./ContactPane";
 import { ThreadRow, type AccountMeta, type QuickAction } from "./ThreadRow";
 
 // Superhuman-like density: one line per thread, ~36px, so a large screen
@@ -135,27 +133,6 @@ export function ThreadList({
     return m;
   }, [jumpHints, rows]);
 
-  // Contact pane: the highlighted thread and this correspondent's recent
-  // conversations. Derive from `rows` (not `threads`) so the pane stays valid
-  // during the 155ms leave animation.
-  const selectedThread = useMemo(
-    () => rows.find((r) => r.id === selectedThreadId) ?? null,
-    [rows, selectedThreadId],
-  );
-  const recentWithContact = useMemo(() => {
-    if (!selectedThread) return [];
-    const primary = primaryCorrespondent(selectedThread.participants, selfEmails);
-    if (!primary) return [];
-    const email = primary.email.toLowerCase();
-    return threads
-      .filter(
-        (t) =>
-          t.id !== selectedThread.id &&
-          t.participants.some((p) => p.email.toLowerCase() === email),
-      )
-      .sort((a, b) => b.lastMessageAt - a.lastMessageAt)
-      .slice(0, 5);
-  }, [threads, selectedThread, selfEmails]);
 
   // Stable per-row handlers so memoized ThreadRows don't re-render on hover.
   const handleToggleCheck = useCallback((id: number) => toggleSelect(id), [toggleSelect]);
@@ -350,7 +327,7 @@ export function ThreadList({
     <div className="relative flex min-h-0 flex-1">
       <div
         ref={scrollRef}
-        // Superhuman: the list is a plain white sheet; only the side pane is tinted.
+        // The list is a plain white sheet.
         className="min-h-0 flex-1 overflow-y-auto bg-bg1"
       >
         <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
@@ -429,19 +406,9 @@ export function ThreadList({
         )}
       </div>
 
-      {!avatarUi && (
-        <ContactPane
-          thread={selectedThread}
-          recent={recentWithContact}
-          selfEmails={selfEmails}
-          onOpen={openThread}
-          className="hidden w-[340px] shrink-0 bg-bg0 lg:flex"
-        />
-      )}
-
-      {selection.length > 0 && (
-        <BulkBar count={selection.length} withPane={!avatarUi} onClear={clearSelection} />
-      )}
+      {/* The list runs full width; the correspondent's contact pane sits
+          beside the open conversation instead. */}
+      {selection.length > 0 && <BulkBar count={selection.length} onClear={clearSelection} />}
     </div>
   );
 }
@@ -466,7 +433,7 @@ function DateHeader({
       </div>
     );
   }
-  // Superhuman: a quiet sentence-case label aligned with the sender column.
+  // A quiet sentence-case label aligned with the sender column.
   return (
     <div className="flex h-full items-end pb-1.5 pl-14">
       <span className="text-sm text-ink-faint">{label}</span>
@@ -474,16 +441,7 @@ function DateHeader({
   );
 }
 
-function BulkBar({
-  count,
-  withPane,
-  onClear,
-}: {
-  count: number;
-  /** Centre over the list only, leaving room for the contact pane. */
-  withPane: boolean;
-  onClear: () => void;
-}) {
+function BulkBar({ count, onClear }: { count: number; onClear: () => void }) {
   const { t } = useTranslation();
   const hint = useShortcutHint();
   const view = useUi(activeMailView);
@@ -491,7 +449,7 @@ function BulkBar({
     fn(buildCommandContext());
   };
   return (
-    <div ref={overlayExit} className={`pointer-events-none absolute inset-x-0 bottom-6 z-20 flex justify-center ${withPane ? "lg:pr-[340px]" : ""}`}>
+    <div ref={overlayExit} className="pointer-events-none absolute inset-x-0 bottom-6 z-20 flex justify-center">
       <div
         className="co-pop-in pointer-events-auto flex items-center gap-1 rounded-card border border-hairline bg-bg1 px-2 py-1.5 shadow-elev-2"
       >

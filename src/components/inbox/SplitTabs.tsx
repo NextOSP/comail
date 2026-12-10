@@ -17,7 +17,9 @@ import {
 } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
 
-export function SplitTabs() {
+/** `inline`: drawn inside the classic top bar - bold active name, no underline,
+ *  no "Tab to switch" hint - instead of as its own row under it. */
+export function SplitTabs({ inline = false }: { inline?: boolean } = {}) {
   const { t } = useTranslation();
   const splitId = useUi((s) => s.splitId);
   const labelFilter = useUi((s) => s.labelFilter);
@@ -82,11 +84,17 @@ export function SplitTabs() {
   };
 
   return (
-    <div className="relative z-10 flex shrink-0 items-center gap-1 overflow-x-auto overflow-y-hidden bg-bg1 px-5">
+    <div
+      className={
+        inline
+          ? "flex min-w-0 shrink items-center overflow-x-auto overflow-y-hidden [scrollbar-width:none]"
+          : "relative z-10 flex shrink-0 items-center gap-1 overflow-x-auto overflow-y-hidden bg-bg1 px-5"
+      }
+    >
       <div
         role="tablist"
         aria-label={t("common:splitTabs.label")}
-        className="flex items-center gap-1"
+        className={`flex items-center ${inline ? "gap-0.5" : "gap-1"}`}
         onKeyDown={onKeyDown}
       >
         {tabs.map((tab, index) => (
@@ -107,15 +115,18 @@ export function SplitTabs() {
             keyHint={index < 9 && jumpsByNumber(index + 1) ? String(index + 1) : undefined}
             showKeyHint={modHeld}
             active={activeKey === tab.key}
+            inline={inline}
             focusable={focusKey === tab.key}
             onClick={() => selectInboxTab(tab)}
           />
         ))}
       </div>
       {/* Hidden on narrow windows, where the tabs need the room. */}
-      <span className="ms-auto hidden pb-1 text-xs whitespace-nowrap text-ink-faint min-[900px]:inline">
-        {t("common:splitTabs.tabToSwitch")}
-      </span>
+      {!inline && (
+        <span className="ms-auto hidden pb-1 text-xs whitespace-nowrap text-ink-faint min-[900px]:inline">
+          {t("common:splitTabs.tabToSwitch")}
+        </span>
+      )}
     </div>
   );
 }
@@ -131,6 +142,7 @@ function SplitTab({
   keyHint,
   showKeyHint,
   active,
+  inline,
   focusable,
   onClick,
 }: {
@@ -150,6 +162,8 @@ function SplitTab({
   /** show the jump-to number in place of the unread count (⌘/Ctrl held) */
   showKeyHint: boolean;
   active: boolean;
+  /** top-bar style: weight, not an underline, marks the open tab */
+  inline: boolean;
   /** the roving-tabindex stop of the tablist */
   focusable: boolean;
   onClick: () => void;
@@ -160,7 +174,7 @@ function SplitTab({
   const countCell = (
     <span className="grid shrink-0 items-center justify-items-end" aria-hidden>
       <span
-        className={`text-sm text-ink-faint tabular-nums [grid-area:1/1] ${hint || hideCount ? "invisible" : ""}`}
+        className={`text-sm font-normal text-ink-faint tabular-nums [grid-area:1/1] ${hint || hideCount ? "invisible" : ""}`}
       >
         {formatTabCount(count)}
       </span>
@@ -177,13 +191,23 @@ function SplitTab({
       // A click selects without moving focus, so Tab keeps cycling splits.
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className={`relative flex shrink-0 items-center gap-1.5 px-3 pt-3 pb-2.5 text-md whitespace-nowrap transition-colors ${
-        active
-          ? "text-ink after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-accent"
-          : hasNew
-            ? "text-ink-muted"
-            : "text-ink-faint hover:text-ink-muted"
-      }`}
+      className={
+        inline
+          ? `relative flex h-8 shrink-0 items-center gap-1.5 rounded-control px-2.5 text-md whitespace-nowrap transition-colors ${
+              active
+                ? "font-medium text-ink"
+                : hasNew
+                  ? "text-ink-muted hover:text-ink"
+                  : "text-ink-faint hover:text-ink-muted"
+            }`
+          : `relative flex shrink-0 items-center gap-1.5 px-3 pt-3 pb-2.5 text-md whitespace-nowrap transition-colors ${
+              active
+                ? "text-ink after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-accent"
+                : hasNew
+                  ? "text-ink-muted"
+                  : "text-ink-faint hover:text-ink-muted"
+            }`
+      }
     >
       {color && <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden />}
       {hasNew && (
