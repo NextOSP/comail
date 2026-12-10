@@ -4031,11 +4031,12 @@ export async function mockInvoke(
     }
 
     case "move_to_tab": {
-      for (const id of a.threadIds) {
+      const { threadIds, tab } = a as { threadIds: number[]; tab: string };
+      for (const id of threadIds) {
         const t = threads.find((x) => x.id === id);
         if (!t) continue;
-        t.routedTab = a.tab;
-        const label = a.tab.startsWith("label:") ? Number(a.tab.slice(6)) : null;
+        t.routedTab = tab;
+        const label = tab.startsWith("label:") ? Number(tab.slice(6)) : null;
         t.labels = t.labels.filter((l) => l === label || !isTabLabel(l));
         if (label != null && !t.labels.includes(label)) t.labels = [...t.labels, label];
       }
