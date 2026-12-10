@@ -1099,13 +1099,13 @@
   "font": {
     "label": "Phông chữ",
     "hint": "Đổi phông chữ của ứng dụng. Thư giữ nguyên phông chữ gốc.",
-    "system": "Hệ thống",
+    "system": "Mặc định (Inter)",
     "custom": "Phông Google tùy chỉnh",
     "customPlaceholder": "Bất kỳ phông Google nào, vd. Poppins",
     "apply": "Áp dụng",
     "browse": "Duyệt phông chữ",
-    "loadFailed": "Không tải được phông \"{{name}}\" từ Google Fonts. Đang dùng phông hệ thống.",
-    "useSystem": "Dùng phông hệ thống",
+    "loadFailed": "Không tải được phông \"{{name}}\" từ Google Fonts. Đang dùng phông mặc định.",
+    "useSystem": "Dùng phông mặc định",
     "customActive": "Đang dùng {{name}} từ Google Fonts"
   },
   "mcp": {

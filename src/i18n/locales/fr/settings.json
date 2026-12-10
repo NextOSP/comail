@@ -1099,13 +1099,13 @@
   "font": {
     "label": "Police",
     "hint": "Changez la police de l’application. Les e-mails conservent leurs polices d’origine.",
-    "system": "Système",
+    "system": "Par défaut (Inter)",
     "custom": "Police Google personnalisée",
     "customPlaceholder": "N'importe quelle police Google, ex. Poppins",
     "apply": "Appliquer",
     "browse": "Parcourir les polices",
-    "loadFailed": "Impossible de charger la police « {{name}} » depuis Google Fonts. Police système utilisée.",
-    "useSystem": "Utiliser la police système",
+    "loadFailed": "Impossible de charger la police « {{name}} » depuis Google Fonts. Police par défaut utilisée.",
+    "useSystem": "Utiliser la police par défaut",
     "customActive": "{{name}} (Google Fonts) utilisée"
   },
   "mcp": {

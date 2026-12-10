@@ -1099,13 +1099,13 @@
   "font": {
     "label": "字体",
     "hint": "更改应用字体。邮件保留原有字体。",
-    "system": "系统",
+    "system": "默认 (Inter)",
     "custom": "自定义 Google 字体",
     "customPlaceholder": "任意 Google 字体，例如 Poppins",
     "apply": "应用",
     "browse": "浏览字体",
-    "loadFailed": "无法从 Google Fonts 加载字体“{{name}}”，将使用系统字体。",
-    "useSystem": "使用系统字体",
+    "loadFailed": "无法从 Google Fonts 加载字体“{{name}}”，将使用默认字体。",
+    "useSystem": "使用默认字体",
     "customActive": "正在使用 Google Fonts 的 {{name}}"
   },
   "mcp": {

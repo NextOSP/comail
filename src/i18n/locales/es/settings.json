@@ -1099,13 +1099,13 @@
   "font": {
     "label": "Fuente",
     "hint": "Cambia la fuente de la aplicación. Los correos conservan sus propias fuentes.",
-    "system": "Sistema",
+    "system": "Predeterminada (Inter)",
     "custom": "Fuente de Google personalizada",
     "customPlaceholder": "Cualquier fuente de Google, p. ej. Poppins",
     "apply": "Aplicar",
     "browse": "Explorar fuentes",
-    "loadFailed": "No se pudo cargar la fuente \"{{name}}\" desde Google Fonts. Se usa la fuente del sistema.",
-    "useSystem": "Usar fuente del sistema",
+    "loadFailed": "No se pudo cargar la fuente \"{{name}}\" desde Google Fonts. Se usa la fuente predeterminada.",
+    "useSystem": "Usar fuente predeterminada",
     "customActive": "Usando {{name}} de Google Fonts"
   },
   "mcp": {

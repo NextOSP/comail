@@ -1103,13 +1103,13 @@
   "font": {
     "label": "Font",
     "hint": "Change the app font. Emails keep their original fonts.",
-    "system": "System",
+    "system": "Default (Inter)",
     "custom": "Custom Google Font",
     "customPlaceholder": "Any Google Font, e.g. Poppins",
     "apply": "Apply",
     "browse": "Browse fonts",
-    "loadFailed": "Couldn't load the font \"{{name}}\" from Google Fonts. Using the system font.",
-    "useSystem": "Use system font",
+    "loadFailed": "Couldn't load the font \"{{name}}\" from Google Fonts. Using the default font.",
+    "useSystem": "Use default font",
     "customActive": "Using {{name}} from Google Fonts"
   },
   "mcp": {
