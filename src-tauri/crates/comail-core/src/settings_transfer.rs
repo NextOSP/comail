@@ -51,9 +51,14 @@ pub const FORMAT: &str = "comail-settings";
 pub const VERSION: u32 = 1;
 const PBKDF2_ITERATIONS: u32 = 600_000;
 const SALT_LEN: usize = 16;
-/// Upper bound when reading a file: settings are a few KB; this rejects
-/// accidentally picked mailboxes or videos before parsing.
-const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
+/// Upper bound when reading a file. An `ai` file is a few KB, but an `all`
+/// file carries signatures, whose pictures are kept as base64 `data:` URLs,
+/// so it can run to tens of MB: an 8 MiB limit turned such exports away as
+/// "not a settings file" (#204). A file that isn't JSON at all is caught
+/// from its first bytes instead (see [`read_file`]).
+const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
+/// A UTF-8 byte order mark, which some editors add when saving.
+const BOM: char = '\u{feff}';
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -811,8 +816,8 @@ pub async fn export(
 }
 
 fn parse_doc(text: &str) -> Result<FileDoc> {
-    let doc: FileDoc =
-        serde_json::from_str(text).map_err(|_| CoreError::Other("not_settings_file".into()))?;
+    let doc: FileDoc = serde_json::from_str(text.trim_start_matches(BOM))
+        .map_err(|_| CoreError::Other("not_settings_file".into()))?;
     if doc.format != FORMAT {
         return Err(CoreError::Other("not_settings_file".into()));
     }
@@ -859,12 +864,27 @@ fn open_payload(doc: &FileDoc, password: Option<&str>) -> Result<Payload> {
     serde_json::from_slice(plain).map_err(|_| damaged())
 }
 
+/// Read a picked file as text. One whose first character (after a byte order
+/// mark and whitespace) isn't `{`, so not JSON, or that is far too big, is
+/// not a settings file; that is told from the first bytes, without reading
+/// a whole video or mailbox.
 pub fn read_file(path: &std::path::Path) -> Result<String> {
-    let meta = std::fs::metadata(path)?;
-    if meta.len() > MAX_FILE_BYTES {
-        return Err(CoreError::Other("not_settings_file".into()));
+    use std::io::Read;
+    let not_settings = || CoreError::Other("not_settings_file".into());
+    let mut file = std::fs::File::open(path)?;
+    if file.metadata()?.len() > MAX_FILE_BYTES {
+        return Err(not_settings());
     }
-    Ok(std::fs::read_to_string(path)?)
+    let mut head = Vec::with_capacity(1024);
+    (&mut file).take(1024).read_to_end(&mut head)?;
+    let start = head
+        .strip_prefix(BOM.encode_utf8(&mut [0; 4]).as_bytes())
+        .unwrap_or(&head);
+    if start.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
+        return Err(not_settings());
+    }
+    file.read_to_end(&mut head)?;
+    String::from_utf8(head).map_err(|_| not_settings())
 }
 
 /// Header info, plus contents when the file is plain or the password opens it.
@@ -1340,5 +1360,153 @@ mod tests {
         .to_string();
         let merged = merge(&sample(), &forged, None, false).unwrap();
         assert!(merged.extras.snippets.is_empty());
+    }
+
+    /// A fresh path in the system temp folder, removed on drop.
+    struct TempFile(std::path::PathBuf);
+
+    impl TempFile {
+        fn new(name: &str) -> TempFile {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            TempFile(
+                std::env::temp_dir()
+                    .join(format!("comail-{name}-{}-{nanos}.json", std::process::id())),
+            )
+        }
+    }
+
+    impl Drop for TempFile {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    /// An "all" file whose signature embeds a large picture (as a base64
+    /// `data:` URL, the way the editor stores a pasted image) is well over
+    /// 8 MiB, the old read limit, which turned it away as "not a settings
+    /// file" (#204). It is plain JSON, and it reads back and imports.
+    #[tokio::test]
+    async fn large_unencrypted_all_file_round_trips_through_disk() {
+        let picture = "A".repeat(10 * 1024 * 1024);
+        let html = format!(r#"<p>Me</p><img src="data:image/png;base64,{picture}">"#);
+        let mut extras = Extras::default();
+        extras.accounts.insert(
+            "me@test.dev".into(),
+            AccountPrefs {
+                color: Some("#00ff00".into()),
+                signatures: vec![Signature {
+                    id: "sig".into(),
+                    account_id: 1,
+                    name: "Work".into(),
+                    html: html.clone(),
+                }],
+                ..Default::default()
+            },
+        );
+        extras
+            .local
+            .insert("comail:autostart".into(), Value::String("1".into()));
+        let text = export(&sample(), Kind::All, false, None, 1, extras)
+            .await
+            .unwrap();
+        assert!(text.len() as u64 > 8 * 1024 * 1024);
+
+        let file = TempFile::new("large-all");
+        std::fs::write(&file.0, &text).unwrap();
+        let read = read_file(&file.0).unwrap();
+        // Plain, pretty-printed JSON a text editor can open.
+        assert!(read.starts_with("{\n  \"format\": \"comail-settings\""));
+        serde_json::from_str::<Value>(&read).unwrap();
+
+        let info = inspect(&read, None).unwrap();
+        assert_eq!(info.kind, "all");
+        assert!(!info.encrypted);
+        assert!(info.setting_count.is_some());
+        let merged = merge(&Settings::default(), &read, None, false).unwrap();
+        assert_eq!(merged.kind, Kind::All);
+        assert_eq!(merged.settings.theme, "light");
+        let prefs = &merged.extras.accounts["me@test.dev"];
+        assert_eq!(prefs.signatures[0].html, html);
+        assert_eq!(merged.extras.local.len(), 1);
+    }
+
+    /// A file a 0.2.57 "All settings" export wrote, unencrypted: the
+    /// interface preferences with "Open at login", every account (one with
+    /// nothing set), labels, splits and snippets.
+    #[test]
+    fn v0_2_57_all_file_imports() {
+        let text = r##"{
+  "format": "comail-settings",
+  "version": 1,
+  "kind": "all",
+  "exportedAt": 1765300000000,
+  "appVersion": "0.2.57",
+  "encrypted": false,
+  "payload": {
+    "settings": {
+      "theme": "carbon",
+      "accentColor": "#ff8800",
+      "zoomPercent": 110,
+      "hideTabsWithBundles": true,
+      "hideEmptyTabs": ["other"],
+      "dateRegion": "de-DE",
+      "hourCycle": "h23"
+    },
+    "local": {
+      "comail:betaUi": "1",
+      "comail:autostart": "0"
+    },
+    "snippets": [
+      { "name": "Thanks", "shortcut": "ty", "subject": null, "bodyText": "Thank you!" }
+    ],
+    "labels": [
+      { "id": 3, "name": "Invoices", "color": "#ff0000", "position": 0, "isAuto": false }
+    ],
+    "accounts": {
+      "me@test.dev": {
+        "color": "#00ff00",
+        "signatures": [
+          { "id": "sig", "accountId": 1, "name": "Work", "html": "<p>Me</p><img src=\"data:image/png;base64,iVBORw0KGgo=\">" }
+        ]
+      },
+      "other@test.dev": {}
+    }
+  }
+}"##;
+        let file = TempFile::new("v0257");
+        std::fs::write(&file.0, text).unwrap();
+        let read = read_file(&file.0).unwrap();
+        let info = inspect(&read, None).unwrap();
+        assert_eq!(info.app_version, "0.2.57");
+        let merged = merge(&Settings::default(), &read, None, false).unwrap();
+        assert_eq!(merged.settings.theme, "carbon");
+        assert_eq!(merged.settings.date_region, "de-DE");
+        assert_eq!(merged.extras.accounts.len(), 2);
+        assert_eq!(merged.extras.local.len(), 2);
+        assert_eq!(merged.extras.snippets.len(), 1);
+
+        // Opened and saved again in an editor that writes a UTF-8 BOM.
+        let bom = TempFile::new("v0257-bom");
+        std::fs::write(&bom.0, format!("\u{feff}{text}")).unwrap();
+        let read = read_file(&bom.0).unwrap();
+        assert_eq!(inspect(&read, None).unwrap().kind, "all");
+        merge(&Settings::default(), &read, None, false).unwrap();
+    }
+
+    /// Something that isn't JSON (a picture, a mailbox, a video) is turned
+    /// away from its first bytes, whatever its size.
+    #[test]
+    fn non_json_file_is_not_a_settings_file() {
+        let file = TempFile::new("png");
+        std::fs::write(&file.0, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
+        let err = read_file(&file.0).unwrap_err().to_string();
+        assert!(err.contains("not_settings_file"), "{err}");
+        let file = TempFile::new("mbox");
+        std::fs::write(&file.0, "From me@test.dev Mon Jan  1 00:00:00 2026\n").unwrap();
+        let err = read_file(&file.0).unwrap_err().to_string();
+        assert!(err.contains("not_settings_file"), "{err}");
     }
 }
