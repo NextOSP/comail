@@ -1120,18 +1120,18 @@ button.row:hover {
 
 /* The tray under the inbox for mail set aside (#212). */
 .asideTray {
-  display: flex;
+  display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 10px 20px;
-  border: none;
-  border-top: 1px solid var(--border);
+  gap: 6px;
+  margin-inline-start: auto;
+  align-self: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  padding: 3px 10px;
   background: transparent;
   color: var(--text-secondary);
   font-size: var(--text-sm);
-  text-align: start;
   cursor: default;
 }
 .asideTray:hover {

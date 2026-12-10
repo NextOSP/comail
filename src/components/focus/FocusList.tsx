@@ -354,6 +354,9 @@ export function FocusList({ hidden }: { hidden: boolean }) {
       <div className={s.listHead}>
         <h1 className={s.listTitle}>{title}</h1>
         {unread > 0 && <span className={s.listCount}>{t("common:focus.unread", { count: unread })}</span>}
+        {/* Set aside (#225): in the header, where the floating command bar
+            and the list's bottom fade can't cover it. */}
+        <AsideTray className={s.asideTray} />
       </div>
       {loading ? (
         <div className={s.skeletons}>
@@ -447,7 +450,6 @@ export function FocusList({ hidden }: { hidden: boolean }) {
           {isFetchingNextPage && <div className={s.loadingMore}>{t("common:loading")}</div>}
         </div>
       )}
-      <AsideTray className={s.asideTray} />
     </div>
   );
 }
