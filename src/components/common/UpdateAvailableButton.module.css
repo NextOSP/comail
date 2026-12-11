@@ -1,0 +1,20 @@
+.button.button {
+  flex-shrink: 0;
+  background: #fff;
+  color: #16181d;
+  font-weight: 600;
+}
+.button.button:hover,
+.button.button:active {
+  background: #edf0f4;
+}
+@media (max-width: 1000px) {
+  .button.button {
+    box-sizing: border-box;
+    width: var(--bar-control, 32px);
+    padding-inline: 0;
+  }
+  .label {
+    display: none;
+  }
+}

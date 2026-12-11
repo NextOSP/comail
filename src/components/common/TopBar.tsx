@@ -14,6 +14,7 @@ import { SplitTabs } from "../inbox/SplitTabs";
 import { IconButton } from "../ui/Button";
 import { SyncControl } from "./SyncControl";
 import { RagIndexingIndicator } from "./RagIndexing";
+import { UpdateAvailableButton } from "./UpdateAvailableButton";
 
 export function TopBar() {
   const { t } = useTranslation();
@@ -150,6 +151,8 @@ export function TopBar() {
           );
         }}
       />
+
+      <UpdateAvailableButton />
 
       <IconButton
         icon="settings"
