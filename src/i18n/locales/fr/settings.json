@@ -724,7 +724,7 @@
   },
   "betaUi": {
     "threadStyleLabel": "Style des conversations",
-    "threadStyleHint": "L'apparence des conversations dans Focus. Classique reprend les lignes compactes et la conversation à plat de la disposition classique, avec des cartes discrètes.",
+    "threadStyleHint": "L'apparence d'une conversation ouverte dans Focus. Classique l'affiche à plat sur une page blanche, avec le volet contact à côté sur les grandes fenêtres. La liste suit l'interface de la boîte de réception.",
     "threadStyleFocus": "Focus",
     "threadStyleClassic": "Classique",
     "toolbarIconsLabel": "Barre d'outils en icônes seules",

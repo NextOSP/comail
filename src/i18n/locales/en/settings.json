@@ -725,7 +725,7 @@
   },
   "betaUi": {
     "threadStyleLabel": "Thread style",
-    "threadStyleHint": "How threads look in Focus. Classic uses the classic layout's dense rows and flat conversation, with soft message cards.",
+    "threadStyleHint": "How an open conversation looks in Focus. Classic shows it flat on a white page, with the contact pane beside it on wide windows. The mail list follows Inbox UI.",
     "threadStyleFocus": "Focus",
     "threadStyleClassic": "Classic",
     "toolbarIconsLabel": "Icon-only toolbar",

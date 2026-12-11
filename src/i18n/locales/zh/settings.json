@@ -724,7 +724,7 @@
   },
   "betaUi": {
     "threadStyleLabel": "会话样式",
-    "threadStyleHint": "会话在 Focus 中的外观。经典样式使用经典布局的紧凑行和平铺会话，以及柔和的邮件卡片。",
+    "threadStyleHint": "打开的会话在 Focus 中的外观。经典样式以平铺方式显示在白色页面上，宽窗口时旁边显示联系人面板。邮件列表遵循收件箱界面设置。",
     "threadStyleFocus": "Focus",
     "threadStyleClassic": "经典",
     "toolbarIconsLabel": "仅图标工具栏",

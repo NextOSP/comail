@@ -724,7 +724,7 @@
   },
   "betaUi": {
     "threadStyleLabel": "Estilo de conversaciones",
-    "threadStyleHint": "Cómo se ven las conversaciones en Focus. Clásico usa las filas compactas y la conversación plana del diseño clásico, con tarjetas suaves.",
+    "threadStyleHint": "Cómo se ve una conversación abierta en Focus. Clásico la muestra plana sobre una página blanca, con el panel de contacto al lado en ventanas anchas. La lista sigue la interfaz de la bandeja.",
     "threadStyleFocus": "Focus",
     "threadStyleClassic": "Clásico",
     "toolbarIconsLabel": "Barra de herramientas solo con iconos",

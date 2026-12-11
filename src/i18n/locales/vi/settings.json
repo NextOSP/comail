@@ -724,7 +724,7 @@
   },
   "betaUi": {
     "threadStyleLabel": "Kiểu hiển thị cuộc trò chuyện",
-    "threadStyleHint": "Cách cuộc trò chuyện hiển thị trong Focus. Cổ điển dùng các dòng gọn và cuộc trò chuyện phẳng của bố cục cổ điển, với thẻ thư nhẹ nhàng.",
+    "threadStyleHint": "Cách cuộc trò chuyện đang mở hiển thị trong Focus. Cổ điển hiển thị phẳng trên nền trắng, có khung liên hệ bên cạnh khi cửa sổ rộng. Danh sách thư theo Giao diện hộp thư.",
     "threadStyleFocus": "Focus",
     "threadStyleClassic": "Cổ điển",
     "toolbarIconsLabel": "Thanh công cụ chỉ có biểu tượng",
