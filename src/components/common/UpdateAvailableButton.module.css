@@ -1,12 +1,37 @@
 .button.button {
   flex-shrink: 0;
-  background: #fff;
+  background-color: #fff;
   color: #16181d;
   font-weight: 600;
 }
-.button.button:hover,
-.button.button:active {
-  background: #edf0f4;
+.button.button:hover:not(:disabled),
+.button.button:active:not(:disabled) {
+  background-color: #edf0f4;
+  color: #16181d;
+}
+.button.button[data-progress] {
+  opacity: 1;
+  cursor: progress;
+  background-color: #fff;
+  color: #16181d;
+  background-image: linear-gradient(90deg, #b9d6ff, #b9d6ff);
+  background-repeat: no-repeat;
+}
+.button[data-progress="measured"] {
+  background-size: var(--update-progress) 100%;
+  transition: background-size 180ms ease-out;
+}
+.button[data-progress="indeterminate"] {
+  background-size: 35% 100%;
+  animation: update-fill 1.5s ease-in-out infinite alternate;
+}
+@keyframes update-fill {
+  from { background-position: 0 0; }
+  to { background-position: 100% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .button[data-progress="measured"] { transition: none; }
+  .button[data-progress="indeterminate"] { animation: none; }
 }
 @media (max-width: 1000px) {
   .button.button {
@@ -14,7 +39,5 @@
     width: var(--bar-control, 32px);
     padding-inline: 0;
   }
-  .label {
-    display: none;
-  }
+  .label { display: none; }
 }

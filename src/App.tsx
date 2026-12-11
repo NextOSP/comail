@@ -52,8 +52,7 @@ import {
 } from "./keyboard/registry";
 import { call } from "./ipc/commands";
 import { errorMessage } from "./ipc/errors";
-import { refreshAvailableUpdate, useAvailableUpdate } from "./lib/availableUpdate";
-import { useInstallUpdate } from "./lib/useInstallUpdate";
+import { refreshAvailableUpdate } from "./lib/availableUpdate";
 import { applyAccent, DEFAULT_ACCENT } from "./lib/accent";
 import { applyFont } from "./lib/font";
 import { setDateFormat } from "./lib/dateLocale";
@@ -225,12 +224,7 @@ export default function App() {
 const UPDATE_CHECK_INTERVAL = 60 * 60 * 1000;
 
 function useAppUpdateChecks() {
-  const { t } = useTranslation();
-  const version = useAvailableUpdate();
-  const pushToast = useUi((s) => s.pushToast);
-  const install = useInstallUpdate();
   const lastCheck = useRef<number | null>(null);
-  const notified = useRef<string | null>(null);
 
   useEffect(() => {
     const check = () => {
@@ -252,19 +246,6 @@ function useAppUpdateChecks() {
       document.removeEventListener("visibilitychange", check);
     };
   }, []);
-
-  useEffect(() => {
-    if (!version || version === notified.current) return;
-    notified.current = version;
-    if (useUi.getState().panel === "settings") return;
-    pushToast({
-      kind: "info",
-      message: t("settings:about.updateAvailable", { version }),
-      actionLabel: t("settings:about.restartInstall"),
-      onAction: install,
-      durationMs: 30000,
-    });
-  }, [version, t, pushToast, install]);
 }
 
 let dataNoticeShown = false;

@@ -1,80 +1,86 @@
-import { useCallback } from "react";
-import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { create } from "zustand";
 import { errorMessage } from "../ipc/errors";
-import { checkForUpdate, installUpdate } from "../ipc/updater";
+import { checkForUpdate, relaunchAfterUpdate, type UpdateInfo } from "../ipc/updater";
 import { setAvailableUpdate } from "./availableUpdate";
-import { useUi } from "../stores/ui";
 
 type InstallStatus =
-  | { kind: "installing"; message: string; progress: number | null }
-  | { kind: "error"; message: string };
+  | { kind: "preparing" }
+  | { kind: "downloading"; percent: number | null }
+  | { kind: "ready"; version: string }
+  | { kind: "installing" }
+  | { kind: "error"; message: string; retry: "download" | "restart" };
 
-const useInstallation = create<{ status: InstallStatus | null }>(() => ({ status: null }));
+export const useUpdateInstallStatus = create<{ status: InstallStatus | null }>(() => ({ status: null }));
+const setStatus = (status: InstallStatus | null) => useUpdateInstallStatus.setState({ status });
 
-export function useUpdateInstallStatus() {
-  return useInstallation((state) => state.status);
-}
+// The updater holds the verified download in a native resource. Keep it
+// across layout changes and periodic checks until the user chooses to install.
+let staged: UpdateInfo | null = null;
 
-export function clearUpdateInstallError() {
-  if (useInstallation.getState().status?.kind === "error") {
-    useInstallation.setState({ status: null });
+export function updateStatusText(status: InstallStatus | null, t: TFunction): string {
+  switch (status?.kind) {
+    case "preparing": return t("settings:about.preparingUpdate");
+    case "downloading": return status.percent == null
+      ? t("settings:about.downloadingUnknown")
+      : t("settings:about.downloading", { percent: status.percent });
+    case "ready": return t("settings:about.restartInstall");
+    case "installing": return t("settings:about.installing");
+    case "error": return status.message;
+    default: return "";
   }
 }
 
-/** Keep a single install in progress across the startup and Settings flows. */
-export function useInstallUpdate(presentation: "toast" | "inline" = "toast") {
-  const { t } = useTranslation();
-  const pushToast = useUi((s) => s.pushToast);
-  const updateToast = useUi((s) => s.updateToast);
-  const dismissToast = useUi((s) => s.dismissToast);
+/** First click downloads. A separate click installs and restarts. */
+export async function advanceUpdate(): Promise<void> {
+  const status = useUpdateInstallStatus.getState().status;
+  if (status?.kind === "preparing" || status?.kind === "downloading" || status?.kind === "installing") return;
 
-  return useCallback(
-    () => {
-      if (useInstallation.getState().status?.kind === "installing") return;
-      const message = t("settings:about.preparingUpdate");
-      useInstallation.setState({ status: { kind: "installing", message, progress: null } });
-      const id = presentation === "toast"
-        ? pushToast({ kind: "info", message, progress: null, durationMs: 10 * 60 * 1000 })
-        : null;
-
-      const download = async () => {
-        // Get a fresh signed offer when the user chooses to download.
-        const update = await checkForUpdate();
-        setAvailableUpdate(update?.version ?? null);
-        if (!update) {
-          useInstallation.setState({ status: null });
-          if (id != null) dismissToast(id);
-          return;
-        }
+  if (status?.kind === "ready" || (status?.kind === "error" && status.retry === "restart")) {
+    setStatus({ kind: "installing" });
+    let installed = status.kind === "error";
+    const update = staged;
+    staged = null;
+    try {
+      if (update) {
         try {
-          await installUpdate(update, ({ fraction }) => {
-            const percent = fraction != null ? Math.round(fraction * 100) : null;
-            const message = percent == null
-              ? t("settings:about.downloadingUnknown")
-              : percent >= 100
-                ? t("settings:about.installing")
-                : t("settings:about.downloading", { percent });
-            // Installation itself has no measurable total.
-            const progress = percent != null && percent < 100 ? percent / 100 : null;
-            const previous = useInstallation.getState().status;
-            if (previous?.kind === "installing" && previous.message === message && previous.progress === progress) return;
-            useInstallation.setState({ status: { kind: "installing", message, progress } });
-            if (id != null) updateToast(id, { message, progress });
-          });
+          await update.install();
+          installed = true;
         } finally {
           await update.close().catch(() => {});
         }
-      };
-      void download().catch((err) => {
-        const message = errorMessage(err);
-        useInstallation.setState({ status: { kind: "error", message } });
-        if (id != null) {
-          dismissToast(id);
-          pushToast({ kind: "error", message });
-        }
-      });
-    },
-    [presentation, t, pushToast, updateToast, dismissToast],
-  );
+      }
+      await relaunchAfterUpdate();
+      setAvailableUpdate(null);
+      setStatus(null);
+    } catch (err) {
+      setStatus({ kind: "error", message: errorMessage(err), retry: installed ? "restart" : "download" });
+    }
+    return;
+  }
+
+  setStatus({ kind: "preparing" });
+  let update: UpdateInfo | null = null;
+  try {
+    update = await checkForUpdate();
+    setAvailableUpdate(update?.version ?? null);
+    if (!update) {
+      setStatus(null);
+      return;
+    }
+    setStatus({ kind: "downloading", percent: null });
+    await update.download(({ fraction }) => {
+      // The final event can precede verification and resource creation.
+      const percent = fraction == null ? null : Math.max(0, Math.min(99, Math.floor(fraction * 100)));
+      const previous = useUpdateInstallStatus.getState().status;
+      if (previous?.kind === "downloading" && previous.percent !== percent) {
+        setStatus({ kind: "downloading", percent });
+      }
+    });
+    staged = update;
+    setStatus({ kind: "ready", version: update.version });
+  } catch (err) {
+    await update?.close().catch(() => {});
+    setStatus({ kind: "error", message: errorMessage(err), retry: "download" });
+  }
 }
