@@ -31,6 +31,11 @@ export function updateStatusText(status: InstallStatus | null, t: TFunction): st
   }
 }
 
+/** Automatic downloads never advance an existing download or restart the app. */
+export async function downloadAvailableUpdateAutomatically(): Promise<void> {
+  if (useUpdateInstallStatus.getState().status === null) await advanceUpdate();
+}
+
 /** First click downloads. A separate click installs and restarts. */
 export async function advanceUpdate(): Promise<void> {
   const status = useUpdateInstallStatus.getState().status;

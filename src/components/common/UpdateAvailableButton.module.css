@@ -1,21 +1,31 @@
 .button.button {
+  isolation: isolate;
   flex-shrink: 0;
-  background-color: #fff;
-  color: #16181d;
+  border: 1px solid #767a81;
+  background-color: #202124;
+  color: #fff;
   font-weight: 600;
 }
 .button.button:hover:not(:disabled),
 .button.button:active:not(:disabled) {
-  background-color: #edf0f4;
-  color: #16181d;
+  background-color: #31343a;
+  color: #fff;
 }
 .button.button[data-progress] {
   opacity: 1;
   cursor: progress;
-  background-color: #fff;
-  color: #16181d;
-  background-image: linear-gradient(90deg, #b9d6ff, #b9d6ff);
+  background-color: #202124;
+  color: #fff;
+  background-image: linear-gradient(#fff, #fff);
   background-repeat: no-repeat;
+}
+/* Blend the button's content against its own track, so the label is
+   light on the dark track and dark over the white fill. */
+.button[data-progress] > span { mix-blend-mode: difference; }
+.content {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
 }
 .button[data-progress="measured"] {
   background-size: var(--update-progress) 100%;

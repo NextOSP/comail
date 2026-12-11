@@ -11,6 +11,7 @@ import { call } from "../../ipc/commands";
 import { errorMessage } from "../../ipc/errors";
 import { appVersion } from "../../ipc/updater";
 import { refreshAvailableUpdate, useAvailableUpdate } from "../../lib/availableUpdate";
+import { setAutoDownloadUpdates, useAutoDownloadUpdates } from "../../lib/autoDownloadUpdates";
 import { HEATMAP_OPACITY, heatmapLevel } from "../../lib/heatmap";
 import { advanceUpdate, updateStatusText, useUpdateInstallStatus } from "../../lib/useInstallUpdate";
 import type {
@@ -495,6 +496,11 @@ export function SettingsPanel() {
   // Flat index of every setting, so search can jump straight to its tab.
   // `label` is localized (matches localized queries); `keywords` add English synonyms.
   const INDEX: { tab: SettingsTab; label: string; keywords: string }[] = [
+    {
+      tab: "about",
+      label: t("settings:about.autoDownload"),
+      keywords: "automatic updates download install restart version release",
+    },
     {
       tab: "mcp",
       label: t("settings:section.mcp"),
@@ -2065,6 +2071,7 @@ function AboutSection() {
   const { t } = useTranslation();
   const pushToast = useUi((s) => s.pushToast);
   const availableVersion = useAvailableUpdate();
+  const autoDownload = useAutoDownloadUpdates();
   const installation = useUpdateInstallStatus((s) => s.status);
   const [version, setVersion] = useState("");
   const [check, setCheck] = useState<UpdateCheck>({ kind: "idle" });
@@ -2142,6 +2149,16 @@ function AboutSection() {
               : checking ? "settings:about.checking" : "settings:about.checkUpdates")}
           </Button>
         </div>
+      </SettingRow>
+      <SettingRow
+        label={t("settings:about.autoDownload")}
+        hint={t("settings:about.autoDownloadHint")}
+      >
+        <Toggle
+          label={t("settings:about.autoDownload")}
+          checked={autoDownload}
+          onChange={setAutoDownloadUpdates}
+        />
       </SettingRow>
       <SettingRow
         label={t("settings:about.logs")}

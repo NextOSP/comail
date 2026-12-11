@@ -52,7 +52,9 @@ import {
 } from "./keyboard/registry";
 import { call } from "./ipc/commands";
 import { errorMessage } from "./ipc/errors";
-import { refreshAvailableUpdate } from "./lib/availableUpdate";
+import { refreshAvailableUpdate, useAvailableUpdate } from "./lib/availableUpdate";
+import { useAutoDownloadUpdates } from "./lib/autoDownloadUpdates";
+import { downloadAvailableUpdateAutomatically } from "./lib/useInstallUpdate";
 import { applyAccent, DEFAULT_ACCENT } from "./lib/accent";
 import { applyFont } from "./lib/font";
 import { setDateFormat } from "./lib/dateLocale";
@@ -224,6 +226,8 @@ export default function App() {
 const UPDATE_CHECK_INTERVAL = 60 * 60 * 1000;
 
 function useAppUpdateChecks() {
+  const version = useAvailableUpdate();
+  const autoDownload = useAutoDownloadUpdates();
   const lastCheck = useRef<number | null>(null);
 
   useEffect(() => {
@@ -246,6 +250,10 @@ function useAppUpdateChecks() {
       document.removeEventListener("visibilitychange", check);
     };
   }, []);
+
+  useEffect(() => {
+    if (version && autoDownload) void downloadAvailableUpdateAutomatically();
+  }, [version, autoDownload]);
 }
 
 let dataNoticeShown = false;

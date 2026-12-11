@@ -62,6 +62,16 @@ describe("staged updater", () => {
     expect(api.relaunchAfterUpdate).toHaveBeenCalledOnce();
   });
 
+  it("does not install when the automatic downloader sees an already staged update", async () => {
+    const { api, update, downloadAvailableUpdateAutomatically, status } = await setup();
+    await Promise.all([downloadAvailableUpdateAutomatically(), downloadAvailableUpdateAutomatically()]);
+    expect(status()).toMatchObject({ kind: "ready" });
+    await downloadAvailableUpdateAutomatically();
+    expect(update.download).toHaveBeenCalledOnce();
+    expect(update.install).not.toHaveBeenCalled();
+    expect(api.relaunchAfterUpdate).not.toHaveBeenCalled();
+  });
+
   it("releases a failed download and allows retry without restarting", async () => {
     const { update, api, advanceUpdate, status } = await setup();
     update.download.mockRejectedValueOnce(new Error("Network unavailable"));

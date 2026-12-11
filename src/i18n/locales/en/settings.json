@@ -865,6 +865,8 @@
     "downloadUpdate": "Download update",
     "downloadUpdateLabel": "Update available. Download update",
     "retryDownload": "Retry download",
+    "autoDownload": "Automatically download updates when available",
+    "autoDownloadHint": "Comail downloads the update and waits for you to restart and install.",
     "updateReady": "Update available",
     "preparingUpdate": "Preparing update…",
     "downloading": "Downloading update… {{percent}}%",

@@ -864,6 +864,8 @@
     "downloadUpdate": "下载更新",
     "downloadUpdateLabel": "有可用更新。下载更新",
     "retryDownload": "重试下载",
+    "autoDownload": "有可用更新时自动下载",
+    "autoDownloadHint": "Comail 下载更新后会等待你重启并安装。",
     "preparingUpdate": "正在准备更新…",
     "downloading": "正在下载更新… {{percent}}%",
     "downloadingUnknown": "正在下载更新…",

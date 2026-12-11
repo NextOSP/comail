@@ -41,8 +41,10 @@ export function UpdateAvailableButton({ className, reader = false }: { className
         style={percent == null ? undefined : { "--update-progress": `${percent}%` } as CSSProperties}
         onClick={() => void advanceUpdate()}
       >
-        <Glyph size={16} strokeWidth={1.75} aria-hidden="true" />
-        <span className={styles.label}>{label}</span>
+        <span className={styles.content}>
+          <Glyph size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span className={styles.label}>{label}</span>
+        </span>
       </Button>
       <span className="sr-only" role="status" aria-atomic="true">{status ? updateStatusText(status, t) : ""}</span>
     </>
