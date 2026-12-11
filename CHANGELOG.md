@@ -9,6 +9,29 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.59] - 2026-12-11
+
+### Added
+
+- **Contact pane in Focus.** With Thread style set to Classic (Settings >
+  App layout), an open conversation shows who it's with and your recent
+  conversations with them on the right, as in the classic layout.
+
+### Changed
+
+- **Calmer Settings.** Plain rows instead of cards inside cards, simple
+  section titles, and the same grey for every section icon.
+- **Split inbox tab list.** Each tab shows its position, a colour dot and
+  its name. Reorder, Hide when empty, Edit and Delete appear when you hover
+  a row or reach it with the keyboard. Click the dot to change a tab's
+  colour.
+- **Message details** list addresses as plain text; copy and search show
+  on hover.
+- **Composer footer.** Send is the one solid button; Send later, Follow up,
+  Attach, Proofread and the rest are quiet text buttons. The footer wraps
+  instead of running past the edge of the draft.
+- The search indexing status in the classic top bar is plain text.
+
 ## [0.2.58] - 2026-12-10
 
 ### Added
@@ -1334,7 +1357,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.58...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.59...HEAD
+[0.2.59]: https://github.com/NextOSP/comail/compare/v0.2.58...v0.2.59
 [0.2.58]: https://github.com/NextOSP/comail/compare/v0.2.57...v0.2.58
 [0.2.57]: https://github.com/NextOSP/comail/compare/v0.2.56...v0.2.57
 [0.2.56]: https://github.com/NextOSP/comail/compare/v0.2.55...v0.2.56
