@@ -9,6 +9,42 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.60] - 2026-12-11
+
+### Added
+
+- **Three panes layout.** The menu, your mail list and the open email side
+  by side. Pick it under Settings > App layout > Layout (Classic, Three
+  panes or Focus), or with "Toggle three panes" in the command palette.
+  Rows in the list show sender, subject and preview on three lines.
+
+### Changed
+
+- **Thread style in Focus** now changes only the open conversation. The
+  mail list keeps your Inbox UI choice (Compact or Avatar).
+
+### Fixed
+
+- With an email open in three panes, Done, Delete and other actions apply
+  to the rows you ticked, and acting on another row no longer jumps the
+  reader to a different email.
+- Switching layout while writing a reply asks first instead of losing
+  unsaved text.
+- Switching inbox tab closes the open email, so J starts from the first row.
+- The contact pane in Focus sits on the right edge, fades with the email,
+  and is no longer covered by the command bar.
+- The contact pane shows next to search results and for emails inside
+  grouped tab rows.
+- The search box no longer gets squeezed in a narrow list.
+- The back arrow no longer covers the start of the subject.
+- The composer's send hint is no longer cut off; it hides when there's no
+  room.
+- Grouped tab rows no longer show half-cut sender icons.
+- Move to tab only shows in the Inbox and no longer offers the current tab.
+- Split inbox settings: the colour dot saves straight away, shows a focus
+  ring from the keyboard, the delete icon turns red on hover, and "Auto"
+  no longer wraps in Vietnamese.
+
 ## [0.2.59] - 2026-12-11
 
 ### Added
@@ -1357,7 +1393,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.59...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.60...HEAD
+[0.2.60]: https://github.com/NextOSP/comail/compare/v0.2.59...v0.2.60
 [0.2.59]: https://github.com/NextOSP/comail/compare/v0.2.58...v0.2.59
 [0.2.58]: https://github.com/NextOSP/comail/compare/v0.2.57...v0.2.58
 [0.2.57]: https://github.com/NextOSP/comail/compare/v0.2.56...v0.2.57
