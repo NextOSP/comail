@@ -7,6 +7,7 @@ import { CalendarDrawer } from "../calendar/CalendarDrawer";
 import { CalendarScreen } from "../calendar/CalendarScreen";
 import { ErrorBoundary } from "../common/ErrorBoundary";
 import { Composer } from "../compose/Composer";
+import { SidePane } from "../inbox/ContactPane";
 import { SearchScreen } from "../search/SearchScreen";
 import { SubscriptionsScreen } from "../subscriptions/SubscriptionsScreen";
 import { CommandBar } from "./CommandBar";
@@ -63,7 +64,13 @@ export function FocusShell({ screen }: { screen: Screen }) {
               {openThreadId != null && <FocusReader key="reader" threadId={openThreadId} />}
             </AnimatePresence>
           </div>
-        ) : screen === "calendar" ? (
+        ) : null}
+        {/* Classic thread style: the contact pane beside an open conversation,
+            as in the classic layout (wide windows only). */}
+        {mail && threadStyle === "classic" && openThreadId != null && (
+          <SidePane className="hidden w-[340px] shrink-0 border-l border-hairline bg-bg1 xl:flex" />
+        )}
+        {mail ? null : screen === "calendar" ? (
           <motion.div key="calendar" className={s.wide} {...enter}>
             <ErrorBoundary resetKey="calendar">
               {monthView ? <CalendarScreen /> : <FocusCalendar />}
