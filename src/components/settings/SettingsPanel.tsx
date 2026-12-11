@@ -109,9 +109,9 @@ import {
   Button,
   Checkbox,
   EmptyState,
+  IconButton,
   inputCls,
   PageHeader,
-  PanelShell,
   Segmented,
   Select,
   SettingRow,
@@ -379,6 +379,8 @@ export function SettingsPanel() {
   const [tab, setTab] = useState<SettingsTab>("appearance");
   const [query, setQuery] = useState("");
   const focusPageHeading = useRef(false);
+  const pageTitle = useRef<HTMLHeadingElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const beta = useBetaUi();
 
   const TAB_KEYS: SettingsTab[] = [
@@ -416,6 +418,24 @@ export function SettingsPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, requestedTab, set]);
   const showHints = useShowShortcutHints();
+
+  useEffect(() => {
+    if (!open) {
+      setQuery("");
+      return;
+    }
+    const previous = document.activeElement;
+    pageTitle.current?.focus({ preventScroll: true });
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (content.current) content.current.scrollTop = 0;
+  }, [tab, query, open]);
 
   if (!open) return null;
   const s = settings ?? DEFAULT_SETTINGS;
@@ -922,8 +942,7 @@ export function SettingsPanel() {
 
   const search = (
     <FxSearch
-      className={`${inputCls} !w-[280px] max-w-[60%] !py-1.5`}
-      fxClassName="w-[280px] max-w-[60%]"
+      className={`${inputCls} w-full !py-1.5`}
       label={t("settings:search.placeholder")}
       placeholder={t("settings:search.placeholder")}
       value={query}
@@ -933,59 +952,41 @@ export function SettingsPanel() {
     />
   );
 
-  if (q !== "") {
-    return (
-      <PanelShell
-        title={t("settings:title")}
-        onClose={() => set({ panel: null })}
-        sidebar={sideNav}
-        search={search}
-        width={940}
-      >
-        {results.length === 0 ? (
-          <p className="py-6 text-center text-base text-ink-faint">
-            {t("settings:search.noResults", { query: q })}
-          </p>
-        ) : (
-          <div className="flex flex-col gap-1">
-            {results.map((e, i) => (
-              <FxButton
-                key={`${e.tab}-${i}`}
-                onClick={() => {
-                  focusPageHeading.current = true;
-                  goTab(e.tab);
-                }}
-                fx={fx.row}
-                className="flex items-center justify-between gap-3 rounded-control px-3 py-2 text-left hover:bg-bg2"
-              >
-                <span className={beta ? undefined : "text-base text-ink"}>{e.label}</span>
-                <span
-                  className={
-                    beta
-                      ? fx.tag
-                      : "shrink-0 rounded bg-bg2 px-1.5 py-px text-2xs font-semibold tracking-wide text-ink-faint uppercase"
-                  }
-                >
-                  {e.tab === "theme" || e.tab === "appearance"
-                    ? `${TAB_LABELS.appearance} › ${e.tab === "theme" ? TAB_LABELS.theme : t("settings:appearanceTabs.layout")}`
-                    : TAB_LABELS[e.tab]}
-                </span>
-              </FxButton>
-            ))}
-          </div>
-        )}
-      </PanelShell>
+  const searchResults = results.length === 0 ? (
+      <p className="py-6 text-center text-base text-ink-faint">
+        {t("settings:search.noResults", { query: q })}
+      </p>
+    ) : (
+      <div className="flex flex-col gap-1">
+        {results.map((e, i) => (
+          <FxButton
+            key={`${e.tab}-${i}`}
+            onClick={() => {
+              focusPageHeading.current = true;
+              goTab(e.tab);
+            }}
+            fx={fx.row}
+            className="flex items-center justify-between gap-3 rounded-control px-3 py-2 text-left hover:bg-bg2"
+          >
+            <span className={beta ? undefined : "text-base text-ink"}>{e.label}</span>
+            <span
+              className={
+                beta
+                  ? fx.tag
+                  : "shrink-0 rounded bg-bg2 px-1.5 py-px text-2xs font-semibold tracking-wide text-ink-faint uppercase"
+              }
+            >
+              {e.tab === "theme" || e.tab === "appearance"
+                ? `${TAB_LABELS.appearance} › ${e.tab === "theme" ? TAB_LABELS.theme : t("settings:appearanceTabs.layout")}`
+                : TAB_LABELS[e.tab]}
+            </span>
+          </FxButton>
+        ))}
+      </div>
     );
-  }
 
-  return (
-    <PanelShell
-      title={t("settings:title")}
-      onClose={() => set({ panel: null })}
-      sidebar={sideNav}
-      search={search}
-      width={940}
-    >
+  const settingsContent = (
+    <>
       <PageHeader
         headingRef={(heading) => {
           if (heading && focusPageHeading.current) {
@@ -1646,7 +1647,40 @@ export function SettingsPanel() {
 
         {tab === "sync" && <SyncSection />}
       </div>
-    </PanelShell>
+    </>
+  );
+
+  return (
+    <main
+      aria-labelledby="settings-page-title"
+      className={`${beta ? fx.scope : ""} flex min-h-0 flex-1 flex-col overflow-hidden bg-bg1`}
+    >
+      <header
+        data-tauri-drag-region
+        className="flex shrink-0 items-center gap-3 border-b border-hairline px-4 py-2"
+      >
+        <IconButton
+          icon="chevronLeft"
+          label={t("common:action.back")}
+          title={`${t("common:action.back")} (Esc)`}
+          onClick={() => set({ panel: null })}
+        />
+        <h1 id="settings-page-title" ref={pageTitle} tabIndex={-1} className="text-md font-semibold text-ink">
+          {t("settings:title")}
+        </h1>
+      </header>
+      <div className="flex min-h-0 flex-1 max-[560px]:flex-col">
+        <aside className="flex min-h-0 w-[min(248px,40%)] shrink-0 flex-col border-r border-hairline bg-bg0 max-[560px]:max-h-[38%] max-[560px]:w-full max-[560px]:border-r-0 max-[560px]:border-b">
+          <div className="shrink-0 border-b border-hairline px-3 py-2.5">{search}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-3">{sideNav}</div>
+        </aside>
+        <div ref={content} className="min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+          <div className="mx-auto max-w-[960px] px-4 py-5 sm:px-8 sm:py-7">
+            {q !== "" ? searchResults : settingsContent}
+          </div>
+        </div>
+      </div>
+    </main>
   );
 }
 

@@ -87,6 +87,7 @@ export default function App() {
   const openThreadId = useUi((s) => s.openThreadId);
   const composer = useUi((s) => s.composer);
   const screen = useUi(workspaceScreen);
+  const settingsOpen = useUi((s) => s.panel === "settings");
   const inboxEmpty = useInboxEmpty();
   const accountId = useUi((s) => s.accountFilter);
   const labelId = useUi((s) => s.labelFilter);
@@ -138,9 +139,8 @@ export default function App() {
   const panes = useReadingPane()
     && (screen === "inbox" || screen === "conversation" || screen === "search");
 
-  return (
-    <div className="relative isolate flex h-full flex-col bg-bg0 text-ink">
-      <ThreadOrderSync />
+  const mailWorkspace = (
+    <>
       {screen === "inbox" && inboxEmpty && !beta && <AppBackdrop />}
       {/* Classic: the top bar heads the main column (below); while accounts
           load it spans the window. */}
@@ -196,6 +196,17 @@ export default function App() {
           <CalendarDrawer />
         </div>
       )}
+    </>
+  );
+
+  return (
+    <div className="relative isolate flex h-full flex-col bg-bg0 text-ink">
+      <ThreadOrderSync />
+      {/* Keep the mail workspace mounted so returning preserves drafts, selection and scroll. */}
+      <div className={settingsOpen ? "hidden" : "contents"} inert={settingsOpen}>
+        {mailWorkspace}
+      </div>
+      <SettingsPanel />
       {!beta && <CommandPalette />}
       <SnoozePopover />
       <MovePopover />
@@ -207,7 +218,6 @@ export default function App() {
       {screen !== "onboarding" && <EventDetailPopover />}
       <AttachmentPreviewModal />
       <ShortcutHelp />
-      <SettingsPanel />
       <SnippetsPanel />
       <SplitsPanel />
       <LabelsPanel />
