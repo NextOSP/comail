@@ -83,4 +83,16 @@ describe("hover target (#143)", () => {
     advanceAfter([3]);
     expect(useUi.getState()).toMatchObject({ selectedThreadId: 4, selectedIndex: 2 });
   });
+
+  it("keeps the open email when a different row leaves (three panes)", () => {
+    useUi.setState({ openThreadId: 1, selectedThreadId: 1, selectedIndex: 0 });
+    advanceAfter([3]);
+    expect(useUi.getState()).toMatchObject({ openThreadId: 1, selectedThreadId: 1, selectedIndex: 0 });
+  });
+
+  it("still opens the next email when the open one leaves", () => {
+    useUi.setState({ openThreadId: 2, selectedThreadId: 2, selectedIndex: 1 });
+    advanceAfter([2]);
+    expect(useUi.getState()).toMatchObject({ openThreadId: 3, selectedThreadId: 3, selectedIndex: 1 });
+  });
 });

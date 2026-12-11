@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -2550,13 +2550,20 @@ function ComposerSession({ state, inline }: ComposerProps) {
             </Button>
           )}
           {sendHints && (
-            // One line that drops whole hints, never half of one, when the footer runs out of room.
-            <span className="flex h-4 min-w-0 flex-1 basis-0 flex-wrap gap-x-1 overflow-hidden px-1 text-xs leading-4 text-ink-faint" title={sendHints}>
+            // One line that drops whole hints, never half of one, when the
+            // footer runs out of room: inline blocks wrap out of sight onto a
+            // hidden second line, and the empty first one lets even the first
+            // hint go (a line always keeps at least one item).
+            <span className="block h-4 min-w-0 flex-1 basis-0 overflow-hidden pe-1 text-xs leading-4 text-ink-faint" title={sendHints}>
+              <span aria-hidden className="inline-block w-0" />
               {sendHints.split(" · ").map((part, i) => (
-                <span key={part} className="whitespace-nowrap">
-                  {i > 0 && "· "}
-                  {part}
-                </span>
+                <Fragment key={part}>
+                  {" "}
+                  <span className="inline-block whitespace-nowrap">
+                    {i > 0 && "· "}
+                    {part}
+                  </span>
+                </Fragment>
               ))}
             </span>
           )}

@@ -349,6 +349,41 @@ button.sync:hover {
   flex: 1;
   justify-content: center;
 }
+/* Mail: the list column, the reader over it, and (classic thread style) the
+   contact pane pinned to the end edge. Its own box, so the calendar drawer
+   still sits beside it in the stage. */
+.mail {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  justify-content: center;
+}
+.readerSlot {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+}
+.aside {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: none;
+  width: 340px;
+}
+/* The pane shows on wide windows only (Tailwind's xl). The reader reserves
+   its width, so the email centers in the room left of it. */
+@media (min-width: 80rem) {
+  .aside {
+    display: flex;
+  }
+  .readerSlot[data-aside] {
+    padding-inline-end: 340px;
+  }
+}
 .column {
   position: relative;
   display: flex;
@@ -833,6 +868,17 @@ button.sync:hover {
   box-shadow: var(--shadow-floating);
   padding: 0 8px 0 6px;
   transform: translateX(-50%);
+  transition: translate calc(var(--fx-open, 300ms) * 0.6) var(--ease-standard);
+}
+/* With the contact pane open, the bar centers over the reading area instead
+   of the window, so it never covers the pane. */
+@media (min-width: 80rem) {
+  .shell[data-aside] .bar {
+    translate: -170px 0;
+  }
+  :global([dir="rtl"]) .shell[data-aside] .bar {
+    translate: 170px 0;
+  }
 }
 .barSearch {
   display: flex;
@@ -943,7 +989,8 @@ button.sync:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shell::before {
+  .shell::before,
+  .bar {
     transition: none;
   }
   .listLayer,

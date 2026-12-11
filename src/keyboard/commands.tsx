@@ -8,7 +8,7 @@ import { toggleSidebar } from "../lib/sidebar";
 import { createRuleFromThread } from "../lib/ruleFromThread";
 import { printThread } from "../lib/print";
 import { FOCUS_VIEW_MENU_EVENT, isBetaUi, toggleBetaFullWidth, toggleBetaUi } from "../lib/betaUi";
-import { toggleReadingPane } from "../lib/layout";
+import { isReadingPane, toggleReadingPane } from "../lib/layout";
 import { call } from "../ipc/commands";
 import { errorMessage } from "../ipc/errors";
 import { subscribeEvent } from "../ipc/events";
@@ -98,6 +98,10 @@ export function threadSelectionText(): string | null {
 
 const noOverlay = (ctx: CommandCtx) => !ctx.composerOpen && !ctx.paletteOpen && !ctx.panelOpen;
 const mailList = (ctx: CommandCtx) => noOverlay(ctx) && ctx.inMailList;
+/** The list's split tabs are on screen: on the list, or beside an open email
+ *  in three panes. */
+const splitTabsShown = (ctx: CommandCtx) =>
+  mailList(ctx) || (noOverlay(ctx) && ctx.inConversation && isReadingPane());
 const mailNavigation = (ctx: CommandCtx) => noOverlay(ctx) && (ctx.inMailList || ctx.inConversation);
 const listOrConvo = (ctx: CommandCtx) => noOverlay(ctx) && ctx.hasTargets;
 /**
@@ -297,6 +301,16 @@ function movableTabs(): { key: string; name: string }[] {
   });
 }
 
+/** The inbox tab on screen, as a movableTabs() key. */
+function currentTabKey(): string | null {
+  const { splitId, labelFilter, folderFilter } = useUi.getState();
+  if (folderFilter != null) return null;
+  if (labelFilter != null) return `label:${labelFilter}`;
+  if (splitId === -1) return "important";
+  if (splitId === -2) return "other";
+  return splitId != null ? `split:${splitId}` : null;
+}
+
 /** "Move to tab: <name>" (#227): file the selected conversations into an
  *  inbox tab, where they stay whatever the rules or the AI say. One palette
  *  slot per tab, like "Go to label". */
@@ -309,7 +323,15 @@ function moveToTabCommand(i: number): Command {
     keys: [],
     section: "Inbox",
     fixedKeys: true,
-    when: (ctx) => ctx.hasTargets && !ctx.panelOpen && !ctx.composerOpen && movableTabs().length > i,
+    // Inbox only: elsewhere (Archive, Sent, a label) the move would pin the
+    // conversation's tab without bringing it back to the inbox. The tab being
+    // looked at is skipped: its conversations are already there.
+    when: (ctx) => {
+      if (!ctx.hasTargets || ctx.panelOpen || ctx.composerOpen) return false;
+      if (activeMailView(ctx.ui) !== "inbox") return false;
+      const tab = movableTabs()[i];
+      return tab != null && tab.key !== currentTabKey();
+    },
     run: (ctx) => {
       const tab = movableTabs()[i];
       if (!tab) return;
@@ -323,6 +345,11 @@ function moveToTabCommand(i: number): Command {
           void queryClient.invalidateQueries({ queryKey: ["threads"] });
           void queryClient.invalidateQueries({ queryKey: ["thread"] });
           void queryClient.invalidateQueries({ queryKey: ["unreadCounts"] });
+          // The other tabs' rows at the top, and "why is this here".
+          void queryClient.invalidateQueries({ queryKey: ["bundles"] });
+          void queryClient.invalidateQueries({ queryKey: ["search"] });
+          void queryClient.invalidateQueries({ queryKey: ["explainRoute"] });
+          void queryClient.invalidateQueries({ queryKey: ["matchingSplit"] });
         })
         .catch((err) => useUi.getState().pushToast({ kind: "error", message: errorMessage(err) }));
     },
@@ -736,7 +763,7 @@ export const ALL_COMMANDS: Command[] = [
     keys: ["tab"],
     section: "Navigation",
     when: (ctx) =>
-      mailList(ctx) && !ctx.inSearch && ctx.ui.view === "inbox" && splitCycleFocusOk(),
+      splitTabsShown(ctx) && !ctx.inSearch && ctx.ui.view === "inbox" && splitCycleFocusOk(),
     run: (ctx) => ctx.cycleSplit(1),
   },
   {
@@ -746,7 +773,7 @@ export const ALL_COMMANDS: Command[] = [
     keys: ["shift+tab"],
     section: "Navigation",
     when: (ctx) =>
-      mailList(ctx) && !ctx.inSearch && ctx.ui.view === "inbox" && splitCycleFocusOk(),
+      splitTabsShown(ctx) && !ctx.inSearch && ctx.ui.view === "inbox" && splitCycleFocusOk(),
     run: (ctx) => ctx.cycleSplit(-1),
   },
   {

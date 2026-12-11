@@ -486,26 +486,11 @@ export function SplitInboxSection() {
                   </span>
                 ) : it.rule.target == null ? (
                   // The tab's colour: a dot like the categories', click to pick.
-                  <label
-                    className="relative flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-bg2"
-                    title={t("settings:splits.tabColor", { name: it.name })}
-                  >
-                    <span
-                      className="size-2 rounded-full"
-                      style={{ background: it.rule.color ?? "var(--accent)" }}
-                    />
-                    <input
-                      type="color"
-                      className="absolute inset-0 size-full cursor-pointer opacity-0"
-                      aria-label={t("settings:splits.tabColor", { name: it.name })}
-                      key={it.rule.color ?? ""}
-                      defaultValue={it.rule.color ?? "#7c5cff"}
-                      onBlur={(event) => {
-                        const color = event.currentTarget.value;
-                        if (color !== event.currentTarget.defaultValue) void setTabColor(it.id, color);
-                      }}
-                    />
-                  </label>
+                  <TabColorDot
+                    color={it.rule.color ?? null}
+                    label={t("settings:splits.tabColor", { name: it.name })}
+                    onSave={(color) => void setTabColor(it.id, color)}
+                  />
                 ) : (
                   <span className="size-4 shrink-0" />
                 )}
@@ -545,7 +530,7 @@ export function SplitInboxSection() {
                 )}
                 {it.kind === "label" ? (
                   <>
-                    <span className="w-9 shrink-0 text-right text-xs text-ink-faint">
+                    <span className="min-w-9 shrink-0 text-end text-xs whitespace-nowrap text-ink-faint">
                       {t("settings:splits.autoBadge")}
                     </span>
                     <span className={`flex shrink-0 items-center ${REVEAL}`}>
@@ -616,6 +601,71 @@ export function SplitInboxSection() {
  *  them has keyboard focus. */
 const REVEAL =
   "opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 has-[[data-armed]]:opacity-100";
+
+/** A split tab's colour dot over a native colour input. The dot follows the
+ *  picker live; the colour is saved when the picker commits (its native
+ *  `change`), on blur, and on unmount (closing Settings with the picker open),
+ *  never on every drag tick. */
+function TabColorDot({
+  color,
+  label,
+  onSave,
+}: {
+  color: string | null;
+  label: string;
+  onSave: (color: string) => void;
+}) {
+  const [live, setLive] = useState(color);
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Picked but not saved yet.
+  const dirty = useRef(false);
+  const save = useRef(onSave);
+  save.current = onSave;
+  // A saved (or reset) colour from the server replaces the local one.
+  useEffect(() => {
+    setLive(color);
+    dirty.current = false;
+  }, [color]);
+
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    const commit = () => {
+      if (!dirty.current) return;
+      dirty.current = false;
+      save.current(input.value);
+    };
+    // React's onChange is the native `input` event; `change` fires once the
+    // pick is final.
+    input.addEventListener("change", commit);
+    input.addEventListener("blur", commit);
+    return () => {
+      input.removeEventListener("change", commit);
+      input.removeEventListener("blur", commit);
+      commit();
+    };
+  }, []);
+
+  return (
+    <label
+      className="relative flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-bg2 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent"
+      title={label}
+    >
+      <span className="size-2 rounded-full" style={{ background: live ?? "var(--accent)" }} />
+      <input
+        ref={inputRef}
+        type="color"
+        className="absolute inset-0 size-full cursor-pointer opacity-0"
+        aria-label={label}
+        value={live ?? "#7c5cff"}
+        onChange={(event) => {
+          dirty.current = true;
+          setLive(event.currentTarget.value);
+        }}
+      />
+    </label>
+  );
+}
 
 /** "Hide when empty" for one inbox tab (#211): the tab leaves the bar while
  *  it holds no mail and comes back with the next email. */

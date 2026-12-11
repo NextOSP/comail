@@ -719,7 +719,7 @@ function AddressRow({ addresses, role }: { addresses: Address[]; role: "from" | 
     );
   }
   return (
-    <div className="-ml-1.5 flex flex-wrap items-center gap-1.5">
+    <div className="-ms-1.5 flex flex-wrap items-center gap-1.5">
       {addresses.map((a, i) => (
         <AddressChip key={`${a.email}-${i}`} address={a} role={role} />
       ))}

@@ -434,7 +434,8 @@
   transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
 }
 .pictureCard:hover { border-color: var(--border-strong); }
-.pictureCard[aria-pressed="true"] {
+.pictureCard[aria-pressed="true"],
+.pictureCard[aria-checked="true"] {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
 }

@@ -17,6 +17,7 @@ import { overlayExit } from "../../lib/exitAnimation";
 import { useModHeld } from "../../lib/useModHeld";
 import { clearRecentSearches, forgetSearch, loadRecentSearches, rememberSearch } from "../../lib/recentSearches";
 import { MOD_LABEL } from "../../lib/format";
+import { isReadingPane } from "../../lib/layout";
 import { useUi } from "../../stores/ui";
 import { Avatar as KitAvatar } from "../kit/avatar/avatar";
 import { Badge } from "../kit/badge/badge";
@@ -447,6 +448,13 @@ export function SearchScreen() {
     [explain, input, t, i18n.language],
   );
 
+  // Three panes keep the results, and this field, beside the email: leave
+  // the field so J / K / E act on the email instead of typing.
+  const openResult = (id: number) => {
+    openThread(id);
+    if (isReadingPane()) inputRef.current?.blur();
+  };
+
   const onQueryKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     // Cmd/Ctrl+A selects the query text. Handled explicitly: the
     // native menu equivalent doesn't reliably reach the field in
@@ -487,7 +495,7 @@ export function SearchScreen() {
       e.preventDefault();
       e.stopPropagation();
       const row = rows[Number(e.key) - 1];
-      if (row) openThread(row.id);
+      if (row) openResult(row.id);
       return;
     }
     // Accept the highlighted operator suggestion with Tab or Enter.
@@ -516,7 +524,7 @@ export function SearchScreen() {
         e.preventDefault();
         if (enterArmed) {
           const id = useUi.getState().selectedThreadId;
-          if (rows.some((row) => row.id === id)) openThread(id);
+          if (id != null && rows.some((row) => row.id === id)) openResult(id);
         } else {
           // Highlight the first result (cursor was at -1).
           moveCursor(1);
@@ -907,13 +915,15 @@ export function SearchScreen() {
     <div className="co-fade-in flex min-h-0 flex-1 flex-col">
       <div className="co-hairline-b shrink-0 px-6 pt-4 pb-3">
         <div className="mx-auto max-w-[860px]">
-          <div className="flex items-center gap-3">
+          {/* Wraps in a narrow column (three panes): the mode switch and Esc
+              drop below the field instead of squeezing it. */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             {/* The field: icon, input and the in-field extras share one box
                 that takes all the width the controls on the right leave. */}
             {mode === "ask" ? (
-              <AssistantTitle className="min-w-0 flex-1 truncate text-base text-ink" />
+              <AssistantTitle className="min-w-[12rem] flex-1 truncate text-base text-ink" />
             ) : (
-              <div className="co-search-field flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-control border border-hairline bg-bg1 px-3 transition-colors duration-100 focus-within:border-accent/60">
+              <div className="co-search-field flex h-9 min-w-[16rem] flex-1 items-center gap-2.5 rounded-control border border-hairline bg-bg1 px-3 transition-colors duration-100 focus-within:border-accent/60">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="shrink-0 text-ink-faint">
                   <circle cx="11" cy="11" r="7" />
                   <path d="M21 21l-4.35-4.35" />

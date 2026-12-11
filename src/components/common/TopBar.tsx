@@ -87,7 +87,7 @@ export function TopBar() {
       {inlineTabs ? (
         <SplitTabs inline />
       ) : (
-        <span className="px-2.5 text-base font-semibold text-ink">{title}</span>
+        <span className="min-w-0 truncate px-2.5 text-base font-semibold text-ink">{title}</span>
       )}
 
       {keySequence && (

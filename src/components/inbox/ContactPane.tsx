@@ -11,6 +11,7 @@ import {
   useThread,
   useThreads,
 } from "../../queries/hooks";
+import { queryClient } from "../../queries/client";
 import { useUi, workspaceScreen } from "../../stores/ui";
 import { Icon } from "../ui/Icon";
 import { Avatar } from "./Avatar";
@@ -55,7 +56,16 @@ export function SidePane({ className = "" }: { className?: string }) {
   // A conversation opened from outside the list (search, a notification)
   // still has its own summary.
   const detail = useThread(screen === "conversation" ? openThreadId : null);
-  const thread = threads.find((t) => t.id === id) ?? (detail.data?.thread.id === id ? detail.data.thread : null);
+  // Rows from elsewhere on screen (search results, an inline bundle's rows
+  // from another tab) aren't in this list: find them in the other caches.
+  const cached = useMemo(
+    () => (id != null && !threads.some((t) => t.id === id) ? cachedThread(id) : null),
+    [id, threads],
+  );
+  const thread =
+    threads.find((t) => t.id === id)
+    ?? cached
+    ?? (detail.data?.thread.id === id ? detail.data.thread : null);
 
   const recent = useMemo(() => {
     const primary = thread ? primaryCorrespondent(thread.participants, selfEmails) : null;
@@ -76,6 +86,20 @@ export function SidePane({ className = "" }: { className?: string }) {
       className={className}
     />
   );
+}
+
+/** A thread summary already in the query cache: a list page, a bundle's
+ *  first threads, or search results. */
+function cachedThread(id: number): ThreadSummary | null {
+  for (const key of ["threads", "bundles", "search"]) {
+    for (const [, data] of queryClient.getQueriesData<unknown>({ queryKey: [key] })) {
+      const d = data as { pages?: { threads?: ThreadSummary[] }[]; threads?: ThreadSummary[] } | undefined;
+      const list = d?.pages ? d.pages.flatMap((p) => p.threads ?? []) : d?.threads ?? [];
+      const hit = list.find((t) => t.id === id);
+      if (hit) return hit;
+    }
+  }
+  return null;
 }
 
 /**

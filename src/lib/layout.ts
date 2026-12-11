@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { useUi } from "../stores/ui";
-import { setBetaUi, useBetaUi } from "./betaUi";
+import { isBetaUi, setBetaUi, useBetaUi } from "./betaUi";
 
 /**
  * App layout, picked in Settings > Appearance:
@@ -46,11 +46,13 @@ export function setReadingPane(next: boolean) {
   listeners.forEach((l) => l());
 }
 
-export const isReadingPane = () => panes;
+/** Whether the classic shell shows the open email beside the list (never in
+ *  Focus, which keeps its own reader). */
+export const isReadingPane = () => panes && !isBetaUi();
 
-/** Whether the classic shell shows the open email beside the list. */
 export function useReadingPane(): boolean {
-  return useSyncExternalStore(
+  const beta = useBetaUi();
+  const on = useSyncExternalStore(
     (n) => {
       listeners.add(n);
       return () => listeners.delete(n);
@@ -58,6 +60,7 @@ export function useReadingPane(): boolean {
     () => panes,
     () => false,
   );
+  return on && !beta;
 }
 
 export function useAppLayout(): AppLayout {
@@ -66,17 +69,31 @@ export function useAppLayout(): AppLayout {
   return beta ? "focus" : reading ? "panes" : "classic";
 }
 
+const currentLayout = (): AppLayout => (isBetaUi() ? "focus" : panes ? "panes" : "classic");
+
 export function setAppLayout(next: AppLayout) {
+  if (next === currentLayout()) return;
+  // Every switch remounts the open email and its inline reply: settle unsaved
+  // changes first, as the Focus switch does.
+  const ui = useUi.getState();
+  if (ui.composerDirty) {
+    ui.set({
+      panel: null, paletteOpen: false, composerConfirmOpen: true,
+      composerDestination: () => setAppLayout(next),
+    });
+    return;
+  }
+  if (ui.composer && ui.editingDraftId != null) ui.closeComposer();
   if (next === "focus") {
     setBetaUi(true);
     return;
   }
-  setReadingPane(next === "panes");
   // Three panes keep the folder menu in view (on windows wide enough for it).
-  if (next === "panes") useUi.getState().set({ sidebarPinned: true });
+  if (next === "panes") ui.set({ sidebarPinned: true });
+  setReadingPane(next === "panes");
   setBetaUi(false);
 }
 
 export function toggleReadingPane() {
-  setAppLayout(panes ? "classic" : "panes");
+  setAppLayout(currentLayout() === "panes" ? "classic" : "panes");
 }

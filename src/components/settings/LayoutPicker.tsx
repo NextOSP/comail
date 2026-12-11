@@ -25,7 +25,21 @@ export function LayoutPicker({ labelId }: { labelId?: string }) {
         {t("settings:layout.label")}
       </div>
       <div className={beta ? fx.settingHint : "mt-0.5 text-xs text-ink-faint"}>{t("settings:layout.hint")}</div>
-      <div className="mt-3 grid grid-cols-3 gap-3" role="radiogroup" aria-labelledby={labelId}>
+      <div
+        className="mt-3 grid grid-cols-3 gap-3"
+        role="radiogroup"
+        aria-labelledby={labelId}
+        // One Tab stop; the arrow keys move between the cards and Space or
+        // Enter picks one (picking rebuilds the window, so arrows only move).
+        onKeyDown={(e) => {
+          const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+          if (!step) return;
+          e.preventDefault();
+          const cards = [...e.currentTarget.querySelectorAll<HTMLElement>("[role='radio']")];
+          const at = cards.indexOf(document.activeElement as HTMLElement);
+          cards[(Math.max(at, 0) + step + cards.length) % cards.length]?.focus();
+        }}
+      >
         {options.map(({ id, mock }) => {
           const selected = value === id;
           return (
@@ -34,9 +48,10 @@ export function LayoutPicker({ labelId }: { labelId?: string }) {
               type="button"
               role="radio"
               aria-checked={selected}
+              tabIndex={selected ? 0 : -1}
               onClick={() => setAppLayout(id)}
               fx={fx.pictureCard}
-              className={`group relative flex flex-col overflow-hidden rounded-card border-2 text-left transition-colors ${
+              className={`group relative flex flex-col overflow-hidden rounded-card border-2 text-start transition-colors ${
                 selected ? "border-accent" : "border-hairline hover:border-hairline-strong"
               }`}
             >

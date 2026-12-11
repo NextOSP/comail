@@ -351,7 +351,7 @@ export function ConfirmButton({
             ? fx.dangerArmed
             : "border-danger bg-danger font-semibold text-on-accent hover:bg-danger"
           : icon
-            ? "w-7 !px-0 hover:text-danger"
+            ? "w-7 !px-0 hover:!text-danger"
             : ""
       }
       onClick={() => {

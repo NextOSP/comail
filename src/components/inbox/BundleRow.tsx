@@ -93,9 +93,13 @@ function BundleRowImpl({
           ))}
         </span>
       ) : (
-        <span className="flex min-w-0 flex-1 items-center gap-4 overflow-hidden">
+        // One line that drops whole senders, never half of one, in a narrow
+        // list (three panes): the empty first item lets even the first wrap
+        // out of sight.
+        <span className="flex h-6 min-w-0 flex-1 flex-wrap items-center gap-x-4 overflow-hidden">
+          <span aria-hidden className="-me-4 h-6 w-0" />
           {bundleSenders(bundle.threads, selfEmails).map((s) => (
-            <span key={s.address.email} className="flex shrink-0 items-center gap-1.5 text-base text-ink">
+            <span key={s.address.email} className="flex h-6 shrink-0 items-center gap-1.5 text-base text-ink">
               <span className={`size-1.5 rounded-full ${s.unread ? "bg-info" : "bg-transparent"}`} />
               <Avatar address={s.address} size={16} photo={photos} />
               <span className={`max-w-[160px] truncate ${s.unread ? "font-medium" : "text-ink-muted"}`}>

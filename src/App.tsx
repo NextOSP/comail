@@ -188,9 +188,9 @@ export default function App() {
           )}
           </div>
           </div>
-          {/* Who the thread is with: full height beside the list and the
-              open conversation, on wide windows. */}
-          {!panes && (screen === "conversation" || (screen === "inbox" && !inboxEmpty)) && (
+          {/* Who the thread is with: full height beside the list, search
+              results and the open conversation, on wide windows. */}
+          {!panes && (screen === "conversation" || screen === "search" || (screen === "inbox" && !inboxEmpty)) && (
             <SidePane className="hidden w-[340px] shrink-0 border-l border-hairline bg-bg1 xl:flex" />
           )}
           <CalendarDrawer />

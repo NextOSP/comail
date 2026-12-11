@@ -29,6 +29,7 @@ import { updateSettings } from "../queries/settings";
 import type { ThreadDetail } from "../ipc/types";
 import { activeMailView, SPLIT_IMPORTANT, useUi, workspaceScreen } from "../stores/ui";
 import { hoveredThreadId, markPointerStale } from "./hoverTarget";
+import { isReadingPane } from "../lib/layout";
 import { escapeWasConsumed, withUndoHint } from "./registry";
 
 /** Maps an action kind to its i18n key for the undo-toast label. */
@@ -92,7 +93,9 @@ export interface CommandCtx {
 }
 
 function currentTargets(ui: ReturnType<typeof useUi.getState>): number[] {
-  if (ui.selection.length > 0 && ui.openThreadId == null) return ui.selection;
+  // Three panes keep the list beside an open email, so checked rows there
+  // win over the email being read.
+  if (ui.selection.length > 0 && (ui.openThreadId == null || isReadingPane())) return ui.selection;
   if (ui.openThreadId != null) return [ui.openThreadId];
   // The mouse resting on a list row makes that row the target (#143), until
   // the keyboard moves the cursor.
@@ -114,9 +117,10 @@ export function advanceAfter(removed: number[]) {
   const anchor = ui.openThreadId ?? ui.selectedThreadId;
   const anchorIdx = anchor != null ? order.indexOf(anchor) : ui.selectedIndex;
 
-  // Acting on another row (the one under the mouse) leaves the cursor where
-  // it is; only its index shifts with the rows that left.
-  if (ui.openThreadId == null && anchor != null && anchorIdx >= 0 && !removedSet.has(anchor)) {
+  // Acting on another row (the one under the mouse, or a row of the list
+  // beside an open email) leaves the cursor, and the open email, where they
+  // are; only the index shifts with the rows that left.
+  if (anchor != null && anchorIdx >= 0 && !removedSet.has(anchor)) {
     const kept = order.filter((id) => !removedSet.has(id)).indexOf(anchor);
     ui.set({ selectedIndex: Math.max(0, kept) });
     return;
@@ -160,7 +164,7 @@ export function leaveThreads(removed: number[]) {
   const ui = useUi.getState();
   const autoAdvance =
     queryClient.getQueryData<Settings>(["settings"])?.autoAdvance !== false;
-  if (!autoAdvance && ui.openThreadId != null) {
+  if (!autoAdvance && ui.openThreadId != null && removed.includes(ui.openThreadId)) {
     // setting off: return to the list instead of opening the next thread
     ui.openThread(null);
   }

@@ -509,13 +509,9 @@ export function SettingsPanel() {
     },
     {
       tab: "appearance",
-      label: t("settings:betaUi.label"),
-      keywords: "beta ui focus new layout redesign command bar experimental",
-    },
-    {
-      tab: "appearance",
       label: t("settings:layout.label"),
-      keywords: "layout three panes reading pane preview pane split view outlook columns",
+      keywords:
+        "layout three panes reading pane preview pane split view outlook columns classic beta ui focus new layout redesign command bar experimental",
     },
     {
       tab: "theme",
@@ -3677,7 +3673,7 @@ function BetaUiRow() {
       <LayoutPicker labelId={focusLabelId} />
       {/* Focus layout preferences apply only while Focus is enabled. */}
       {beta && (
-        <div className={fx.focusSubsettings} role="group" aria-labelledby={focusLabelId}>
+        <div className={fx.focusSubsettings} role="group" aria-label={t("settings:betaUi.label")}>
           <SettingRow label={t("settings:betaUi.threadStyleLabel")} hint={t("settings:betaUi.threadStyleHint")}>
             <Segmented<FocusThreadStyle>
               value={threadStyle}

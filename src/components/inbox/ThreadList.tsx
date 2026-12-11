@@ -2,6 +2,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useMemo,
@@ -303,11 +304,13 @@ export function ThreadList({
     estimateSize: (i) => (offsets[i + 1] ?? 0) - (offsets[i] ?? 0) || rowHeight,
     overscan: 12,
   });
-  // UI switch, or new items in the stacked list: drop cached sizes so every
-  // row re-lays out at its height.
-  useEffect(() => {
+  // UI switch, or new items in the stacked list (mixed heights): drop cached
+  // sizes before paint so every row lays out at its height. Uniform rows only
+  // re-measure when the height changes.
+  const sizesKey = stacked ? offsets : rowHeight;
+  useLayoutEffect(() => {
     virtualizer.measure();
-  }, [offsets, virtualizer]);
+  }, [sizesKey, virtualizer]);
 
   // Keep the keyboard cursor on screen. Only scrolls when the selected row is
   // actually out of view, so hovering a visible row never triggers a scroll.

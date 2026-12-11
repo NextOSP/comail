@@ -405,7 +405,9 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
         ref={scrollerRef}
         // BETA: the reader runs under the floating command bar, so anything
         // scrolled into view (an inline reply, a focused message) stops above it.
-        className={`min-w-0 flex-1 overflow-y-auto ${beta ? "scroll-pb-28" : ""}`}
+        // The classic back button floats at the top left: keep the subject
+        // and messages clear of it when the column runs edge to edge.
+        className={`min-w-0 flex-1 overflow-y-auto ${beta ? "scroll-pb-28" : ""} ${!kit && !panes ? "ps-12" : ""}`}
       >
       <div
         data-reader-column

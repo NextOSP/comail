@@ -572,8 +572,13 @@ export const useUi = create<UiState>((set, get) => ({
       selectedThreadId: null,
     }),
 
+  // A new tab is a new list: an email open from the old one closes, as on
+  // any other mailbox change (three panes would show it beside a list it
+  // isn't in, and J would then skip the new list's first row).
   selectInboxTab: (tab) =>
-    set({
+    get().set({
+      openThreadId: null,
+      focusedMessageId: null,
       splitId: tab.splitId ?? null,
       labelFilter: tab.labelId ?? null,
       folderFilter: tab.folderId ?? null,
