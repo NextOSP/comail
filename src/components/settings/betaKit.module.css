@@ -117,8 +117,7 @@
 .navItem:hover { color: var(--foreground); background: var(--surface-muted); }
 .navItem[aria-current="page"] {
   color: var(--foreground);
-  background: var(--surface);
-  box-shadow: 0 0 0 1px var(--border), var(--shadow-resting);
+  background: var(--surface-muted);
   font-weight: 500;
 }
 .navIcon {
@@ -130,7 +129,7 @@
   justify-content: center;
   color: var(--text-muted);
 }
-.navItem[aria-current="page"] .navIcon { color: var(--accent); }
+.navItem[aria-current="page"] .navIcon { color: var(--foreground); }
 .navLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- Page header, groups and rows --------------------------------------- */
@@ -175,14 +174,14 @@
   font-weight: 500;
 }
 .groupDescription { margin: var(--space-1) 0 0; color: var(--text-muted); font-size: var(--text-xs); }
-/* kit settings card: grouped rows in one bordered card, hairline dividers. */
+/* Settings group: a flat list of rows under its title, hairline dividers,
+   no card around it. */
 .card {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--surface);
-  overflow: hidden;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
 }
-.cardRows > * { padding: var(--space-4) var(--space-5); }
+.cardRows > * { padding: var(--space-3) var(--space-1); }
 .cardRows > * + * { border-top: 1px solid var(--border-subtle); }
 
 .settingRow { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); }
@@ -191,10 +190,8 @@
 
 /* Keep the switch column aligned while showing which options depend on Focus. */
 .focusSubsettings {
-  margin-block-start: var(--space-3);
-  margin-inline-start: var(--space-2);
-  border-inline-start: 1px solid var(--border);
-  padding-inline-start: var(--space-4);
+  margin-block-start: var(--space-2);
+  padding-inline-start: var(--space-5);
 }
 .focusSubsettings > * { padding-block: var(--space-3); }
 .focusSubsettings > * + * { border-block-start: 1px solid var(--border-subtle); }

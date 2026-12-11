@@ -6,7 +6,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, buttonCls } from "../ui/Button";
-import { Icon } from "../ui/Icon";
+import { Icon, type IconName } from "../ui/Icon";
 import { Modal } from "../ui/Modal";
 import { useBetaUi } from "../../lib/betaUi";
 import { fx } from "./betaKit";
@@ -244,7 +244,7 @@ export function SettingsGroup({
         <div className="mb-2 flex items-end justify-between gap-4">
           <div className="min-w-0">
             {title && (
-              <h3 className="flex items-center gap-2 text-xs font-semibold tracking-[0.12em] text-ink-faint uppercase">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
                 {title}
                 {badge}
               </h3>
@@ -317,8 +317,11 @@ export function ConfirmButton({
   confirmLabel,
   onConfirm,
   size = "sm",
+  icon,
 }: {
   label: string;
+  /** Icon-only until armed (the label becomes its tooltip), e.g. "trash". */
+  icon?: IconName;
   /** fuller accessible name for the unarmed state (e.g. "Delete GitHub") */
   ariaLabel?: string;
   confirmLabel: string;
@@ -337,14 +340,19 @@ export function ConfirmButton({
   return (
     <Button
       size={size}
-      variant="danger"
-      aria-label={armed ? undefined : ariaLabel}
+      variant={icon && !armed ? "ghost" : "danger"}
+      icon={armed ? undefined : icon}
+      title={icon && !armed ? label : undefined}
+      data-armed={armed || undefined}
+      aria-label={armed ? undefined : ariaLabel ?? (icon ? label : undefined)}
       className={
         armed
           ? beta
             ? fx.dangerArmed
             : "border-danger bg-danger font-semibold text-on-accent hover:bg-danger"
-          : ""
+          : icon
+            ? "w-7 !px-0 hover:text-danger"
+            : ""
       }
       onClick={() => {
         if (armed) {
@@ -355,7 +363,7 @@ export function ConfirmButton({
         }
       }}
     >
-      {armed ? confirmLabel : label}
+      {armed ? confirmLabel : icon ? null : label}
     </Button>
   );
 }

@@ -218,7 +218,7 @@ function SendLaterButton({
   const { t } = useTranslation();
   if (!planned) {
     return (
-      <Button icon="clock" onClick={onOpen} disabled={disabled} aria-label={t("compose:sendLater")} title={title}>
+      <Button variant="ghost" icon="clock" onClick={onOpen} disabled={disabled} aria-label={t("compose:sendLater")} title={title}>
         <span className={labelClassName}>{t("compose:sendLater")}</span>
       </Button>
     );
@@ -226,7 +226,7 @@ function SendLaterButton({
   const when = footerTime(planned.at);
   return (
     <span className="inline-flex items-center">
-      <Button icon="clock" onClick={onOpen} disabled={disabled} title={t("compose:plannedHint", { when })}>
+      <Button variant="ghost" icon="clock" onClick={onOpen} disabled={disabled} title={t("compose:plannedHint", { when })}>
         {when}
       </Button>
       <IconButton icon="close" label={t("compose:plannedClear")} onClick={onClear} disabled={disabled} />
@@ -254,6 +254,7 @@ function FollowUpButton({
   if (at == null) {
     return (
       <Button
+        variant="ghost"
         icon="bell"
         onClick={onOpen}
         disabled={disabled}
@@ -270,6 +271,7 @@ function FollowUpButton({
   return (
     <span className="inline-flex items-center">
       <Button
+        variant="ghost"
         icon="bell"
         onClick={onOpen}
         disabled={disabled}
@@ -1940,6 +1942,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
               labelClassName={c.footLabel}
             />
             <Button
+              variant="ghost"
               icon="paperclip"
               onClick={() => void attachFiles()}
               title={withShortcut(t("compose:attach"), hint("attach-files"))}
@@ -1947,7 +1950,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
               {t("compose:attach")}
             </Button>
             <Button
-              variant="ai"
+              variant="ghost"
+              icon="sparkle"
               onClick={() => void runProofread()}
               busy={proofPending}
               disabled={bodyEmpty}
@@ -1956,7 +1960,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
               {t("compose:proofread")}
             </Button>
             <Button
-              variant="ai"
+              variant="ghost"
+              icon="sparkle"
               aria-pressed={tuneText != null}
               disabled={bodyEmpty}
               title={t("compose:tone.openTip")}
@@ -1966,6 +1971,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
             </Button>
             {isMicrosoftAccount && (
               <Button
+                variant="ghost"
                 icon="video"
                 onClick={() => void createTeamsMeeting()}
                 busy={teamsPending}
@@ -2494,8 +2500,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
         </div>
 
         {/* footer */}
-        <div className="mt-1 flex shrink-0 items-center gap-3 border-t border-hairline pt-3">
-          <Button variant="primary" className="px-4" onClick={() => void doSend()} disabled={busy}>
+        <div className="mt-1 flex min-w-0 shrink-0 flex-wrap items-center gap-x-1 gap-y-2 border-t border-hairline pt-3">
+          <Button variant="primary" className="me-2 px-4" onClick={() => void doSend()} disabled={busy}>
             {planned ? t("compose:schedule") : t("compose:send")}
           </Button>
           <SendLaterButton
@@ -2515,6 +2521,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
             onClear={() => setFollowUpAt(null)}
           />
           <Button
+            variant="ghost"
             icon="paperclip"
             onClick={() => void attachFiles()}
             title={withShortcut(t("compose:attach"), hint("attach-files"))}
@@ -2522,8 +2529,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
             {t("compose:attach")}
           </Button>
           <Button
-            variant="ai"
-            size="sm"
+            variant="ghost"
+            icon="sparkle"
             onClick={() => void runProofread()}
             busy={proofPending}
             disabled={isHtmlEmpty(stripSignature(body))}
@@ -2533,6 +2540,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
           </Button>
           {isMicrosoftAccount && (
             <Button
+              variant="ghost"
               icon="video"
               onClick={() => void createTeamsMeeting()}
               busy={teamsPending}
@@ -2543,7 +2551,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
           )}
           {sendHints && (
             // One line that drops whole hints, never half of one, when the footer runs out of room.
-            <span className="flex h-4 min-w-0 flex-wrap gap-x-1 overflow-hidden text-xs leading-4 text-ink-faint" title={sendHints}>
+            <span className="flex h-4 min-w-0 flex-1 basis-0 flex-wrap gap-x-1 overflow-hidden px-1 text-xs leading-4 text-ink-faint" title={sendHints}>
               {sendHints.split(" · ").map((part, i) => (
                 <span key={part} className="whitespace-nowrap">
                   {i > 0 && "· "}
@@ -2553,9 +2561,9 @@ function ComposerSession({ state, inline }: ComposerProps) {
             </span>
           )}
           <div className="grow" />
+          <SaveStatus dirty={composerDirty} saved={savedAt != null} className="text-xs text-ink-faint" />
           <Button
             variant="ghost"
-            size="sm"
             icon="trash"
             onClick={() => set({ composerConfirmOpen: true })}
             title={withShortcut(t("compose:discardDraft"), hint("discard-draft"))}
@@ -2609,7 +2617,6 @@ function ComposerSession({ state, inline }: ComposerProps) {
               />
             </Popover>
           )}
-          <SaveStatus dirty={composerDirty} saved={savedAt != null} className="text-xs text-ink-faint" />
         </div>
 
         {/* discard / save confirm */}

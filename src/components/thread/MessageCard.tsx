@@ -605,7 +605,7 @@ function FindByContact({ address, role }: { address: Address; role: "from" | "to
   return (
     <button
       type="button"
-      className={beta ? s.addrFind : "inline-flex size-6 shrink-0 items-center justify-center rounded-full text-ink-faint transition-colors hover:bg-bg1 hover:text-accent"}
+      className={beta ? s.addrFind : "inline-flex size-6 shrink-0 items-center justify-center rounded-control text-ink-faint opacity-0 transition-[opacity,color] group-hover/addr:opacity-100 hover:bg-bg2 hover:text-ink focus-visible:opacity-100"}
       title={label}
       aria-label={label}
       onClick={(e) => {
@@ -620,7 +620,7 @@ function FindByContact({ address, role }: { address: Address; role: "from" | "to
 
 function AddressChip({ address, role }: { address: Address; role: "from" | "to" }) {
   return (
-    <span className="inline-flex max-w-full items-center gap-0.5">
+    <span className="co-addr group/addr inline-flex max-w-full items-center gap-0.5">
       <AddressCopyChip address={address} />
       <FindByContact address={address} role={role} />
     </span>
@@ -663,7 +663,7 @@ function AddressCopyChip({ address }: { address: Address }) {
   return (
     <button
       type="button"
-      className="group inline-flex max-w-full items-center gap-1.5 rounded-full border border-hairline bg-bg1 py-0.5 pr-1.5 pl-2 text-xs transition-colors hover:border-accent/40 hover:bg-bg2"
+      className="group inline-flex max-w-full items-center gap-1.5 rounded-control px-1.5 py-0.5 text-xs transition-colors hover:bg-bg2"
       title={`${addressLine(address)} · ${t("thread:details.copyAddress")}`}
       onClick={(e) => {
         e.stopPropagation();
@@ -719,14 +719,14 @@ function AddressRow({ addresses, role }: { addresses: Address[]; role: "from" | 
     );
   }
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="-ml-1.5 flex flex-wrap items-center gap-1.5">
       {addresses.map((a, i) => (
         <AddressChip key={`${a.email}-${i}`} address={a} role={role} />
       ))}
       {addresses.length > 1 && (
         <button
           type="button"
-          className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium text-ink-faint transition-colors hover:bg-bg1 hover:text-accent"
+          className="inline-flex items-center gap-1 rounded-control px-1.5 py-0.5 text-xs text-ink-faint transition-colors hover:bg-bg2 hover:text-ink"
           title={t("thread:details.copyAllHint")}
           onClick={(e) => {
             e.stopPropagation();

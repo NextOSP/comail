@@ -237,7 +237,7 @@ const DEFAULT_SETTINGS: Settings = {
 };
 
 function SettingsNavIcon({ tab }: { tab: SettingsTab }) {
-  if (tab === "ai") return <Icon name="sparkle" size={18} className="co-ai-icon" />;
+  if (tab === "ai") return <Icon name="sparkle" size={18} />;
   const paths: Record<Exclude<SettingsTab, "ai" | "theme">, React.ReactNode> = {
     appearance: (
       <>
@@ -883,7 +883,7 @@ export function SettingsPanel() {
             className={
               beta
                 ? fx.navTitle
-                : "mb-1 px-3 text-2xs font-semibold tracking-[0.13em] text-ink-faint uppercase"
+                : "mb-1 px-3 text-xs font-medium text-ink-faint"
             }
           >
             {group.label}
@@ -898,7 +898,7 @@ export function SettingsPanel() {
                 fx={fx.navItem}
                 className={`group flex w-full items-center gap-2.5 rounded-control px-3 py-1.5 text-left text-base transition-colors ${
                   sidebarTab === k && q === ""
-                    ? "bg-accent/10 font-medium text-accent"
+                    ? "bg-bg2 font-medium text-ink"
                     : "text-ink-muted hover:bg-bg2 hover:text-ink"
                 }`}
               >
@@ -906,11 +906,7 @@ export function SettingsPanel() {
                   className={
                     beta
                       ? fx.navIcon
-                      : `flex size-6 shrink-0 items-center justify-center rounded-control ${
-                          sidebarTab === k && q === ""
-                            ? "bg-accent/10"
-                            : "bg-bg1 group-hover:bg-bg0"
-                        }`
+                      : "flex size-6 shrink-0 items-center justify-center"
                   }
                 >
                   <SettingsNavIcon tab={k} />

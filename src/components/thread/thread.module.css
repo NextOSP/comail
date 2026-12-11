@@ -479,6 +479,8 @@
 .addrRow {
   display: flex;
   min-width: 0;
+  /* Line the address text up with the plain rows (date, subject). */
+  margin-inline-start: -6px;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
@@ -489,18 +491,18 @@
   min-height: 24px;
   align-items: center;
   gap: 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: transparent;
+  padding: 0 6px;
   color: var(--foreground);
   font: inherit;
   font-size: var(--text-xs);
   cursor: pointer;
-  transition: border-color var(--duration-fast) var(--ease-standard);
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 .addr:hover {
-  border-color: var(--border-strong);
+  background: var(--surface-muted);
 }
 .addrName {
   flex: none;
@@ -905,10 +907,17 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-pill);
+  border-radius: calc(var(--radius-control) - 2px);
   color: var(--text-muted);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+/* The search glyph shows only beside the address under the pointer. */
+:global(.co-addr):hover .addrFind,
+.addrFind:focus-visible {
+  opacity: 1;
 }
 .addrFind:hover {
-  background: var(--surface);
+  background: var(--surface-muted);
   color: var(--foreground);
 }
