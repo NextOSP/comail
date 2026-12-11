@@ -65,7 +65,6 @@ import {
   setFocusOpenMotion,
   FOCUS_OPEN_DELAYS,
   FOCUS_OPEN_DURATIONS,
-  setBetaUi,
   setFocusCommandBar,
   setFocusFolderTree,
   setFocusMailboxBar,
@@ -80,11 +79,11 @@ import {
   useFocusToolbarIcons,
   type FocusCommandBar,
 } from "../../lib/betaUi";
-import { BetaBadge } from "../ui/BetaBadge";
 import { LabelsSection } from "./LabelsPanel";
 import { McpSection } from "./McpSettings";
 import a from "./aiSettings.module.css";
 import { fx, FxButton, FxInput, FxSearch, FxTextarea } from "./betaKit";
+import { LayoutPicker } from "./LayoutPicker";
 import {
   ACCENT_PRESETS,
   accentHex,
@@ -512,6 +511,11 @@ export function SettingsPanel() {
       tab: "appearance",
       label: t("settings:betaUi.label"),
       keywords: "beta ui focus new layout redesign command bar experimental",
+    },
+    {
+      tab: "appearance",
+      label: t("settings:layout.label"),
+      keywords: "layout three panes reading pane preview pane split view outlook columns",
     },
     {
       tab: "theme",
@@ -3670,17 +3674,7 @@ function BetaUiRow() {
   const focusLabelId = useId();
   return (
     <div>
-      <SettingRow
-        label={
-          <span id={focusLabelId} className="flex items-center gap-2">
-            {t("settings:betaUi.label")}
-            <BetaBadge />
-          </span>
-        }
-        hint={t("settings:betaUi.hint")}
-      >
-        <Toggle label={t("settings:betaUi.label")} checked={beta} onChange={setBetaUi} />
-      </SettingRow>
+      <LayoutPicker labelId={focusLabelId} />
       {/* Focus layout preferences apply only while Focus is enabled. */}
       {beta && (
         <div className={fx.focusSubsettings} role="group" aria-labelledby={focusLabelId}>

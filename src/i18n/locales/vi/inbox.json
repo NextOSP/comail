@@ -1,4 +1,8 @@
 {
+  "readingPane": {
+    "empty": "Chọn một email để đọc tại đây",
+    "hint": "Bấm vào một cuộc trò chuyện trong danh sách, hoặc nhấn Enter."
+  },
   "zero": {
     "allDone": "Bạn đã xong hết",
     "nothingIn": "Không có gì trong {{view}} · {{date}}",

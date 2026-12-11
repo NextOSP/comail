@@ -8,6 +8,7 @@ import { toggleSidebar } from "../lib/sidebar";
 import { createRuleFromThread } from "../lib/ruleFromThread";
 import { printThread } from "../lib/print";
 import { FOCUS_VIEW_MENU_EVENT, isBetaUi, toggleBetaFullWidth, toggleBetaUi } from "../lib/betaUi";
+import { toggleReadingPane } from "../lib/layout";
 import { call } from "../ipc/commands";
 import { errorMessage } from "../ipc/errors";
 import { subscribeEvent } from "../ipc/events";
@@ -1393,11 +1394,20 @@ export const ALL_COMMANDS: Command[] = [
   {
     id: "toggle-beta-ui",
     titleKey: "commands:title.toggleBetaUi",
-    aliases: ["beta", "new ui", "new design", "redesign", "split view", "reading pane"],
+    aliases: ["beta", "new ui", "new design", "redesign"],
     keys: [],
     section: "Meta",
     when: (ctx) => !ctx.composerOpen && !ctx.panelOpen,
     run: toggleBetaUi,
+  },
+  {
+    id: "toggle-reading-pane",
+    titleKey: "commands:title.toggleReadingPane",
+    aliases: ["three panes", "reading pane", "preview pane", "split view", "layout", "outlook"],
+    keys: [],
+    section: "Meta",
+    when: (ctx) => !ctx.composerOpen && !ctx.panelOpen,
+    run: toggleReadingPane,
   },
   {
     id: "toggle-beta-full-width",

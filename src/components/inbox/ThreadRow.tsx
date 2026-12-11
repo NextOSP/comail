@@ -34,6 +34,7 @@ function ThreadRowImpl({
   avatarUi = false,
   photos = false,
   showPreview = true,
+  stacked = false,
 }: {
   thread: ThreadSummary;
   selected: boolean;
@@ -67,72 +68,164 @@ function ThreadRowImpl({
   /** Avatar UI only: load Gravatar photos into the avatar. */
   photos?: boolean;
   showPreview?: boolean;
+  /** Three panes: a narrow list, so sender and time, subject, and preview
+   *  each take a line. */
+  stacked?: boolean;
 }) {
   const { t } = useTranslation();
   const hint = useShortcutHint();
   const unread = thread.unreadCount > 0;
   const correspondent = avatarUi ? primaryCorrespondent(thread.participants, selfEmails) : null;
 
-  return (
-    <div
-      className={`co-row flex h-full cursor-default items-center gap-3 pr-6 pl-6 ${leaving ? "co-row-leaving" : arriving ? "co-row-arrive" : ""}`}
-      data-selected={selected}
-      data-checked={checked}
-      data-thread-row={thread.id}
-      onMouseDown={onRowDown ? (e) => onRowDown(thread.id, e) : undefined}
-      onClick={(e) => onRowClick(thread.id, e)}
-      onContextMenu={onRowContextMenu ? (e) => onRowContextMenu(thread.id, e) : undefined}
-      onMouseEnter={onRowHover ? () => onRowHover(thread.id) : undefined}
-      onMouseLeave={onRowHover ? () => onRowHover(null) : undefined}
+  // gutter: checkbox (selection) / unread dot / star. self-stretch keeps the
+  // hit target the full row height so clicking/drag-selecting doesn't
+  // require landing on the tiny dot.
+  const gutter = (
+    <button
+      className="flex w-5 shrink-0 items-center justify-center self-stretch"
+      onMouseDown={
+        onGutterDown
+          ? (e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              e.stopPropagation();
+              onGutterDown(thread.id, e);
+            }
+          : undefined
+      }
+      onClick={
+        onGutterDown
+          ? (e) => {
+              e.stopPropagation();
+              if (e.detail === 0) onToggleCheck(thread.id);
+            }
+          : (e) => {
+              e.stopPropagation();
+              onToggleCheck(thread.id);
+            }
+      }
+      tabIndex={-1}
+      aria-label={t("common:threadRow.selectSubject", { subject: thread.subject || t("inbox:pane.noSubject") })}
+      aria-pressed={checked}
     >
-      {/* gutter: checkbox (selection) / unread dot / star. self-stretch keeps the
-          hit target the full row height so clicking/drag-selecting doesn't
-          require landing on the tiny dot. */}
-      <button
-        className="flex w-5 shrink-0 items-center justify-center self-stretch"
-        onMouseDown={
-          onGutterDown
-            ? (e) => {
-                if (e.button !== 0) return;
-                e.preventDefault();
-                e.stopPropagation();
-                onGutterDown(thread.id, e);
-              }
-            : undefined
-        }
-        onClick={
-          onGutterDown
-            ? (e) => {
-                e.stopPropagation();
-                if (e.detail === 0) onToggleCheck(thread.id);
-              }
-            : (e) => {
-                e.stopPropagation();
-                onToggleCheck(thread.id);
-              }
-        }
-        tabIndex={-1}
-        aria-label={t("common:threadRow.selectSubject", { subject: thread.subject || t("inbox:pane.noSubject") })}
-        aria-pressed={checked}
-      >
-        {checked || selectionMode ? (
-          <span
-            className={`flex size-4 items-center justify-center rounded border ${
-              checked
-                ? "border-accent bg-accent text-on-accent"
-                : "border-hairline-strong text-transparent"
-            }`}
-          >
-            <Icon name="check" size={11} />
+      {checked || selectionMode ? (
+        <span
+          className={`flex size-4 items-center justify-center rounded border ${
+            checked
+              ? "border-accent bg-accent text-on-accent"
+              : "border-hairline-strong text-transparent"
+          }`}
+        >
+          <Icon name="check" size={11} />
+        </span>
+      ) : unread ? (
+        <span className={`${avatarUi ? "size-2" : "size-1.5"} rounded-full bg-info`} />
+      ) : thread.isStarred && avatarUi ? (
+        <StarIcon />
+      ) : (
+        <span className="size-2" />
+      )}
+    </button>
+  );
+  const rowProps = {
+    "data-selected": selected,
+    "data-checked": checked,
+    "data-thread-row": thread.id,
+    onMouseDown: onRowDown ? (e: MouseEvent) => onRowDown(thread.id, e) : undefined,
+    onClick: (e: MouseEvent) => onRowClick(thread.id, e),
+    onContextMenu: onRowContextMenu ? (e: MouseEvent) => onRowContextMenu(thread.id, e) : undefined,
+    onMouseEnter: onRowHover ? () => onRowHover(thread.id) : undefined,
+    onMouseLeave: onRowHover ? () => onRowHover(null) : undefined,
+  };
+  const motion = leaving ? "co-row-leaving" : arriving ? "co-row-arrive" : "";
+  const time = (
+    <span className="flex shrink-0 justify-end text-right text-xs text-ink-faint tabular-nums">
+      {jumpHint ? (
+        <kbd className="co-kbd">{jumpHint}</kbd>
+      ) : (
+        <span className={onQuickAction && !selectionMode ? "co-row-time" : undefined}>
+          {relativeTime(thread.lastMessageAt)}
+        </span>
+      )}
+      {onQuickAction && !selectionMode && !jumpHint && (
+        <span className="co-row-actions items-center">
+          <QuickButton
+            icon="check"
+            label={t("common:contextMenu.archive")}
+            kbd={hint("mark-done")}
+            onClick={() => onQuickAction(thread.id, "done")}
+          />
+          <QuickButton
+            icon="clock"
+            label={t("common:contextMenu.snooze")}
+            kbd={hint("snooze")}
+            onClick={() => onQuickAction(thread.id, "remind")}
+          />
+          <QuickButton
+            icon="star"
+            label={thread.isStarred ? t("common:contextMenu.unstar") : t("common:contextMenu.star")}
+            kbd={hint("star")}
+            onClick={() => onQuickAction(thread.id, "star")}
+            active={thread.isStarred}
+          />
+        </span>
+      )}
+    </span>
+  );
+
+  if (stacked) {
+    const who = correspondent ?? primaryCorrespondent(thread.participants, selfEmails);
+    return (
+      <div {...rowProps} className={`co-row flex h-full cursor-default items-stretch gap-2 pe-4 ps-2 ${motion}`}>
+        {gutter}
+        {avatarUi && who && (
+          <span className="pt-2.5">
+            <Avatar address={who} size={28} photo={photos} />
           </span>
-        ) : unread ? (
-          <span className={`${avatarUi ? "size-2" : "size-1.5"} rounded-full bg-info`} />
-        ) : thread.isStarred && avatarUi ? (
-          <StarIcon />
-        ) : (
-          <span className="size-2" />
         )}
-      </button>
+        <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 border-b border-hairline/60 py-2">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className={`min-w-0 flex-1 truncate text-base text-ink ${unread ? "font-semibold" : "font-medium"}`}>
+              {participantSummary(thread.participants, selfEmails)}
+              {thread.messageCount > 1 && (
+                <span className="ms-1.5 text-sm font-normal text-ink-faint tabular-nums">{thread.messageCount}</span>
+              )}
+            </span>
+            {account && (
+              <span
+                className="co-row-meta size-[7px] shrink-0 rounded-full"
+                style={{ background: account.color }}
+                title={`${account.name} · ${account.email}`}
+              />
+            )}
+            {thread.hasAttachments && (
+              <span className="co-row-meta">
+                <PaperclipIcon />
+              </span>
+            )}
+            {thread.isStarred && (
+              <span className={onQuickAction && !selectionMode ? "co-row-time" : "contents"}>
+                <StarIcon />
+              </span>
+            )}
+            {time}
+          </div>
+          <div className="flex min-w-0 items-center gap-1.5 text-sm">
+            {thread.followUpDue && <NoReplyChip />}
+            <LabelChips labels={thread.labels} labelMap={labelMap} />
+            <span className={`min-w-0 truncate ${unread ? "font-medium text-ink" : "text-ink-muted"}`}>
+              {thread.subject || t("inbox:pane.noSubject")}
+            </span>
+          </div>
+          {showPreview && <div className="truncate text-sm text-ink-faint">{thread.snippet}</div>}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div {...rowProps} className={`co-row flex h-full cursor-default items-center gap-3 pr-6 pl-6 ${motion}`}>
+      {gutter}
 
       {avatarUi ? (
         <>

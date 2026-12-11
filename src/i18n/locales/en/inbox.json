@@ -1,4 +1,8 @@
 {
+  "readingPane": {
+    "empty": "Select an email to read it here",
+    "hint": "Click a conversation in the list, or press Enter on it."
+  },
   "zero": {
     "allDone": "You’re all done",
     "nothingIn": "Nothing in {{view}} · {{date}}",

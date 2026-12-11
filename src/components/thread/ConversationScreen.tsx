@@ -10,6 +10,7 @@ import { deleteDrafts, performThreadAction } from "../../queries/actions";
 import { queryClient } from "../../queries/client";
 import { useSettings, useThread } from "../../queries/hooks";
 import { useBetaUi, useKitReader } from "../../lib/betaUi";
+import { useReadingPane } from "../../lib/layout";
 import { savedComposer, useUi } from "../../stores/ui";
 
 import { relativeTime } from "../../lib/format";
@@ -82,6 +83,7 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
   // The kit look, or the classic thread style (classic layout, or Focus with
   // Settings > Focus layout > Thread style set to classic).
   const kit = useKitReader();
+  const panes = useReadingPane() && !beta;
   // Pointer selection (hover / click) makes a message the reply target without
   // scrolling the view - only keyboard nav (N/P) scrolls the cursor into view.
   const selectMessage = (id: number) => {
@@ -379,7 +381,9 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
 
   return (
     <div className={`co-fade-in relative flex min-h-0 flex-1 overflow-hidden ${beta ? st.screen : "bg-bg1"}`}>
-      {!kit && (
+      {/* Three panes keep the list in view beside the email: no way back
+          needed (Esc still closes it). */}
+      {!kit && !panes && (
         <IconButton
           icon="chevronLeft"
           size="md"

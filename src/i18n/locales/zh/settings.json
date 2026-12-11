@@ -1,4 +1,11 @@
 {
+  "layout": {
+    "label": "布局",
+    "hint": "应用的布局方式。仅限此设备。",
+    "classic": "经典",
+    "panes": "三栏",
+    "focus": "Focus"
+  },
   "trayBadge": {
     "label": "托盘图标计数",
     "hint": "在系统托盘图标及其提示中显示未读数。",

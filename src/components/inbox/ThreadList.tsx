@@ -12,7 +12,8 @@ import type { Label, ThreadSummary } from "../../ipc/types";
 import { buildCommandContext, mailboxAction } from "../../keyboard/context";
 import { useShortcutHint } from "../../keyboard/registry";
 import { overlayExit } from "../../lib/exitAnimation";
-import { buildListItems, bundledThreadIds, type Bundle, type SectionHeader } from "../../lib/listItems";
+import { buildListItems, bundledThreadIds, type Bundle, type ListItem, type SectionHeader } from "../../lib/listItems";
+import { useReadingPane } from "../../lib/layout";
 import { useRowSweep } from "../../lib/useRowSweep";
 import { prefetchThread } from "../../queries/hooks";
 import { activeMailView, useUi } from "../../stores/ui";
@@ -121,8 +122,18 @@ export function ThreadList({
   itemsRef.current = items;
   const avatarUi = layout === "avatar";
   const rowHeight = avatarUi ? AVATAR_ROW_HEIGHT : ROW_HEIGHT;
-  const rowHeightRef = useRef(rowHeight);
-  rowHeightRef.current = rowHeight;
+  // Three panes: the list is a narrow column of taller, stacked rows; headers
+  // and bundles keep their own heights. Otherwise every item is one row tall.
+  const stacked = useReadingPane();
+  const offsets = useMemo(() => {
+    const out = [0];
+    for (const item of items) {
+      out.push(out[out.length - 1]! + (stacked ? stackedSize(item, showPreviews) : rowHeight));
+    }
+    return out;
+  }, [items, stacked, showPreviews, rowHeight]);
+  const offsetsRef = useRef(offsets);
+  offsetsRef.current = offsets;
 
   // While ⌘/Ctrl is held on the search screen, map the first nine threads to
   // their jump-to number so each row can show its ⌘/Ctrl+1..9 badge.
@@ -284,18 +295,19 @@ export function ThreadList({
   const { onGutterDown, onRowDown } = useRowSweep(
     scrollRef,
     itemsRef,
-    useCallback((y: number) => Math.floor(y / rowHeightRef.current), []),
+    useCallback((y: number) => indexAt(offsetsRef.current, y), []),
   );
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => rowHeight,
+    estimateSize: (i) => (offsets[i + 1] ?? 0) - (offsets[i] ?? 0) || rowHeight,
     overscan: 12,
   });
-  // UI switch: drop cached sizes so every row re-lays out at the new height.
+  // UI switch, or new items in the stacked list: drop cached sizes so every
+  // row re-lays out at its height.
   useEffect(() => {
     virtualizer.measure();
-  }, [rowHeight, virtualizer]);
+  }, [offsets, virtualizer]);
 
   // Keep the keyboard cursor on screen. Only scrolls when the selected row is
   // actually out of view, so hovering a visible row never triggers a scroll.
@@ -307,12 +319,12 @@ export function ThreadList({
       (it) => it.kind === "thread" && it.thread.id === selectedThreadId,
     );
     if (idx < 0) return;
-    const top = idx * rowHeight;
-    const bottom = top + rowHeight;
+    const top = offsetsRef.current[idx] ?? 0;
+    const bottom = offsetsRef.current[idx + 1] ?? top;
     if (top < el.scrollTop || bottom > el.scrollTop + el.clientHeight) {
       virtualizer.scrollToIndex(idx, { align: "auto" });
     }
-  }, [selectedThreadId, virtualizer, rowHeight]);
+  }, [selectedThreadId, virtualizer]);
 
   // Infinite scroll.
   const virtualItems = virtualizer.getVirtualItems();
@@ -396,6 +408,7 @@ export function ThreadList({
                   avatarUi={avatarUi}
                   photos={photos}
                   showPreview={showPreviews}
+                  stacked={stacked}
                 />
               </div>
             );
@@ -414,6 +427,27 @@ export function ThreadList({
 }
 
 const noop = () => {};
+
+/** Item heights in the stacked (three panes) list. */
+function stackedSize(item: ListItem, previews: boolean): number {
+  if (item.kind === "header") return 34;
+  if (item.kind === "bundle") return 44;
+  if (item.kind === "bundleMore") return 36;
+  return previews ? 76 : 56;
+}
+
+/** The item under offset y: the last start at or above it (binary search). */
+function indexAt(offsets: number[], y: number): number {
+  let lo = 0;
+  let hi = offsets.length - 2;
+  if (hi < 0) return 0;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (offsets[mid]! <= y) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
 
 /** Sticky-looking date separator between thread rows (Today / Yesterday / …). */
 function DateHeader({

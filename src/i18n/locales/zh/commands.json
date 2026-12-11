@@ -106,6 +106,7 @@
     "calendarSidebar": "日历：显示/隐藏侧边栏",
     "discardDraft": "丢弃草稿",
     "toggleBetaUi": "切换 BETA 界面",
+    "toggleReadingPane": "切换三栏布局",
     "toggleBetaFullWidth": "切换全宽（BETA）",
     "toggleExpandAll": "展开或折叠所有邮件",
     "findInConversation": "在会话中查找",

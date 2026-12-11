@@ -23,6 +23,8 @@ import { SearchScreen } from "./components/search/SearchScreen";
 import { SubscriptionsScreen } from "./components/subscriptions/SubscriptionsScreen";
 import { useSidebarDocked } from "./lib/sidebar";
 import { useBetaUi } from "./lib/betaUi";
+import { useReadingPane } from "./lib/layout";
+import { ReadingPane } from "./components/inbox/ReadingPane";
 import { FocusShell } from "./components/focus/FocusShell";
 import { installHoverTarget } from "./keyboard/hoverTarget";
 import { BetaInvite } from "./components/common/BetaInvite";
@@ -131,6 +133,10 @@ export default function App() {
   // only a brand-new message takes over the screen as its own compose view.
   const sidebarDocked = useSidebarDocked();
   const beta = useBetaUi();
+  // Three panes (Settings > Appearance > Layout): the list stays beside the
+  // open email, and search results take the list's place.
+  const panes = useReadingPane()
+    && (screen === "inbox" || screen === "conversation" || screen === "search");
 
   return (
     <div className="relative isolate flex h-full flex-col bg-bg0 text-ink">
@@ -156,8 +162,11 @@ export default function App() {
           {/* Main column: top bar over the list. The open conversation draws
               its own header row instead. */}
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          {screen !== "conversation" && <TopBar />}
+          {(screen !== "conversation" || panes) && <TopBar />}
           <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+          {panes ? (
+            <ReadingPane />
+          ) : (
           <ErrorBoundary resetKey={`${screen}:${openThreadId ?? ""}`}>
             {screen === "compose" ? (
               <Composer
@@ -176,11 +185,12 @@ export default function App() {
               <InboxScreen />
             )}
           </ErrorBoundary>
+          )}
           </div>
           </div>
           {/* Who the thread is with: full height beside the list and the
               open conversation, on wide windows. */}
-          {(screen === "conversation" || (screen === "inbox" && !inboxEmpty)) && (
+          {!panes && (screen === "conversation" || (screen === "inbox" && !inboxEmpty)) && (
             <SidePane className="hidden w-[340px] shrink-0 border-l border-hairline bg-bg1 xl:flex" />
           )}
           <CalendarDrawer />

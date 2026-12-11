@@ -106,6 +106,7 @@
     "calendarSidebar": "Calendrier : afficher/masquer la barre latérale",
     "discardDraft": "Supprimer le brouillon",
     "toggleBetaUi": "Activer ou désactiver l'interface BETA",
+    "toggleReadingPane": "Activer/désactiver les trois volets",
     "toggleBetaFullWidth": "Basculer la pleine largeur (BETA)",
     "toggleExpandAll": "Développer ou réduire tous les messages",
     "findInConversation": "Rechercher dans la conversation",

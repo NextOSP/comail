@@ -1,4 +1,11 @@
 {
+  "layout": {
+    "label": "Diseño",
+    "hint": "Cómo se organiza la aplicación. Solo en este dispositivo.",
+    "classic": "Clásico",
+    "panes": "Tres paneles",
+    "focus": "Focus"
+  },
   "trayBadge": {
     "label": "Contador en el icono de la bandeja",
     "hint": "Muestra el número de no leídos en el icono de la bandeja del sistema y en su descripción emergente.",

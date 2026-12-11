@@ -1,4 +1,8 @@
 {
+  "readingPane": {
+    "empty": "Sélectionnez un e-mail pour le lire ici",
+    "hint": "Cliquez sur une conversation de la liste, ou appuyez sur Entrée."
+  },
   "zero": {
     "allDone": "Vous avez tout traité",
     "nothingIn": "Rien dans {{view}} · {{date}}",

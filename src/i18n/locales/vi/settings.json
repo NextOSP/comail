@@ -1,4 +1,11 @@
 {
+  "layout": {
+    "label": "Bố cục",
+    "hint": "Cách sắp xếp ứng dụng. Chỉ trên thiết bị này.",
+    "classic": "Cổ điển",
+    "panes": "Ba khung",
+    "focus": "Focus"
+  },
   "trayBadge": {
     "label": "Số trên biểu tượng khay",
     "hint": "Hiện số thư chưa đọc trên biểu tượng ở khay hệ thống và trong chú thích của nó.",

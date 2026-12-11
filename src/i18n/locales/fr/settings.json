@@ -1,4 +1,11 @@
 {
+  "layout": {
+    "label": "Disposition",
+    "hint": "L'organisation de l'application. Sur cet appareil uniquement.",
+    "classic": "Classique",
+    "panes": "Trois volets",
+    "focus": "Focus"
+  },
   "trayBadge": {
     "label": "Nombre sur l'icône de notification",
     "hint": "Affiche le nombre de non lus sur l'icône de la zone de notification et dans son info-bulle.",

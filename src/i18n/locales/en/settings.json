@@ -1,4 +1,11 @@
 {
+  "layout": {
+    "label": "Layout",
+    "hint": "How the app is laid out. Only on this device.",
+    "classic": "Classic",
+    "panes": "Three panes",
+    "focus": "Focus"
+  },
   "trayBadge": {
     "label": "Tray icon count",
     "hint": "Show the unread count on the system tray icon and in its tooltip.",

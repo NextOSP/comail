@@ -9,6 +9,7 @@ import { useShortcutHint, withShortcut } from "../../keyboard/registry";
 import { useAccounts, useFolders, useSettings } from "../../queries/hooks";
 import { useUi, workspaceScreen } from "../../stores/ui";
 import { useBundles } from "../../lib/useBundles";
+import { useReadingPane } from "../../lib/layout";
 import { SplitTabs } from "../inbox/SplitTabs";
 import { IconButton } from "../ui/Button";
 import { SyncControl } from "./SyncControl";
@@ -34,7 +35,10 @@ export function TopBar() {
   // On the inbox list the split tabs are the bar's title, as one row.
   const screen = useUi(workspaceScreen);
   const { hideTabs } = useBundles();
-  const inlineTabs = screen === "inbox" && view === "inbox" && !hideTabs;
+  // Three panes keep the list, and so its tabs, beside an open email.
+  const panes = useReadingPane();
+  const inlineTabs = (screen === "inbox" || (panes && screen === "conversation" && !searchOpen))
+    && view === "inbox" && !hideTabs;
   const sync = aggregateSyncStatuses(syncStatuses, accountFilter);
   const { data: accounts } = useAccounts();
   const manualSyncBusy = useManualSyncBusy(accountFilter);

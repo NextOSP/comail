@@ -1,4 +1,8 @@
 {
+  "readingPane": {
+    "empty": "选择一封邮件在此阅读",
+    "hint": "点击列表中的会话，或按 Enter 键。"
+  },
   "zero": {
     "allDone": "全部处理完毕",
     "nothingIn": "{{view}} 中没有内容 · {{date}}",
