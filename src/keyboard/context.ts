@@ -484,6 +484,7 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
       return state.set({ eventCreate: null });
     }
     if (state.availabilityOpen) return state.set({ availabilityOpen: false });
+    if (state.panel === "settings") return state.set({ panel: null });
     if (state.calendarDrawer)
       return state.set({ calendarDrawer: null, calendarFocusDay: null });
     if (state.calendarScreen)
