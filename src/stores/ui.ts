@@ -94,6 +94,8 @@ export interface ToastItem {
   countdown?: boolean;
   /** 0..1 determinate progress; null = indeterminate; undefined = hidden. */
   progress?: number | null;
+  /** How many times the same plain toast arrived while it was showing (2+ shows "×N"). */
+  repeat?: number;
 }
 
 export interface ComposerState {
@@ -729,6 +731,25 @@ export const useUi = create<UiState>((set, get) => ({
     // Errors linger longer than confirmations: they carry more to read and the
     // user may need a beat to react. Explicit durationMs (e.g. undo-send) wins.
     const lifetime = durationMs ?? (t.kind === "error" ? 8000 : 5000);
+    // The same plain message again (several actions failing for one reason)
+    // folds into the toast already showing instead of stacking copies.
+    const plain = (x: Omit<ToastItem, "id" | "expiresAt">) =>
+      !x.actionLabel && !x.secondaryLabel && !x.countdown && x.progress === undefined;
+    const twin = plain(t)
+      ? get().toasts.find((x) => plain(x) && x.kind === t.kind && x.message === t.message)
+      : undefined;
+    if (twin) {
+      clearTimeout(toastTimers.get(twin.id));
+      set({
+        toasts: get().toasts.map((x) =>
+          x.id === twin.id
+            ? { ...x, repeat: (x.repeat ?? 1) + 1, durationMs: lifetime, expiresAt: Date.now() + lifetime }
+            : x,
+        ),
+      });
+      toastTimers.set(twin.id, setTimeout(() => get().dismissToast(twin.id), lifetime));
+      return twin.id;
+    }
     const id = toastSeq++;
     const toast: ToastItem = { ...t, id, durationMs: lifetime, expiresAt: Date.now() + lifetime };
     set({ toasts: [...get().toasts.slice(-3), toast] });

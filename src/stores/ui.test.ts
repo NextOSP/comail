@@ -271,3 +271,26 @@ describe("composer router (separate compose windows)", () => {
     }
   });
 });
+
+describe("pushToast", () => {
+  it("folds the same plain message into the toast already showing", () => {
+    useUi.setState({ toasts: [] });
+    const a = useUi.getState().pushToast({ kind: "error", message: "Action failed: x" });
+    const b = useUi.getState().pushToast({ kind: "error", message: "Action failed: x" });
+    useUi.getState().pushToast({ kind: "error", message: "Action failed: y" });
+    const { toasts } = useUi.getState();
+    expect(b).toBe(a);
+    expect(toasts).toHaveLength(2);
+    expect(toasts[0].repeat).toBe(2);
+    useUi.setState({ toasts: [] });
+  });
+
+  it("keeps toasts with an action separate", () => {
+    useUi.setState({ toasts: [] });
+    const onAction = () => {};
+    useUi.getState().pushToast({ kind: "info", message: "Archived", actionLabel: "Undo", onAction });
+    useUi.getState().pushToast({ kind: "info", message: "Archived", actionLabel: "Undo", onAction });
+    expect(useUi.getState().toasts).toHaveLength(2);
+    useUi.setState({ toasts: [] });
+  });
+});

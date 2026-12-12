@@ -71,7 +71,7 @@ export function Toasts() {
               <Icon name={isError ? "alert" : "info"} size={16} />
             </span>
             <span className="min-w-0 grow break-words py-0.5 leading-snug">
-              {t.countdown ? t.message.replace("{s}", String(remaining)) : t.message}
+              {t.countdown ? t.message.replace("{s}", String(remaining)) : t.message}{t.repeat && t.repeat > 1 ? ` (×${t.repeat})` : ""}
             </span>
             {t.secondaryLabel && (
               <Button
@@ -167,7 +167,7 @@ function BetaToast({
       <span className={s.toastIcon}>
         <Glyph size={16} strokeWidth={1.75} aria-hidden="true" />
       </span>
-      <span className={s.toastText}>{t.countdown ? t.message.replace("{s}", String(remaining)) : t.message}</span>
+      <span className={s.toastText}>{t.countdown ? t.message.replace("{s}", String(remaining)) : t.message}{t.repeat && t.repeat > 1 ? ` (×${t.repeat})` : ""}</span>
       <span className={s.toastActions}>
         {t.secondaryLabel && (
           <KitButton
