@@ -7640,7 +7640,7 @@ mod trash_regression_tests {
         .unwrap();
         repo::threads::recompute(&c, tid).unwrap();
 
-        // Archiving has no server copy to file: nothing is queued and the draft stays.
+        // Archiving has no server copy to file: nothing is queued, it is refiled here.
         assert!(
             apply_thread_action(&mut c, tid, ActionKind::Archive, None)
                 .unwrap()
@@ -7651,7 +7651,7 @@ mod trash_regression_tests {
                 r.get(0)
             })
             .unwrap();
-        assert_eq!(folder, 3);
+        assert_eq!(folder, 4);
 
         assert!(
             apply_thread_action(&mut c, tid, ActionKind::Trash, None)
@@ -8017,6 +8017,28 @@ pub(crate) fn enqueue_move(
     )
 }
 
+/// A draft that only lives in Comail has no server copy to move: a remote
+/// move could never find it and failed a day later ("Could not verify remote
+/// move"), putting the draft back. Handle it here instead: Trash deletes it,
+/// as discarding it from the composer does; other moves only refile it
+/// locally. Returns false for anything with a server copy.
+fn move_local_draft(
+    tx: &rusqlite::Transaction,
+    msg_id: i64,
+    target: i64,
+    trash: bool,
+) -> Result<bool> {
+    if !is_local_only_draft(tx, msg_id)? {
+        return Ok(false);
+    }
+    if trash {
+        repo::messages::delete(tx, msg_id)?;
+    } else {
+        repo::messages::set_uid_and_folder(tx, msg_id, target, None)?;
+    }
+    Ok(true)
+}
+
 /// A draft saved only in Comail: no server UID and no move of it in flight
 /// or done (a move clears the UID until sync finds the moved copy).
 fn is_local_only_draft(tx: &rusqlite::Transaction, msg_id: i64) -> Result<bool> {
@@ -8252,14 +8274,8 @@ fn apply_thread_action_tx(
                     _ => *f != Some(target),
                 };
                 if movable && f.is_some() {
-                    // A draft that only lives in Comail has no server copy to
-                    // move: the remote move could never find it and failed a
-                    // day later. Deleting it removes it here, as discarding it
-                    // from the composer does; archiving leaves it in Drafts.
-                    if u.is_none() && is_local_only_draft(tx, *id)? {
-                        if kind == ActionKind::Trash {
-                            repo::messages::delete(tx, *id)?;
-                        }
+                    if u.is_none() && move_local_draft(tx, *id, target, kind == ActionKind::Trash)?
+                    {
                         continue;
                     }
                     let aid =
@@ -8294,6 +8310,9 @@ fn apply_thread_action_tx(
                 if (role == from_role || (kind == ActionKind::Unarchive && role == roles::ALL))
                     && f.is_some()
                 {
+                    if u.is_none() && move_local_draft(tx, *id, target, false)? {
+                        continue;
+                    }
                     let aid = enqueue_move(
                         tx,
                         account_id,
@@ -8314,6 +8333,9 @@ fn apply_thread_action_tx(
                 .ok_or_else(|| CoreError::Other("move requires targetFolderId".into()))?;
             for (id, f, u, _r, _s, _role) in &msgs {
                 if f.is_some() && *f != Some(target) {
+                    if u.is_none() && move_local_draft(tx, *id, target, false)? {
+                        continue;
+                    }
                     let aid = enqueue_move(tx, account_id, thread_id, *id, *f, *u, target, "move")?;
                     out.push((aid, account_id));
                 }

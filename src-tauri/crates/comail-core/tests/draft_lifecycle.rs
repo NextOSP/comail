@@ -134,7 +134,7 @@ async fn undoing_a_send_in_its_undo_window_keeps_no_send_time() {
 }
 
 #[tokio::test]
-async fn archive_and_trash_remove_local_drafts_from_the_drafts_view() {
+async fn archive_and_trash_remove_local_drafts_from_the_drafts_view_without_remote_moves() {
     let (_tmp, core) = setup().await;
     let archived_id = core.save_draft(args(None)).await.unwrap();
     let thread_id = core
@@ -198,14 +198,27 @@ async fn archive_and_trash_remove_local_drafts_from_the_drafts_view() {
             .threads
             .is_empty()
     );
-    assert_eq!(
+    // A draft never saved to the server has no copy to move to Trash: deleting
+    // it removes it, as discarding it from the composer does.
+    assert!(
         core.list_threads(View::Trash, None, None, None, None, None, 10)
             .await
             .unwrap()
             .threads
-            .len(),
-        1
+            .is_empty()
     );
+    let queued: i64 = core
+        .db
+        .read(|conn| {
+            Ok(conn.query_row(
+                "SELECT count(*) FROM pending_actions WHERE kind IN ('archive','trash')",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(queued, 0, "no remote move for drafts the server never had");
 }
 
 #[tokio::test]
