@@ -39,7 +39,11 @@ Installers for every release are on the
 - Deleting a draft that was only saved in Comail (never on the server)
   removes it right away. Before, the delete waited on the server and failed
   a day later with "Could not verify remote move", putting the draft back.
-  Drafts that came back this way can be deleted again now.
+  Drafts that came back this way can be deleted again now. Archiving or
+  moving such a draft files it in Comail without a server move.
+- **Focus:** moving through the list with the keyboard keeps the selected
+  email above the command bar, and going back to the first email scrolls
+  all the way to the top.
 
 ## [0.2.60] - 2026-12-11
 

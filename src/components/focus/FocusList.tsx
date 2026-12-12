@@ -60,6 +60,8 @@ function itemKey(item: ReturnType<typeof buildListItems>[number]): string {
 
 /** Classic ("compact") inbox UI: one tight line per thread, no avatar. */
 const ROW_COMPACT = 36;
+/** Room under the last row: the bottom fade and the floating command bar. */
+const LIST_BOTTOM = 96;
 const GROUP = 36;
 
 /**
@@ -253,6 +255,12 @@ export function FocusList({ hidden }: { hidden: boolean }) {
     getScrollElement: () => scrollRef.current,
     estimateSize: (i) => (itemsRef.current[i]?.kind === "header" ? GROUP : rowHeight),
     overscan: 12,
+    // The bottom of the list sits under the fade and the floating command
+    // bar: room to scroll the last rows above them, and the keyboard cursor
+    // kept clear of them (and of the top edge).
+    paddingEnd: LIST_BOTTOM,
+    scrollPaddingEnd: LIST_BOTTOM,
+    scrollPaddingStart: 8,
     // Don't force a synchronous React render on every scroll event; let
     // React batch it into the next frame. Keeps scrolling at 120Hz.
     useFlushSync: false,
@@ -279,8 +287,13 @@ export function FocusList({ hidden }: { hidden: boolean }) {
   // closing the reader lands back on the right row).
   useEffect(() => {
     if (selectedThreadId == null) return;
-    const idx = itemsRef.current.findIndex((it) => it.kind === "thread" && it.thread.id === selectedThreadId);
-    if (idx >= 0) virtualizer.scrollToIndex(idx, { align: "auto" });
+    const list = itemsRef.current;
+    const idx = list.findIndex((it) => it.kind === "thread" && it.thread.id === selectedThreadId);
+    if (idx < 0) return;
+    // The first email goes all the way up, so the group label and any other
+    // tabs' rows above it (which the cursor skips) show too.
+    if (!list.slice(0, idx).some((it) => it.kind === "thread")) virtualizer.scrollToOffset(0);
+    else virtualizer.scrollToIndex(idx, { align: "auto" });
   }, [selectedThreadId, virtualizer]);
 
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
@@ -369,7 +382,7 @@ export function FocusList({ hidden }: { hidden: boolean }) {
         </div>
       ) : (
         <div ref={scrollRef} className={s.scroller} data-selecting={selection.length > 0 || undefined}>
-          <div style={{ position: "relative", height: virtualizer.getTotalSize() + 88 }}>
+          <div style={{ position: "relative", height: virtualizer.getTotalSize() }}>
             {virtualItems.map((vi) => {
               const item = items[vi.index];
               if (!item) return null;
