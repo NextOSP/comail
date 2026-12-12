@@ -1,7 +1,7 @@
 import type { InfiniteData } from "@tanstack/react-query";
 import i18n from "../i18n";
 import { call } from "../ipc/commands";
-import { errorMessage } from "../ipc/errors";
+import { errorMessage, parseError } from "../ipc/errors";
 import type {
   ActionKind,
   Label,
@@ -186,16 +186,27 @@ export function performThreadAction(
       return true;
     })
     .catch((err: unknown) => {
-      useUi.getState().pushToast({
-        kind: "error",
-        message: i18n.t("commands:actionFailed", { detail: errorMessage(err) }),
-      });
       for (const { key, before, optimistic } of patches) {
         // Restore immediately when this is still our patch, even if the read
         // also fails. A newer action or arriving mail keeps its cache entry.
         if (before !== optimistic && queryClient.getQueryData(key) === optimistic) {
           queryClient.setQueryData(key, before);
         }
+      }
+      // An account with nowhere to archive to: offer to create the folder.
+      const accountIds =
+        kind === "archive" && parseError(err).messageKey === "no_archive_folder"
+          ? [...new Set(threadIds.map((id) => findCachedSummary(id)?.accountId))].filter(
+              (id): id is number => id != null,
+            )
+          : [];
+      if (accountIds.length > 0) {
+        useUi.getState().set({ archiveFolderPrompt: { threadIds: [...threadIds], accountIds } });
+      } else {
+        useUi.getState().pushToast({
+          kind: "error",
+          message: i18n.t("commands:actionFailed", { detail: errorMessage(err) }),
+        });
       }
       refetchLists();
       for (const id of ids) void queryClient.invalidateQueries({ queryKey: ["thread", id], exact: true });

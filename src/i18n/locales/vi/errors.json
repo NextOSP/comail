@@ -26,6 +26,7 @@
   "label_tab_exists": "Nhãn này đã có một tab trong hộp thư đến.",
   "move_copy_interrupted": "Quá trình sao chép bị gián đoạn. Thư gốc vẫn nằm trong thư mục ban đầu.",
   "move_location_unknown": "Comail đã giữ lại thư đã lưu nhưng không thể xác nhận vị trí của thư trên máy chủ.",
+  "no_archive_folder": "Tài khoản này chưa có thư mục lưu trữ.",
   "draft_content_unavailable": "Comail không thể giữ lại đầy đủ nội dung của bản nháp này. Hãy mở bản nháp trong dịch vụ email của bạn để chỉnh sửa.",
   "draft_delivery_in_progress": "Hãy kiểm tra trạng thái gửi của bản nháp trước khi chỉnh sửa hoặc hủy bỏ.",
   "draft_delivery_review": "Bản nháp này đang được giữ lại. Hãy kiểm tra thư mục Đã gửi để xác nhận thư đã được gửi trước khi thử lại.",

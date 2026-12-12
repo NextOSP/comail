@@ -26,6 +26,7 @@
   "label_tab_exists": "Ce libellé a déjà un onglet dans la boîte de réception.",
   "move_copy_interrupted": "La copie a été interrompue. L’original se trouve toujours dans son dossier.",
   "move_location_unknown": "Comail a conservé le message enregistré, mais n’a pas pu confirmer son emplacement sur le serveur.",
+  "no_archive_folder": "Ce compte n'a pas de dossier d'archives.",
   "draft_content_unavailable": "Comail ne peut pas conserver tout le contenu de ce brouillon. Ouvrez-le chez votre fournisseur de messagerie pour le modifier.",
   "draft_delivery_in_progress": "Vérifiez l’état de l’envoi de ce brouillon avant de le modifier ou de le supprimer.",
   "draft_delivery_review": "Ce brouillon est en attente. Vérifiez le dossier Envoyés pour confirmer la livraison avant de réessayer.",

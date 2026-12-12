@@ -256,3 +256,33 @@ it("does not announce success or offer Undo after the action is rejected", async
   await vi.waitFor(() => expect(useUi.getState().toasts.map((toast) => toast.kind)).toEqual(["error"]));
   expect(useUi.getState().lastUndo).toBeNull();
 });
+
+describe("archiving with no Archive folder", () => {
+  const noArchive = JSON.stringify({
+    code: "not_found",
+    message: "not found: no archive folder",
+    messageKey: "no_archive_folder",
+  });
+  const inbox = { pages: [{ threads: [thread(7)], nextCursor: null }], pageParams: [null] };
+
+  beforeEach(() => useUi.setState({ archiveFolderPrompt: null }));
+
+  it("offers to create the folder instead of failing", async () => {
+    queryClient.setQueryData(["threads", "inbox"], inbox);
+    vi.mocked(call).mockRejectedValueOnce(new Error(noArchive));
+    await expect(performThreadAction("archive", [7])).resolves.toBe(false);
+    expect(useUi.getState().archiveFolderPrompt).toEqual({ threadIds: [7], accountIds: [1] });
+    expect(useUi.getState().toasts).toEqual([]);
+    expect(queryClient.getQueryData(["threads", "inbox"])).toEqual(inbox);
+  });
+
+  it("still reports the error when the account is unknown or the action is not archive", async () => {
+    vi.mocked(call).mockRejectedValueOnce(new Error(noArchive));
+    await performThreadAction("archive", [7]);
+    queryClient.setQueryData(["threads", "inbox"], inbox);
+    vi.mocked(call).mockRejectedValueOnce(new Error(noArchive));
+    await performThreadAction("trash", [7]);
+    expect(useUi.getState().archiveFolderPrompt).toBeNull();
+    expect(useUi.getState().toasts.map((toast) => toast.kind)).toEqual(["error", "error"]);
+  });
+});

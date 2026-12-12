@@ -14,6 +14,12 @@
     "failed": "Chưa thể hoàn tất xóa vĩnh viễn: {{detail}}",
     "retrying": "Đang thử lại xóa vĩnh viễn: {{detail}}. Thư vẫn bị ẩn cho đến khi máy chủ xác nhận."
   },
+  "archiveFolder": {
+    "title": "Tạo thư mục Lưu trữ?",
+    "body_one": "{{accounts}} chưa có thư mục lưu trữ. Comail có thể tạo thư mục “Lưu trữ” trên máy chủ thư và lưu trữ thư vào đó. Bạn cũng sẽ thấy thư mục này trong các ứng dụng thư khác.",
+    "body_other": "{{accounts}} chưa có thư mục lưu trữ. Comail có thể tạo thư mục “Lưu trữ” trên máy chủ thư và lưu trữ thư vào đó. Bạn cũng sẽ thấy thư mục này trong các ứng dụng thư khác.",
+    "create": "Tạo và lưu trữ"
+  },
   "dateGroup": {
     "today": "Hôm nay",
     "yesterday": "Hôm qua",

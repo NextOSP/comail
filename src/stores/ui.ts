@@ -212,6 +212,9 @@ interface UiState {
   /** thread ids the move-to-folder popover targets; null = closed */
   moveTarget: number[] | null;
   permanentDeleteTarget: number[] | null;
+  /** Archiving failed because these threads' accounts have no Archive folder:
+   *  the threads to archive once the user agrees to create one; null = closed */
+  archiveFolderPrompt: { threadIds: number[]; accountIds: number[] } | null;
   /** thread ids the label popover targets; null = closed */
   labelTarget: number[] | null;
   /** right-click context menu on a thread row; null = closed */
@@ -453,6 +456,7 @@ export const useUi = create<UiState>((set, get) => ({
   snoozeTarget: null,
   moveTarget: null,
   permanentDeleteTarget: null,
+  archiveFolderPrompt: null,
   labelTarget: null,
   contextMenu: null,
   ruleSeed: null,

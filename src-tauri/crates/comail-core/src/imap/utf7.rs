@@ -20,6 +20,49 @@ pub fn decode(name: &str) -> Cow<'_, str> {
     }
 }
 
+/// Encode a mailbox name as modified UTF-7, the form IMAP commands such as
+/// CREATE take. Printable ASCII stays as is (`&` becomes `&-`); every other
+/// run of characters becomes `&<modified base64 of UTF-16>-`.
+pub fn encode(s: &str) -> String {
+    fn flush(out: &mut String, pending: &mut Vec<u16>) {
+        if pending.is_empty() {
+            return;
+        }
+        const ALPHABET: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+,";
+        out.push('&');
+        let (mut acc, mut bits) = (0u32, 0u32);
+        for unit in pending.drain(..) {
+            acc = (acc << 16) | u32::from(unit);
+            bits += 16;
+            while bits >= 6 {
+                bits -= 6;
+                out.push(ALPHABET[((acc >> bits) & 63) as usize] as char);
+            }
+            acc &= (1 << bits) - 1;
+        }
+        if bits > 0 {
+            out.push(ALPHABET[((acc << (6 - bits)) & 63) as usize] as char);
+        }
+        out.push('-');
+    }
+    let mut out = String::new();
+    let mut pending = Vec::new();
+    for ch in s.chars() {
+        if (' '..='~').contains(&ch) {
+            flush(&mut out, &mut pending);
+            out.push(ch);
+            if ch == '&' {
+                out.push('-');
+            }
+        } else {
+            pending.extend(ch.encode_utf16(&mut [0; 2]).iter());
+        }
+    }
+    flush(&mut out, &mut pending);
+    out
+}
+
 /// Modified base64 (RFC 3501): `,` replaces `/`, no `=` padding.
 fn sextet(b: u8) -> Option<u32> {
     let v = match b {
@@ -69,48 +112,7 @@ fn try_decode(name: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::decode;
-
-    /// Test-only reference encoder (RFC 3501 §5.1.3) for round-trip checks.
-    fn encode(s: &str) -> String {
-        fn flush(out: &mut String, pending: &mut Vec<u16>) {
-            if pending.is_empty() {
-                return;
-            }
-            const ALPHABET: &[u8; 64] =
-                b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+,";
-            out.push('&');
-            let (mut acc, mut bits) = (0u32, 0u32);
-            for unit in pending.drain(..) {
-                acc = (acc << 16) | u32::from(unit);
-                bits += 16;
-                while bits >= 6 {
-                    bits -= 6;
-                    out.push(ALPHABET[((acc >> bits) & 63) as usize] as char);
-                }
-                acc &= (1 << bits) - 1;
-            }
-            if bits > 0 {
-                out.push(ALPHABET[((acc << (6 - bits)) & 63) as usize] as char);
-            }
-            out.push('-');
-        }
-        let mut out = String::new();
-        let mut pending = Vec::new();
-        for ch in s.chars() {
-            if (' '..='~').contains(&ch) {
-                flush(&mut out, &mut pending);
-                out.push(ch);
-                if ch == '&' {
-                    out.push('-');
-                }
-            } else {
-                pending.extend(ch.encode_utf16(&mut [0; 2]).iter());
-            }
-        }
-        flush(&mut out, &mut pending);
-        out
-    }
+    use super::{decode, encode};
 
     #[test]
     fn decodes_known_names() {

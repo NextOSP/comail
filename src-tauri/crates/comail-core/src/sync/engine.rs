@@ -101,6 +101,10 @@ enum PriorityFetchCmd {
         attachment_id: i64,
         complete: oneshot::Sender<std::result::Result<Vec<u8>, String>>,
     },
+    CreateArchiveFolder {
+        name: String,
+        complete: oneshot::Sender<Result<()>>,
+    },
 }
 
 impl AccountHandle {
@@ -165,6 +169,18 @@ impl AccountHandle {
         .map_err(|_| CoreError::Imap("attachment request timed out".into()))?
         .map_err(|_| CoreError::Other("attachment reader stopped".into()))?
         .map_err(CoreError::Other)
+    }
+
+    /// Create an Archive folder called `name` on the server and record it.
+    pub async fn create_archive_folder(&self, name: String) -> Result<()> {
+        let (complete, result) = oneshot::channel();
+        self.body_tx
+            .send(PriorityFetchCmd::CreateArchiveFolder { name, complete })
+            .map_err(|_| CoreError::Other("message reader stopped".into()))?;
+        tokio::time::timeout(imap::ATTACHMENT_TIMEOUT, result)
+            .await
+            .map_err(|_| CoreError::Imap("creating the Archive folder timed out".into()))?
+            .map_err(|_| CoreError::Other("message reader stopped".into()))?
     }
 }
 
@@ -844,6 +860,30 @@ async fn run_body_fetcher(
                     }
                 }
                 let _ = complete.send(result.map_err(|error| error.to_string()));
+                continue;
+            }
+            PriorityFetchCmd::CreateArchiveFolder { name, complete } => {
+                // Retry once on a fresh connection, as servers close idle ones.
+                // A repeated CREATE is safe: an existing folder counts as made.
+                let mut result = Err(CoreError::Other("folder creation did not run".into()));
+                for _ in 0..2 {
+                    if session.is_none() {
+                        match connect(&ctx, &config).await {
+                            Ok(value) => session = Some(value),
+                            Err(error) => {
+                                result = Err(error);
+                                break;
+                            }
+                        }
+                    }
+                    let s = session.as_mut().expect("connected message reader");
+                    result = create_archive_folder(&ctx, &config, s, &name).await;
+                    if result.is_ok() {
+                        break;
+                    }
+                    session.take();
+                }
+                let _ = complete.send(result);
                 continue;
             }
             PriorityFetchCmd::Body(first) => first,
@@ -1747,6 +1787,105 @@ async fn discover_folders(
             Ok(())
         })
         .await
+}
+
+/// Create the Archive folder an account lacks, then rediscover folders: name
+/// detection gives the new folder its role. It goes under the same parent as
+/// Trash, Sent or Drafts, such as `INBOX.` on servers that keep every folder
+/// there.
+async fn create_archive_folder(
+    ctx: &SyncCtx,
+    config: &AccountConfig,
+    session: &mut Session,
+    name: &str,
+) -> Result<()> {
+    let account_id = config.id;
+    let name = name.to_string();
+    let path = ctx
+        .db
+        .read(move |conn| {
+            let sibling = [roles::TRASH, roles::SENT, roles::DRAFTS]
+                .into_iter()
+                .map(|role| repo::folders::by_role(conn, account_id, role))
+                .find_map(Result::transpose)
+                .transpose()?;
+            Ok(archive_folder_path(sibling.as_ref(), &name))
+        })
+        .await?;
+    // CREATE fails when the folder already exists, such as after a lost reply
+    // to an earlier try. Discovery tells whether the folder is there either way.
+    let created = imap::create_folder(session, &path).await;
+    discover_folders(ctx, config, session).await?;
+    let found = ctx
+        .db
+        .read(move |conn| Ok(repo::folders::by_role(conn, account_id, roles::ARCHIVE)?.is_some()))
+        .await?;
+    match (found, created) {
+        (true, _) => Ok(()),
+        (false, Err(error)) => Err(error),
+        (false, Ok(())) => Err(CoreError::NotFound(format!(
+            "created folder {path} is not listed as an Archive folder"
+        ))),
+    }
+}
+
+/// The wire name for an Archive folder called `name`, next to `sibling`.
+fn archive_folder_path(sibling: Option<&Folder>, name: &str) -> String {
+    let parent = sibling.and_then(|folder| {
+        let delimiter = folder.delimiter.as_deref().filter(|d| !d.is_empty())?;
+        let (parent, _) = folder.imap_name.rsplit_once(delimiter)?;
+        Some(format!("{parent}{delimiter}"))
+    });
+    format!("{}{}", parent.unwrap_or_default(), imap::utf7::encode(name))
+}
+
+#[cfg(test)]
+mod archive_folder_tests {
+    use super::archive_folder_path;
+    use crate::db::repo::folders::{Folder, RoleSource};
+
+    fn trash(imap_name: &str, delimiter: Option<&str>) -> Folder {
+        Folder {
+            id: 1,
+            account_id: 1,
+            imap_name: imap_name.into(),
+            delimiter: delimiter.map(Into::into),
+            role: Some("trash".into()),
+            role_source: RoleSource::SpecialUse,
+            uidvalidity: None,
+            uidnext: None,
+            highestmodseq: None,
+            last_seen_uid: 0,
+            backfill_cursor: None,
+            backfill_done: false,
+        }
+    }
+
+    #[test]
+    fn archive_folder_goes_next_to_trash_in_modified_utf7() {
+        // 163.com: Trash ("Deleted" in Chinese) is at the top level.
+        let top = trash("&XfJSIJZk-", Some("/"));
+        assert_eq!(
+            archive_folder_path(Some(&top), "\u{5f52}\u{6863}"),
+            "&X1JoYw-"
+        );
+        // Servers that keep every folder under INBOX.
+        let nested = trash("INBOX.Trash", Some("."));
+        assert_eq!(
+            archive_folder_path(Some(&nested), "Archive"),
+            "INBOX.Archive"
+        );
+        assert_eq!(
+            archive_folder_path(Some(&nested), "L\u{1b0}u tr\u{1eef}"),
+            "INBOX.L&AbA-u tr&Hu8-"
+        );
+        // No delimiter, or no folder to go by: the top level.
+        assert_eq!(
+            archive_folder_path(Some(&trash("Trash", None)), "Archive"),
+            "Archive"
+        );
+        assert_eq!(archive_folder_path(None, "Archivo"), "Archivo");
+    }
 }
 
 async fn sync_folder(

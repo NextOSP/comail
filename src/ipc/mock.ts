@@ -3811,6 +3811,24 @@ export async function mockInvoke(
         ),
       );
 
+    case "create_archive_folder": {
+      const accountId = a.accountId as number;
+      const hasOne = folders.some(
+        (f) => f.accountId === accountId && (f.role === "archive" || f.role === "all"),
+      );
+      if (!hasOne) {
+        folders.push({
+          id: Math.max(...folders.map((f) => f.id)) + 1,
+          accountId,
+          imapName: "Archive",
+          displayName: "Archive",
+          delimiter: "/",
+          role: "archive",
+        });
+      }
+      return delay(undefined);
+    }
+
     case "perform_action":
       return delay(performAction(a.args as PerformActionArgs));
 

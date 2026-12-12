@@ -14,6 +14,7 @@ import { FpsMeter } from "./components/common/FpsMeter";
 import { InboxScreen } from "./components/inbox/InboxScreen";
 import { SidePane } from "./components/inbox/ContactPane";
 import { MovePopover } from "./components/common/MovePopover";
+import { ArchiveFolderDialog } from "./components/common/ArchiveFolderDialog";
 import { PermanentDeleteDialog } from "./components/common/PermanentDeleteDialog";
 import { LabelPopover } from "./components/common/LabelPopover";
 import { ThreadContextMenu } from "./components/inbox/ThreadContextMenu";
@@ -200,6 +201,7 @@ export default function App() {
       <SnoozePopover />
       <MovePopover />
       <PermanentDeleteDialog />
+      <ArchiveFolderDialog />
       <LabelPopover />
       <ThreadContextMenu />
       <SplitPopover />

@@ -458,6 +458,7 @@ pub fn run() {
             take_pending_mailtos,
             commands::preview_attachment,
             commands::list_folders,
+            commands::create_archive_folder,
             commands::perform_action,
             commands::undo_last,
             commands::cancel_send,

@@ -1567,6 +1567,33 @@ impl Core {
             .await
     }
 
+    /// Create an Archive folder on the server for an account with nowhere to
+    /// archive to (no Archive and no All Mail), named in the UI `language`.
+    /// Does nothing when the account already has one.
+    pub async fn create_archive_folder(&self, account_id: i64, language: String) -> Result<()> {
+        let has_target = self
+            .db
+            .read(move |conn| {
+                Ok(
+                    repo::folders::by_role(conn, account_id, roles::ARCHIVE)?.is_some()
+                        || repo::folders::by_role(conn, account_id, roles::ALL)?.is_some(),
+                )
+            })
+            .await?;
+        if has_target {
+            return Ok(());
+        }
+        let handle = self
+            .handles
+            .read()
+            .await
+            .get(&account_id)
+            .cloned()
+            .ok_or_else(|| CoreError::NotFound("account is not connected".into()))?;
+        let name = crate::sync::folder_map::archive_folder_name(&language);
+        handle.create_archive_folder(name.to_string()).await
+    }
+
     // ---------- actions ----------
 
     pub async fn perform_action(&self, args: PerformActionArgs) -> Result<ActionResult> {
@@ -7179,6 +7206,70 @@ mod bulk_undo_tests {
 }
 
 #[cfg(test)]
+mod no_archive_folder_tests {
+    use super::*;
+    use crate::db::testutil;
+
+    fn archive(thread_id: i64) -> PerformActionArgs {
+        PerformActionArgs {
+            kind: ActionKind::Archive,
+            thread_ids: vec![thread_id],
+            params: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn archiving_with_nowhere_to_archive_to_names_the_cause() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::start(Paths::for_tests(dir.path())).await.unwrap();
+        // A 163.com-style account: an Inbox and a Trash, no Archive or All Mail.
+        let thread_id = core
+            .db
+            .write(|conn| {
+                let tx = conn.transaction()?;
+                testutil::seed_account(&tx);
+                tx.execute(
+                    "INSERT INTO folders(id,account_id,imap_name,role) VALUES (2,1,'Trash','trash')",
+                    [],
+                )?;
+                let (thread_id, _) =
+                    testutil::seed_message(&tx, "12306@rails.com.cn", "Payment notice", false);
+                tx.commit()?;
+                Ok(thread_id)
+            })
+            .await
+            .unwrap();
+
+        let error = core.perform_action(archive(thread_id)).await.unwrap_err();
+        assert_eq!(error.code(), "not_found");
+        assert_eq!(error.message_key(), Some("no_archive_folder"));
+        let queued: i64 = core
+            .db
+            .read(|conn| {
+                Ok(conn.query_row("SELECT COUNT(*) FROM pending_actions", [], |r| r.get(0))?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(queued, 0, "nothing changes when archiving fails");
+
+        // Once the account has an Archive folder, asking for one does nothing
+        // (no server is needed) and archiving goes ahead.
+        core.db
+            .write(|conn| {
+                conn.execute(
+                    "INSERT INTO folders(id,account_id,imap_name,role) VALUES (3,1,'&X1JoYw-','archive')",
+                    [],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        core.create_archive_folder(1, "zh".into()).await.unwrap();
+        core.perform_action(archive(thread_id)).await.unwrap();
+    }
+}
+
+#[cfg(test)]
 mod trash_regression_tests {
     use super::*;
     use crate::db::testutil;
@@ -8053,7 +8144,16 @@ fn apply_thread_action_tx(
                 } else {
                     None
                 })
-                .ok_or_else(|| CoreError::NotFound(format!("no {target_role} folder")))?;
+                .ok_or_else(|| {
+                    let error = CoreError::NotFound(format!("no {target_role} folder"));
+                    // The app offers to create an Archive folder (see
+                    // create_archive_folder), so name this cause apart.
+                    if kind == ActionKind::Archive {
+                        error.localized("no_archive_folder")
+                    } else {
+                        error
+                    }
+                })?;
             for (id, f, u, _r, _s, role) in &msgs {
                 let movable = match kind {
                     ActionKind::Archive => role == roles::INBOX || role == roles::DRAFTS,
