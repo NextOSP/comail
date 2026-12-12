@@ -14,7 +14,7 @@ import {
   relativeTime,
 } from "../../lib/format";
 import { buildListItems, bundledThreadIds, inlineThreadOrder, type Bundle } from "../../lib/listItems";
-import { useBundles } from "../../lib/useBundles";
+import { useBundles, useLeaveEmptiedTab } from "../../lib/useBundles";
 import { indexAtOffset, useRowSweep } from "../../lib/useRowSweep";
 import {
   flattenThreads,
@@ -33,6 +33,8 @@ import { Avatar } from "../kit/avatar/avatar";
 import { Skeleton } from "../kit/skeleton/skeleton";
 import { bundleSenders } from "../inbox/BundleRow";
 import { AsideTray } from "../common/AsideTray";
+import { ReauthBanner } from "../common/ReauthBanner";
+import { IconButton } from "../ui/Button";
 import s from "./focus.module.css";
 
 const ROW = 48;
@@ -124,7 +126,7 @@ export function FocusList({ hidden }: { hidden: boolean }) {
   // tabs collapse into bundle rows above Important, or sit among the threads
   // by their newest mail when "Mix bundles into the list" is on. Expanded
   // inline bundles add their threads in display order, like ThreadOrderSync.
-  const { bundles, show: showBundles, inline } = useBundles();
+  const { bundles, show: showBundles, inline, inBundle } = useBundles();
   const expandedBundles = useUi((st) => st.expandedBundles);
   const threads = useMemo(
     () => (inline ? inlineThreadOrder(loaded, bundles, expandedBundles) : loaded),
@@ -355,20 +357,37 @@ export function FocusList({ hidden }: { hidden: boolean }) {
   const onOpenBundle = useCallback((b: Bundle) => {
     const st = useUi.getState();
     if (inline) st.toggleBundle(b.key);
+    // One email in the bundle: open it, not a tab holding just it (#234).
+    else if (b.threads.length === 1 && !b.hasMore) st.openThread(b.threads[0].id);
     else st.selectInboxTab(b);
   }, [inline]);
   const onShowAllBundle = useCallback((b: Bundle) => useUi.getState().selectInboxTab(b), []);
+  useLeaveEmptiedTab(threads.length, query.isLoading);
   const selectionSet = useMemo(() => new Set(selection), [selection]);
 
   return (
     <div className={s.listLayer} data-hidden={hidden || undefined} aria-hidden={hidden || undefined}>
       <div className={s.listHead}>
+        {inBundle && (
+          // Tabs hidden behind bundles (#226): this tab stands alone, with
+          // a way back. Esc goes back too.
+          <IconButton
+            icon="chevronLeft"
+            label={t("common:focus.backToImportant")}
+            title={`${t("common:focus.backToImportant")} (Esc)`}
+            className="-ms-2 self-center"
+            onClick={() => useUi.getState().selectInboxTab({ splitId: SPLIT_IMPORTANT })}
+          />
+        )}
         <h1 className={s.listTitle}>{title}</h1>
         {unread > 0 && <span className={s.listCount}>{t("common:focus.unread", { count: unread })}</span>}
         {/* Set aside (#225): in the header, where the floating command bar
             and the list's bottom fade can't cover it. */}
         <AsideTray className={s.asideTray} />
       </div>
+      {/* An account that needs signing in again stops syncing: say so here,
+          not only with the top bar's status icon. */}
+      <ReauthBanner className="mx-3 mb-2 rounded-control border border-hairline" />
       {loading ? (
         <div className={s.skeletons}>
           {Array.from({ length: 8 }, (_, i) => (

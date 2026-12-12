@@ -7,6 +7,23 @@ import { IS_MAC } from "../lib/format";
 import { useUi } from "../stores/ui";
 import { buildCommandContext, type CommandCtx } from "./context";
 
+/** Commands a held key may repeat: moving through mail, selecting by
+ *  extending, zooming. Everything else fires once per press. */
+const REPEATABLE = new Set([
+  "next-thread",
+  "prev-thread",
+  "list-down",
+  "list-up",
+  "next-thread-arrow",
+  "prev-thread-arrow",
+  "next-message",
+  "prev-message",
+  "extend-selection-down",
+  "extend-selection-up",
+  "zoom-in",
+  "zoom-out",
+]);
+
 export interface Command {
   id: string;
   /** i18n key for the display title, e.g. "commands:title.markDone" */
@@ -268,6 +285,10 @@ export function dispatchKeyboardEvent(e: KeyboardEvent) {
   if (exact) {
     e.preventDefault();
     e.stopPropagation();
+    // A held key auto-repeats. That's how you scroll through mail with J or
+    // the arrows, but holding E (or #, !, H...) would act on one email after
+    // another: 37 archived in 15 seconds. Only moves repeat.
+    if (e.repeat && !REPEATABLE.has(exact.id)) return;
     pendingSeq = "";
     useUi.getState().set({ keySequence: "" });
     // Read before our own preventDefault above.

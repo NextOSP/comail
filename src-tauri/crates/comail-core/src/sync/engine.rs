@@ -2314,6 +2314,47 @@ mod stable_identity_backfill_tests {
     }
 }
 
+/// Growing pause after repeated failures: 1 minute, doubling, at most an hour.
+#[derive(Default)]
+struct Backoff {
+    failures: u32,
+    until: Option<std::time::Instant>,
+}
+
+impl Backoff {
+    const FIRST: std::time::Duration = std::time::Duration::from_secs(60);
+    const MAX: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+    fn waiting(&self) -> bool {
+        self.until
+            .is_some_and(|until| std::time::Instant::now() < until)
+    }
+
+    /// Record a failure; returns how long to wait before the next try.
+    fn fail(&mut self) -> std::time::Duration {
+        self.failures = self.failures.saturating_add(1);
+        let pause = Self::FIRST
+            .saturating_mul(1 << (self.failures - 1).min(6))
+            .min(Self::MAX);
+        self.until = Some(std::time::Instant::now() + pause);
+        pause
+    }
+}
+
+#[cfg(test)]
+mod backoff_tests {
+    use super::Backoff;
+
+    #[test]
+    fn pauses_double_from_a_minute_up_to_an_hour() {
+        let mut b = Backoff::default();
+        assert!(!b.waiting());
+        let secs: Vec<u64> = (0..9).map(|_| b.fail().as_secs()).collect();
+        assert_eq!(secs, [60, 120, 240, 480, 960, 1920, 3600, 3600, 3600]);
+        assert!(b.waiting());
+    }
+}
+
 /// Dedicated header-backfill connection. Performs first-time folder backfills
 /// and extends the historical window on its own IMAP session, so the sync
 /// actor's cycles stay short (actions, new-mail checks, reconciliation) and it
@@ -2328,6 +2369,13 @@ async fn run_history_backfill(
 ) {
     let account_id = config.id;
     let mut session: Option<Session> = None;
+    // A folder that keeps failing (an Outlook Archive whose header fetch
+    // always times out) and a server that refuses to connect are retried
+    // with growing pauses, not on every tick: reconnecting every minute
+    // forever got an Outlook account throttled until sign-in itself failed.
+    let mut folder_backoff: std::collections::HashMap<i64, Backoff> =
+        std::collections::HashMap::new();
+    let mut connect_backoff = Backoff::default();
     loop {
         if let Ok(None) =
             tokio::time::timeout(std::time::Duration::from_secs(CYCLE_SECS), rx.recv()).await
@@ -2335,6 +2383,9 @@ async fn run_history_backfill(
             return; // channel closed: account removed / shutdown
         }
         while rx.try_recv().is_ok() {} // coalesce piled-up nudges
+        if connect_backoff.waiting() {
+            continue;
+        }
 
         // Folders whose step failed this round wait for the next nudge/tick,
         // while the others keep going.
@@ -2379,15 +2430,26 @@ async fn run_history_backfill(
                 if folder.backfill_cursor.is_some() && folder.backfill_done {
                     continue;
                 }
-                if failed_folders.contains(&folder.id) {
+                if failed_folders.contains(&folder.id)
+                    || folder_backoff.get(&folder.id).is_some_and(Backoff::waiting)
+                {
                     continue;
                 }
                 if session.is_none() {
                     match connect(&ctx, &config).await {
-                        Ok(s) => session = Some(s),
+                        Ok(s) => {
+                            session = Some(s);
+                            connect_backoff = Backoff::default();
+                        }
                         Err(e) => {
-                            tracing::warn!(account_id, error = %e, "history backfill: connect failed");
-                            break 'work; // retry on the next nudge/tick
+                            let pause = connect_backoff.fail();
+                            tracing::warn!(
+                                account_id,
+                                error = %e,
+                                retry_in_secs = pause.as_secs(),
+                                "history backfill: connect failed",
+                            );
+                            break 'work;
                         }
                     }
                 }
@@ -2418,14 +2480,17 @@ async fn run_history_backfill(
                 match step {
                     Ok(()) => {
                         progressed = true;
+                        folder_backoff.remove(&folder.id);
                         // New headers mean new missing bodies.
                         let _ = pool_tx.send(());
                     }
                     Err(e) => {
+                        let pause = folder_backoff.entry(folder.id).or_default().fail();
                         tracing::warn!(
                             account_id,
                             folder = %folder.imap_name,
                             error = %e,
+                            retry_in_secs = pause.as_secs(),
                             "history backfill: step failed; dropping session",
                         );
                         // The stream may hold an unread response; never reuse it.

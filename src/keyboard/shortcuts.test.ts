@@ -335,6 +335,17 @@ describe("dispatch", () => {
     expect(ran).toEqual(["archive", "archive"]);
   });
 
+  it("acts once on a held key, but a held move keeps moving", () => {
+    registerCommands([make("archive", ["e"]), make("next-thread", ["j"])]);
+    const held = (key: string) => ({ ...keydown(key), repeat: true }) as KeyboardEvent;
+    dispatchKeyboardEvent(keydown("e"));
+    dispatchKeyboardEvent(held("e"));
+    dispatchKeyboardEvent(held("e"));
+    dispatchKeyboardEvent(keydown("j"));
+    dispatchKeyboardEvent(held("j"));
+    expect(ran).toEqual(["archive", "next-thread", "next-thread"]);
+  });
+
   it("does nothing for an unbound command", () => {
     setKeyOverrides({ archive: [] });
     dispatchKeyboardEvent(keydown("e"));

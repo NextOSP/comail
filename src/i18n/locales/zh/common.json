@@ -426,7 +426,8 @@
     "understanding": "正在理解…",
     "intentTo": "收件人 {{to}}",
     "intentSearch": "搜索 {{query}}",
-    "intentUnclear": "不确定要做什么。按回车仍可尝试，或换个说法。"
+    "intentUnclear": "不确定要做什么。按回车仍可尝试，或换个说法。",
+    "backToImportant": "返回重要"
   },
   "ragIndexing": {
     "label": "正在建立索引 {{pct}}%",

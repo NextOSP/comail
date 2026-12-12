@@ -426,7 +426,8 @@
     "understanding": "Đang hiểu…",
     "intentTo": "Gửi {{to}}",
     "intentSearch": "Tìm {{query}}",
-    "intentUnclear": "Chưa rõ cần làm gì. Nhấn Enter để thử, hoặc diễn đạt lại."
+    "intentUnclear": "Chưa rõ cần làm gì. Nhấn Enter để thử, hoặc diễn đạt lại.",
+    "backToImportant": "Quay lại Quan trọng"
   },
   "ragIndexing": {
     "label": "Đang lập chỉ mục {{pct}}%",

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useUi } from "../stores/ui";
+import { queryClient } from "../queries/client";
+import { SPLIT_IMPORTANT, useUi } from "../stores/ui";
 import { advanceAfter, buildCommandContext } from "./context";
 import { setPointerForTest } from "./hoverTarget";
 
@@ -94,5 +95,19 @@ describe("hover target (#143)", () => {
     useUi.setState({ openThreadId: 2, selectedThreadId: 2, selectedIndex: 1 });
     advanceAfter([2]);
     expect(useUi.getState()).toMatchObject({ openThreadId: 3, selectedThreadId: 3, selectedIndex: 1 });
+  });
+
+  it("returns to the list when the open email was never in it (a bundle's only email)", () => {
+    useUi.setState({ openThreadId: 99, selectedThreadId: 1, selectedIndex: 0 });
+    advanceAfter([99]);
+    expect(useUi.getState()).toMatchObject({ openThreadId: null, selectedThreadId: 1 });
+  });
+
+  it("goes back to Important when the last email of a bundled tab leaves", () => {
+    queryClient.setQueryData(["settings"], { inboxUi: "avatar" });
+    useUi.setState({ view: "inbox", splitId: 7, visibleThreadIds: [5], openThreadId: 5, selectedThreadId: 5 });
+    advanceAfter([5]);
+    expect(useUi.getState()).toMatchObject({ splitId: SPLIT_IMPORTANT, openThreadId: null });
+    queryClient.removeQueries({ queryKey: ["settings"] });
   });
 });

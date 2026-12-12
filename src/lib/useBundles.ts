@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   tabCount,
@@ -21,7 +21,15 @@ import { inboxTabOrder } from "./splitOrder";
  * open in place. Shared by the list and ThreadOrderSync so J/K walks the
  * threads of expanded bundles in display order.
  */
-export function useBundles(): { bundles: Bundle[]; show: boolean; inline: boolean; hideTabs: boolean } {
+export function useBundles(): {
+  bundles: Bundle[];
+  show: boolean;
+  inline: boolean;
+  hideTabs: boolean;
+  /** In another tab, reached from its bundle while the tab bar is hidden
+   *  (#226): the list shows that tab alone, with a way back to Important. */
+  inBundle: boolean;
+} {
   const { t } = useTranslation();
   const view = useUi((s) => s.view);
   const splitId = useUi((s) => s.splitId);
@@ -81,6 +89,49 @@ export function useBundles(): { bundles: Bundle[]; show: boolean; inline: boolea
   const inline = show && settings?.inlineBundles === true;
   // Inline bundles always replace the tab bar on Important; bundles on top
   // do when the user asks (#209). Other tabs keep it, to get back.
-  const hideTabs = inline || (show && settings?.hideTabsWithBundles === true);
-  return { bundles, show, inline, hideTabs };
+  const inBundle =
+    gmailFolders.length === 0 &&
+    settings?.inboxUi === "avatar" &&
+    settings?.showBundles !== false &&
+    settings?.hideTabsWithBundles === true &&
+    view === "inbox" &&
+    folderFilter == null &&
+    (labelFilter != null || (splitId != null && splitId !== SPLIT_IMPORTANT));
+  const hideTabs = inline || (show && settings?.hideTabsWithBundles === true) || inBundle;
+  return { bundles, show, inline, hideTabs, inBundle };
+}
+
+/**
+ * With other tabs shown as bundles, a tab only matters while it has mail.
+ * When the last email in the tab you're looking at goes (done, deleted,
+ * moved), return to Important instead of leaving an empty tab (#234).
+ */
+export function useLeaveEmptiedTab(count: number, loading: boolean) {
+  const view = useUi((s) => s.view);
+  const splitId = useUi((s) => s.splitId);
+  const labelFilter = useUi((s) => s.labelFilter);
+  const folderFilter = useUi((s) => s.folderFilter);
+  const accountFilter = useUi((s) => s.accountFilter);
+  const { data: settings } = useSettings();
+  const gmailFolders = useGmailLabelFolders(accountFilter);
+  const bundled =
+    gmailFolders.length === 0 &&
+    settings?.inboxUi === "avatar" &&
+    settings?.showBundles !== false &&
+    view === "inbox" &&
+    folderFilter == null &&
+    (labelFilter != null || (splitId != null && splitId !== SPLIT_IMPORTANT));
+  const tab = `${splitId}:${labelFilter}`;
+  const seen = useRef<{ tab: string; count: number } | null>(null);
+  useEffect(() => {
+    if (!bundled || loading) {
+      seen.current = null;
+      return;
+    }
+    const before = seen.current;
+    seen.current = { tab, count };
+    if (before?.tab === tab && before.count > 0 && count === 0) {
+      useUi.getState().selectInboxTab({ splitId: SPLIT_IMPORTANT });
+    }
+  }, [bundled, loading, tab, count]);
 }

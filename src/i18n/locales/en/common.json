@@ -426,7 +426,8 @@
     "understanding": "Understanding…",
     "intentTo": "To {{to}}",
     "intentSearch": "Search for {{query}}",
-    "intentUnclear": "Not sure what to do. Press Enter to try anyway, or rephrase."
+    "intentUnclear": "Not sure what to do. Press Enter to try anyway, or rephrase.",
+    "backToImportant": "Back to Important"
   },
   "ragIndexing": {
     "label": "Indexing {{pct}}%",

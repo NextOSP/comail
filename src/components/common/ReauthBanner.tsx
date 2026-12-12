@@ -13,7 +13,8 @@ import { Button } from "../ui/Button";
  * account filter, with the browser reauth one click away; previously the state
  * was only discoverable inside the account dropdown or Settings.
  */
-export function ReauthBanner() {
+/** `className` replaces the full-width strip look (Focus shows a card). */
+export function ReauthBanner({ className }: { className?: string } = {}) {
   const { t } = useTranslation();
   const pushToast = useUi((s) => s.pushToast);
   const set = useUi((s) => s.set);
@@ -51,7 +52,10 @@ export function ReauthBanner() {
   };
 
   return (
-    <div className="relative z-10 flex shrink-0 flex-col gap-1.5 border-b border-hairline bg-bg1 px-4 py-2">
+    <div
+      role="status"
+      className={`relative z-10 flex shrink-0 flex-col gap-1.5 bg-bg1 px-4 py-2 ${className ?? "border-b border-hairline"}`}
+    >
       {needing.map((a) => {
         const provider = t(`settings:accounts.provider.${a.provider}`);
         return (

@@ -106,6 +106,18 @@ function currentTargets(ui: ReturnType<typeof useUi.getState>): number[] {
   return [];
 }
 
+/** Another inbox tab, while other tabs show as bundles on Important. */
+function emptiedBundleTab(ui: ReturnType<typeof useUi.getState>): boolean {
+  const settings = queryClient.getQueryData<Settings>(["settings"]);
+  return (
+    settings?.inboxUi === "avatar" &&
+    settings.showBundles !== false &&
+    ui.view === "inbox" &&
+    ui.folderFilter == null &&
+    (ui.labelFilter != null || (ui.splitId != null && ui.splitId !== SPLIT_IMPORTANT))
+  );
+}
+
 /** After removing `removed` from view, advance the conversation / cursor. */
 export function advanceAfter(removed: number[]) {
   // The rows below slide up under a still mouse; the next key should act on
@@ -144,6 +156,18 @@ export function advanceAfter(removed: number[]) {
 
   const remaining = order.filter((id) => !removedSet.has(id));
   const nextIdx = next != null ? Math.max(0, remaining.indexOf(next)) : 0;
+
+  // An email opened from outside the list (a bundle's only email, #234; a
+  // search hit) has no place in it to advance from: back to the list.
+  if (ui.openThreadId != null && anchor === ui.openThreadId && anchorIdx < 0) {
+    ui.set({ openThreadId: null, focusedMessageId: null });
+    return;
+  }
+  // The last email of a tab shown as a bundle went: back to Important (#234).
+  if (remaining.length === 0 && emptiedBundleTab(ui)) {
+    ui.selectInboxTab({ splitId: SPLIT_IMPORTANT });
+    return;
+  }
 
   if (ui.openThreadId != null) {
     // auto-advance: show the next conversation, or fall back to the list

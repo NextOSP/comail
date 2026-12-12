@@ -426,7 +426,8 @@
     "understanding": "Interpretando…",
     "intentTo": "Para {{to}}",
     "intentSearch": "Buscar {{query}}",
-    "intentUnclear": "No está claro qué hacer. Pulsa Intro para intentarlo o reformula."
+    "intentUnclear": "No está claro qué hacer. Pulsa Intro para intentarlo o reformula.",
+    "backToImportant": "Volver a Importante"
   },
   "ragIndexing": {
     "label": "Indexando {{pct}} %",

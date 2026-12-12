@@ -13,7 +13,7 @@ import { SPLIT_IMPORTANT, SPLIT_OTHER, useUi } from "../../stores/ui";
 import { accountColor, accountShortName } from "../../lib/format";
 import { folderLeafName } from "../../lib/folders";
 import { inlineThreadOrder, type Bundle } from "../../lib/listItems";
-import { useBundles } from "../../lib/useBundles";
+import { useBundles, useLeaveEmptiedTab } from "../../lib/useBundles";
 import { ReauthBanner } from "../common/ReauthBanner";
 import { InboxZero } from "./InboxZero";
 import { AsideTray } from "../common/AsideTray";
@@ -99,9 +99,15 @@ export function InboxScreen() {
     [inline, threads, bundles, expandedBundles],
   );
   const openBundle = useCallback(
-    (b: Bundle) => (inline ? toggleBundle(b.key) : selectInboxTab(b)),
+    (b: Bundle) => {
+      if (inline) return toggleBundle(b.key);
+      // One email in the bundle: open it, not a tab holding just it (#234).
+      if (b.threads.length === 1 && !b.hasMore) return useUi.getState().openThread(b.threads[0].id);
+      selectInboxTab(b);
+    },
     [inline, toggleBundle, selectInboxTab],
   );
+  useLeaveEmptiedTab(threads.length, query.isLoading);
 
   const empty = !query.isLoading && threads.length === 0 && bundles.length === 0;
 

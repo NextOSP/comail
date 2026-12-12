@@ -9,6 +9,29 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.62] - 2026-12-12
+
+### Changed
+
+- **A bundle with one email opens that email** instead of a tab holding
+  only it. When the last email of a bundled tab is done, deleted or moved,
+  you're back on Important. (#234)
+- **With the tab bar hidden behind bundles,** opening a bundle shows that
+  tab on its own, with a back arrow and its name, instead of bringing the
+  tab bar back. Esc goes back to Important too. (#226)
+- **Holding a key acts once.** Holding E, #, H or any other action key no
+  longer archives, deletes or snoozes one email after another. J, K and the
+  arrows still repeat to move through mail.
+
+### Fixed
+
+- **Focus shows "Sign in again"** when an account needs it, like Classic and
+  Three panes, instead of only a red icon in the top bar.
+- Downloading older mail backs off when a folder keeps timing out or the
+  server refuses to connect: from a minute, doubling, up to an hour, instead
+  of reconnecting every minute. Constant reconnecting could get an Outlook
+  account throttled until signing in failed.
+
 ## [0.2.61] - 2026-12-12
 
 ### Added
@@ -1429,7 +1452,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.61...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.62...HEAD
+[0.2.62]: https://github.com/NextOSP/comail/compare/v0.2.61...v0.2.62
 [0.2.61]: https://github.com/NextOSP/comail/compare/v0.2.60...v0.2.61
 [0.2.60]: https://github.com/NextOSP/comail/compare/v0.2.59...v0.2.60
 [0.2.59]: https://github.com/NextOSP/comail/compare/v0.2.58...v0.2.59

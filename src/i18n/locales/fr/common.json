@@ -426,7 +426,8 @@
     "understanding": "Analyse…",
     "intentTo": "À {{to}}",
     "intentSearch": "Rechercher {{query}}",
-    "intentUnclear": "Action incertaine. Appuyez sur Entrée pour essayer, ou reformulez."
+    "intentUnclear": "Action incertaine. Appuyez sur Entrée pour essayer, ou reformulez.",
+    "backToImportant": "Retour à Important"
   },
   "ragIndexing": {
     "label": "Indexation {{pct}} %",
