@@ -98,26 +98,6 @@
   width: 15px;
   height: 15px;
 }
-.topbar .updateButton {
-  flex-shrink: 0;
-  background: #fff;
-  color: #16181d;
-  font-weight: 600;
-}
-.topbar .updateButton:hover,
-.topbar .updateButton:active {
-  background: #edf0f4;
-}
-@media (max-width: 1000px) {
-  .topbar .updateButton {
-    box-sizing: border-box;
-    width: var(--bar-control);
-    padding-inline: 0;
-  }
-  .updateButtonLabel {
-    display: none;
-  }
-}
 /* The account pill: the 28px avatar sits flush in the rounded end, 3px from
    the edge all round, so the circle and the pill share one center. "All
    accounts" shows a line icon instead, which keeps the regular pill padding. */

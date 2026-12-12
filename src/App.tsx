@@ -40,6 +40,7 @@ import { SplitPopover } from "./components/common/SplitPopover";
 import { Toasts } from "./components/common/Toasts";
 import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { TopBar } from "./components/common/TopBar";
+import { UpdateAvailableButton } from "./components/common/UpdateAvailableButton";
 import i18n, { setLanguage } from "./i18n";
 import { ALL_COMMANDS } from "./keyboard/commands";
 import {
@@ -52,7 +53,8 @@ import {
 import { call } from "./ipc/commands";
 import { errorMessage } from "./ipc/errors";
 import { refreshAvailableUpdate, useAvailableUpdate } from "./lib/availableUpdate";
-import { useInstallUpdate } from "./lib/useInstallUpdate";
+import { useAutoDownloadUpdates } from "./lib/autoDownloadUpdates";
+import { downloadAvailableUpdateAutomatically } from "./lib/useInstallUpdate";
 import { applyAccent, DEFAULT_ACCENT } from "./lib/accent";
 import { applyFont } from "./lib/font";
 import { setDateFormat } from "./lib/dateLocale";
@@ -162,7 +164,7 @@ export default function App() {
           {/* Main column: top bar over the list. The open conversation draws
               its own header row instead. */}
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          {(screen !== "conversation" || panes) && <TopBar />}
+          {screen !== "conversation" || panes ? <TopBar /> : <UpdateAvailableButton reader />}
           <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
           {panes ? (
             <ReadingPane />
@@ -234,12 +236,9 @@ export default function App() {
 const UPDATE_CHECK_INTERVAL = 60 * 60 * 1000;
 
 function useAppUpdateChecks() {
-  const { t } = useTranslation();
   const version = useAvailableUpdate();
-  const pushToast = useUi((s) => s.pushToast);
-  const install = useInstallUpdate();
+  const autoDownload = useAutoDownloadUpdates();
   const lastCheck = useRef<number | null>(null);
-  const notified = useRef<string | null>(null);
 
   useEffect(() => {
     const check = () => {
@@ -263,17 +262,8 @@ function useAppUpdateChecks() {
   }, []);
 
   useEffect(() => {
-    if (!version || version === notified.current) return;
-    notified.current = version;
-    if (useUi.getState().panel === "settings") return;
-    pushToast({
-      kind: "info",
-      message: t("settings:about.updateAvailable", { version }),
-      actionLabel: t("settings:about.restartInstall"),
-      onAction: install,
-      durationMs: 30000,
-    });
-  }, [version, t, pushToast, install]);
+    if (version && autoDownload) void downloadAvailableUpdateAutomatically();
+  }, [version, autoDownload]);
 }
 
 let dataNoticeShown = false;

@@ -11,8 +11,9 @@ import { call } from "../../ipc/commands";
 import { errorMessage } from "../../ipc/errors";
 import { appVersion } from "../../ipc/updater";
 import { refreshAvailableUpdate, useAvailableUpdate } from "../../lib/availableUpdate";
+import { setAutoDownloadUpdates, useAutoDownloadUpdates } from "../../lib/autoDownloadUpdates";
 import { HEATMAP_OPACITY, heatmapLevel } from "../../lib/heatmap";
-import { clearUpdateInstallError, useInstallUpdate, useUpdateInstallStatus } from "../../lib/useInstallUpdate";
+import { advanceUpdate, updateStatusText, useUpdateInstallStatus } from "../../lib/useInstallUpdate";
 import type {
   AiAutomationRule,
   AiTier,
@@ -515,6 +516,11 @@ export function SettingsPanel() {
   // Flat index of every setting, so search can jump straight to its tab.
   // `label` is localized (matches localized queries); `keywords` add English synonyms.
   const INDEX: { tab: SettingsTab; label: string; keywords: string }[] = [
+    {
+      tab: "about",
+      label: t("settings:about.autoDownload"),
+      keywords: "automatic updates download install restart version release",
+    },
     {
       tab: "mcp",
       label: t("settings:section.mcp"),
@@ -2098,9 +2104,9 @@ type UpdateCheck =
 function AboutSection() {
   const { t } = useTranslation();
   const pushToast = useUi((s) => s.pushToast);
-  const install = useInstallUpdate("inline");
   const availableVersion = useAvailableUpdate();
-  const installation = useUpdateInstallStatus();
+  const autoDownload = useAutoDownloadUpdates();
+  const installation = useUpdateInstallStatus((s) => s.status);
   const [version, setVersion] = useState("");
   const [check, setCheck] = useState<UpdateCheck>({ kind: "idle" });
 
@@ -2109,7 +2115,6 @@ function AboutSection() {
   }, []);
 
   async function onCheck() {
-    clearUpdateInstallError();
     setCheck({ kind: "checking" });
     try {
       const update = await refreshAvailableUpdate();
@@ -2128,14 +2133,17 @@ function AboutSection() {
   }
 
   const checking = check.kind === "checking";
-  const installing = installation?.kind === "installing";
-  const offer = availableVersion && installation?.kind !== "error";
+  const downloading = installation?.kind === "downloading";
+  const busy = downloading || installation?.kind === "preparing" || installation?.kind === "installing";
+  const ready = installation?.kind === "ready" || (installation?.kind === "error" && installation.retry === "restart");
+  const offer = !!availableVersion || !!installation;
+  const offeredVersion = installation?.kind === "ready" ? installation.version : availableVersion;
   const checkMessage = check.kind === "error"
     ? check.message
-    : availableVersion
-      ? t("settings:about.updateAvailable", { version: availableVersion })
+    : offeredVersion
+      ? t("settings:about.updateAvailable", { version: offeredVersion })
       : check.kind === "current" ? t("settings:about.upToDate") : "";
-  const message = installation?.message ?? checkMessage;
+  const message = installation && installation.kind !== "ready" ? updateStatusText(installation, t) : checkMessage;
   const error = installation?.kind === "error" || (!installation && check.kind === "error");
 
   return (
@@ -2148,12 +2156,12 @@ function AboutSection() {
             <div role="status" aria-atomic="true" className={error ? "text-danger" : "text-ink"}>
               {message}
             </div>
-            {installing && (
+            {downloading && (
               <progress
                 className="h-1.5 w-full accent-accent"
-                aria-label={installation.message}
-                value={installation.progress ?? undefined}
-                max={1}
+                aria-label={message}
+                value={installation.percent ?? undefined}
+                max={100}
               />
             )}
           </>
@@ -2166,12 +2174,25 @@ function AboutSection() {
           <Button
             size="sm"
             variant={offer ? "primary" : "secondary"}
-            busy={checking || installing}
-            onClick={offer ? install : () => void onCheck()}
+            busy={checking || busy}
+            onClick={offer ? () => void advanceUpdate() : () => void onCheck()}
           >
-            {t(offer ? "settings:about.restartInstall" : checking ? "settings:about.checking" : "settings:about.checkUpdates")}
+            {t(ready ? "settings:about.restartInstall"
+              : installation?.kind === "error" ? "settings:about.retryDownload"
+              : offer ? "settings:about.downloadUpdate"
+              : checking ? "settings:about.checking" : "settings:about.checkUpdates")}
           </Button>
         </div>
+      </SettingRow>
+      <SettingRow
+        label={t("settings:about.autoDownload")}
+        hint={t("settings:about.autoDownloadHint")}
+      >
+        <Toggle
+          label={t("settings:about.autoDownload")}
+          checked={autoDownload}
+          onChange={setAutoDownloadUpdates}
+        />
       </SettingRow>
       <SettingRow
         label={t("settings:about.logs")}

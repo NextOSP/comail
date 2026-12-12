@@ -14,8 +14,9 @@ export interface DownloadProgress {
 export interface UpdateInfo {
   version: string;
   currentVersion: string;
-  /** Opaque handle used by installUpdate(); kept off the public shape. */
+  /** Stage the signed update without installing it. */
   download: (onProgress?: (p: DownloadProgress) => void) => Promise<void>;
+  install: () => Promise<void>;
   close: () => Promise<void>;
 }
 
@@ -32,13 +33,14 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
     version: update.version,
     currentVersion: update.currentVersion,
     close: () => update.close(),
+    install: () => update.install(),
     download: async (onProgress) => {
       // The plugin streams three event kinds: Started (carries the total, when
       // the server sends one), Progress (one per chunk), and Finished. We tally
       // chunk lengths ourselves since the events don't report a running total.
       let downloaded = 0;
       let total: number | null = null;
-      await update.downloadAndInstall((event) => {
+      await update.download((event) => {
         switch (event.event) {
           case "Started":
             total = event.data.contentLength ?? null;
@@ -58,12 +60,8 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
   };
 }
 
-/** Install an already-found update, then relaunch into the new version. */
-export async function installUpdate(
-  update: UpdateInfo,
-  onProgress?: (p: DownloadProgress) => void,
-): Promise<void> {
-  await update.download(onProgress);
+/** Restart after the downloaded update has been installed. */
+export async function relaunchAfterUpdate(): Promise<void> {
   const { relaunch } = await import("@tauri-apps/plugin-process");
   await relaunch();
 }
