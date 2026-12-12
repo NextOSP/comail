@@ -11,7 +11,22 @@ Installers for every release are on the
 
 ## [0.2.61] - 2026-12-12
 
+### Added
+
+- **Create an Archive folder when there is none.** Accounts with neither an
+  Archive nor an All Mail folder (163.com, 126.com, QQ Mail and similar)
+  used to fail every archive. Comail now offers to create the folder on the
+  server, named in your app language, and then archives.
+- **Update available button** in the top bar of every layout. Click once to
+  download (the button fills as it goes), then Restart & install when you
+  are ready. Settings > About > Automatically download updates downloads
+  new versions by itself, without restarting.
+
 ### Changed
+
+- **Settings opens as its own page** in Classic, Three panes and Focus.
+  Back or Esc returns to where you were, with your open email and draft
+  kept. Search sits at the top of the Settings menu.
 
 - **Three panes:** the up and down arrows move through the mail list while
   an email is open, like left and right, J and K. N and P still step

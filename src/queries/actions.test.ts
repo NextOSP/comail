@@ -283,6 +283,9 @@ describe("archiving with no Archive folder", () => {
     vi.mocked(call).mockRejectedValueOnce(new Error(noArchive));
     await performThreadAction("trash", [7]);
     expect(useUi.getState().archiveFolderPrompt).toBeNull();
-    expect(useUi.getState().toasts.map((toast) => toast.kind)).toEqual(["error", "error"]);
+    // Both report it; the second, identical message folds into the first toast.
+    const toasts = useUi.getState().toasts;
+    expect(toasts.map((toast) => toast.kind)).toEqual(["error"]);
+    expect(toasts[0].repeat).toBe(2);
   });
 });

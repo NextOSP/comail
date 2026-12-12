@@ -1671,7 +1671,7 @@ export function SettingsPanel() {
           title={`${t("common:action.back")} (Esc)`}
           onClick={() => set({ panel: null })}
         />
-        <h1 id="settings-page-title" ref={pageTitle} tabIndex={-1} className="text-md font-semibold text-ink">
+        <h1 id="settings-page-title" ref={pageTitle} tabIndex={-1} className="text-md font-semibold text-ink outline-none">
           {t("settings:title")}
         </h1>
       </header>
