@@ -103,6 +103,9 @@ const mailList = (ctx: CommandCtx) => noOverlay(ctx) && ctx.inMailList;
 const splitTabsShown = (ctx: CommandCtx) =>
   mailList(ctx) || (noOverlay(ctx) && ctx.inConversation && isReadingPane());
 const mailNavigation = (ctx: CommandCtx) => noOverlay(ctx) && (ctx.inMailList || ctx.inConversation);
+/** Up / down walk the list: in the list itself, and beside an open email in three panes. */
+const listArrows = (ctx: CommandCtx) =>
+  mailList(ctx) || (noOverlay(ctx) && ctx.inConversation && isReadingPane());
 const listOrConvo = (ctx: CommandCtx) => noOverlay(ctx) && ctx.hasTargets;
 /**
  * Like noOverlay but treats the open palette as transparent, so the command
@@ -691,14 +694,17 @@ export const ALL_COMMANDS: Command[] = [
     hiddenInPalette: true,
   },
   {
-    // Arrow keys move the thread cursor only in the list / search - inside a
-    // conversation they move between messages instead (next-message below).
+    // Arrow keys move the thread cursor in the list / search. Inside a
+    // conversation they move between messages instead (next-message below),
+    // except in three panes, where the list sits beside the email and up /
+    // down walk it, as in other three-pane mail apps (N / P still step
+    // through messages).
     id: "list-down",
     titleKey: "commands:title.nextThread",
     aliases: [],
     keys: ["arrowdown"],
     section: "Navigation",
-    when: mailList,
+    when: listArrows,
     run: (ctx) => ctx.moveCursor(1),
     hiddenInPalette: true,
   },
@@ -708,7 +714,7 @@ export const ALL_COMMANDS: Command[] = [
     aliases: [],
     keys: ["arrowup"],
     section: "Navigation",
-    when: mailList,
+    when: listArrows,
     run: (ctx) => ctx.moveCursor(-1),
     hiddenInPalette: true,
   },

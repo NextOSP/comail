@@ -9,6 +9,23 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.61] - 2026-12-12
+
+### Changed
+
+- **Three panes:** the up and down arrows move through the mail list while
+  an email is open, like left and right, J and K. N and P still step
+  through the messages of a conversation.
+- The same error several times in a row shows once, with a count, instead
+  of a stack of identical messages.
+
+### Fixed
+
+- Deleting a draft that was only saved in Comail (never on the server)
+  removes it right away. Before, the delete waited on the server and failed
+  a day later with "Could not verify remote move", putting the draft back.
+  Drafts that came back this way can be deleted again now.
+
 ## [0.2.60] - 2026-12-11
 
 ### Added
@@ -1393,7 +1410,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.60...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.61...HEAD
+[0.2.61]: https://github.com/NextOSP/comail/compare/v0.2.60...v0.2.61
 [0.2.60]: https://github.com/NextOSP/comail/compare/v0.2.59...v0.2.60
 [0.2.59]: https://github.com/NextOSP/comail/compare/v0.2.58...v0.2.59
 [0.2.58]: https://github.com/NextOSP/comail/compare/v0.2.57...v0.2.58

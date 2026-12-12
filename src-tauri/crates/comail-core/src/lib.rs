@@ -7532,6 +7532,79 @@ mod trash_regression_tests {
     }
 
     #[test]
+    fn trashing_a_draft_saved_only_here_deletes_it_without_a_remote_move() {
+        let mut c = testutil::conn();
+        testutil::seed_account(&c);
+        c.execute_batch(
+            "INSERT INTO folders(id,account_id,imap_name,role) VALUES
+            (2,1,'Trash','trash'),(3,1,'Drafts','drafts'),(4,1,'Archive','archive');",
+        )
+        .unwrap();
+        let (tid, mid) = testutil::seed_message(&c, "me@test.dev", "local draft", false);
+        c.execute(
+            "UPDATE messages SET folder_id=3, uid=NULL, message_id=NULL, is_draft=1, is_outgoing=1
+             WHERE id=?1",
+            [mid],
+        )
+        .unwrap();
+        repo::threads::recompute(&c, tid).unwrap();
+
+        // Archiving has no server copy to file: nothing is queued and the draft stays.
+        assert!(
+            apply_thread_action(&mut c, tid, ActionKind::Archive, None)
+                .unwrap()
+                .is_empty()
+        );
+        let folder: i64 = c
+            .query_row("SELECT folder_id FROM messages WHERE id=?1", [mid], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(folder, 3);
+
+        assert!(
+            apply_thread_action(&mut c, tid, ActionKind::Trash, None)
+                .unwrap()
+                .is_empty()
+        );
+        let left: i64 = c
+            .query_row("SELECT count(*) FROM messages WHERE id=?1", [mid], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(left, 0);
+        let queued: i64 = c
+            .query_row("SELECT count(*) FROM pending_actions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(queued, 0);
+    }
+
+    #[test]
+    fn trashing_a_server_draft_still_moves_it() {
+        let mut c = testutil::conn();
+        testutil::seed_account(&c);
+        c.execute_batch(
+            "INSERT INTO folders(id,account_id,imap_name,role) VALUES
+            (2,1,'Trash','trash'),(3,1,'Drafts','drafts');",
+        )
+        .unwrap();
+        let (tid, mid) = testutil::seed_message(&c, "me@test.dev", "server draft", false);
+        c.execute(
+            "UPDATE messages SET folder_id=3, uid=7, message_id='d@test.invalid', is_draft=1
+             WHERE id=?1",
+            [mid],
+        )
+        .unwrap();
+        repo::threads::recompute(&c, tid).unwrap();
+        assert_eq!(
+            apply_thread_action(&mut c, tid, ActionKind::Trash, None)
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
     fn move_and_undo_capture_remote_identity_before_optimistic_changes() {
         let mut c = testutil::conn();
         testutil::seed_account(&c);
@@ -7853,6 +7926,23 @@ pub(crate) fn enqueue_move(
     )
 }
 
+/// A draft saved only in Comail: no server UID and no move of it in flight
+/// or done (a move clears the UID until sync finds the moved copy).
+fn is_local_only_draft(tx: &rusqlite::Transaction, msg_id: i64) -> Result<bool> {
+    Ok(tx
+        .query_row(
+            "SELECT m.is_draft = 1 AND m.uid IS NULL AND NOT EXISTS(
+                 SELECT 1 FROM pending_actions p WHERE p.message_id = m.id
+                   AND p.kind IN ('move','trash','archive','unarchive','spam','not_spam')
+                   AND p.state IN ('pending','inflight','done'))
+             FROM messages m WHERE m.id = ?1",
+            [msg_id],
+            |r| r.get::<_, bool>(0),
+        )
+        .optional()?
+        .unwrap_or(false))
+}
+
 /// Optimistic local mutation + enqueue, in one transaction.
 /// Returns (action_id, account_id) pairs.
 #[cfg(test)]
@@ -8062,6 +8152,16 @@ fn apply_thread_action_tx(
                     _ => *f != Some(target),
                 };
                 if movable && f.is_some() {
+                    // A draft that only lives in Comail has no server copy to
+                    // move: the remote move could never find it and failed a
+                    // day later. Deleting it removes it here, as discarding it
+                    // from the composer does; archiving leaves it in Drafts.
+                    if u.is_none() && is_local_only_draft(tx, *id)? {
+                        if kind == ActionKind::Trash {
+                            repo::messages::delete(tx, *id)?;
+                        }
+                        continue;
+                    }
                     let aid =
                         enqueue_move(tx, account_id, thread_id, *id, *f, *u, target, kind_str)?;
                     out.push((aid, account_id));
