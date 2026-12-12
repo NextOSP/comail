@@ -4,6 +4,33 @@ pub use crate::db::repo::folders::{DetectedRole, RoleSource};
 use crate::imap::RemoteFolder;
 use crate::models::roles;
 
+/// The name Comail gives an Archive folder it creates, by UI language. Name
+/// detection recognizes each of them, so the folder keeps its role on every
+/// later sync whatever language the app is in by then.
+const ARCHIVE_FOLDER_NAMES: &[(&str, &str)] = &[
+    ("en", "Archive"),
+    ("es", "Archivo"),
+    ("fr", "Archives"),
+    // Non-ASCII names are escaped to keep the source ASCII.
+    ("vi", "L\u{1b0}u tr\u{1eef}"), // "Luu tru" with Vietnamese marks
+    ("zh", "\u{5f52}\u{6863}"),     // "gui dang", Chinese for archive
+];
+
+/// The Archive folder name for a UI language code, English when it has none.
+pub fn archive_folder_name(language: &str) -> &'static str {
+    let base = language.split(['-', '_']).next().unwrap_or_default();
+    ARCHIVE_FOLDER_NAMES
+        .iter()
+        .find(|(code, _)| code.eq_ignore_ascii_case(base))
+        .map_or("Archive", |(_, name)| name)
+}
+
+fn is_archive_folder_name(name: &str) -> bool {
+    ARCHIVE_FOLDER_NAMES
+        .iter()
+        .any(|(_, archive)| archive.to_lowercase() == name)
+}
+
 pub fn detect_role(folder: &RemoteFolder) -> Option<&'static str> {
     detect_role_with_source(folder).map(|d| d.role)
 }
@@ -94,7 +121,8 @@ pub fn detect_role_with_hints(folder: &RemoteFolder, trash_hints: &[&str]) -> Op
         });
     }
 
-    // English plus Russian (Yandex, Mail.ru and other servers without SPECIAL-USE).
+    // English plus Russian (Yandex, Mail.ru and other servers without SPECIAL-USE),
+    // and the names Comail gives the Archive folders it creates.
     let role = match last_segment.as_str() {
         "sent" | "sent items" | "sent messages" | "sent-mail" | "отправленные" => {
             Some(roles::SENT)
@@ -104,6 +132,7 @@ pub fn detect_role_with_hints(folder: &RemoteFolder, trash_hints: &[&str]) -> Op
         | "удалённые" | "корзина" => Some(roles::TRASH),
         "spam" | "junk" | "junk mail" | "junk e-mail" | "спам" => Some(roles::SPAM),
         "archive" | "archives" | "all mail" | "архив" => Some(roles::ARCHIVE),
+        name if is_archive_folder_name(name) => Some(roles::ARCHIVE),
         _ => None,
     };
     role.map(|role| DetectedRole {
@@ -246,5 +275,33 @@ mod tests {
             })
         );
         assert!(detect_role_with_source(&remote("&BBAEQARFBDgEMg-/2024", &[])).is_none());
+    }
+
+    #[test]
+    fn every_archive_folder_comail_creates_is_detected_as_archive() {
+        for (language, _) in ARCHIVE_FOLDER_NAMES {
+            let wire = crate::imap::utf7::encode(archive_folder_name(language));
+            for name in [wire.clone(), format!("INBOX/{wire}")] {
+                assert_eq!(
+                    detect_role_with_source(&remote(&name, &[])),
+                    Some(DetectedRole {
+                        role: roles::ARCHIVE,
+                        source: RoleSource::Name
+                    }),
+                    "{language}: {name}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn archive_folder_name_follows_the_ui_language() {
+        assert_eq!(archive_folder_name("zh"), "\u{5f52}\u{6863}");
+        assert_eq!(archive_folder_name("zh-CN"), "\u{5f52}\u{6863}");
+        assert_eq!(archive_folder_name("fr"), "Archives");
+        assert_eq!(archive_folder_name("en"), "Archive");
+        // A language without a name of its own gets the English one.
+        assert_eq!(archive_folder_name("de"), "Archive");
+        assert_eq!(archive_folder_name(""), "Archive");
     }
 }

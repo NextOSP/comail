@@ -16,7 +16,10 @@
 - Add a language: create `locales/<code>/` mirroring `en/`, register it in
   `src/i18n/index.ts` (imports + `resources` + `SUPPORTED_LANGUAGES`), add its
   endonym to `LANGUAGE_NAMES` in `SettingsPanel.tsx`, and a `tray_labels` arm in
-  `src-tauri/src/lib.rs`.
+  `src-tauri/src/lib.rs`. Add the language's name for an Archive folder to
+  `ARCHIVE_FOLDER_NAMES` in `src-tauri/crates/comail-core/src/sync/folder_map.rs`
+  (Comail creates it for accounts without one), and use the same name in
+  `common.json` → `archiveFolder`.
 - When an `en` key changes, update every locale's matching key. Missing keys
   fall back to English automatically (i18next `fallbackLng: "en"`).
 - `zh` and `vi` have no plural forms: their `_one`/`_other` variants are identical.

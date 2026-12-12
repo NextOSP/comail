@@ -203,6 +203,19 @@ pub async fn list_folders(
     state.core.list_folders(account_id).await.map_err(err)
 }
 
+#[tauri::command]
+pub async fn create_archive_folder(
+    state: State<'_, AppState>,
+    account_id: i64,
+    language: String,
+) -> CmdResult<()> {
+    state
+        .core
+        .create_archive_folder(account_id, language)
+        .await
+        .map_err(err)
+}
+
 // ---------- actions ----------
 
 #[tauri::command]

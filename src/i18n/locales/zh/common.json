@@ -14,6 +14,12 @@
     "failed": "永久删除未能完成：{{detail}}",
     "retrying": "正在重试永久删除：{{detail}}。在服务器确认之前，邮件将保持隐藏。"
   },
+  "archiveFolder": {
+    "title": "创建“归档”文件夹？",
+    "body_one": "{{accounts}} 没有归档文件夹。Comail 可以在邮件服务器上创建一个名为“归档”的文件夹，并把邮件归档到那里。你在其他邮件 App 里也会看到它。",
+    "body_other": "{{accounts}} 没有归档文件夹。Comail 可以在邮件服务器上创建一个名为“归档”的文件夹，并把邮件归档到那里。你在其他邮件 App 里也会看到它。",
+    "create": "创建并归档"
+  },
   "dateGroup": {
     "today": "今天",
     "yesterday": "昨天",

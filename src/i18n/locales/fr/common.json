@@ -14,6 +14,12 @@
     "failed": "La suppression définitive n'a pas pu aboutir : {{detail}}",
     "retrying": "Nouvelle tentative de suppression définitive : {{detail}}. Les messages restent masqués jusqu'à confirmation du serveur."
   },
+  "archiveFolder": {
+    "title": "Créer un dossier Archives ?",
+    "body_one": "{{accounts}} n'a pas de dossier d'archives. Comail peut en créer un nommé « Archives » sur le serveur de messagerie et y archiver vos messages. Il apparaîtra aussi dans vos autres applications de messagerie.",
+    "body_other": "{{accounts}} n'ont pas de dossier d'archives. Comail peut en créer un nommé « Archives » sur chaque serveur de messagerie et y archiver vos messages. Ils apparaîtront aussi dans vos autres applications de messagerie.",
+    "create": "Créer et archiver"
+  },
   "dateGroup": {
     "today": "Aujourd'hui",
     "yesterday": "Hier",

@@ -239,7 +239,8 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
   const ui = useUi.getState();
   const screen = workspaceScreen(ui);
   const panelOpen =
-    ui.panel != null || ui.addAccountOpen || ui.attachmentPreview != null || ui.permanentDeleteTarget != null;
+    ui.panel != null || ui.addAccountOpen || ui.attachmentPreview != null || ui.permanentDeleteTarget != null ||
+    ui.archiveFolderPrompt != null;
   const mailCovered =
     panelOpen || ui.helpOpen || ui.eventCreate != null || ui.eventDetail != null ||
     ui.calendarDayList != null || ui.availabilityOpen || ui.snoozeTarget != null ||
@@ -477,6 +478,7 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     if (state.snoozeTarget) return state.set({ snoozeTarget: null });
     if (state.moveTarget) return state.set({ moveTarget: null });
     if (state.permanentDeleteTarget) return state.set({ permanentDeleteTarget: null });
+    if (state.archiveFolderPrompt) return state.set({ archiveFolderPrompt: null });
     if (state.labelTarget) return state.set({ labelTarget: null });
     if (state.helpOpen) return state.set({ helpOpen: false });
     if (state.eventCreate) {

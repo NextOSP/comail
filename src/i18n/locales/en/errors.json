@@ -26,6 +26,7 @@
   "label_tab_exists": "This label already has an inbox tab.",
   "move_copy_interrupted": "The copy was interrupted. The original is still in its folder.",
   "move_location_unknown": "Comail kept the saved message, but could not confirm its location on the server.",
+  "no_archive_folder": "This account has no Archive folder.",
   "draft_content_unavailable": "Comail cannot preserve all the content in this draft. Open it in your mail provider to edit it.",
   "draft_delivery_in_progress": "Check the delivery status of this draft before editing or discarding it.",
   "draft_delivery_review": "This draft is on hold. Check Sent to confirm delivery before trying again.",

@@ -1542,6 +1542,9 @@ export interface Commands {
     attachmentId: number;
   }): Promise<AttachmentPreview>;
   list_folders(args: { accountId?: number | null }): Promise<FolderInfo[]>;
+  /** Creates an Archive folder on the server for an account with nowhere to
+   *  archive to, named in the UI `language`. Does nothing if it has one. */
+  create_archive_folder(args: { accountId: number; language: string }): Promise<void>;
 
   perform_action(args: { args: PerformActionArgs }): Promise<ActionResult>;
   undo_last(args: Record<string, never>): Promise<{ undone: boolean }>;
