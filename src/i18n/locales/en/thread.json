@@ -192,5 +192,18 @@
     "close": "Close translation",
     "barLabel": "Translation",
     "empty": "The translation came back empty."
+  },
+  "sendError": {
+    "smtpDisabled": "Couldn't send: your organization has turned off sending from mail apps. Ask an admin to turn on Authenticated SMTP for your mailbox. Comail keeps trying and sends it once that's on.",
+    "failed": "Couldn't send: {{reason}}",
+    "failedPlain": "Couldn't send this message.",
+    "howToFix": "How to fix",
+    "accountSettings": "Account settings",
+    "copyDetails": "Copy details",
+    "copied": "Error details copied",
+    "title": "Couldn't send",
+    "smtpDisabledBody": "Your organization has turned off sending from mail apps. Ask an admin to turn on Authenticated SMTP for your mailbox. Comail keeps trying and sends it once that's on.",
+    "signInBody": "The mail server didn't accept your sign-in. Sign in to the account again.",
+    "pausedReasonBody": "{{reason}}. Sign in to the account again."
   }
 }

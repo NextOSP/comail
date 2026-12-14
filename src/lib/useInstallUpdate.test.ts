@@ -103,4 +103,40 @@ describe("staged updater", () => {
     expect(update.close).toHaveBeenCalledOnce();
     expect(api.relaunchAfterUpdate).not.toHaveBeenCalled();
   });
+
+  it("drops a finished download when a newer release comes out, so it can't install the old one", async () => {
+    const { update, advanceUpdate, discardStaleDownload, status } = await setup();
+    await advanceUpdate();
+    expect(status()).toEqual({ kind: "ready", version: "0.2.61" });
+    await discardStaleDownload("0.2.61"); // same version: kept
+    expect(status()).toMatchObject({ kind: "ready" });
+    await discardStaleDownload("0.2.62");
+    expect(status()).toBeNull();
+    expect(update.close).toHaveBeenCalledOnce();
+    expect(update.install).not.toHaveBeenCalled();
+  });
+
+  it("gives up on a download that stops receiving data, so it can be retried", async () => {
+    vi.useFakeTimers();
+    try {
+      const { update, advanceUpdate, status } = await setup();
+      update.download.mockImplementationOnce(() => new Promise<void>(() => {}));
+      const download = advanceUpdate();
+      await vi.advanceTimersByTimeAsync(91_000);
+      await download;
+      expect(status()).toMatchObject({ kind: "error", retry: "download" });
+      expect(update.close).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("explains update errors instead of showing the updater's raw text", async () => {
+    const { updateErrorText } = await setup();
+    const t = ((key: string) => key) as never;
+    expect(updateErrorText({ message: "error sending request for url (https://x/latest.json)", retry: "download" }, t))
+      .toBe("settings:about.updateNetworkError");
+    expect(updateErrorText({ message: "signature mismatch", retry: "download" }, t)).toBe("settings:about.updateDownloadFailed");
+    expect(updateErrorText({ message: "anything", retry: "restart" }, t)).toBe("settings:about.restartFailed");
+  });
 });

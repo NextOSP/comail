@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import i18n from "../../i18n";
+import { describeSendFailure } from "../../lib/sendError";
 import { errorMessage } from "../../ipc/errors";
 import { call } from "../../ipc/commands";
 import { MOCK_MODE } from "../../ipc/mock";
@@ -865,9 +866,14 @@ function ComposerSession({ state, inline }: ComposerProps) {
         closeComposer();
         afterQueued(sent);
       } catch (err) {
+        const raw = errorMessage(err);
+        const failure = describeSendFailure(raw);
         pushToast({
           kind: "error",
-          message: t("compose:couldntSend", { error: errorMessage(err) }),
+          message:
+            failure.kind === "adminDisabledSmtp"
+              ? t("thread:sendError.smtpDisabled")
+              : t("compose:couldntSend", { error: failure.reason || raw }),
         });
         finishing.current = false;
         setBusy(false);

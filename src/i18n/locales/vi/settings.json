@@ -872,7 +872,17 @@
     "installing": "Đang cài đặt bản cập nhật…",
     "logs": "Nhật ký",
     "logsHint": "Mở thư mục chứa các tệp nhật ký trên máy tính này.",
-    "openLogs": "Xem thư mục nhật ký"
+    "openLogs": "Xem thư mục nhật ký",
+    "barUpdate": "Cập nhật lên {{version}}",
+    "barUpdateShort": "Cập nhật",
+    "barDownloading": "Đang tải {{percent}}%",
+    "barDownloadingUnknown": "Đang tải…",
+    "barRestart": "Khởi động lại để cập nhật",
+    "barInstalling": "Đang cài đặt…",
+    "barRetry": "Thử lại",
+    "updateNetworkError": "Không kết nối được máy chủ cập nhật. Kiểm tra kết nối mạng rồi thử lại.",
+    "updateDownloadFailed": "Không tải được bản cập nhật. Hãy thử lại.",
+    "restartFailed": "Bản cập nhật đã được cài nhưng Comail không khởi động lại được. Hãy thoát rồi mở lại Comail."
   },
   "storage": {
     "folderLabel": "Thư mục dữ liệu",

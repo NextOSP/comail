@@ -872,7 +872,17 @@
     "installing": "Instalando actualización…",
     "logs": "Registros",
     "logsHint": "Abre la carpeta donde se guardan los archivos de registro en este ordenador.",
-    "openLogs": "Ver carpeta de registros"
+    "openLogs": "Ver carpeta de registros",
+    "barUpdate": "Actualizar a {{version}}",
+    "barUpdateShort": "Actualizar",
+    "barDownloading": "Descargando {{percent}} %",
+    "barDownloadingUnknown": "Descargando…",
+    "barRestart": "Reiniciar para actualizar",
+    "barInstalling": "Instalando…",
+    "barRetry": "Reintentar",
+    "updateNetworkError": "No se pudo conectar con el servidor de actualizaciones. Revisa tu conexión e inténtalo de nuevo.",
+    "updateDownloadFailed": "No se pudo descargar la actualización. Inténtalo de nuevo.",
+    "restartFailed": "La actualización está instalada, pero Comail no pudo reiniciarse. Cierra y vuelve a abrir Comail."
   },
   "storage": {
     "folderLabel": "Carpeta de datos",

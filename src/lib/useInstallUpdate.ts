@@ -26,10 +26,40 @@ export function updateStatusText(status: InstallStatus | null, t: TFunction): st
       : t("settings:about.downloading", { percent: status.percent });
     case "ready": return t("settings:about.restartInstall");
     case "installing": return t("settings:about.installing");
-    case "error": return status.message;
+    case "error": return updateErrorText(status, t);
     default: return "";
   }
 }
+
+/** The raw updater error ("error sending request for url (…latest.json)")
+ *  stays in the log; people get what happened and what to do. */
+export function updateErrorText(status: { message: string; retry: "download" | "restart" }, t: TFunction): string {
+  if (status.retry === "restart") return t("settings:about.restartFailed");
+  return isNetworkError(status.message)
+    ? t("settings:about.updateNetworkError")
+    : t("settings:about.updateDownloadFailed");
+}
+
+export function isNetworkError(message: string): boolean {
+  return /sending request|timed out|timeout|stalled|connect|network|dns|resolve|offline|reset|unreachable/i.test(message);
+}
+
+/** A newer release came out after an older one finished downloading: drop
+ *  the old download so "Restart & install" can't install a stale version
+ *  (and ask for a second update right after). */
+export async function discardStaleDownload(latest: string | null): Promise<void> {
+  const status = useUpdateInstallStatus.getState().status;
+  if (!latest || status?.kind !== "ready" || status.version === latest || !staged) return;
+  const old = staged;
+  staged = null;
+  setStatus(null);
+  await old.close().catch(() => {});
+}
+
+/** No bytes for this long means the connection died without an error
+ *  (sleep, network switch): fail so the button offers a retry instead of
+ *  spinning on "Downloading…" forever. */
+const DOWNLOAD_STALL_MS = 90_000;
 
 /** Automatic downloads never advance an existing download or restart the app. */
 export async function downloadAvailableUpdateAutomatically(): Promise<void> {
@@ -74,14 +104,31 @@ export async function advanceUpdate(): Promise<void> {
       return;
     }
     setStatus({ kind: "downloading", percent: null });
-    await update.download(({ fraction }) => {
-      // The final event can precede verification and resource creation.
-      const percent = fraction == null ? null : Math.max(0, Math.min(99, Math.floor(fraction * 100)));
-      const previous = useUpdateInstallStatus.getState().status;
-      if (previous?.kind === "downloading" && previous.percent !== percent) {
-        setStatus({ kind: "downloading", percent });
-      }
+    let stall: ReturnType<typeof setTimeout> | undefined;
+    let rearm = () => {};
+    const stalled = new Promise<never>((_, reject) => {
+      rearm = () => {
+        clearTimeout(stall);
+        stall = setTimeout(() => reject(new Error("update download stalled")), DOWNLOAD_STALL_MS);
+      };
+      rearm();
     });
+    try {
+      await Promise.race([
+        update.download(({ fraction }) => {
+          rearm();
+          // The final event can precede verification and resource creation.
+          const percent = fraction == null ? null : Math.max(0, Math.min(99, Math.floor(fraction * 100)));
+          const previous = useUpdateInstallStatus.getState().status;
+          if (previous?.kind === "downloading" && previous.percent !== percent) {
+            setStatus({ kind: "downloading", percent });
+          }
+        }),
+        stalled,
+      ]);
+    } finally {
+      clearTimeout(stall);
+    }
     staged = update;
     setStatus({ kind: "ready", version: update.version });
   } catch (err) {

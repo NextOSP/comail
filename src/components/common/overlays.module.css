@@ -286,8 +286,48 @@
   animation: toast-in var(--duration-standard) var(--ease-enter) both;
 }
 .toast[data-kind="error"] {
-  border-color: color-mix(in oklab, var(--danger) 35%, var(--border));
-  background: color-mix(in oklab, var(--danger) 6%, var(--surface-raised));
+  border-color: color-mix(in oklab, var(--danger) 25%, var(--border));
+  background: color-mix(in oklab, var(--danger) 4%, var(--surface-raised));
+}
+/* Long or titled toasts: text takes the full width, buttons on a row
+   beneath it, close in the corner. */
+.toast[data-layout="stacked"] {
+  width: min(26rem, 100%);
+  padding: var(--space-3) var(--space-2) var(--space-2) var(--space-4);
+}
+.toast[data-layout="stacked"] .toastIcon {
+  height: 20px;
+}
+.toast[data-layout="stacked"] .toastText {
+  padding: 0;
+}
+.toastMain {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.toastTitle {
+  display: block;
+  font-weight: 500;
+}
+.toastDetail {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-secondary);
+}
+.toastStackedActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  /* Line the first button's label up with the text above. */
+  margin-left: calc(-1 * var(--space-2));
+}
+.toast[data-layout="stacked"] .toastClose {
+  height: 28px;
+  margin-top: -6px;
 }
 @keyframes toast-in {
   from {
@@ -331,6 +371,10 @@
 }
 .toastAction {
   color: var(--accent);
+  font-weight: 500;
+}
+.toastActionQuiet {
+  color: var(--text-secondary);
   font-weight: 500;
 }
 .toastClose {

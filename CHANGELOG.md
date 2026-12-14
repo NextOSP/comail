@@ -9,6 +9,33 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.64] - 2026-12-14
+
+### Changed
+
+- **Send errors say what's wrong and who can fix it.** When a Microsoft 365
+  organization has turned off sending from mail apps (SMTP AUTH), Comail
+  says so and links to the fix, instead of a wall of server codes and
+  "Sign in to your account again", which can't help. Other send errors drop
+  the codes, hostnames and request ids; "Copy details" keeps the full text
+  for an admin or a bug report.
+- **Long notifications are easier to read.** A title, the explanation, then
+  the buttons on their own row. Short ones like "Archived · Undo" stay on
+  one line.
+- **New update button.** It takes the layout's colors in light and dark,
+  fills as the update downloads, turns solid when it's ready to restart,
+  and shows the version on offer.
+
+### Fixed
+
+- A newer release that came out after an older one finished downloading
+  replaces it. Restart & install no longer installs the older version and
+  asks for another update straight after.
+- An update download that stops receiving data gives up after 90 seconds
+  and offers a retry, instead of showing "Downloading…" forever.
+- Update errors explain what happened ("Couldn't reach the update server")
+  instead of showing the updater's raw message.
+
 ## [0.2.63] - 2026-12-14
 
 ### Fixed
@@ -1467,7 +1494,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.63...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.64...HEAD
+[0.2.64]: https://github.com/NextOSP/comail/compare/v0.2.63...v0.2.64
 [0.2.63]: https://github.com/NextOSP/comail/compare/v0.2.62...v0.2.63
 [0.2.62]: https://github.com/NextOSP/comail/compare/v0.2.61...v0.2.62
 [0.2.61]: https://github.com/NextOSP/comail/compare/v0.2.60...v0.2.61

@@ -874,7 +874,17 @@
     "installing": "Installing update…",
     "logs": "Logs",
     "logsHint": "Open the folder where log files are stored on this computer.",
-    "openLogs": "View logs folder"
+    "openLogs": "View logs folder",
+    "barUpdate": "Update to {{version}}",
+    "barUpdateShort": "Update",
+    "barDownloading": "Downloading {{percent}}%",
+    "barDownloadingUnknown": "Downloading…",
+    "barRestart": "Restart to update",
+    "barInstalling": "Installing…",
+    "barRetry": "Retry update",
+    "updateNetworkError": "Couldn't reach the update server. Check your connection and try again.",
+    "updateDownloadFailed": "The update didn't download. Try again.",
+    "restartFailed": "The update is installed but Comail couldn't restart. Quit and reopen Comail."
   },
   "storage": {
     "folderLabel": "Data folder",

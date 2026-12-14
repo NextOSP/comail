@@ -192,5 +192,18 @@
     "close": "Đóng bản dịch",
     "barLabel": "Bản dịch",
     "empty": "Bản dịch trống."
+  },
+  "sendError": {
+    "smtpDisabled": "Không gửi được: tổ chức của bạn đã tắt gửi mail từ ứng dụng email. Hãy nhờ quản trị viên bật Authenticated SMTP cho hộp thư của bạn. Comail sẽ tiếp tục thử và tự gửi khi đã bật.",
+    "failed": "Không gửi được: {{reason}}",
+    "failedPlain": "Không gửi được thư này.",
+    "howToFix": "Cách khắc phục",
+    "accountSettings": "Cài đặt tài khoản",
+    "copyDetails": "Sao chép chi tiết",
+    "copied": "Đã sao chép chi tiết lỗi",
+    "title": "Không gửi được",
+    "smtpDisabledBody": "Tổ chức của bạn đã tắt gửi mail từ ứng dụng email. Hãy nhờ quản trị viên bật Authenticated SMTP cho hộp thư của bạn. Comail sẽ tiếp tục thử và tự gửi khi đã bật.",
+    "signInBody": "Máy chủ mail không chấp nhận đăng nhập. Hãy đăng nhập lại tài khoản.",
+    "pausedReasonBody": "{{reason}}. Hãy đăng nhập lại tài khoản."
   }
 }

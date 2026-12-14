@@ -10,6 +10,25 @@ import { Button, IconButton } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import s from "./overlays.module.css";
 
+/** Long or titled toasts stack: text gets the full width, buttons sit on a
+ *  row beneath it. Short ones ("Archived · Undo") stay on one line. */
+function isStacked(t: ToastItem): boolean {
+  const hasActions = !!(t.actionLabel || t.secondaryLabel);
+  return !!t.title || (hasActions && t.message.length > 64);
+}
+
+function ToastBody({ toast: t, remaining }: { toast: ToastItem; remaining: number }) {
+  const text = t.countdown ? t.message.replace("{s}", String(remaining)) : t.message;
+  const repeat = t.repeat && t.repeat > 1 ? ` (×${t.repeat})` : "";
+  if (!t.title) return <>{text}{repeat}</>;
+  return (
+    <>
+      <span className="block font-semibold text-ink">{t.title}{repeat}</span>
+      <span className="mt-0.5 block text-ink-muted">{text}</span>
+    </>
+  );
+}
+
 export function Toasts() {
   const { t: tr } = useTranslation();
   const toasts = useUi((s) => s.toasts);
@@ -47,63 +66,64 @@ export function Toasts() {
         // Fraction of time elapsed, for the countdown bar (undo-send toasts).
         const progress = t.countdown && t.durationMs ? 1 - msLeft / t.durationMs : 0;
         const isError = t.kind === "error";
+        const stacked = isStacked(t);
+        const button = (label: string, run: (() => void) | undefined, primary: boolean) => (
+          <Button
+            variant="ghost"
+            size="sm"
+            className={`px-2 ${primary ? "font-semibold !text-accent" : "font-medium !text-ink-muted"}`}
+            onClick={() => {
+              run?.();
+              dismiss(t.id);
+            }}
+          >
+            {label}
+          </Button>
+        );
+        // Main action first when stacked (read left to right), last inline.
+        const main = t.actionLabel ? button(t.actionLabel, t.onAction, true) : null;
+        const second = t.secondaryLabel ? button(t.secondaryLabel, t.onSecondary, false) : null;
+        const actions =
+          main || second ? (
+            stacked ? <>{main}{second}</> : <>{second}{main}</>
+          ) : null;
         return (
           <div
             key={t.id}
             ref={toastExit}
             role={isError ? "alert" : "status"}
             aria-live={isError ? "assertive" : "polite"}
-            className={`co-toast-in pointer-events-auto relative flex max-w-[min(30rem,92vw)] items-center gap-2.5 overflow-hidden rounded-card border py-2 pr-1.5 pl-3 text-base text-ink shadow-elev-2 ${
-              isError ? "border-danger/35" : "border-hairline bg-bg1"
-            }`}
+            className={`co-toast-in pointer-events-auto relative flex max-w-[min(30rem,92vw)] gap-2.5 overflow-hidden rounded-card border text-base text-ink shadow-elev-2 ${
+              stacked ? "w-[min(26rem,92vw)] items-start py-2.5 pr-1.5 pl-3" : "items-center py-2 pr-1.5 pl-3"
+            } ${isError ? "border-danger/25" : "border-hairline bg-bg1"}`}
             style={{
               // Tint mixed into the opaque surface: a translucent danger fill
               // lets the list underneath show through the floating toast.
               ...(isError && {
-                background: "color-mix(in srgb, var(--danger) 8%, var(--bg1))",
+                background: "color-mix(in srgb, var(--danger) 5%, var(--bg1))",
               }),
             }}
           >
             <span
               className={`shrink-0 self-start ${isError ? "text-danger" : "text-ink-faint"}`}
-              style={{ marginTop: "0.1875rem" }}
+              style={{ marginTop: stacked ? "0.125rem" : "0.1875rem" }}
             >
               <Icon name={isError ? "alert" : "info"} size={16} />
             </span>
-            <span className="min-w-0 grow break-words py-0.5 leading-snug">
-              {t.countdown ? t.message.replace("{s}", String(remaining)) : t.message}{t.repeat && t.repeat > 1 ? ` (×${t.repeat})` : ""}
+            <span className="flex min-w-0 grow flex-col">
+              <span className="break-words py-0.5 leading-snug">
+                <ToastBody toast={t} remaining={remaining} />
+              </span>
+              {stacked && actions && (
+                <span className="-ml-2 mt-1.5 flex flex-wrap items-center gap-1">{actions}</span>
+              )}
             </span>
-            {t.secondaryLabel && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="px-2 font-semibold !text-accent"
-                onClick={() => {
-                  t.onSecondary?.();
-                  dismiss(t.id);
-                }}
-              >
-                {t.secondaryLabel}
-              </Button>
-            )}
-            {t.actionLabel && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="px-2 font-semibold !text-accent"
-                onClick={() => {
-                  t.onAction?.();
-                  dismiss(t.id);
-                }}
-              >
-                {t.actionLabel}
-              </Button>
-            )}
+            {!stacked && actions}
             <IconButton
               icon="close"
               size="xs"
               label={tr("common:action.dismiss")}
-              className="mt-0.5 self-start"
+              className="mt-0.5 shrink-0 self-start"
               onClick={() => dismiss(t.id)}
             />
             {t.countdown && (
@@ -156,6 +176,27 @@ function BetaToast({
   const progress = t.countdown && t.durationMs ? 1 - msLeft / t.durationMs : 0;
   const isError = t.kind === "error";
   const Glyph = isError ? CircleAlert : Info;
+  const stacked = isStacked(t);
+  const button = (label: string, run: (() => void) | undefined, primary: boolean) => (
+    <KitButton
+      variant="ghost"
+      size="sm"
+      className={primary ? s.toastAction : s.toastActionQuiet}
+      onClick={() => {
+        run?.();
+        onDismiss();
+      }}
+    >
+      {label}
+    </KitButton>
+  );
+  const main = t.actionLabel ? button(t.actionLabel, t.onAction, true) : null;
+  const second = t.secondaryLabel ? button(t.secondaryLabel, t.onSecondary, false) : null;
+  const close = (
+    <KitButton variant="ghost" size="sm" className={s.toastClose} aria-label={dismissLabel} title={dismissLabel} onClick={onDismiss}>
+      <X size={14} strokeWidth={1.75} aria-hidden="true" />
+    </KitButton>
+  );
   return (
     <div
       ref={toastExit}
@@ -163,42 +204,35 @@ function BetaToast({
       aria-live={isError ? "assertive" : "polite"}
       className={s.toast}
       data-kind={t.kind}
+      data-layout={stacked ? "stacked" : undefined}
     >
       <span className={s.toastIcon}>
         <Glyph size={16} strokeWidth={1.75} aria-hidden="true" />
       </span>
-      <span className={s.toastText}>{t.countdown ? t.message.replace("{s}", String(remaining)) : t.message}{t.repeat && t.repeat > 1 ? ` (×${t.repeat})` : ""}</span>
-      <span className={s.toastActions}>
-        {t.secondaryLabel && (
-          <KitButton
-            variant="ghost"
-            size="sm"
-            className={s.toastAction}
-            onClick={() => {
-              t.onSecondary?.();
-              onDismiss();
-            }}
-          >
-            {t.secondaryLabel}
-          </KitButton>
-        )}
-        {t.actionLabel && (
-          <KitButton
-            variant="ghost"
-            size="sm"
-            className={s.toastAction}
-            onClick={() => {
-              t.onAction?.();
-              onDismiss();
-            }}
-          >
-            {t.actionLabel}
-          </KitButton>
-        )}
-        <KitButton variant="ghost" size="sm" className={s.toastClose} aria-label={dismissLabel} title={dismissLabel} onClick={onDismiss}>
-          <X size={14} strokeWidth={1.75} aria-hidden="true" />
-        </KitButton>
-      </span>
+      {stacked ? (
+        <>
+          <span className={s.toastMain}>
+            <span className={s.toastText}>
+              {t.title && <span className={s.toastTitle}>{t.title}{t.repeat && t.repeat > 1 ? ` (×${t.repeat})` : ""}</span>}
+              <span className={t.title ? s.toastDetail : undefined}>
+                {t.countdown ? t.message.replace("{s}", String(remaining)) : t.message}
+                {!t.title && t.repeat && t.repeat > 1 ? ` (×${t.repeat})` : ""}
+              </span>
+            </span>
+            {(main || second) && <span className={s.toastStackedActions}>{main}{second}</span>}
+          </span>
+          {close}
+        </>
+      ) : (
+        <>
+          <span className={s.toastText}>{t.countdown ? t.message.replace("{s}", String(remaining)) : t.message}{t.repeat && t.repeat > 1 ? ` (×${t.repeat})` : ""}</span>
+          <span className={s.toastActions}>
+            {second}
+            {main}
+            {close}
+          </span>
+        </>
+      )}
       {t.countdown && (
         <span className={s.toastBar} aria-hidden style={{ width: `${Math.max(0, (1 - progress) * 100)}%` }} />
       )}

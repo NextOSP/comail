@@ -872,7 +872,17 @@
     "installing": "Installation de la mise à jour…",
     "logs": "Journaux",
     "logsHint": "Ouvrir le dossier où les fichiers journaux sont stockés sur cet ordinateur.",
-    "openLogs": "Afficher le dossier des journaux"
+    "openLogs": "Afficher le dossier des journaux",
+    "barUpdate": "Mettre à jour vers {{version}}",
+    "barUpdateShort": "Mettre à jour",
+    "barDownloading": "Téléchargement {{percent}} %",
+    "barDownloadingUnknown": "Téléchargement…",
+    "barRestart": "Redémarrer pour mettre à jour",
+    "barInstalling": "Installation…",
+    "barRetry": "Réessayer",
+    "updateNetworkError": "Impossible de joindre le serveur de mises à jour. Vérifiez votre connexion et réessayez.",
+    "updateDownloadFailed": "La mise à jour n'a pas pu être téléchargée. Réessayez.",
+    "restartFailed": "La mise à jour est installée, mais Comail n'a pas pu redémarrer. Quittez et rouvrez Comail."
   },
   "storage": {
     "folderLabel": "Dossier de données",

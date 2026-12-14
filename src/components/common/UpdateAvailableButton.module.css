@@ -1,53 +1,85 @@
+/* Tinted with the layout's own accent so it belongs in either theme; the
+   doubled class outranks the shared Button's variant styles. */
 .button.button {
+  --update-tint: var(--accent);
   isolation: isolate;
+  position: relative;
   flex-shrink: 0;
-  border: 1px solid #767a81;
-  background-color: #202124;
-  color: #fff;
-  font-weight: 600;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--update-tint) 30%, transparent);
+  border-radius: 999px;
+  padding-inline: 0.625rem 0.75rem;
+  background-color: color-mix(in srgb, var(--update-tint) 9%, transparent);
+  color: var(--update-tint);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
 }
-.button.button:hover:not(:disabled),
-.button.button:active:not(:disabled) {
-  background-color: #31343a;
-  color: #fff;
+.button.button:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--update-tint) 15%, transparent);
+  color: var(--update-tint);
 }
+/* The download is done: one solid button, the only step left. */
+.button.button[data-stage="ready"] {
+  border-color: transparent;
+  background-color: var(--update-tint);
+  color: var(--accent-foreground, #fff);
+}
+.button.button[data-stage="ready"]:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--update-tint) 88%, #000);
+  color: var(--accent-foreground, #fff);
+}
+.button.button[data-stage="error"] {
+  --update-tint: var(--danger);
+}
+/* Downloading: the pill fills from the left as bytes arrive. */
 .button.button[data-progress] {
   opacity: 1;
   cursor: progress;
-  background-color: #202124;
-  color: #fff;
-  background-image: linear-gradient(#fff, #fff);
-  background-repeat: no-repeat;
 }
-/* Blend the button's content against its own track, so the label is
-   light on the dark track and dark over the white fill. */
-.button[data-progress] > span { mix-blend-mode: difference; }
+.button[data-progress]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--update-tint) 20%, transparent);
+  transform-origin: left center;
+}
+.button[data-progress="measured"]::before {
+  transform: scaleX(var(--update-fraction, 0));
+  transition: transform 200ms ease-out;
+}
+.button[data-progress="indeterminate"]::before {
+  width: 35%;
+  animation: update-sweep 1.4s ease-in-out infinite alternate;
+}
+@keyframes update-sweep {
+  from { transform: translateX(-10%); }
+  to { transform: translateX(200%); }
+}
 .content {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
+  white-space: nowrap;
 }
-.button[data-progress="measured"] {
-  background-size: var(--update-progress) 100%;
-  transition: background-size 180ms ease-out;
+.spin {
+  animation: update-spin 1s linear infinite;
 }
-.button[data-progress="indeterminate"] {
-  background-size: 35% 100%;
-  animation: update-fill 1.5s ease-in-out infinite alternate;
-}
-@keyframes update-fill {
-  from { background-position: 0 0; }
-  to { background-position: 100% 0; }
+@keyframes update-spin {
+  to { transform: rotate(360deg); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .button[data-progress="measured"] { transition: none; }
-  .button[data-progress="indeterminate"] { animation: none; }
+  .button[data-progress="measured"]::before { transition: none; }
+  .button[data-progress="indeterminate"]::before { animation: none; transform: none; width: 100%; }
+  .spin { animation: none; }
 }
 @media (max-width: 1000px) {
   .button.button {
     box-sizing: border-box;
     width: var(--bar-control, 32px);
     padding-inline: 0;
+    justify-content: center;
   }
   .label { display: none; }
 }

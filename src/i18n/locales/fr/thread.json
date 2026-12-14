@@ -192,5 +192,18 @@
     "close": "Fermer la traduction",
     "barLabel": "Traduction",
     "empty": "La traduction est vide."
+  },
+  "sendError": {
+    "smtpDisabled": "Envoi impossible : votre organisation a désactivé l'envoi depuis les applications de messagerie. Demandez à un administrateur d'activer le SMTP authentifié pour votre boîte aux lettres. Comail réessaie et l'enverra une fois activé.",
+    "failed": "Envoi impossible : {{reason}}",
+    "failedPlain": "Impossible d'envoyer ce message.",
+    "howToFix": "Comment corriger",
+    "accountSettings": "Réglages du compte",
+    "copyDetails": "Copier les détails",
+    "copied": "Détails de l'erreur copiés",
+    "title": "Envoi impossible",
+    "smtpDisabledBody": "Votre organisation a désactivé l'envoi depuis les applications de messagerie. Demandez à un administrateur d'activer le SMTP authentifié pour votre boîte aux lettres. Comail réessaie et l'enverra une fois activé.",
+    "signInBody": "Le serveur de messagerie n'a pas accepté votre connexion. Reconnectez-vous au compte.",
+    "pausedReasonBody": "{{reason}}. Reconnectez-vous au compte."
   }
 }

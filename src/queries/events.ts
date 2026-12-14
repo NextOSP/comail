@@ -15,6 +15,7 @@ import { openWaitingMailto, receiveMailtos } from "../lib/mailtoQueue";
 import { handleNotificationAction, meetingReminderOptions } from "../lib/meetingReminder";
 import { extendStartupQuiet, markSoundsReady, playSound } from "../lib/sound";
 import { normalizeSyncStatus } from "../lib/syncStatus";
+import { describeSendFailure } from "../lib/sendError";
 import { useUi } from "../stores/ui";
 import { queryClient } from "./client";
 import { handlePermanentDeleteState } from "./permanentDelete";
@@ -261,8 +262,9 @@ export function useBackendEvents() {
               : state === "accepted"
                 ? i18n.t("thread:sendAcceptedTitle")
                 : kind === "send" && !messageKey
-                  ? (error ? `Couldn't send: ${error}` : "Sending failed")
+                  ? sendFailureText(error)
                   : i18n.t("commands:actionFailed", { detail }),
+            ...(kind === "send" && !messageKey && state === "failed" && error && copyDetails(error)),
           });
           void queryClient.invalidateQueries({ queryKey: ["threads"] });
           void queryClient.invalidateQueries({ queryKey: ["bundles"] });
@@ -272,15 +274,37 @@ export function useBackendEvents() {
           // Warn once (retries keep the same action id) with a persistent,
           // actionable toast instead of leaving the message to vanish silently.
           if (!pausedSendToasts.has(actionId)) {
+            const failure = describeSendFailure(error);
+            const t = (key: string, opts?: Record<string, unknown>) =>
+              i18n.t(`thread:sendError.${key}`, opts);
             const toastId = ui.pushToast({
               kind: "error",
-              message: error
-                ? `Couldn't send: ${error}. Sign in to your account again.`
-                : "Couldn't send: sign in to your account again.",
+              title: t("title"),
+              message:
+                failure.kind === "adminDisabledSmtp"
+                  ? t("smtpDisabledBody")
+                  : failure.kind === "other" && failure.reason
+                    ? t("pausedReasonBody", { reason: failure.reason })
+                    : t("signInBody"),
               durationMs: 60 * 60 * 1000,
-              actionLabel: "Account settings",
-              onAction: () =>
-                useUi.getState().set({ panel: "settings", settingsTab: "accounts" }),
+              // Signing in again can't fix a setting only an admin can change:
+              // point at the provider's how-to instead of Account settings.
+              ...(failure.helpUrl
+                ? {
+                    actionLabel: t("howToFix"),
+                    onAction: () => {
+                      const url = failure.helpUrl!;
+                      void import("@tauri-apps/plugin-opener")
+                        .then(({ openUrl }) => openUrl(url))
+                        .catch(() => {});
+                    },
+                  }
+                : {
+                    actionLabel: t("accountSettings"),
+                    onAction: () =>
+                      useUi.getState().set({ panel: "settings", settingsTab: "accounts" }),
+                  }),
+              ...(error && copyDetails(error)),
             });
             pausedSendToasts.set(actionId, toastId);
           }
@@ -514,4 +538,25 @@ export function useBackendEvents() {
       unlisteners.forEach((off) => off());
     };
   }, []);
+}
+
+/** One line for a send that failed for good: the server's reason, trimmed. */
+function sendFailureText(error: string | null | undefined): string {
+  const failure = describeSendFailure(error);
+  if (failure.kind === "adminDisabledSmtp") return i18n.t("thread:sendError.smtpDisabled");
+  return failure.reason
+    ? i18n.t("thread:sendError.failed", { reason: failure.reason })
+    : i18n.t("thread:sendError.failedPlain");
+}
+
+/** "Copy details": the server's full answer, for an admin or a bug report. */
+function copyDetails(error: string) {
+  return {
+    secondaryLabel: i18n.t("thread:sendError.copyDetails"),
+    onSecondary: () => {
+      void navigator.clipboard?.writeText(error).then(() =>
+        useUi.getState().pushToast({ kind: "info", message: i18n.t("thread:sendError.copied") }),
+      );
+    },
+  };
 }

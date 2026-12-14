@@ -78,6 +78,8 @@ export type SettingsTab =
 
 export interface ToastItem {
   id: number;
+  /** Optional bold first line; `message` then reads as the explanation. */
+  title?: string;
   message: string;
   kind: "info" | "error";
   /** label for the inline action button, e.g. "Undo" */
@@ -740,7 +742,7 @@ export const useUi = create<UiState>((set, get) => ({
     const plain = (x: Omit<ToastItem, "id" | "expiresAt">) =>
       !x.actionLabel && !x.secondaryLabel && !x.countdown && x.progress === undefined;
     const twin = plain(t)
-      ? get().toasts.find((x) => plain(x) && x.kind === t.kind && x.message === t.message)
+      ? get().toasts.find((x) => plain(x) && x.kind === t.kind && x.title === t.title && x.message === t.message)
       : undefined;
     if (twin) {
       clearTimeout(toastTimers.get(twin.id));

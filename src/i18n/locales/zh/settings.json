@@ -872,7 +872,17 @@
     "installing": "正在安装更新…",
     "logs": "日志",
     "logsHint": "打开本机存放日志文件的文件夹。",
-    "openLogs": "查看日志文件夹"
+    "openLogs": "查看日志文件夹",
+    "barUpdate": "更新到 {{version}}",
+    "barUpdateShort": "更新",
+    "barDownloading": "正在下载 {{percent}}%",
+    "barDownloadingUnknown": "正在下载…",
+    "barRestart": "重启以更新",
+    "barInstalling": "正在安装…",
+    "barRetry": "重试更新",
+    "updateNetworkError": "无法连接更新服务器。请检查网络连接后重试。",
+    "updateDownloadFailed": "更新下载失败。请重试。",
+    "restartFailed": "更新已安装，但 Comail 无法重启。请退出并重新打开 Comail。"
   },
   "storage": {
     "folderLabel": "数据文件夹",

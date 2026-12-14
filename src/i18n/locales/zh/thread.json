@@ -192,5 +192,18 @@
     "close": "关闭翻译",
     "barLabel": "翻译",
     "empty": "翻译结果为空。"
+  },
+  "sendError": {
+    "smtpDisabled": "无法发送：你的组织已关闭从邮件应用发送邮件。请让管理员为你的邮箱开启“经过身份验证的 SMTP”。Comail 会继续尝试，开启后自动发送。",
+    "failed": "无法发送：{{reason}}",
+    "failedPlain": "无法发送此邮件。",
+    "howToFix": "如何解决",
+    "accountSettings": "账户设置",
+    "copyDetails": "复制详细信息",
+    "copied": "已复制错误详细信息",
+    "title": "无法发送",
+    "smtpDisabledBody": "你的组织已关闭从邮件应用发送邮件。请让管理员为你的邮箱开启“经过身份验证的 SMTP”。Comail 会继续尝试，开启后自动发送。",
+    "signInBody": "邮件服务器未接受你的登录。请重新登录该账户。",
+    "pausedReasonBody": "{{reason}}。请重新登录该账户。"
   }
 }

@@ -192,5 +192,18 @@
     "close": "Cerrar traducción",
     "barLabel": "Traducción",
     "empty": "La traducción llegó vacía."
+  },
+  "sendError": {
+    "smtpDisabled": "No se pudo enviar: tu organización ha desactivado el envío desde aplicaciones de correo. Pide a un administrador que active SMTP autenticado para tu buzón. Comail lo sigue intentando y lo enviará cuando esté activado.",
+    "failed": "No se pudo enviar: {{reason}}",
+    "failedPlain": "No se pudo enviar este mensaje.",
+    "howToFix": "Cómo solucionarlo",
+    "accountSettings": "Ajustes de la cuenta",
+    "copyDetails": "Copiar detalles",
+    "copied": "Detalles del error copiados",
+    "title": "No se pudo enviar",
+    "smtpDisabledBody": "Tu organización ha desactivado el envío desde aplicaciones de correo. Pide a un administrador que active SMTP autenticado para tu buzón. Comail lo sigue intentando y lo enviará cuando esté activado.",
+    "signInBody": "El servidor de correo no aceptó tu inicio de sesión. Vuelve a iniciar sesión en la cuenta.",
+    "pausedReasonBody": "{{reason}}. Vuelve a iniciar sesión en la cuenta."
   }
 }

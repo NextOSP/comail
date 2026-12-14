@@ -55,7 +55,7 @@ import { call } from "./ipc/commands";
 import { errorMessage } from "./ipc/errors";
 import { refreshAvailableUpdate, useAvailableUpdate } from "./lib/availableUpdate";
 import { useAutoDownloadUpdates } from "./lib/autoDownloadUpdates";
-import { downloadAvailableUpdateAutomatically } from "./lib/useInstallUpdate";
+import { discardStaleDownload, downloadAvailableUpdateAutomatically } from "./lib/useInstallUpdate";
 import { applyAccent, DEFAULT_ACCENT } from "./lib/accent";
 import { applyFont } from "./lib/font";
 import { setDateFormat } from "./lib/dateLocale";
@@ -264,7 +264,11 @@ function useAppUpdateChecks() {
   }, []);
 
   useEffect(() => {
-    if (version && autoDownload) void downloadAvailableUpdateAutomatically();
+    void (async () => {
+      // A newer release than the one already downloaded replaces it.
+      await discardStaleDownload(version);
+      if (version && autoDownload) await downloadAvailableUpdateAutomatically();
+    })();
   }, [version, autoDownload]);
 }
 
