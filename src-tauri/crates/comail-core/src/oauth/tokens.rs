@@ -156,6 +156,9 @@ impl TokenProvider {
             ("refresh_token".to_string(), refresh_token),
             ("client_id".to_string(), client_id),
         ];
+        if let Some(scope) = mail_refresh_scope(provider) {
+            form.push(("scope".to_string(), scope));
+        }
         if let Some(cs) = client_secret {
             form.push(("client_secret".to_string(), cs));
         }
@@ -177,6 +180,21 @@ impl TokenProvider {
             expires_at_ms: crate::models::now_ms()
                 + tok.expires_in.unwrap_or(3600).saturating_sub(60) * 1000,
         })
+    }
+}
+
+/// The scope to ask for when refreshing the mail token. Microsoft issues a
+/// token for one resource only, and an account that also consented to a
+/// Graph scope (Teams meetings, calendar, photos) holds a refresh token for
+/// both. Refreshed without a scope, Microsoft may return the Graph token,
+/// which Outlook's IMAP rejects with "AUTHENTICATE failed": the account was
+/// signed out about 76 minutes after every sign-in and on every restart.
+/// Naming the mail scopes always gets an Outlook token. Google's single mail
+/// scope needs no hint.
+fn mail_refresh_scope(provider: Provider) -> Option<String> {
+    match provider {
+        Provider::Microsoft => Some(crate::oauth::providers::MICROSOFT.scopes.join(" ")),
+        _ => None,
     }
 }
 
@@ -303,4 +321,21 @@ fn urlencode(s: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn microsoft_mail_refresh_names_only_outlook_scopes() {
+        let scope = mail_refresh_scope(Provider::Microsoft).unwrap();
+        assert!(scope.contains("https://outlook.office.com/IMAP.AccessAsUser.All"));
+        assert!(scope.contains("https://outlook.office.com/SMTP.Send"));
+        assert!(scope.contains("offline_access"));
+        // A Graph scope here would make Microsoft hand back a Graph token,
+        // which Outlook IMAP rejects.
+        assert!(!scope.contains("graph.microsoft.com"));
+        assert_eq!(mail_refresh_scope(Provider::Gmail), None);
+    }
 }

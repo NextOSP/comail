@@ -202,6 +202,17 @@ struct XOAuth2Authenticator {
 /// That is a transient mailbox/backend failure, not evidence that the refresh
 /// token was revoked. Keep it out of `Auth` so the sync actor uses its normal
 /// reconnect backoff instead of pausing indefinitely in `needs_reauth`.
+/// The connection broke during sign-in (reset, broken pipe, closed): the
+/// server never answered the credentials, so this says nothing about them.
+/// Treat it as offline and retry, never as "signed out" (a reset while
+/// logging in marked a password account as needing sign-in again).
+fn connection_dropped(e: &async_imap::error::Error) -> bool {
+    matches!(
+        e,
+        async_imap::error::Error::Io(_) | async_imap::error::Error::ConnectionLost
+    )
+}
+
 fn xoauth2_error(detail: String) -> CoreError {
     let message = format!("imap xoauth2: {detail}");
     if detail
@@ -307,7 +318,12 @@ async fn connect_inner(
     let session = match creds {
         ImapCredentials::Password { user, password } => {
             client.login(&user, &password).await.map_err(|(e, _)| {
-                CoreError::Auth(format!("imap login: {}", log_safe_imap_error(&e)))
+                let message = format!("imap login: {}", log_safe_imap_error(&e));
+                if connection_dropped(&e) {
+                    CoreError::Network(message)
+                } else {
+                    CoreError::Auth(message)
+                }
             })?
         }
         ImapCredentials::XOAuth2 { user, access_token } => {
@@ -318,7 +334,13 @@ async fn connect_inner(
             client
                 .authenticate("XOAUTH2", auth)
                 .await
-                .map_err(|(e, _)| xoauth2_error(log_safe_imap_error(&e)))?
+                .map_err(|(e, _)| {
+                    if connection_dropped(&e) {
+                        CoreError::Network(format!("imap xoauth2: {}", log_safe_imap_error(&e)))
+                    } else {
+                        xoauth2_error(log_safe_imap_error(&e))
+                    }
+                })?
         }
     };
     tracing::debug!(%host, "imap connect: authenticated");
@@ -1824,5 +1846,21 @@ mod tests {
         // `FETCH 1,*` is an error in an empty folder, so nothing is sent.
         assert_eq!(super::uid_bounds(&mut session, 0).await.unwrap(), None);
         assert_eq!(server.await.unwrap()[1..], ["FETCH 1,* (UID)"]);
+    }
+}
+
+#[cfg(test)]
+mod login_error_tests {
+    use super::connection_dropped;
+
+    #[test]
+    fn a_dropped_connection_while_signing_in_is_not_a_rejected_password() {
+        use async_imap::error::Error;
+        let reset = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
+        assert!(connection_dropped(&Error::Io(reset)));
+        assert!(connection_dropped(&Error::ConnectionLost));
+        assert!(!connection_dropped(&Error::No(
+            "AUTHENTICATE failed.".into()
+        )));
     }
 }

@@ -9,6 +9,21 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.63] - 2026-12-14
+
+### Fixed
+
+- **Microsoft 365 / Outlook accounts stay signed in.** An account that had
+  also allowed Teams meetings, calendar or photos was signed out about an
+  hour after signing in, and again after every restart or update: renewing
+  its access could return a token for those services instead of mail, which
+  Outlook refused. Comail now asks for mail access by name when it renews.
+  After updating, an account showing "signed out" for this reason should
+  reconnect on its own.
+- **A dropped connection while signing in no longer signs an account out.**
+  A connection reset during login was taken for a wrong password; it now
+  counts as offline and Comail retries.
+
 ## [0.2.62] - 2026-12-12
 
 ### Changed
@@ -1452,7 +1467,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.62...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.63...HEAD
+[0.2.63]: https://github.com/NextOSP/comail/compare/v0.2.62...v0.2.63
 [0.2.62]: https://github.com/NextOSP/comail/compare/v0.2.61...v0.2.62
 [0.2.61]: https://github.com/NextOSP/comail/compare/v0.2.60...v0.2.61
 [0.2.60]: https://github.com/NextOSP/comail/compare/v0.2.59...v0.2.60
