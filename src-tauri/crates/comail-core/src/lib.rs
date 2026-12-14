@@ -23,6 +23,7 @@ mod mail_tls;
 pub mod mcp;
 pub mod mime;
 pub mod models;
+pub mod notice;
 pub mod oauth;
 pub mod otp;
 pub mod preview;

@@ -443,6 +443,7 @@ pub fn run() {
             commands::open_attachment,
             commands::save_attachment,
             commands::open_logs_dir,
+            commands::fetch_notice,
             commands::data_location_status,
             commands::data_location_usage,
             commands::data_location_check,

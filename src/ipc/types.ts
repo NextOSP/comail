@@ -1509,6 +1509,8 @@ export interface Commands {
   save_attachment(args: { attachmentId: number; dest: string }): Promise<void>;
   /** Reveals the app's logs folder in the OS file manager. */
   open_logs_dir(args: Record<string, never>): Promise<void>;
+  /** The project notice (NOTIFICATION.md on GitHub), or null when there is none. */
+  fetch_notice(args: Record<string, never>): Promise<string | null>;
   /** Where the data lives this launch, and any startup move/fallback notice. */
   data_location_status(args: Record<string, never>): Promise<DataLocationReport>;
   /** Bytes of comail data in the folder in use. */

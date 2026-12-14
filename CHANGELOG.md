@@ -9,6 +9,16 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.65] - 2026-12-14
+
+### Added
+
+- **News from the project, inside the app.** When there's something every
+  user should know, such as a rename or a change to how the Mac app is
+  signed, Comail shows it once as a notification. It checks along with the
+  update check, and a notice can carry a "Learn more" link and parts meant
+  only for Mac, Windows or Linux.
+
 ## [0.2.64] - 2026-12-14
 
 ### Changed
@@ -1494,7 +1504,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.64...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.65...HEAD
+[0.2.65]: https://github.com/NextOSP/comail/compare/v0.2.64...v0.2.65
 [0.2.64]: https://github.com/NextOSP/comail/compare/v0.2.63...v0.2.64
 [0.2.63]: https://github.com/NextOSP/comail/compare/v0.2.62...v0.2.63
 [0.2.62]: https://github.com/NextOSP/comail/compare/v0.2.61...v0.2.62

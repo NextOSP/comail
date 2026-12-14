@@ -12,6 +12,7 @@ import { emitMockEvent } from "./mockEvents";
 import { createMockAssistant } from "./mockAssistant";
 import { mockAvatar, mockBanner, mockDocHtml, mockImage, mockSheet, mockText } from "./mockMedia";
 import { seedCorpus } from "./mockCorpus";
+import mockNotice from "../../NOTIFICATION.md?raw";
 import type {
   DataLocationReport,
   DataTargetCheck,
@@ -4298,6 +4299,9 @@ export async function mockInvoke(
 
     case "open_logs_dir":
       return delay(undefined);
+
+    case "fetch_notice":
+      return delay(mockNotice, 300);
 
     case "data_location_status":
       return delay({ ...mockDataLocation });

@@ -627,5 +627,8 @@
     "cc": "Cc",
     "date": "Ngày",
     "attachments": "Tệp đính kèm"
+  },
+  "notice": {
+    "learnMore": "Tìm hiểu thêm"
   }
 }

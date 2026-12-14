@@ -362,6 +362,14 @@ async fn blocking<T: Send + 'static>(
         .map_err(err)
 }
 
+/// The project's current notice (NOTIFICATION.md), or None when there is none.
+#[tauri::command]
+pub async fn fetch_notice() -> CmdResult<Option<String>> {
+    comail_core::notice::fetch_notice_markdown()
+        .await
+        .map_err(err)
+}
+
 #[tauri::command]
 pub fn data_location_status(state: State<'_, DataLocationState>) -> LocationReport {
     state.get()

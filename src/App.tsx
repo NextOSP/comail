@@ -24,6 +24,7 @@ import { SearchScreen } from "./components/search/SearchScreen";
 import { SubscriptionsScreen } from "./components/subscriptions/SubscriptionsScreen";
 import { useSidebarDocked } from "./lib/sidebar";
 import { useBetaUi } from "./lib/betaUi";
+import { checkNotice } from "./lib/notice";
 import { useReadingPane } from "./lib/layout";
 import { ReadingPane } from "./components/inbox/ReadingPane";
 import { FocusShell } from "./components/focus/FocusShell";
@@ -249,6 +250,7 @@ function useAppUpdateChecks() {
       if (lastCheck.current != null && now - lastCheck.current < UPDATE_CHECK_INTERVAL) return;
       lastCheck.current = now;
       void refreshAvailableUpdate().catch(() => {});
+      void checkNotice();
     };
     check();
     const timer = window.setInterval(check, UPDATE_CHECK_INTERVAL);

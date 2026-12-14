@@ -627,5 +627,8 @@
     "cc": "抄送",
     "date": "日期",
     "attachments": "附件"
+  },
+  "notice": {
+    "learnMore": "了解更多"
   }
 }

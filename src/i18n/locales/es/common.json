@@ -627,5 +627,8 @@
     "cc": "Cc",
     "date": "Fecha",
     "attachments": "Adjuntos"
+  },
+  "notice": {
+    "learnMore": "Más información"
   }
 }
