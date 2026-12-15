@@ -6,6 +6,7 @@ import { formatTabCount } from "../../queries/hooks";
 import type { Bundle } from "../../lib/listItems";
 import { Icon } from "../ui/Icon";
 import { Avatar } from "./Avatar";
+import { bundleRowTargets } from "../../keyboard/hoverTarget";
 
 const MAX_SENDERS = 5;
 
@@ -57,6 +58,7 @@ function BundleRowImpl({
     <button
       type="button"
       aria-expanded={inline ? expanded : undefined}
+      data-bundle-threads={bundleRowTargets(bundle)}
       className="co-row flex h-full w-full cursor-default text-start items-center gap-3 pr-5 pl-4"
       onClick={() => onOpen(bundle)}
     >

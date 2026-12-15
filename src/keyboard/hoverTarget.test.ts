@@ -2,16 +2,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { queryClient } from "../queries/client";
 import { SPLIT_IMPORTANT, useUi } from "../stores/ui";
 import { advanceAfter, buildCommandContext } from "./context";
-import { setPointerForTest } from "./hoverTarget";
+import { cursorToPointer, setPointerForTest } from "./hoverTarget";
 
 // The row "under the mouse": a stand-in for document.elementFromPoint.
 let hovered: number | null = null;
+/** A bundle row under the mouse: its data-bundle-threads value. */
+let hoveredBundle: string | null = null;
 
 beforeEach(() => {
   hovered = null;
+  hoveredBundle = null;
   vi.stubGlobal("document", {
     elementFromPoint: () => ({
-      closest: () => (hovered == null ? null : { getAttribute: () => String(hovered) }),
+      closest: (selector: string) => {
+        if (selector.includes("data-thread-row")) return hovered == null ? null : { getAttribute: () => String(hovered) };
+        return hoveredBundle == null ? null : { getAttribute: () => hoveredBundle };
+      },
     }),
   });
   useUi.setState(useUi.getInitialState(), true);
@@ -75,6 +81,32 @@ describe("hover target (#143)", () => {
     // Moving the mouse brings the row under it back into play.
     setPointerForTest(12, 10);
     expect(buildCommandContext().targets).toEqual([3]);
+  });
+
+  it("acts on a hovered bundle's emails, never on the cursor (#239)", () => {
+    hoveredBundle = "7,8";
+    expect(buildCommandContext().targets).toEqual([7, 8]);
+    // A bundle with more than it shows: no target at all, not the cursor.
+    hoveredBundle = "";
+    expect(buildCommandContext().targets).toEqual([]);
+  });
+
+  it("moves the cursor onto the row under the mouse (#239)", () => {
+    hovered = 3;
+    cursorToPointer();
+    expect(useUi.getState()).toMatchObject({ selectedThreadId: 3, selectedIndex: 2 });
+    // Not while an email is open or rows are checked, and not onto a bundle.
+    useUi.setState({ selectedThreadId: 1, selectedIndex: 0, openThreadId: 2 });
+    cursorToPointer();
+    expect(useUi.getState().selectedThreadId).toBe(1);
+    useUi.setState({ openThreadId: null, selection: [4] });
+    cursorToPointer();
+    expect(useUi.getState().selectedThreadId).toBe(1);
+    useUi.setState({ selection: [] });
+    hovered = null;
+    hoveredBundle = "7";
+    cursorToPointer();
+    expect(useUi.getState().selectedThreadId).toBe(1);
   });
 
   it("keeps the cursor in place after acting on another row", () => {

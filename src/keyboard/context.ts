@@ -28,7 +28,7 @@ import { queryClient } from "../queries/client";
 import { updateSettings } from "../queries/settings";
 import type { ThreadDetail } from "../ipc/types";
 import { activeMailView, SPLIT_IMPORTANT, useUi, workspaceScreen } from "../stores/ui";
-import { hoveredThreadId, markPointerStale } from "./hoverTarget";
+import { hoverTarget, markPointerStale } from "./hoverTarget";
 import { isReadingPane } from "../lib/layout";
 import { escapeWasConsumed, withUndoHint } from "./registry";
 
@@ -98,10 +98,12 @@ function currentTargets(ui: ReturnType<typeof useUi.getState>): number[] {
   if (ui.selection.length > 0 && (ui.openThreadId == null || isReadingPane())) return ui.selection;
   if (ui.openThreadId != null) return [ui.openThreadId];
   // The mouse resting on a list row makes that row the target (#143), until
-  // the keyboard moves the cursor.
+  // the keyboard moves the cursor. Over a bundle row, the bundle's emails are
+  // (#239), or nothing: never the cursor, which is a different email.
   const hovered =
-    queryClient.getQueryData<Settings>(["settings"])?.hoverActions === false ? null : hoveredThreadId();
-  if (hovered != null && ui.visibleThreadIds.includes(hovered)) return [hovered];
+    queryClient.getQueryData<Settings>(["settings"])?.hoverActions === false ? null : hoverTarget();
+  if (hovered?.bundle) return hovered.ids;
+  if (hovered != null && ui.visibleThreadIds.includes(hovered.ids[0])) return hovered.ids;
   if (ui.selectedThreadId != null) return [ui.selectedThreadId];
   return [];
 }

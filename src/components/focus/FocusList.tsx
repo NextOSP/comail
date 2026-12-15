@@ -32,6 +32,7 @@ import { SPLIT_IMPORTANT, SPLIT_OTHER, useUi } from "../../stores/ui";
 import { Avatar } from "../kit/avatar/avatar";
 import { Skeleton } from "../kit/skeleton/skeleton";
 import { bundleSenders } from "../inbox/BundleRow";
+import { bundleRowTargets } from "../../keyboard/hoverTarget";
 import { AsideTray } from "../common/AsideTray";
 import { ReauthBanner } from "../common/ReauthBanner";
 import { IconButton } from "../ui/Button";
@@ -514,6 +515,7 @@ const FocusBundleRow = memo(function FocusBundleRow({
       type="button"
       className={s.row}
       data-bundle
+      data-bundle-threads={bundleRowTargets(bundle)}
       data-unread={bundle.unread || undefined}
       aria-expanded={inline ? expanded : undefined}
       onClick={() => onOpen(bundle)}
