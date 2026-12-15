@@ -854,6 +854,11 @@
   },
   "about": {
     "section": "Acerca de",
+    "intro": "Correo pensado para el teclado en tu ordenador. Tu correo se guarda en este equipo, así que buscar y leer es rápido y privado. Antes se llamaba Comail.",
+    "website": "Sitio web",
+    "whatsNew": "Novedades",
+    "sourceCode": "Código fuente",
+    "reportProblem": "Informar de un problema",
     "version": "Versión",
     "versionHint": "Busca e instala la última versión desde GitHub.",
     "checkUpdates": "Buscar actualizaciones",

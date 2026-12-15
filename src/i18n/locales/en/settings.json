@@ -855,6 +855,11 @@
   },
   "about": {
     "section": "About",
+    "intro": "Keyboard-first email for your desktop. Your mail is kept on this computer, so search and reading are fast and private. Formerly called Comail.",
+    "website": "Website",
+    "whatsNew": "What's new",
+    "sourceCode": "Source code",
+    "reportProblem": "Report a problem",
     "version": "Version",
     "versionHint": "Check for and install the latest release from GitHub.",
     "checkUpdates": "Check for updates",

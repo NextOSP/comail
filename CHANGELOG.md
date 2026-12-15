@@ -9,7 +9,21 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+### Added
+
+- **About says what Slim Email is.** Settings > About opens with a short
+  introduction and links to the website, what's new, the source code and
+  the issue tracker. On a Mac, Slim Email > About Slim Email shows the
+  introduction and links to the website and GitHub too.
+
 ### Fixed
+
+- **Windows: the Start menu shortcut is back.** The update from Comail
+  removed the Comail shortcut and added no Slim Email one, so the app
+  couldn't be started from the Start menu once quit. Updating adds it again,
+  and the desktop shortcut too when Comail had one. A shortcut pinned to the
+  taskbar or Start can't be restored by an installer: pin Slim Email again.
+  ([#242](https://github.com/NextOSP/comail/issues/242))
 
 - **Mac: the app now shows as Slim Email after updating from Comail.** An
   update keeps the app's file, so the Dock, Finder and Launchpad still said

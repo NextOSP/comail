@@ -854,6 +854,11 @@
   },
   "about": {
     "section": "关于",
+    "intro": "以键盘为先的桌面邮件应用。邮件保存在这台电脑上，搜索和阅读又快又私密。原名 Comail。",
+    "website": "网站",
+    "whatsNew": "更新内容",
+    "sourceCode": "源代码",
+    "reportProblem": "报告问题",
     "version": "版本",
     "versionHint": "从 GitHub 检查并安装最新版本。",
     "checkUpdates": "检查更新",

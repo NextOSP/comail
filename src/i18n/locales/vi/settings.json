@@ -854,6 +854,11 @@
   },
   "about": {
     "section": "Giới thiệu",
+    "intro": "Ứng dụng email trên máy tính, dùng bàn phím là chính. Thư được lưu ngay trên máy này nên tìm kiếm và đọc thư nhanh, riêng tư. Trước đây có tên là Comail.",
+    "website": "Trang web",
+    "whatsNew": "Có gì mới",
+    "sourceCode": "Mã nguồn",
+    "reportProblem": "Báo lỗi",
     "version": "Phiên bản",
     "versionHint": "Kiểm tra và cài đặt phiên bản mới nhất từ GitHub.",
     "checkUpdates": "Kiểm tra cập nhật",

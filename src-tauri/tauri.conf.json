@@ -60,7 +60,8 @@
     },
     "macOS": {
       "files": {
-        "Resources/Metadata.appintents": "gen/apple-intents/Metadata.appintents"
+        "Resources/Metadata.appintents": "gen/apple-intents/Metadata.appintents",
+        "Resources/Credits.rtf": "macos/Credits.rtf"
       },
       "dmg": {
         "background": "dmg/background.tiff",

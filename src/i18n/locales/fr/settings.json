@@ -854,6 +854,11 @@
   },
   "about": {
     "section": "À propos",
+    "intro": "Le courriel pensé pour le clavier, sur votre ordinateur. Vos messages restent sur cet ordinateur : la recherche et la lecture sont rapides et privées. Anciennement appelé Comail.",
+    "website": "Site web",
+    "whatsNew": "Nouveautés",
+    "sourceCode": "Code source",
+    "reportProblem": "Signaler un problème",
     "version": "Version",
     "versionHint": "Rechercher et installer la dernière version depuis GitHub.",
     "checkUpdates": "Rechercher des mises à jour",

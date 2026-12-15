@@ -2096,11 +2096,21 @@ const AI_PROVIDER_PRESETS: {
   },
 ];
 
+/** Where About sends people: the site, its changelog, the code and the
+ *  issue tracker. */
+const ABOUT_LINKS = [
+  { label: "settings:about.website", url: "https://slim.email" },
+  { label: "settings:about.whatsNew", url: "https://slim.email/changelog/" },
+  { label: "settings:about.sourceCode", url: "https://github.com/NextOSP/comail" },
+  { label: "settings:about.reportProblem", url: "https://github.com/NextOSP/comail/issues/new" },
+] as const;
+
 type UpdateCheck =
   | { kind: "idle" | "checking" | "current" }
   | { kind: "error"; message: string };
 
-/** Version readout plus a manual "check for updates" against GitHub Releases. */
+/** What the app is and where to find out more, then the version readout
+ *  plus a manual "check for updates" against GitHub Releases. */
 function AboutSection() {
   const { t } = useTranslation();
   const pushToast = useUi((s) => s.pushToast);
@@ -2148,6 +2158,15 @@ function AboutSection() {
 
   return (
     <SettingsGroup title={t("settings:about.section")}>
+      <SettingRow stacked label="Slim Email" hint={t("settings:about.intro")}>
+        <div className="flex flex-wrap gap-2">
+          {ABOUT_LINKS.map((link) => (
+            <Button key={link.url} size="sm" onClick={() => void openUrl(link.url)}>
+              {t(link.label)}
+            </Button>
+          ))}
+        </div>
+      </SettingRow>
       <SettingRow
         label={t("settings:about.version")}
         hint={
