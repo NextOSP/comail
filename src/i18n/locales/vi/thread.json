@@ -51,7 +51,7 @@
   "sendUnconfirmedTitle": "Chưa xác nhận đã gửi",
   "sendUnconfirmedHint": "Hãy kiểm tra thư mục Đã gửi hoặc hỏi người nhận. Nếu xác nhận thư chưa được gửi, hãy sao chép bản nháp sang thư mới để thử lại.",
   "sendAcceptedTitle": "Máy chủ thư đã chấp nhận",
-  "sendAcceptedHint": "Comail chưa lưu xong thư vào thư mục Đã gửi. Hãy kiểm tra dịch vụ email của bạn trước khi hủy bản nháp này.",
+  "sendAcceptedHint": "Slim Email chưa lưu xong thư vào thư mục Đã gửi. Hãy kiểm tra dịch vụ email của bạn trước khi hủy bản nháp này.",
   "draftOpenFailed": "Không thể mở bản nháp: {{detail}}",
   "sendingBadge": "Đang gửi…",
   "sendFailedBadge": "Không gửi được",
@@ -96,7 +96,7 @@
       "download": "Tải xuống",
       "downloaded": "Đã lưu {{name}}",
       "noPreviewTitle": "Không có bản xem trước",
-      "unsupported": "Comail chưa thể xem trước loại tệp này. Hãy mở bằng ứng dụng của nó hoặc lưu một bản sao.",
+      "unsupported": "Slim Email chưa thể xem trước loại tệp này. Hãy mở bằng ứng dụng của nó hoặc lưu một bản sao.",
       "tooLargeTitle": "Tệp quá lớn để xem trước",
       "tooLarge": "Tệp lớn như vậy mở nhanh hơn bằng ứng dụng riêng.",
       "pdfFailed": "Không thể hiển thị PDF này",
@@ -194,7 +194,7 @@
     "empty": "Bản dịch trống."
   },
   "sendError": {
-    "smtpDisabled": "Không gửi được: tổ chức của bạn đã tắt gửi mail từ ứng dụng email. Hãy nhờ quản trị viên bật Authenticated SMTP cho hộp thư của bạn. Comail sẽ tiếp tục thử và tự gửi khi đã bật.",
+    "smtpDisabled": "Không gửi được: tổ chức của bạn đã tắt gửi mail từ ứng dụng email. Hãy nhờ quản trị viên bật Authenticated SMTP cho hộp thư của bạn. Slim Email sẽ tiếp tục thử và tự gửi khi đã bật.",
     "failed": "Không gửi được: {{reason}}",
     "failedPlain": "Không gửi được thư này.",
     "howToFix": "Cách khắc phục",
@@ -202,7 +202,7 @@
     "copyDetails": "Sao chép chi tiết",
     "copied": "Đã sao chép chi tiết lỗi",
     "title": "Không gửi được",
-    "smtpDisabledBody": "Tổ chức của bạn đã tắt gửi mail từ ứng dụng email. Hãy nhờ quản trị viên bật Authenticated SMTP cho hộp thư của bạn. Comail sẽ tiếp tục thử và tự gửi khi đã bật.",
+    "smtpDisabledBody": "Tổ chức của bạn đã tắt gửi mail từ ứng dụng email. Hãy nhờ quản trị viên bật Authenticated SMTP cho hộp thư của bạn. Slim Email sẽ tiếp tục thử và tự gửi khi đã bật.",
     "signInBody": "Máy chủ mail không chấp nhận đăng nhập. Hãy đăng nhập lại tài khoản.",
     "pausedReasonBody": "{{reason}}. Hãy đăng nhập lại tài khoản."
   }

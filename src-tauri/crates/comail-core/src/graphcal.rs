@@ -106,7 +106,7 @@ async fn push_row(db: &Db, token: &str, account_id: i64, row: &SyncRow) -> Resul
     let sent = row.clone();
     match &row.caldav_href {
         Some(href) => {
-            let conflict_message = "This Microsoft event also changed in Outlook. Reopen it in Comail, review the Outlook copy and change the fields you want to send.";
+            let conflict_message = "This Microsoft event also changed in Outlook. Reopen it in Slim Email, review the Outlook copy and change the fields you want to send.";
             let base = match row.ical_raw.as_deref().filter(|raw| !raw.is_empty()) {
                 Some("graph:review-edit") => {
                     return Err(CoreError::CalDav(conflict_message.into()));
@@ -138,7 +138,7 @@ async fn push_row(db: &Db, token: &str, account_id: i64, row: &SyncRow) -> Resul
             if patch.get("body").is_some()
                 && graph::get_calendar_event(token, href).await?.online_meeting
             {
-                return Err(CoreError::CalDav("To keep the Microsoft online meeting link, restore the previous notes and link in Comail and edit the meeting notes in Outlook.".into()));
+                return Err(CoreError::CalDav("To keep the Microsoft online meeting link, restore the previous notes and link in Slim Email and edit the meeting notes in Outlook.".into()));
             }
             if patch.as_object().is_some_and(|fields| !fields.is_empty()) {
                 graph::update_calendar_event(token, href, &patch).await?;

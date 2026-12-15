@@ -53,7 +53,7 @@
   "sendUnconfirmedTitle": "Delivery unconfirmed",
   "sendUnconfirmedHint": "Check Sent or confirm with the recipient. If you confirm it wasn’t delivered, copy this draft into a new message to try again.",
   "sendAcceptedTitle": "Accepted by the mail server",
-  "sendAcceptedHint": "Comail couldn’t finish saving this message in Sent. Check your mail provider before discarding this draft.",
+  "sendAcceptedHint": "Slim Email couldn’t finish saving this message in Sent. Check your mail provider before discarding this draft.",
   "sendFailedBadge": "Couldn't send",
   "sendFailedTitle": "Message not sent",
   "sendFailedHint": "This message hasn't been sent yet and will keep retrying automatically. If it keeps failing, sign in to the account again.",
@@ -96,7 +96,7 @@
       "download": "Download",
       "downloaded": "Saved {{name}}",
       "noPreviewTitle": "No preview available",
-      "unsupported": "Comail can't preview this file type yet. Open it in its app or save a copy.",
+      "unsupported": "Slim Email can't preview this file type yet. Open it in its app or save a copy.",
       "tooLargeTitle": "Too large to preview",
       "tooLarge": "Files this big open faster in their own app.",
       "pdfFailed": "This PDF couldn't be rendered",
@@ -194,7 +194,7 @@
     "empty": "The translation came back empty."
   },
   "sendError": {
-    "smtpDisabled": "Couldn't send: your organization has turned off sending from mail apps. Ask an admin to turn on Authenticated SMTP for your mailbox. Comail keeps trying and sends it once that's on.",
+    "smtpDisabled": "Couldn't send: your organization has turned off sending from mail apps. Ask an admin to turn on Authenticated SMTP for your mailbox. Slim Email keeps trying and sends it once that's on.",
     "failed": "Couldn't send: {{reason}}",
     "failedPlain": "Couldn't send this message.",
     "howToFix": "How to fix",
@@ -202,7 +202,7 @@
     "copyDetails": "Copy details",
     "copied": "Error details copied",
     "title": "Couldn't send",
-    "smtpDisabledBody": "Your organization has turned off sending from mail apps. Ask an admin to turn on Authenticated SMTP for your mailbox. Comail keeps trying and sends it once that's on.",
+    "smtpDisabledBody": "Your organization has turned off sending from mail apps. Ask an admin to turn on Authenticated SMTP for your mailbox. Slim Email keeps trying and sends it once that's on.",
     "signInBody": "The mail server didn't accept your sign-in. Sign in to the account again.",
     "pausedReasonBody": "{{reason}}. Sign in to the account again."
   }

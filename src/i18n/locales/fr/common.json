@@ -1,7 +1,7 @@
 {
   "tray": {
-    "unread_one": "Comail - {{n}} non lu",
-    "unread_other": "Comail - {{n}} non lus"
+    "unread_one": "Slim Email - {{n}} non lu",
+    "unread_other": "Slim Email - {{n}} non lus"
   },
   "permanentDelete": {
     "title": "Supprimer définitivement",
@@ -16,8 +16,8 @@
   },
   "archiveFolder": {
     "title": "Créer un dossier Archives ?",
-    "body_one": "{{accounts}} n'a pas de dossier d'archives. Comail peut en créer un nommé « Archives » sur le serveur de messagerie et y archiver vos messages. Il apparaîtra aussi dans vos autres applications de messagerie.",
-    "body_other": "{{accounts}} n'ont pas de dossier d'archives. Comail peut en créer un nommé « Archives » sur chaque serveur de messagerie et y archiver vos messages. Ils apparaîtront aussi dans vos autres applications de messagerie.",
+    "body_one": "{{accounts}} n'a pas de dossier d'archives. Slim Email peut en créer un nommé « Archives » sur le serveur de messagerie et y archiver vos messages. Il apparaîtra aussi dans vos autres applications de messagerie.",
+    "body_other": "{{accounts}} n'ont pas de dossier d'archives. Slim Email peut en créer un nommé « Archives » sur chaque serveur de messagerie et y archiver vos messages. Ils apparaîtront aussi dans vos autres applications de messagerie.",
     "create": "Créer et archiver"
   },
   "dateGroup": {

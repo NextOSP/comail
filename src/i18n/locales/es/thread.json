@@ -51,7 +51,7 @@
   "sendUnconfirmedTitle": "Entrega sin confirmar",
   "sendUnconfirmedHint": "Revisa la carpeta Enviados o consulta al destinatario. Si confirmas que el mensaje no se entregó, copia este borrador a un nuevo mensaje para volver a intentarlo.",
   "sendAcceptedTitle": "Aceptado por el servidor de correo",
-  "sendAcceptedHint": "Comail no pudo terminar de guardar el mensaje en Enviados. Consulta a tu proveedor de correo antes de descartar este borrador.",
+  "sendAcceptedHint": "Slim Email no pudo terminar de guardar el mensaje en Enviados. Consulta a tu proveedor de correo antes de descartar este borrador.",
   "draftOpenFailed": "No se pudo abrir el borrador: {{detail}}",
   "sendingBadge": "Enviando…",
   "sendFailedBadge": "No se pudo enviar",
@@ -96,7 +96,7 @@
       "download": "Descargar",
       "downloaded": "{{name}} guardado",
       "noPreviewTitle": "Vista previa no disponible",
-      "unsupported": "Comail aún no puede previsualizar este tipo de archivo. Ábrelo en su app o guarda una copia.",
+      "unsupported": "Slim Email aún no puede previsualizar este tipo de archivo. Ábrelo en su app o guarda una copia.",
       "tooLargeTitle": "Demasiado grande para previsualizar",
       "tooLarge": "Los archivos tan grandes se abren más rápido en su propia app.",
       "pdfFailed": "No se pudo mostrar este PDF",
@@ -194,7 +194,7 @@
     "empty": "La traducción llegó vacía."
   },
   "sendError": {
-    "smtpDisabled": "No se pudo enviar: tu organización ha desactivado el envío desde aplicaciones de correo. Pide a un administrador que active SMTP autenticado para tu buzón. Comail lo sigue intentando y lo enviará cuando esté activado.",
+    "smtpDisabled": "No se pudo enviar: tu organización ha desactivado el envío desde aplicaciones de correo. Pide a un administrador que active SMTP autenticado para tu buzón. Slim Email lo sigue intentando y lo enviará cuando esté activado.",
     "failed": "No se pudo enviar: {{reason}}",
     "failedPlain": "No se pudo enviar este mensaje.",
     "howToFix": "Cómo solucionarlo",
@@ -202,7 +202,7 @@
     "copyDetails": "Copiar detalles",
     "copied": "Detalles del error copiados",
     "title": "No se pudo enviar",
-    "smtpDisabledBody": "Tu organización ha desactivado el envío desde aplicaciones de correo. Pide a un administrador que active SMTP autenticado para tu buzón. Comail lo sigue intentando y lo enviará cuando esté activado.",
+    "smtpDisabledBody": "Tu organización ha desactivado el envío desde aplicaciones de correo. Pide a un administrador que active SMTP autenticado para tu buzón. Slim Email lo sigue intentando y lo enviará cuando esté activado.",
     "signInBody": "El servidor de correo no aceptó tu inicio de sesión. Vuelve a iniciar sesión en la cuenta.",
     "pausedReasonBody": "{{reason}}. Vuelve a iniciar sesión en la cuenta."
   }

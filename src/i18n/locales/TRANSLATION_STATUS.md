@@ -18,7 +18,7 @@
   endonym to `LANGUAGE_NAMES` in `SettingsPanel.tsx`, and a `tray_labels` arm in
   `src-tauri/src/lib.rs`. Add the language's name for an Archive folder to
   `ARCHIVE_FOLDER_NAMES` in `src-tauri/crates/comail-core/src/sync/folder_map.rs`
-  (Comail creates it for accounts without one), and use the same name in
+  (Slim Email creates it for accounts without one), and use the same name in
   `common.json` → `archiveFolder`.
 - When an `en` key changes, update every locale's matching key. Missing keys
   fall back to English automatically (i18next `fallbackLng: "en"`).

@@ -138,7 +138,7 @@ export function OnboardingFlow({ onDone }: { onDone: () => void }) {
                   : "text-sm font-semibold tracking-[0.14em] text-ink-faint uppercase"
               }
             >
-              Comail
+              Slim Email
             </span>
             <IconButton
               icon="settings"

@@ -1315,7 +1315,8 @@ async fn unverified_move_location(
 
 fn move_location_unknown_error() -> CoreError {
     CoreError::ActionRejected(
-        "Comail kept the saved message, but could not confirm its location on the server.".into(),
+        "Slim Email kept the saved message, but could not confirm its location on the server."
+            .into(),
     )
     .localized("move_location_unknown")
 }

@@ -36,7 +36,7 @@ export function useDockBadge() {
   const tooltip =
     trayCount && trayCount > 0
       ? t("common:tray.unread", { count: trayCount, n: trayCount.toLocaleString(i18n.language) })
-      : "Comail";
+      : "Slim Email";
   useEffect(() => {
     if (MOCK_MODE) return;
     if (trayCount === undefined) return; // still loading

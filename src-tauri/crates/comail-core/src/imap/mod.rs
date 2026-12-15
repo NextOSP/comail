@@ -250,7 +250,7 @@ impl async_imap::Authenticator for XOAuth2Authenticator {
 /// What Comail sends with the IMAP ID command (RFC 2971): the program's name,
 /// version and project page. Nothing about the user, account or machine.
 const CLIENT_ID: [(&str, Option<&str>); 3] = [
-    ("name", Some("Comail")),
+    ("name", Some("Slim Email")),
     ("version", Some(env!("CARGO_PKG_VERSION"))),
     ("support-url", Some("https://github.com/NextOSP/comail")),
 ];
@@ -1763,7 +1763,7 @@ mod tests {
     #[tokio::test]
     async fn client_id_is_sent_and_real_server_replies_keep_the_session() {
         let sent = format!(
-            "ID (\"name\" \"Comail\" \"version\" \"{}\" \"support-url\" \
+            "ID (\"name\" \"Slim Email\" \"version\" \"{}\" \"support-url\" \
              \"https://github.com/NextOSP/comail\")",
             env!("CARGO_PKG_VERSION")
         );

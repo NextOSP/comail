@@ -117,7 +117,7 @@ async function notifyNewEvents(events: NewEventInfo[]) {
       });
     } else {
       sendNotification({
-        title: "Comail",
+        title: "Slim Email",
         body: i18n.t("calendar:newEvents", { count: events.length }),
       });
     }

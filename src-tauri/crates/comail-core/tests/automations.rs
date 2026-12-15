@@ -1289,7 +1289,7 @@ async fn webhook_test_sends_a_sample_and_keeps_the_token_to_its_origin() {
     );
     // Made up down to the account: no real address leaves the device.
     assert_eq!(sent["message"]["account"], "you@example.invalid");
-    assert_eq!(sent["message"]["subject"], "Comail webhook test");
+    assert_eq!(sent["message"]["subject"], "Slim Email webhook test");
 
     // Another origin never gets the saved token, even when asked to use it.
     let other = format!("http://127.0.0.1:{other_port}/in");

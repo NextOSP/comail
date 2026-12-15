@@ -59,7 +59,7 @@ fn defs() -> Vec<ToolDef> {
         ToolDef {
             name: "list_accounts",
             title: "List email accounts",
-            description: "List the email accounts configured in comail (id, address, provider).",
+            description: "List the email accounts configured in Slim Email (id, address, provider).",
             group: Group::Read,
             destructive: false,
             schema: json!({ "type": "object", "properties": {} }),
@@ -201,7 +201,7 @@ fn defs() -> Vec<ToolDef> {
         ToolDef {
             name: "create_draft",
             title: "Create a draft",
-            description: "Save a new email as a draft in comail for the user to review. Does not send.",
+            description: "Save a new email as a draft in Slim Email for the user to review. Does not send.",
             group: Group::Draft,
             destructive: false,
             schema: json!({
@@ -269,7 +269,7 @@ fn defs() -> Vec<ToolDef> {
             name: "send_draft",
             title: "Send a draft",
             description: "Send a saved draft. It goes out after the user's undo-send delay and can \
-                still be cancelled in comail until then. Only send when the user explicitly asked.",
+                still be cancelled in Slim Email until then. Only send when the user explicitly asked.",
             group: Group::Send,
             destructive: true,
             schema: json!({
@@ -293,7 +293,7 @@ fn defs() -> Vec<ToolDef> {
             title: "Organize threads",
             description: "Apply an action to threads: archive, unarchive, mark_read, mark_unread, \
                 star, unstar, trash, spam, not_spam, move (folder_id), snooze (snooze_until), \
-                unsnooze, add_label / remove_label (label_id). delete_permanently irreversibly deletes only messages currently in Trash, preserving other messages in the thread. Needs a separate permanent-deletion permission in comail Settings; only use when the user explicitly requests permanent deletion. Returns queued action_ids; poll deletion_status for remote completion.",
+                unsnooze, add_label / remove_label (label_id). delete_permanently irreversibly deletes only messages currently in Trash, preserving other messages in the thread. Needs a separate permanent-deletion permission in Slim Email Settings; only use when the user explicitly requests permanent deletion. Returns queued action_ids; poll deletion_status for remote completion.",
             group: Group::Actions,
             destructive: true,
             schema: json!({
@@ -372,7 +372,7 @@ pub(crate) fn check(caller: Caller, name: &str, args: &Value, settings: &Setting
     if caller == Caller::Assistant {
         if delete_permanently {
             return Err(
-                "delete_permanently is not available in comail's assistant. Use trash instead."
+                "delete_permanently is not available in Slim Email's assistant. Use trash instead."
                     .into(),
             );
         }
@@ -380,12 +380,12 @@ pub(crate) fn check(caller: Caller, name: &str, args: &Value, settings: &Setting
     }
     if !allowed(def.group, settings) {
         return Err(format!(
-            "{name} is turned off. The user can allow it in comail Settings > AI clients (MCP)."
+            "{name} is turned off. The user can allow it in Slim Email Settings > AI clients (MCP)."
         ));
     }
     if delete_permanently && !permanent_delete_allowed(settings) {
         return Err(
-            "delete_permanently is turned off. The user can allow it separately in comail Settings > AI clients (MCP)."
+            "delete_permanently is turned off. The user can allow it separately in Slim Email Settings > AI clients (MCP)."
                 .into(),
         );
     }
@@ -403,7 +403,7 @@ pub(crate) fn check(caller: Caller, name: &str, args: &Value, settings: &Setting
     if invites && !settings.mcp_allow_send {
         return Err(format!(
             "{name} would email the attendees, and sending is turned off. Pass no attendees \
-             and notify=false, or the user can allow sending in comail Settings > AI clients (MCP)."
+             and notify=false, or the user can allow sending in Slim Email Settings > AI clients (MCP)."
         ));
     }
     Ok(String::new())
@@ -546,7 +546,7 @@ pub(crate) async fn call_as(core: &Core, caller: Caller, name: &str, args: Value
                     planned_done: false,
                 })
                 .await?;
-            json!({ "draft_id": draft_id, "status": "saved to Drafts in comail (not sent)" })
+            json!({ "draft_id": draft_id, "status": "saved to Drafts in Slim Email (not sent)" })
         }
         "create_reply_draft" => {
             let message_id = i64_arg(&args, "message_id")?;
@@ -564,7 +564,7 @@ pub(crate) async fn call_as(core: &Core, caller: Caller, name: &str, args: Value
             json!({
                 "draft_id": draft_id,
                 "thread_id": original.thread_id,
-                "status": "reply saved to Drafts in comail (not sent)"
+                "status": "reply saved to Drafts in Slim Email (not sent)"
             })
         }
         "update_draft" => {
@@ -612,7 +612,7 @@ pub(crate) async fn call_as(core: &Core, caller: Caller, name: &str, args: Value
             json!({
                 "status": "queued",
                 "sends_at": iso(r.dispatch_at),
-                "note": "The user can still cancel it in comail until it is sent.",
+                "note": "The user can still cancel it in Slim Email until it is sent.",
             })
         }
         "deletion_status" => {

@@ -309,7 +309,7 @@ impl Core {
     async fn assistant_system_prompt(&self, cfg: &ai::AiConfig, actions: bool) -> String {
         let now = chrono::Local::now();
         let mut out = String::from(
-            "You are the assistant built into comail, the user's desktop email client. You help with \
+            "You are the assistant built into Slim Email, the user's desktop email client. You help with \
              their own mail and calendar: answer questions about it, find and summarize emails, write \
              replies and new mail, and keep the inbox organized.\n\n",
         );
@@ -612,7 +612,7 @@ impl Core {
                 Some(TurnStatus::Waiting) => {
                     self.assistant_stop(turn_id.clone()).await?;
                     return Ok(
-                        "That needs your approval. Open Ask AI in Comail to review it.".into(),
+                        "That needs your approval. Open Ask AI in Slim Email to review it.".into(),
                     );
                 }
                 Some(_) if std::time::Instant::now() > deadline => {

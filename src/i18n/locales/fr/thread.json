@@ -51,7 +51,7 @@
   "sendUnconfirmedTitle": "Livraison non confirmée",
   "sendUnconfirmedHint": "Vérifiez le dossier Envoyés ou demandez au destinataire. Si vous confirmez que le message n’a pas été livré, copiez le brouillon dans un nouveau message pour réessayer.",
   "sendAcceptedTitle": "Accepté par le serveur de messagerie",
-  "sendAcceptedHint": "Comail n’a pas pu terminer l’enregistrement du message dans Envoyés. Vérifiez auprès de votre fournisseur de messagerie avant de supprimer ce brouillon.",
+  "sendAcceptedHint": "Slim Email n’a pas pu terminer l’enregistrement du message dans Envoyés. Vérifiez auprès de votre fournisseur de messagerie avant de supprimer ce brouillon.",
   "draftOpenFailed": "Impossible d’ouvrir le brouillon : {{detail}}",
   "sendingBadge": "Envoi…",
   "sendFailedBadge": "Échec de l'envoi",
@@ -96,7 +96,7 @@
       "download": "Télécharger",
       "downloaded": "{{name}} enregistré",
       "noPreviewTitle": "Aucun aperçu disponible",
-      "unsupported": "Comail ne peut pas encore afficher ce type de fichier. Ouvrez-le dans son app ou enregistrez une copie.",
+      "unsupported": "Slim Email ne peut pas encore afficher ce type de fichier. Ouvrez-le dans son app ou enregistrez une copie.",
       "tooLargeTitle": "Trop volumineux pour l’aperçu",
       "tooLarge": "Les fichiers aussi lourds s’ouvrent plus vite dans leur propre app.",
       "pdfFailed": "Impossible d’afficher ce PDF",
@@ -194,7 +194,7 @@
     "empty": "La traduction est vide."
   },
   "sendError": {
-    "smtpDisabled": "Envoi impossible : votre organisation a désactivé l'envoi depuis les applications de messagerie. Demandez à un administrateur d'activer le SMTP authentifié pour votre boîte aux lettres. Comail réessaie et l'enverra une fois activé.",
+    "smtpDisabled": "Envoi impossible : votre organisation a désactivé l'envoi depuis les applications de messagerie. Demandez à un administrateur d'activer le SMTP authentifié pour votre boîte aux lettres. Slim Email réessaie et l'enverra une fois activé.",
     "failed": "Envoi impossible : {{reason}}",
     "failedPlain": "Impossible d'envoyer ce message.",
     "howToFix": "Comment corriger",
@@ -202,7 +202,7 @@
     "copyDetails": "Copier les détails",
     "copied": "Détails de l'erreur copiés",
     "title": "Envoi impossible",
-    "smtpDisabledBody": "Votre organisation a désactivé l'envoi depuis les applications de messagerie. Demandez à un administrateur d'activer le SMTP authentifié pour votre boîte aux lettres. Comail réessaie et l'enverra une fois activé.",
+    "smtpDisabledBody": "Votre organisation a désactivé l'envoi depuis les applications de messagerie. Demandez à un administrateur d'activer le SMTP authentifié pour votre boîte aux lettres. Slim Email réessaie et l'enverra une fois activé.",
     "signInBody": "Le serveur de messagerie n'a pas accepté votre connexion. Reconnectez-vous au compte.",
     "pausedReasonBody": "{{reason}}. Reconnectez-vous au compte."
   }

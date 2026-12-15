@@ -428,7 +428,7 @@ async fn dispatch(
                 },
                 "serverInfo": {
                     "name": SERVER_NAME,
-                    "title": "comail",
+                    "title": "Slim Email",
                     "version": env!("CARGO_PKG_VERSION"),
                 },
                 "instructions": instructions,

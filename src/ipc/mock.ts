@@ -920,11 +920,11 @@ addThread(2, "Your Amazon order has shipped: 'USB-C Hub 8-in-1...'", [
   },
 ]);
 
-addThread(2, "Figma: Ana Moreau invited you to 'Comail brand exploration'", [
+addThread(2, "Figma: Ana Moreau invited you to 'Slim Email brand exploration'", [
   {
     from: figma,
     ago: 2 * D + 3 * H,
-    body: "Ana Moreau (ana@northbeam.com) invited you to edit the file 'Comail brand exploration'.\n\nOpen in Figma: https://figma.com/file/abc123",
+    body: "Ana Moreau (ana@northbeam.com) invited you to edit the file 'Slim Email brand exploration'.\n\nOpen in Figma: https://figma.com/file/abc123",
   },
 ]);
 
@@ -1258,7 +1258,7 @@ addThread(1, "Quick call about a Staff Platform role?", [
 
 addThread(1, "Your data export is ready", [
   {
-    from: { name: "Comail Cloud", email: "no-reply@comail.app" },
+    from: { name: "Slim Email Cloud", email: "no-reply@comail.app" },
     ago: 2 * D + 1 * H,
     body: "Your export of bd@northbeam.com is ready. It includes a summary and a full database dump. The download link expires in 7 days.",
     attachments: [

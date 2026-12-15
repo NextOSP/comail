@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged into the app's Info.plist by tauri. The app was called Comail:
+     CFBundleAlternateNames keeps Spotlight finding it by that name, and
+     INAlternativeAppNames lets Siri and Shortcuts understand it. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleAlternateNames</key>
+  <array>
+    <string>Comail</string>
+  </array>
+  <key>INAlternativeAppNames</key>
+  <array>
+    <dict>
+      <key>INAlternativeAppName</key>
+      <string>Comail</string>
+    </dict>
+  </array>
+</dict>
+</plist>

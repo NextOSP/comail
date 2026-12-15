@@ -27,10 +27,10 @@ const HIDDEN_KEYS: &[&str] = &["googleClientSecret", "msClientSecret", "voicePro
 
 fn write_blocked(key: &str) -> Option<&'static str> {
     if key.starts_with("mcp") {
-        return Some("MCP permissions can only be changed by the user in comail Settings");
+        return Some("MCP permissions can only be changed by the user in Slim Email Settings");
     }
     if HIDDEN_KEYS.contains(&key) || key == "googleClientId" || key == "msClientId" {
-        return Some("app credentials can only be changed by the user in comail Settings");
+        return Some("app credentials can only be changed by the user in Slim Email Settings");
     }
     if matches!(
         key,
@@ -47,7 +47,9 @@ fn write_blocked(key: &str) -> Option<&'static str> {
             | "loadRemoteImages"
             | "copyVerificationCodes"
     ) {
-        return Some("this security setting can only be changed by the user in comail Settings");
+        return Some(
+            "this security setting can only be changed by the user in Slim Email Settings",
+        );
     }
     if matches!(
         key,
@@ -58,7 +60,7 @@ fn write_blocked(key: &str) -> Option<&'static str> {
             | "aiAutomationRules"
     ) {
         return Some(
-            "use the dedicated tools for this (automation rules have their own tools; signatures are edited in comail)",
+            "use the dedicated tools for this (automation rules have their own tools; signatures are edited in Slim Email)",
         );
     }
     None
@@ -69,8 +71,8 @@ pub(super) fn defs() -> Vec<ToolDef> {
         // ---- reads ----
         ToolDef {
             name: "get_settings",
-            title: "Read comail settings",
-            description: "Return comail's settings as JSON (camelCase keys), e.g. theme, \
+            title: "Read Slim Email settings",
+            description: "Return Slim Email's settings as JSON (camelCase keys), e.g. theme, \
                 language, undoSendSeconds, aiModel, notificationsEnabled, keyboardShortcuts. \
                 Secrets are never included. Pass `keys` to get only some of them.",
             group: Group::Read,
@@ -117,7 +119,7 @@ pub(super) fn defs() -> Vec<ToolDef> {
         // ---- settings writes ----
         ToolDef {
             name: "update_settings",
-            title: "Change comail settings",
+            title: "Change Slim Email settings",
             description: "Change some settings. `changes` is an object of camelCase keys from \
                 get_settings to new values, e.g. {\"theme\":\"dark\",\"undoSendSeconds\":10}. Only the \
                 given keys change. MCP permissions, app credentials, signatures and automation \
@@ -206,7 +208,7 @@ pub(super) fn defs() -> Vec<ToolDef> {
             name: "create_automation_rule",
             title: "Create an automation rule",
             description: "Describe a rule in plain language (e.g. \"archive newsletters older than a \
-                week and label them Reading\"); comail's planner turns it into a rule and saves it. \
+                week and label them Reading\"); Slim Email's planner turns it into a rule and saves it. \
                 Returns the rule, or the planner's issues when it can't be automated.",
             group: Group::Settings,
             destructive: false,
@@ -480,7 +482,7 @@ pub(super) async fn call(core: &Core, name: &str, args: &Value) -> Option<ToolRe
             if acts && !settings.mcp_allow_actions {
                 return Err(
                     "this rule would archive, trash, mark or star mail, and actions are turned off. \
-                     The user can allow them in comail Settings > AI clients (MCP)."
+                     The user can allow them in Slim Email Settings > AI clients (MCP)."
                         .into(),
                 );
             }
@@ -511,7 +513,7 @@ pub(super) async fn call(core: &Core, name: &str, args: &Value) -> Option<ToolRe
             // Which mail leaves the device is the user's call, not a client's.
             if crate::webhook::has_webhook(rule) {
                 return Err(
-                    "this rule sends mail to a webhook; only the user can change it, in comail Settings"
+                    "this rule sends mail to a webhook; only the user can change it, in Slim Email Settings"
                         .into(),
                 );
             }

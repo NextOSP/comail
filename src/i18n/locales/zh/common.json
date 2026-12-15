@@ -1,7 +1,7 @@
 {
   "tray": {
-    "unread_one": "Comail - {{n}} 封未读",
-    "unread_other": "Comail - {{n}} 封未读"
+    "unread_one": "Slim Email - {{n}} 封未读",
+    "unread_other": "Slim Email - {{n}} 封未读"
   },
   "permanentDelete": {
     "title": "永久删除",
@@ -16,8 +16,8 @@
   },
   "archiveFolder": {
     "title": "创建“归档”文件夹？",
-    "body_one": "{{accounts}} 没有归档文件夹。Comail 可以在邮件服务器上创建一个名为“归档”的文件夹，并把邮件归档到那里。你在其他邮件 App 里也会看到它。",
-    "body_other": "{{accounts}} 没有归档文件夹。Comail 可以在邮件服务器上创建一个名为“归档”的文件夹，并把邮件归档到那里。你在其他邮件 App 里也会看到它。",
+    "body_one": "{{accounts}} 没有归档文件夹。Slim Email 可以在邮件服务器上创建一个名为“归档”的文件夹，并把邮件归档到那里。你在其他邮件 App 里也会看到它。",
+    "body_other": "{{accounts}} 没有归档文件夹。Slim Email 可以在邮件服务器上创建一个名为“归档”的文件夹，并把邮件归档到那里。你在其他邮件 App 里也会看到它。",
     "create": "创建并归档"
   },
   "dateGroup": {

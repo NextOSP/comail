@@ -344,19 +344,19 @@ pub const TEST_EVENT: &str = "rule.test";
 /// about the user's mail leaves the device, and in the shape of a real one, so
 /// a receiver can be tried on it.
 pub fn sample_message() -> Message {
-    let text = "This is a test from a Comail rule. No email was received.";
+    let text = "This is a test from a Slim Email rule. No email was received.";
     Message {
         id: 0,
         thread_id: 0,
         account: "you@example.invalid".into(),
         message_id: None,
         from: Some(Address {
-            name: Some("Comail".into()),
+            name: Some("Slim Email".into()),
             email: "test@example.invalid".into(),
         }),
         to: Vec::new(),
         cc: Vec::new(),
-        subject: "Comail webhook test".into(),
+        subject: "Slim Email webhook test".into(),
         snippet: text.into(),
         date: rfc3339(crate::models::now_ms()),
         has_attachments: false,

@@ -93,7 +93,7 @@ fn tray_labels(lang: &str) -> (String, String) {
         "vi" => ("Mở", "Thoát"),
         _ => ("Open", "Quit"),
     };
-    (format!("{open} Comail"), format!("{quit} Comail"))
+    (format!("{open} Slim Email"), format!("{quit} Slim Email"))
 }
 
 pub struct AppState {
@@ -258,11 +258,16 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        // "Start comail when I sign in": a login item (Windows Run key, macOS
-        // LaunchAgent, Linux XDG autostart entry) that passes AUTOSTART_ARG so
-        // the launch can honor "Start minimized". Driven from Rust commands.
+        // "Start Slim Email when I sign in": a login item (Windows Run key,
+        // macOS LaunchAgent, Linux XDG autostart entry) that passes
+        // AUTOSTART_ARG so the launch can honor "Start minimized". Driven from
+        // Rust commands. The entry keeps the app's old name, Comail: renamed,
+        // the setting would read as off for everyone who had turned it on,
+        // and the old entry would linger. The Windows installer hook
+        // (windows/hooks.nsh) relies on this name too.
         .plugin(
             tauri_plugin_autostart::Builder::new()
+                .app_name("Comail")
                 .arg(main_window::AUTOSTART_ARG)
                 .build(),
         )
@@ -299,6 +304,21 @@ pub fn run() {
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             main_window::observe_fullscreen(app)?;
+            // Keep "Start at sign-in" pointing at this copy of the app: the
+            // login item stores the app's path, which changes when the app is
+            // renamed or moved (the Windows update from Comail to Slim Email
+            // installs to a new folder). Release builds only, so running a dev
+            // build never takes over the login item.
+            #[cfg(not(debug_assertions))]
+            {
+                use tauri_plugin_autostart::ManagerExt;
+                let launcher = app.autolaunch();
+                if launcher.is_enabled().unwrap_or(false) {
+                    if let Err(e) = launcher.enable() {
+                        tracing::warn!("autostart: could not refresh the login item: {e}");
+                    }
+                }
+            }
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 // Register as a mailto handler at runtime (needed for dev and for
@@ -387,7 +407,7 @@ pub fn run() {
             TrayIconBuilder::with_id(tray_badge::TRAY_ID)
                 .icon(tray_icon)
                 .icon_as_template(cfg!(target_os = "macos"))
-                .tooltip("Comail")
+                .tooltip("Slim Email")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {

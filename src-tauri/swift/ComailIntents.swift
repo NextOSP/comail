@@ -36,7 +36,7 @@ private let replyTrampoline: ComailIntentReply = { ctx, json in
 
 private struct RustReply {
     var ok = false
-    var dialog = "Comail couldn't do that right now."
+    var dialog = "Slim Email couldn't do that right now."
     var value = ""
     var number = 0
 }
@@ -47,7 +47,7 @@ private func callRust(_ request: [String: String]) async -> RustReply {
           let data = try? JSONSerialization.data(withJSONObject: request),
           let json = String(data: data, encoding: .utf8)
     else {
-        return RustReply(dialog: "Comail is still starting up. Try again in a moment.")
+        return RustReply(dialog: "Slim Email is still starting up. Try again in a moment.")
     }
     let raw: String = await withCheckedContinuation { cont in
         let box = Unmanaged.passRetained(ReplyBox { cont.resume(returning: $0) }).toOpaque()
@@ -104,13 +104,13 @@ struct CatchUpOnMailIntent: AppIntent {
 @available(macOS 13.0, *)
 struct AskMailIntent: AppIntent {
     static let title: LocalizedStringResource = "Ask About My Email"
-    static let description = IntentDescription("Answers a question using your mailbox, like Ask in Comail's search.")
+    static let description = IntentDescription("Answers a question using your mailbox, like Ask in Slim Email's search.")
 
     @Parameter(title: "Question", requestValueDialog: "What do you want to know about your email?")
     var question: String
 
     static var parameterSummary: some ParameterSummary {
-        Summary("Ask Comail \(\.$question)")
+        Summary("Ask Slim Email \(\.$question)")
     }
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
@@ -122,7 +122,7 @@ struct AskMailIntent: AppIntent {
 @available(macOS 13.0, *)
 struct ComposeEmailIntent: AppIntent {
     static let title: LocalizedStringResource = "Compose Email"
-    static let description = IntentDescription("Opens a new email in Comail, optionally filled in.")
+    static let description = IntentDescription("Opens a new email in Slim Email, optionally filled in.")
     static let openAppWhenRun = true
 
     @Parameter(title: "To")
@@ -155,14 +155,14 @@ struct ComposeEmailIntent: AppIntent {
 @available(macOS 13.0, *)
 struct SearchMailIntent: AppIntent {
     static let title: LocalizedStringResource = "Search Mail"
-    static let description = IntentDescription("Opens Comail's search with your query.")
+    static let description = IntentDescription("Opens Slim Email's search with your query.")
     static let openAppWhenRun = true
 
     @Parameter(title: "Query", requestValueDialog: "What should I search for?")
     var query: String
 
     static var parameterSummary: some ParameterSummary {
-        Summary("Search Comail for \(\.$query)")
+        Summary("Search Slim Email for \(\.$query)")
     }
 
     func perform() async throws -> some IntentResult {

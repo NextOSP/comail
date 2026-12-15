@@ -74,7 +74,7 @@ files). Secrets live in the OS keyring, never in the database.
 
 ### Local semantic search
 
-Comail bundles a small embedding model (bge-small) and indexes mail into a
+Slim Email bundles a small embedding model (bge-small) and indexes mail into a
 local vector store. Queries fuse two searches: keyword matching (SQLite FTS5)
 and vector similarity, combined with reciprocal rank fusion so precise terms
 and fuzzy intent both count. None of it phones home, and it keeps working with
@@ -85,7 +85,7 @@ default is local.
 
 WebKitGTK's DMABUF renderer is broken on many Linux GPU and Wayland
 combinations and quietly falls back to software compositing, which pins a core
-and makes scrolling stutter. Comail detects the situation at startup and picks
+and makes scrolling stutter. Slim Email detects the situation at startup and picks
 the right path on its own:
 
 - Intel, AMD, nouveau, or any X11 session: the DMABUF renderer is disabled.
@@ -97,7 +97,7 @@ yourself still overrides the detection if you want manual control.
 
 ## Updater signing
 
-Comail ships Tauri's updater. Update packages are signed. The public key lives
+Slim Email ships Tauri's updater. Update packages are signed. The public key lives
 in `tauri.conf.json`; the private key never leaves your hands. To publish
 updates from CI you generate a key pair once:
 

@@ -10,7 +10,7 @@ version="$(node -p 'require(process.argv[1]).version' "$root/src-tauri/tauri.con
 # Pick the most recent AppImage for this release with a matching Debian package.
 appimage=""
 deb=""
-for candidate in "$bundle"/appimage/Comail_"${version}"_*.AppImage; do
+for candidate in "$bundle"/appimage/"Slim Email_${version}"_*.AppImage; do
   name="${candidate##*/}"
   stem="${name%.AppImage}"
   case "$stem" in
@@ -23,14 +23,14 @@ for candidate in "$bundle"/appimage/Comail_"${version}"_*.AppImage; do
   fi
 done
 if [[ -z "$appimage" ]]; then
-  echo "error: missing Comail $version package pair in $bundle" >&2
+  echo "error: missing Slim Email $version package pair in $bundle" >&2
   exit 1
 fi
 
 name="${appimage##*/}"
 mkdir -p "$dest"
-if [[ -e "$dest/Comail.AppImage" && ! -L "$dest/Comail.AppImage" ]]; then
-  echo "error: $dest/Comail.AppImage already exists as a regular file or directory" >&2
+if [[ -e "$dest/Slim-Email.AppImage" && ! -L "$dest/Slim-Email.AppImage" ]]; then
+  echo "error: $dest/Slim-Email.AppImage already exists as a regular file or directory" >&2
   exit 1
 fi
 stage="$(mktemp -d "$dest/.comail-package.XXXXXX")"
@@ -38,7 +38,7 @@ trap 'rm -rf -- "$stage"' EXIT
 cp "$appimage" "$bundle/deb/$deb" "$stage/"
 chmod +x "$stage/$name"
 mv -f "$stage/$name" "$stage/$deb" "$dest/"
-ln -sfn "$name" "$dest/Comail.AppImage"
+ln -sfn "$name" "$dest/Slim-Email.AppImage"
 
 echo "Copied $name and $deb to build/."
 
@@ -50,4 +50,4 @@ fi
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
   gtk-update-icon-cache -f "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
 fi
-echo "Launch with build/Comail.AppImage."
+echo "Launch with build/Slim-Email.AppImage."

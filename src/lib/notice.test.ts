@@ -37,9 +37,10 @@ describe("parseNotice", () => {
     expect(parseNotice(noticeFile, "macos")?.body).toContain("Always Allow");
     expect(parseNotice(noticeFile, "windows")?.body).not.toContain("Always Allow");
     const n = parseNotice(noticeFile, "windows");
-    expect(n?.title).toBe("Comail is becoming slim.email");
-    expect(n?.body).toContain("31 December 2026");
-    expect(n?.id).toBe("slim-email-rename-2026-12");
+    expect(n?.title).toBe("Comail is becoming Slim Email");
+    expect(n?.body).toContain("replaces Comail with Slim Email");
+    expect(parseNotice(noticeFile, "macos")?.body).not.toContain("Apps list");
+    expect(n?.id).toBe("slim-email-rename-2026-12-b");
   });
 });
 

@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Comail are listed here. Releases follow
+All notable changes to Slim Email (called Comail until 0.2.68) are listed here. Releases follow
 [semantic versioning](https://semver.org/), and the format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
@@ -8,6 +8,20 @@ Installers for every release are on the
 [releases page](https://github.com/NextOSP/comail/releases).
 
 ## [Unreleased]
+
+### Changed
+
+- **Comail is now Slim Email.** The app, its windows, menus, notifications,
+  installers and Siri and Shortcuts phrases use the new name. Nothing else
+  moves: mail, accounts, settings, saved sign-ins, keyboard shortcuts, AI app
+  connections (the MCP server is still `comail`) and auto-updates all carry
+  over. Searching for "Comail" still finds the app in Spotlight, Siri, the
+  Windows Start menu and Linux app launchers.
+- **Updating on Windows removes the old Comail install.** Windows tracks an
+  install by its name, so the update removes Comail's files, shortcuts and
+  Apps list entry and installs Slim Email in their place. "Start at sign-in"
+  stays on if it was on.
+- **Linux:** the package is now `slim-email`, and it replaces `comail`.
 
 ## [0.2.67] - 2026-12-15
 

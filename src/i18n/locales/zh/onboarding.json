@@ -54,13 +54,13 @@
     "continue": "继续",
     "skip": "跳过",
     "welcome": {
-      "title": "欢迎使用 Comail。",
+      "title": "欢迎使用 Slim Email。",
       "body": "快速、以键盘为先的收件箱。连接账户、选择外观、学会三个按键，即可开始。大约只需一分钟。",
       "cta": "开始使用"
     },
     "connect": {
       "title": "接入你的收件箱。",
-      "body": "Comail 直接与你的邮件服务商通信。你的密码和邮件始终不会离开这台电脑。",
+      "body": "Slim Email 直接与你的邮件服务商通信。你的密码和邮件始终不会离开这台电脑。",
       "imap": "其他服务商（IMAP）",
       "waiting": "等待浏览器…",
       "waitingHint": "完成登录后，再回到这里。",
@@ -81,7 +81,7 @@
     },
     "shortcuts": {
       "title": "学会这些按键。",
-      "body": "Comail 专为键盘操作而设计。逐个试试吧，右侧的收件箱只是沙盒，不会影响你的邮件。",
+      "body": "Slim Email 专为键盘操作而设计。逐个试试吧，右侧的收件箱只是沙盒，不会影响你的邮件。",
       "press": "按",
       "groups": {
         "navigate": "移动",
@@ -105,7 +105,7 @@
       "snoozeShort": "暂停",
       "replyShort": "回复",
       "paletteShort": "命令面板",
-      "allDone": "基础操作已掌握。在 Comail 中随时按 ? 查看所有快捷键。",
+      "allDone": "基础操作已掌握。在 Slim Email 中随时按 ? 查看所有快捷键。",
       "progress": "已试 {{n}}/{{total}} 个",
       "then": "然后",
       "summarize": "总结会话",

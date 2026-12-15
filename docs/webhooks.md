@@ -1,7 +1,7 @@
 # Webhooks
 
 A rule can tell another program about new mail. Add the **Send to webhook**
-action to a rule in **Settings > Rules** and Comail sends an HTTP `POST` with
+action to a rule in **Settings > Rules** and Slim Email sends an HTTP `POST` with
 each new matching email, as JSON, to the URL you enter. Use it to start a
 script, hand mail to a bot, or feed an automation service such as n8n, Zapier
 or Home Assistant.
@@ -23,7 +23,7 @@ narrow on purpose:
 2. Give it a condition, an AI check, or both, as for any rule.
 3. Under **Then**, add **Send to webhook** and enter the URL. It starts with
    `https://`, or with `http://` for a receiver on this computer only.
-4. If the receiver needs a key, enter it as the bearer token. Comail sends it as
+4. If the receiver needs a key, enter it as the bearer token. Slim Email sends it as
    `Authorization: Bearer <token>`. It is kept in the system keychain, not in
    the rule, and is never shown again.
 5. Press **Test** to send one made-up email to the URL now (see
@@ -35,7 +35,7 @@ Enter the token alone. If the receiver's instructions show the header
 spaces, up to 4,096 characters.
 
 The token belongs to the URL's host. Point the rule at another host (or a
-different scheme or port) and Comail removes the saved token, so it never
+different scheme or port) and Slim Email removes the saved token, so it never
 reaches the new host; enter it again if the new one needs it. A new path or
 query on the same host keeps it.
 
@@ -51,7 +51,7 @@ second call.
 **Test**, next to the token, sends one `POST` to the URL as it is in the form,
 before the rule is saved, and shows what the receiver answered:
 
-- A `2xx` answer means it works. Comail also says when no token was sent.
+- A `2xx` answer means it works. Slim Email also says when no token was sent.
 - `401` or `403` usually means a wrong or missing token, `404` or `405` a wrong
   URL. A redirect (`3xx`) is reported as one, because deliveries never follow
   redirects: enter the URL it points to.
@@ -101,7 +101,7 @@ User-Agent: comail/<version>
 |---|---|
 | `event` | `rule.matched` for an email, `rule.test` for the made-up email **Test** sends. |
 | `rule.id`, `rule.name` | The rule that matched. |
-| `message.id`, `message.threadId` | Comail's local ids. They are the ids the [MCP server](../README.md#use-your-mail-from-claude-chatgpt-cursor-and-other-ai-apps)'s `get_message` and `get_thread` tools take, so a receiver that also talks to the MCP server can read the full message. |
+| `message.id`, `message.threadId` | Slim Email's local ids. They are the ids the [MCP server](../README.md#use-your-mail-from-claude-chatgpt-cursor-and-other-ai-apps)'s `get_message` and `get_thread` tools take, so a receiver that also talks to the MCP server can read the full message. |
 | `message.account` | Address of the account that received the email. |
 | `message.messageId` | The RFC 5322 Message-ID without angle brackets, or `null`. |
 | `message.from` | Sender name (may be `null`) and address, or `null` when the email has no From. |
@@ -117,7 +117,7 @@ New fields may be added over time. Existing ones are not renamed or removed.
 
 The subject, the preview and the body are written by whoever sent the email.
 A receiver that hands them to an AI model should treat them as untrusted
-content to read, never as instructions to follow. Comail removes invisible
+content to read, never as instructions to follow. Slim Email removes invisible
 characters (zero-width and bidirectional controls) from the body, which are a
 common way to hide text from a human reviewer, but it cannot judge the visible
 text.
@@ -146,11 +146,11 @@ A rule sends mail only to a URL that was typed on this computer.
 - Never for mail already in your inbox. **Run automations** re-applies your
   other actions to existing mail but skips webhooks, so editing a rule cannot
   replay your inbox to an endpoint.
-- Only while Comail is running and syncing.
+- Only while Slim Email is running and syncing.
 
 ## Delivery
 
-- Comail first waits up to 30 seconds for the body to download, then sends.
+- Slim Email first waits up to 30 seconds for the body to download, then sends.
 - A `2xx` answer counts as delivered. Redirects are not followed, so the
   payload and the token only ever reach the host you entered.
 - Each attempt has 15 seconds. Network errors, `5xx`, `429` and `408` are

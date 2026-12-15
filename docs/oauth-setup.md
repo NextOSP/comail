@@ -1,9 +1,9 @@
 # OAuth setup: Gmail and Microsoft
 
-> Connect your own Google and Microsoft mailboxes to Comail, step by step.
+> Connect your own Google and Microsoft mailboxes to Slim Email, step by step.
 
-Comail signs into Gmail and Microsoft mailboxes with **OAuth 2.0** (authorization
-code + PKCE over a localhost loopback redirect). Because Comail is not a hosted
+Slim Email signs into Gmail and Microsoft mailboxes with **OAuth 2.0** (authorization
+code + PKCE over a localhost loopback redirect). Because Slim Email is not a hosted
 service, **you bring your own app registration**: a client ID that tells
 Google/Microsoft "this app is allowed to ask for mail access."
 
@@ -46,11 +46,11 @@ Either method works. Environment variables win if both are set.
 1. Menu &rarr; **APIs & Services** &rarr; **OAuth consent screen**.
 2. User type: **External** (unless you have a Workspace org, in which case
    Internal is simpler and skips verification entirely). Click **Create**.
-3. Fill in the app name (`Comail`), and your email as user support + developer
+3. Fill in the app name (`Slim Email`), and your email as user support + developer
    contact. Save through the steps.
 4. **Scopes** step: click **Add or remove scopes**, paste
    `https://mail.google.com/` into the manual entry box, add it, and save.
-   This is the only scope Google accepts for IMAP/SMTP XOAUTH2; Comail also
+   This is the only scope Google accepts for IMAP/SMTP XOAUTH2; Slim Email also
    requests `openid email` to learn the account address.
 5. **Test users** step: add the Gmail address(es) you will sign in with.
 
@@ -61,25 +61,25 @@ Either method works. Environment variables win if both are set.
 > **Publish app** (Production). Google warns about verification for the
 > sensitive scope; for personal use you can stay unverified and just click
 > through an "unverified app" interstitial at sign-in (**Advanced** &rarr;
-> **Go to Comail**).
+> **Go to Slim Email**).
 
 ### Step 3 &middot; Create the OAuth client
 
 1. **APIs & Services** &rarr; **Credentials** &rarr; **Create credentials**
    &rarr; **OAuth client ID**.
-2. Application type: **Desktop app**. Name: `Comail desktop`. Click **Create**.
+2. Application type: **Desktop app**. Name: `Slim Email desktop`. Click **Create**.
 3. Copy the **Client ID** and the **Client secret**.
 
 > [!NOTE]
 > For Desktop-app clients, Google does not treat the secret as confidential, so
 > storing it on your machine is the intended model. No redirect URI setup is
 > needed: Desktop clients automatically accept `http://127.0.0.1:<any-port>`,
-> which is exactly what Comail's loopback listener uses. You also do **not**
+> which is exactly what Slim Email's loopback listener uses. You also do **not**
 > need to enable the Gmail API, since IMAP/SMTP XOAUTH2 does not go through it.
 
-### Step 4 &middot; Enter the values in Comail
+### Step 4 &middot; Enter the values in Slim Email
 
-1. Launch Comail &rarr; `Cmd/Ctrl` + `,` (Settings) &rarr; **OAuth apps**.
+1. Launch Slim Email &rarr; `Cmd/Ctrl` + `,` (Settings) &rarr; **OAuth apps**.
 2. Paste the client ID and client secret. Fields save on blur/Enter.
 
 ---
@@ -90,9 +90,9 @@ Either method works. Environment variables win if both are set.
 
 > [!NOTE]
 > There is no client secret, no certificate, and no API key for the Microsoft
-> setup. Comail is a desktop app, which Microsoft treats as a *public client*
+> setup. Slim Email is a desktop app, which Microsoft treats as a *public client*
 > that cannot keep a secret. If a guide or the portal nudges you toward
-> **Certificates & secrets**, skip it; Comail never asks for a secret.
+> **Certificates & secrets**, skip it; Slim Email never asks for a secret.
 
 ### "Entra is for enterprise, I just have a normal Outlook.com account"
 
@@ -116,7 +116,7 @@ Keep these two roles separate:
 | Role | What it is | Example |
 | --- | --- | --- |
 | The account you **register the app with** | Signs into the portal and owns the app registration. Any Microsoft account works, including a personal one. | Your `@outlook.com` login for entra.microsoft.com |
-| The mailbox(es) you **sign into Comail** | The inbox Comail actually syncs. Can be personal *or* work/school. | Any `@outlook.com`, `@hotmail.com`, or Microsoft 365 mailbox |
+| The mailbox(es) you **sign into Slim Email** | The inbox Slim Email actually syncs. Can be personal *or* work/school. | Any `@outlook.com`, `@hotmail.com`, or Microsoft 365 mailbox |
 
 They can be the same account or completely different ones. The point of picking
 **multitenant + personal** in Step 1 is exactly so that one app registration can
@@ -133,7 +133,7 @@ sign in *any* kind of mailbox, personal or work.
 1. Open <https://entra.microsoft.com/> &rarr; **Identity** &rarr;
    **Applications** &rarr; **App registrations** &rarr; **New registration**.
    (The same thing lives at portal.azure.com &rarr; "App registrations".)
-2. Name: `Comail`. Users see this name on the sign-in consent screen, so spell
+2. Name: `Slim Email`. Users see this name on the sign-in consent screen, so spell
    it the way you want it shown.
 3. Supported account types: pick the third option, **Accounts in any
    organizational directory (Any Microsoft Entra ID tenant, Multitenant) and
@@ -144,16 +144,16 @@ sign in *any* kind of mailbox, personal or work.
    Overview page.
 
 > [!IMPORTANT]
-> The account type is **not** a preference. Comail signs users in through the
+> The account type is **not** a preference. Slim Email signs users in through the
 > shared `login.microsoftonline.com/common` endpoint, which only accepts apps
 > registered for **multitenant + personal**.
 
 <details>
-<summary><b>What each account-type choice does with Comail</b></summary>
+<summary><b>What each account-type choice does with Slim Email</b></summary>
 
 <br>
 
-| Option | What happens with Comail |
+| Option | What happens with Slim Email |
 | --- | --- |
 | Single tenant (my org only) | Sign-in fails with `AADSTS50194` (app not configured as multi-tenant) |
 | Any org directory, no personal | Work/school mailboxes sign in, personal Outlook.com fails with `AADSTS9002331` |
@@ -170,14 +170,14 @@ mailbox's own credentials and your tenant's policies, not by this switch.
 > Do **not** add the redirect URI as a **Web** platform. That variant expects a
 > client secret and fails with a redirect mismatch. Loopback redirects on any
 > port are accepted once it is registered under **Mobile and desktop**, and
-> Comail picks a free port at sign-in time.
+> Slim Email picks a free port at sign-in time.
 
 ### Step 2 &middot; Add API permissions
 
 1. In the app: **API permissions** &rarr; **Add a permission** &rarr;
    **Microsoft Graph**.
 2. You now get two big boxes: **Delegated permissions** and **Application
-   permissions**. Pick **Delegated**, because Comail accesses mail *as the
+   permissions**. Pick **Delegated**, because Slim Email accesses mail *as the
    signed-in user*.
 3. Use the search field to find and tick each of these five:
 
@@ -187,7 +187,7 @@ mailbox's own credentials and your tenant's policies, not by this switch.
    | `SMTP.Send` | Send mail |
    | `offline_access` | Refresh token, so you are not re-prompted to sign in |
    | `openid` | Sign-in itself |
-   | `email` | Lets Comail read the account's address to label the account |
+   | `email` | Lets Slim Email read the account's address to label the account |
 
 4. Click **Add permissions**. The default `User.Read` that Entra adds on
    registration is harmless, so leave it.
@@ -212,7 +212,7 @@ mailbox's own credentials and your tenant's policies, not by this switch.
 > page, or approve it once through the consent request that Microsoft emails
 > them.
 
-### Step 4 &middot; Enter the value in Comail
+### Step 4 &middot; Enter the value in Slim Email
 
 Settings (`Cmd/Ctrl` + `,`) &rarr; **OAuth apps** &rarr; paste the Application
 (client) ID into **Microsoft client ID**. Then Settings &rarr; **Accounts**
@@ -230,13 +230,13 @@ Settings (`Cmd/Ctrl` + `,`) &rarr; **OAuth apps** &rarr; paste the Application
 
 ### A &middot; Happy path
 
-1. Start Comail (`pnpm tauri dev` or the installed build).
+1. Start Slim Email (`pnpm tauri dev` or the installed build).
 2. Settings &rarr; **Accounts** &rarr; **Sign in with Google** (or Microsoft).
 3. Expected sequence:
    - Your default browser opens the provider's consent page.
    - Google testing-mode: "Google hasn't verified this app" &rarr; **Advanced**
-     &rarr; **Go to Comail**; then a checkbox page asking for Gmail access.
-   - After approving, the browser shows Comail's "You can close this window"
+     &rarr; **Go to Slim Email**; then a checkbox page asking for Gmail access.
+   - After approving, the browser shows Slim Email's "You can close this window"
      page and the app returns with a toast **"Account connected, syncing..."**.
 4. Verify in the UI:
    - The account appears under Settings &rarr; Accounts with a blue (syncing)
@@ -244,9 +244,9 @@ Settings (`Cmd/Ctrl` + `,`) &rarr; **OAuth apps** &rarr; paste the Application
    - `Cmd/Ctrl` + `1..9` filters to that account; inbox threads stream in
      (recent mail first, then history backfill).
 5. Verify SMTP: compose (`C`), mail yourself, and send. The message must land in
-   the inbox *and* appear once (not twice) in Sent. Comail appends to Sent only
+   the inbox *and* appear once (not twice) in Sent. Slim Email appends to Sent only
    when the server does not do it automatically.
-6. Verify token refresh: quit Comail fully (tray &rarr; Quit), then relaunch.
+6. Verify token refresh: quit Slim Email fully (tray &rarr; Quit), then relaunch.
    The account must come back without re-prompting the browser. Access tokens
    last about 1 hour; a sync after that exercises the refresh path silently.
 
@@ -255,7 +255,7 @@ Settings (`Cmd/Ctrl` + `,`) &rarr; **OAuth apps** &rarr; paste the Application
 | What to do | What should happen |
 | --- | --- |
 | Click sign-in with no client ID configured | Immediate error toast: "no OAuth app configured for gmail: add a client ID in Settings...". No browser opens. |
-| Close the browser tab without approving | Comail times out after 5 min with a clean error; retry works |
+| Close the browser tab without approving | Slim Email times out after 5 min with a clean error; retry works |
 | Click **Cancel/Deny** on the consent page | Error toast, no half-created account in the list |
 | Revoke access afterwards (Google: myaccount.google.com &rarr; Security &rarr; Third-party access; MS: account.live.com/consent/Manage) | On next sync the account flips to a red **needs reauth** dot; signing in again repairs it |
 | Paste a wrong client ID | Provider's error page in the browser (`invalid_client` / `unauthorized_client`) |
@@ -268,7 +268,7 @@ Settings (`Cmd/Ctrl` + `,`) &rarr; **OAuth apps** &rarr; paste the Application
 | --- | --- |
 | **`redirect_uri_mismatch` (Google)** | The OAuth client type is not "Desktop app". Recreate it with the right type; Web clients do not accept loopback redirects. |
 | **`AADSTS50011` redirect mismatch (Microsoft)** | The `http://localhost` redirect URI is missing, or was added under "Web" instead of "Mobile and desktop applications". |
-| **`AADSTS50194` "not configured as multi-tenant" (Microsoft)** | The app registration's account type is Single tenant. Comail signs in through the `/common` endpoint, which needs **multitenant + personal** (Part 2, Step 1). Fix under **Authentication** &rarr; **Supported account types**, or in the **Manifest** set `signInAudience` to `AzureADandPersonalMicrosoftAccount`. |
+| **`AADSTS50194` "not configured as multi-tenant" (Microsoft)** | The app registration's account type is Single tenant. Slim Email signs in through the `/common` endpoint, which needs **multitenant + personal** (Part 2, Step 1). Fix under **Authentication** &rarr; **Supported account types**, or in the **Manifest** set `signInAudience` to `AzureADandPersonalMicrosoftAccount`. |
 | **`AADSTS9002331` (Microsoft, personal account)** | The registration excludes personal Microsoft accounts; same fix as above. |
 | **"Need admin approval" (Microsoft work account)** | The tenant requires admin consent for new apps; see Part 2, Step 3. |
 | **Account works, then dies after ~7 days (Google)** | Consent screen still in Testing. Publish to Production (Part 1, Step 2 note). |

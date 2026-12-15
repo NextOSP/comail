@@ -51,7 +51,7 @@
   "sendUnconfirmedTitle": "投递未确认",
   "sendUnconfirmedHint": "请检查“已发送”文件夹或向收件人确认。如果确认邮件未送达，请将草稿复制到新邮件后重试。",
   "sendAcceptedTitle": "邮件服务器已接受",
-  "sendAcceptedHint": "Comail 未能将此邮件完整保存到“已发送”文件夹。舍弃此草稿前，请先检查你的邮件服务。",
+  "sendAcceptedHint": "Slim Email 未能将此邮件完整保存到“已发送”文件夹。舍弃此草稿前，请先检查你的邮件服务。",
   "draftOpenFailed": "无法打开草稿：{{detail}}",
   "sendingBadge": "发送中…",
   "sendFailedBadge": "发送失败",
@@ -96,7 +96,7 @@
       "download": "下载",
       "downloaded": "已保存 {{name}}",
       "noPreviewTitle": "无法预览",
-      "unsupported": "Comail 暂不支持预览此类文件。请用对应应用打开，或保存副本。",
+      "unsupported": "Slim Email 暂不支持预览此类文件。请用对应应用打开，或保存副本。",
       "tooLargeTitle": "文件太大，无法预览",
       "tooLarge": "这么大的文件用对应应用打开会更快。",
       "pdfFailed": "无法显示此 PDF",
@@ -194,7 +194,7 @@
     "empty": "翻译结果为空。"
   },
   "sendError": {
-    "smtpDisabled": "无法发送：你的组织已关闭从邮件应用发送邮件。请让管理员为你的邮箱开启“经过身份验证的 SMTP”。Comail 会继续尝试，开启后自动发送。",
+    "smtpDisabled": "无法发送：你的组织已关闭从邮件应用发送邮件。请让管理员为你的邮箱开启“经过身份验证的 SMTP”。Slim Email 会继续尝试，开启后自动发送。",
     "failed": "无法发送：{{reason}}",
     "failedPlain": "无法发送此邮件。",
     "howToFix": "如何解决",
@@ -202,7 +202,7 @@
     "copyDetails": "复制详细信息",
     "copied": "已复制错误详细信息",
     "title": "无法发送",
-    "smtpDisabledBody": "你的组织已关闭从邮件应用发送邮件。请让管理员为你的邮箱开启“经过身份验证的 SMTP”。Comail 会继续尝试，开启后自动发送。",
+    "smtpDisabledBody": "你的组织已关闭从邮件应用发送邮件。请让管理员为你的邮箱开启“经过身份验证的 SMTP”。Slim Email 会继续尝试，开启后自动发送。",
     "signInBody": "邮件服务器未接受你的登录。请重新登录该账户。",
     "pausedReasonBody": "{{reason}}。请重新登录该账户。"
   }

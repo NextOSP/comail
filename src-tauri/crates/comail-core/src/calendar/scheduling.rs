@@ -138,7 +138,7 @@ pub(crate) async fn client_notifies(
                     .await?
                     .ok_or_else(|| in_provider("Reconnect the calendar to check guest notices"))?;
                 let value = transport.auto_schedules(&collection.url).await
-                    .map_err(|_| in_provider("Comail could not confirm who sends guest notices. Reconnect and try again"))?;
+                    .map_err(|_| in_provider("Slim Email could not confirm who sends guest notices. Reconnect and try again"))?;
                 let url = collection.url.clone();
                 core.db
                     .write(move |conn| {
@@ -154,7 +154,7 @@ pub(crate) async fn client_notifies(
         }
         if server && agents.contains(&Agent::Client) {
             return Err(in_provider(
-                "This meeting splits guest notices between Comail and the calendar server",
+                "This meeting splits guest notices between Slim Email and the calendar server",
             ));
         }
         server

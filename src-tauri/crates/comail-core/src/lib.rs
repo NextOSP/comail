@@ -3600,7 +3600,7 @@ impl Core {
         let prompt = prompt.trim();
         if prompt.is_empty() {
             return Ok(AiAutomationPlan {
-                issues: vec!["Describe the emails to match and what Comail should do.".into()],
+                issues: vec!["Describe the emails to match and what Slim Email should do.".into()],
                 ..AiAutomationPlan::default()
             });
         }
@@ -6559,7 +6559,7 @@ fn ensure_draft_content_available(conn: &rusqlite::Connection, draft_id: i64) ->
                 .any(|field| serde_json::from_str::<Vec<Address>>(field).is_err()))
     {
         return Err(CoreError::ActionRejected(
-            "This server draft has content Comail cannot preserve. Open the original draft in your mail provider to edit it with its body, recipients, and files.".into(),
+            "This server draft has content Slim Email cannot preserve. Open the original draft in your mail provider to edit it with its body, recipients, and files.".into(),
         ).localized("draft_content_unavailable"));
     }
     Ok(())

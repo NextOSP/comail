@@ -68,7 +68,7 @@
   "laterHoldHint": "Continuez à écrire. Envoyer le planifie pour cette heure.",
   "plannedHint": "Part {{when}} quand vous appuyez sur Envoyer. Cliquez pour changer.",
   "plannedClear": "Retirer l’heure d’envoi",
-  "sendLaterNote": "Comail l'envoie depuis cet ordinateur : Comail doit être ouvert et l'ordinateur allumé à ce moment-là. S'il est fermé ou en veille, l'e-mail partira à la prochaine ouverture de Comail.",
+  "sendLaterNote": "Slim Email l'envoie depuis cet ordinateur : Slim Email doit être ouvert et l'ordinateur allumé à ce moment-là. S'il est fermé ou en veille, l'e-mail partira à la prochaine ouverture de Slim Email.",
   "insertSnippet": "Insérer un extrait…",
   "noSnippets": "Aucun extrait",
   "to": "À",
@@ -204,6 +204,6 @@
     "verb": "Rappeler",
     "hint": "Ramène cette conversation dans la boîte de réception si personne n'a répondu d'ici là",
     "clear": "Retirer la relance",
-    "note": "Le rappel fonctionne dans Comail sur cet ordinateur. Si Comail est fermé ou l'ordinateur en veille à ce moment-là, il apparaîtra à la prochaine ouverture de Comail."
+    "note": "Le rappel fonctionne dans Slim Email sur cet ordinateur. Si Slim Email est fermé ou l'ordinateur en veille à ce moment-là, il apparaîtra à la prochaine ouverture de Slim Email."
   }
 }

@@ -24,7 +24,7 @@ const ATTR: &str = "com.apple.quarantine";
 /// marks the file as downloaded and subject to Gatekeeper.
 #[cfg(target_os = "macos")]
 fn value(now_secs: u64) -> String {
-    format!("0083;{now_secs:08x};Comail;")
+    format!("0083;{now_secs:08x};Slim Email;")
 }
 
 /// Quarantine `path` unless it already carries the attribute. An existing
@@ -85,8 +85,8 @@ mod tests {
 
     #[test]
     fn value_matches_browser_format() {
-        assert_eq!(value(0x6900_1234), "0083;69001234;Comail;");
-        assert_eq!(value(0x10), "0083;00000010;Comail;");
+        assert_eq!(value(0x6900_1234), "0083;69001234;Slim Email;");
+        assert_eq!(value(0x10), "0083;00000010;Slim Email;");
     }
 
     #[test]
@@ -100,11 +100,11 @@ mod tests {
         assert!(String::from_utf8(set).unwrap().starts_with("0083;"));
 
         // A value Gatekeeper already updated (user approved) is left alone.
-        xattr::set(&file, ATTR, b"00c3;69001234;Comail;").unwrap();
+        xattr::set(&file, ATTR, b"00c3;69001234;Slim Email;").unwrap();
         mark(&file).unwrap();
         assert_eq!(
             xattr::get(&file, ATTR).unwrap().unwrap(),
-            b"00c3;69001234;Comail;"
+            b"00c3;69001234;Slim Email;"
         );
     }
 }

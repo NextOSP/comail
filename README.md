@@ -1,8 +1,10 @@
 <div align="center">
 
-# Comail
+# Slim Email
 
 **Email that keeps up with you.**
+
+<sub>Formerly **Comail**. Same app, same data, new name.</sub>
 
 A fast, keyboard-driven mail client for Mac, Windows, and Linux.<br>
 Your whole mailbox lives on your computer, so everything opens instantly,<br>
@@ -14,13 +16,13 @@ No account. No subscription. No telemetry. Free and open source.
 [What's new](CHANGELOG.md) ·
 [Report a bug](https://github.com/NextOSP/comail/issues)
 
-<a href="https://www.producthunt.com/products/comail?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-comail" target="_blank" rel="noopener noreferrer"><img alt="Comail - Blazing fast email client with keyboard shortcuts | Product Hunt" width="250" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1195344&amp;theme=light&amp;t=1784029150595"></a>
+<a href="https://www.producthunt.com/products/comail?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-comail" target="_blank" rel="noopener noreferrer"><img alt="Slim Email (formerly Comail) - Blazing fast email client with keyboard shortcuts | Product Hunt" width="250" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1195344&amp;theme=light&amp;t=1784029150595"></a>
 
 </div>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/inbox-dark.png">
-  <img alt="Comail's Focus layout: one calm column of mail, inbox tabs with counts, and a floating command bar" src="docs/screenshots/inbox.png">
+  <img alt="Slim Email's Focus layout: one calm column of mail, inbox tabs with counts, and a floating command bar" src="docs/screenshots/inbox.png">
 </picture>
 
 ## Meet the Focus layout
@@ -60,11 +62,11 @@ avatar layout with sender photos and bundled tabs. Switch any time in
 <details>
 <summary>See the classic layout</summary>
 
-![Comail's classic layout with sender photos and bundled tabs](docs/screenshots/classic.png)
+![Slim Email's classic layout with sender photos and bundled tabs](docs/screenshots/classic.png)
 
 </details>
 
-## Get Comail
+## Get Slim Email
 
 Grab the installer for your platform from the
 [latest release](https://github.com/NextOSP/comail/releases/latest):
@@ -81,7 +83,9 @@ On macOS you can also install it with [Homebrew](https://brew.sh):
 brew install --cask nextosp/comail/comail
 ```
 
-Comail keeps itself up to date: it checks for new releases on launch and
+The Homebrew cask keeps its old name, `comail`.
+
+Slim Email keeps itself up to date: it checks for new releases on launch and
 installs them in place after asking you. See what changed in each version in
 the [changelog](CHANGELOG.md).
 
@@ -103,7 +107,7 @@ STARTTLS servers and account certificate.
   at is only the mail that matters.
 - **Snooze, send later, undo send.** Make mail come back when you can deal with
   it, schedule sends, and actually cancel a send you regret - the message
-  doesn't leave for a few seconds, and Comail can really stop it.
+  doesn't leave for a few seconds, and Slim Email can really stop it.
 - **Triage in bulk.** Select a batch with the keyboard or a drag, then archive,
   label, or snooze them all at once. Every action works offline and syncs when
   you're back.
@@ -185,7 +189,7 @@ sequences like `G` then `I`, in **Settings > Shortcuts**.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/calendar-dark.png">
-  <img alt="Comail's week calendar with a mini month and calendar list" src="docs/screenshots/calendar.png">
+  <img alt="Slim Email's week calendar with a mini month and calendar list" src="docs/screenshots/calendar.png">
 </picture>
 
 - **Day, week, and month views** one keystroke away (`2` full screen, `0` for a
@@ -222,7 +226,7 @@ Describe a workflow the way you'd say it and let it run on every new email:
 
 - **Automations you write in plain language.** "When an email is an invoice from
   a vendor, add the Finance label, move it to Important, and prefix the subject
-  with [INVOICE]." The AI only decides whether a message matches; Comail then
+  with [INVOICE]." The AI only decides whether a message matches; Slim Email then
   runs the exact actions you configured, so nothing surprising ever happens to
   your mail. Before you save, it shows you what it understood and which actions
   it will take.
@@ -255,7 +259,7 @@ Describe a workflow the way you'd say it and let it run on every new email:
 ### Decision models: fast, cheap answers for sorting
 
 Sorting mail doesn't need a chat model that writes paragraphs. It needs a
-reliable yes or no. Comail can send categories and the AI checks in rules and
+reliable yes or no. Slim Email can send categories and the AI checks in rules and
 splits to a **decision model**, which returns typed answers (yes/no with a
 confidence score, or one pick from a list) instead of generated text:
 
@@ -264,8 +268,8 @@ confidence score, or one pick from a list) instead of generated text:
 - **Backups in order.** Add as many providers as you like. They're tried top to
   bottom, so if one is down or out of credit, the next one answers.
 - **Uncertain means no.** Answers below your minimum confidence (60% by
-  default) count as "no", so mail Comail isn't sure about stays where it is.
-- **Nothing depends on it.** If every decision provider fails, Comail asks your
+  default) count as "no", so mail Slim Email isn't sure about stays where it is.
+- **Nothing depends on it.** If every decision provider fails, Slim Email asks your
   chat model instead (API, local, or Apple on-device). With no AI at all,
   conditions and the built-in sorting still run. A Test button checks each
   provider with one tiny question.
@@ -277,7 +281,7 @@ main AI key, which works when that key is an OpenRouter key.
 
 ### Use your mail from Claude, ChatGPT, Cursor and other AI apps
 
-Comail can run a local [MCP](https://modelcontextprotocol.io) server so the AI
+Slim Email can run a local [MCP](https://modelcontextprotocol.io) server so the AI
 tools you already use can search, read and draft email. Turn it on in
 **Settings > AI clients (MCP)**. It listens on `127.0.0.1` only and requires an
 access token.
@@ -290,7 +294,7 @@ access token.
   and drafting is on by default. Organizing mail (archive, label, trash) and
   sending are each off until you turn them on. Sent mail still waits out your
   undo-send delay.
-- **AI apps know how to use it.** When an app connects, comail tells it today's
+- **AI apps know how to use it.** When an app connects, Slim Email tells it today's
   date, your accounts, what it may do, how search works and how to handle mail
   safely, followed by any rules you add in Settings. Ready-made prompts cover
   catching up, triage, finding an email, summarizing a thread, drafting a reply
@@ -322,13 +326,31 @@ French, Chinese, and Vietnamese, and native builds for all three desktop
 platforms. Everything is a switch away in Settings, with search that jumps
 straight to the option you want:
 
-![Comail settings: Focus layout, widths, theme and accent color](docs/screenshots/settings.png)
+![Slim Email settings: Focus layout, widths, theme and accent color](docs/screenshots/settings.png)
+
+## The new name
+
+Comail is now called Slim Email. Updating needs nothing from you: the app
+updates itself as before, and your mail, accounts and settings stay where they
+are. Search for either name to find it: Spotlight, the Windows Start menu and
+Linux app launchers find Slim Email when you type "Comail". Places that use the
+old name as an ID keep it so nothing breaks: the GitHub repository
+(`NextOSP/comail`), the Homebrew cask (`comail`), the MCP server (`comail`)
+and the app's data folder.
+
+On a Mac you updated from Comail, the app keeps its file name, `Comail.app`.
+Rename it to `Slim Email.app` in Applications if you like; it keeps working,
+"Start at sign-in" included.
+On Windows, the update removes the old Comail entry from the Apps list and
+installs Slim Email in its place. The first update signed by the new publisher
+may make macOS ask once for your password so Slim Email can use its saved
+sign-ins: choose Always Allow.
 
 ## A note on first launch
 
-On macOS, open the `.dmg` and drag Comail into Applications. If your build
+On macOS, open the `.dmg` and drag Slim Email into Applications. If your build
 warns about an unidentified developer, right-click the app and choose Open once
-(or run `xattr -dr com.apple.quarantine /Applications/Comail.app`). On Windows,
+(or run `xattr -dr com.apple.quarantine "/Applications/Slim Email.app"`). On Windows,
 choose More info → Run anyway in SmartScreen.
 
 ## Gmail and Microsoft accounts
@@ -340,7 +362,7 @@ password.
 
 ## For developers
 
-Comail is built on Tauri 2 - a Rust core with a React front end. Setup, tests,
+Slim Email is built on Tauri 2 - a Rust core with a React front end. Setup, tests,
 architecture notes, and the release process live in
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), with contribution conventions in
 [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -354,5 +376,5 @@ are also welcome on the
 
 ## License
 
-Comail is free software, released under the GNU Affero General Public License
+Slim Email is free software, released under the GNU Affero General Public License
 v3.0. See [LICENSE](LICENSE).

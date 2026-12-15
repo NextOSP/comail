@@ -145,5 +145,5 @@ jobs:
       - name: Verify offline search from the Debian package
         run: |
           dpkg-deb --extract src-tauri/target/release/bundle/deb/*.deb "$RUNNER_TEMP/comail-package"
-          COMAIL_RESOURCE_DIR="$RUNNER_TEMP/comail-package/usr/lib/Comail" \
+          COMAIL_RESOURCE_DIR="$RUNNER_TEMP/comail-package/usr/lib/Slim Email" \
             cargo test --release --locked --manifest-path src-tauri/Cargo.toml -p comail-core --lib packaged_model_works_offline -- --ignored

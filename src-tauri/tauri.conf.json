@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Comail",
+  "productName": "Slim Email",
   "version": "0.2.67",
   "identifier": "com.deanoss.comail",
   "build": {
@@ -14,7 +14,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "Comail",
+        "title": "Slim Email",
         "width": 1200,
         "height": 800,
         "minWidth": 720,
@@ -46,7 +46,16 @@
     },
     "linux": {
       "deb": {
-        "depends": ["libssl3 | libssl3t64"]
+        "depends": ["libssl3 | libssl3t64"],
+        "conflicts": ["comail"],
+        "replaces": ["comail"],
+        "provides": ["comail"],
+        "desktopTemplate": "linux/main.desktop"
+      }
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/hooks.nsh"
       }
     },
     "macOS": {

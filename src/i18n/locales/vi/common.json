@@ -1,7 +1,7 @@
 {
   "tray": {
-    "unread_one": "Comail - {{n}} thư chưa đọc",
-    "unread_other": "Comail - {{n}} thư chưa đọc"
+    "unread_one": "Slim Email - {{n}} thư chưa đọc",
+    "unread_other": "Slim Email - {{n}} thư chưa đọc"
   },
   "permanentDelete": {
     "title": "Xóa vĩnh viễn",
@@ -16,8 +16,8 @@
   },
   "archiveFolder": {
     "title": "Tạo thư mục Lưu trữ?",
-    "body_one": "{{accounts}} chưa có thư mục lưu trữ. Comail có thể tạo thư mục “Lưu trữ” trên máy chủ thư và lưu trữ thư vào đó. Bạn cũng sẽ thấy thư mục này trong các ứng dụng thư khác.",
-    "body_other": "{{accounts}} chưa có thư mục lưu trữ. Comail có thể tạo thư mục “Lưu trữ” trên máy chủ thư và lưu trữ thư vào đó. Bạn cũng sẽ thấy thư mục này trong các ứng dụng thư khác.",
+    "body_one": "{{accounts}} chưa có thư mục lưu trữ. Slim Email có thể tạo thư mục “Lưu trữ” trên máy chủ thư và lưu trữ thư vào đó. Bạn cũng sẽ thấy thư mục này trong các ứng dụng thư khác.",
+    "body_other": "{{accounts}} chưa có thư mục lưu trữ. Slim Email có thể tạo thư mục “Lưu trữ” trên máy chủ thư và lưu trữ thư vào đó. Bạn cũng sẽ thấy thư mục này trong các ứng dụng thư khác.",
     "create": "Tạo và lưu trữ"
   },
   "dateGroup": {

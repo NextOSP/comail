@@ -1,6 +1,6 @@
-# Contributing to Comail
+# Contributing to Slim Email
 
-Comail is a keyboard-first, offline-first desktop email client: a Tauri 2 shell
+Slim Email is a keyboard-first, offline-first desktop email client: a Tauri 2 shell
 around a Tauri-free Rust core (`comail-core`) and a React/TypeScript frontend.
 This guide covers setup, the test suites, and the project conventions that are
 easy to trip over.

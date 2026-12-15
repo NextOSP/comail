@@ -301,7 +301,7 @@ fn notification_copy(
 ) -> (String, String) {
     let sender = nonempty(item.sender_name.as_deref())
         .or_else(|| nonempty(item.sender_addr.as_deref()))
-        .unwrap_or("Comail");
+        .unwrap_or("Slim Email");
     if let Some(code) = code {
         if !show_code {
             return (sender.to_owned(), "New message".to_owned());
@@ -395,7 +395,7 @@ mod tests {
         );
         assert_eq!(
             notification_copy(&item(None, None, "Subject"), None, false, false, None),
-            ("Comail".to_owned(), "Subject".to_owned())
+            ("Slim Email".to_owned(), "Subject".to_owned())
         );
     }
 

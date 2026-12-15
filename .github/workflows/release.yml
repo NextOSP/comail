@@ -34,7 +34,7 @@ jobs:
             # the Swift shim pass explicit targets), so the host arch doesn't
             # matter.
             runner: macos-26-intel
-            # `app` produces Comail.app plus the .app.tar.gz updater artifact;
+            # `app` produces Slim Email.app plus the .app.tar.gz updater artifact;
             # without an explicit list the config's Linux-only targets apply
             # and macOS bundles nothing.
             # The --config overlay comes from scripts/macos-app-icon.sh (step
@@ -158,7 +158,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: "Comail ${{ github.ref_name }}"
+          releaseName: "Slim Email ${{ github.ref_name }}"
           releaseBody: |
             ### What's changed
             ${{ steps.changelog.outputs.body }}
@@ -166,9 +166,11 @@ jobs:
             Full release notes: [CHANGELOG.md](https://github.com/NextOSP/comail/blob/${{ github.ref_name }}/CHANGELOG.md)
 
             ### Downloads
-            - **macOS**: `Comail_x.y.z_universal.dmg` (Apple Silicon + Intel)
-            - **Windows**: `Comail_x.y.z_x64-setup.exe`
-            - **Linux**: `Comail_x.y.z_amd64.AppImage` or `.deb`
+            - **macOS**: `Slim.Email_x.y.z_universal.dmg` (Apple Silicon + Intel)
+            - **Windows**: `Slim.Email_x.y.z_x64-setup.exe`
+            - **Linux**: `Slim.Email_x.y.z_amd64.AppImage` or `.deb`
+
+            Slim Email was called Comail until 0.2.68.
 
             The remaining files (`latest.json`, `.app.tar.gz`) power the built-in auto-updater; installed apps update themselves.
           # Publish immediately instead of leaving an unpublished draft that a

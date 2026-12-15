@@ -170,7 +170,7 @@ fn write_send_phase(conn: &Connection, sql: &str, id: i64) -> Result<usize> {
 pub fn settle_interrupted_send(conn: &Connection, id: i64) -> Result<Option<String>> {
     Ok(conn.query_row(
         "UPDATE pending_actions SET state = 'failed', finished_at = ?2,
-            last_error = CASE send_phase WHEN 'accepted' THEN 'The server accepted this message, but Comail could not finish saving it.'
+            last_error = CASE send_phase WHEN 'accepted' THEN 'The server accepted this message, but Slim Email could not finish saving it.'
                               ELSE 'Delivery could not be confirmed.' END
          WHERE id = ?1 AND state = 'inflight' AND send_phase IS NOT NULL
          RETURNING send_phase",
@@ -309,7 +309,7 @@ pub fn recover_inflight(conn: &Connection) -> Result<usize> {
     let n = conn.execute(
         "UPDATE pending_actions SET state = CASE WHEN send_phase IS NULL THEN 'pending' ELSE 'failed' END,
                not_before = ?1,
-               last_error = CASE send_phase WHEN 'accepted' THEN 'The server accepted this message, but Comail could not finish saving it.'
+               last_error = CASE send_phase WHEN 'accepted' THEN 'The server accepted this message, but Slim Email could not finish saving it.'
                                 WHEN 'dispatching' THEN 'Delivery could not be confirmed.'
                                 ELSE last_error END
          WHERE state = 'inflight'",
@@ -325,7 +325,7 @@ pub fn recover_inflight(conn: &Connection) -> Result<usize> {
 pub fn recover_account_inflight(conn: &Connection, account_id: i64) -> Result<usize> {
     Ok(conn.execute(
         "UPDATE pending_actions SET state = CASE WHEN send_phase IS NULL THEN 'pending' ELSE 'failed' END,
-               last_error = CASE send_phase WHEN 'accepted' THEN 'The server accepted this message, but Comail could not finish saving it.'
+               last_error = CASE send_phase WHEN 'accepted' THEN 'The server accepted this message, but Slim Email could not finish saving it.'
                                 WHEN 'dispatching' THEN 'Delivery could not be confirmed.'
                                 ELSE last_error END
          WHERE account_id = ?1 AND state = 'inflight'

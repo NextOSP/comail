@@ -66,7 +66,7 @@
   "laterHoldHint": "Tiếp tục viết. Bấm Gửi sẽ hẹn giờ cho thời điểm này.",
   "plannedHint": "Gửi đi {{when}} khi bạn bấm Gửi. Bấm để đổi.",
   "plannedClear": "Bỏ giờ gửi",
-  "sendLaterNote": "Comail gửi thư từ máy tính này, nên Comail cần đang mở và máy không ngủ vào lúc đó. Nếu Comail đóng hoặc máy đang ngủ, thư sẽ được gửi khi Comail mở lại.",
+  "sendLaterNote": "Slim Email gửi thư từ máy tính này, nên Slim Email cần đang mở và máy không ngủ vào lúc đó. Nếu Slim Email đóng hoặc máy đang ngủ, thư sẽ được gửi khi Slim Email mở lại.",
   "insertSnippet": "Chèn mẫu…",
   "noSnippets": "Không có mẫu",
   "to": "Đến",
@@ -200,6 +200,6 @@
     "verb": "Nhắc",
     "hint": "Đưa cuộc trò chuyện này trở lại hộp thư đến nếu đến lúc đó chưa ai trả lời",
     "clear": "Bỏ nhắc lại",
-    "note": "Lời nhắc chạy trong Comail trên máy tính này. Nếu Comail đóng hoặc máy đang ngủ vào lúc đó, lời nhắc sẽ xuất hiện khi Comail mở lại."
+    "note": "Lời nhắc chạy trong Slim Email trên máy tính này. Nếu Slim Email đóng hoặc máy đang ngủ vào lúc đó, lời nhắc sẽ xuất hiện khi Slim Email mở lại."
   }
 }

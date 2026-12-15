@@ -1,7 +1,7 @@
 {
   "tray": {
-    "unread_one": "Comail - {{n}} sin leer",
-    "unread_other": "Comail - {{n}} sin leer"
+    "unread_one": "Slim Email - {{n}} sin leer",
+    "unread_other": "Slim Email - {{n}} sin leer"
   },
   "permanentDelete": {
     "title": "Eliminar permanentemente",
@@ -16,8 +16,8 @@
   },
   "archiveFolder": {
     "title": "¿Crear una carpeta Archivo?",
-    "body_one": "{{accounts}} no tiene carpeta de archivo. Comail puede crear una llamada «Archivo» en el servidor de correo y archivar allí. También aparecerá en tus otras aplicaciones de correo.",
-    "body_other": "{{accounts}} no tienen carpeta de archivo. Comail puede crear una llamada «Archivo» en cada servidor de correo y archivar allí. También aparecerán en tus otras aplicaciones de correo.",
+    "body_one": "{{accounts}} no tiene carpeta de archivo. Slim Email puede crear una llamada «Archivo» en el servidor de correo y archivar allí. También aparecerá en tus otras aplicaciones de correo.",
+    "body_other": "{{accounts}} no tienen carpeta de archivo. Slim Email puede crear una llamada «Archivo» en cada servidor de correo y archivar allí. También aparecerán en tus otras aplicaciones de correo.",
     "create": "Crear y archivar"
   },
   "dateGroup": {

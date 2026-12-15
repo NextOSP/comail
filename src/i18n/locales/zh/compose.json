@@ -66,7 +66,7 @@
   "laterHoldHint": "继续撰写。按发送时会定在这个时间。",
   "plannedHint": "按发送后将于 {{when}} 发出。点击可更改。",
   "plannedClear": "移除发送时间",
-  "sendLaterNote": "Comail 从这台电脑发送邮件，因此届时 Comail 需要保持打开、电脑不能休眠。如果 Comail 已关闭或电脑在休眠，邮件会在下次打开 Comail 时发出。",
+  "sendLaterNote": "Slim Email 从这台电脑发送邮件，因此届时 Slim Email 需要保持打开、电脑不能休眠。如果 Slim Email 已关闭或电脑在休眠，邮件会在下次打开 Slim Email 时发出。",
   "insertSnippet": "插入片段…",
   "noSnippets": "暂无片段",
   "to": "收件人",
@@ -200,6 +200,6 @@
     "verb": "提醒",
     "hint": "若届时无人回复，将此会话放回收件箱",
     "clear": "取消跟进",
-    "note": "提醒在这台电脑上的 Comail 中运行。如果届时 Comail 已关闭或电脑在休眠，提醒会在下次打开 Comail 时出现。"
+    "note": "提醒在这台电脑上的 Slim Email 中运行。如果届时 Slim Email 已关闭或电脑在休眠，提醒会在下次打开 Slim Email 时出现。"
   }
 }

@@ -55,7 +55,11 @@ fn certificates() -> &'static Certificates {
             p.distinguished_name = rcgen::DistinguishedName::new();
             p.distinguished_name.push(
                 rcgen::DnType::CommonName,
-                if ca { "Comail test CA" } else { "localhost" },
+                if ca {
+                    "Slim Email test CA"
+                } else {
+                    "localhost"
+                },
             );
             p.use_authority_key_identifier_extension = !ca;
             p.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];

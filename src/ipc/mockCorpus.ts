@@ -443,7 +443,7 @@ function seedComplex(add: AddThread, SELF: Record<number, Address>, now: number)
       "This section is provided for completeness. It restates obligations that already applied under the previous version and does not change your rights. ";
     add(2, "Updates to our Terms of Service and Privacy Notice (effective 1 January 2027)", [
       {
-        from: p("Comail", "legal@comail.app"),
+        from: p("Slim Email", "legal@comail.app"),
         ago: 8 * D,
         body: sections
           .map((s, i) => (i % 2 === 1 ? `${s}\n\n${filler.repeat(6)}` : s))
