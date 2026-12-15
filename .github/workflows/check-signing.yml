@@ -42,3 +42,16 @@ jobs:
               || { echo "::error::APPLE_SIGNING_IDENTITY does not match the certificate"; exit 1; }
             echo "APPLE_SIGNING_IDENTITY matches."
           fi
+
+      - name: Check the notarization login
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          # Lists past submissions: proves the Apple ID, app-specific password
+          # and team work together for notarization, without submitting anything.
+          xcrun notarytool history --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" >/dev/null \
+            || { echo "::error::notarization login failed - check APPLE_ID, APPLE_PASSWORD and APPLE_TEAM_ID"; exit 1; }
+          echo "Notarization login OK for team $APPLE_TEAM_ID."
