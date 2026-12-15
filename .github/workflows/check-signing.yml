@@ -8,7 +8,7 @@ on:
 
 jobs:
   check:
-    runs-on: macos-14
+    runs-on: macos-26-intel
     steps:
       - name: Import certificate into a temp keychain
         env:
