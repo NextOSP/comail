@@ -1,4 +1,6 @@
 mod apple_intents;
+#[cfg(target_os = "macos")]
+mod bundle_name;
 mod commands;
 mod compose_window;
 mod events;
@@ -212,6 +214,13 @@ pub fn run() {
         os = std::env::consts::OS,
         "comail starting"
     );
+
+    // An update from Comail keeps the old bundle name; rename it and restart
+    // from the new one before anything opens.
+    #[cfg(target_os = "macos")]
+    if bundle_name::rename_and_relaunch() {
+        std::process::exit(0);
+    }
 
     // Pick a WebKitGTK rendering path that suits this machine's GPU. Must run
     // before the webview is created.

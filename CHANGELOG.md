@@ -9,6 +9,13 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+### Fixed
+
+- **Mac: the app now shows as Slim Email after updating from Comail.** An
+  update keeps the app's file, so the Dock, Finder and Launchpad still said
+  Comail. On its first launch the app renames itself to Slim Email and
+  restarts once.
+
 ## [0.2.68] - 2026-12-15
 
 ### Changed
