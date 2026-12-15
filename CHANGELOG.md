@@ -9,6 +9,21 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.66] - 2026-12-15
+
+### Fixed
+
+- **Shortcuts act on the email under the mouse, as highlighted.** Moving
+  the mouse onto an email moves the keyboard cursor there, so E, #, H and
+  the rest act on the row you point at, not on the email that was selected
+  when Comail opened. Scrolling the list under a still mouse counts too.
+  ([#239](https://github.com/NextOSP/comail/issues/239))
+- **Shortcuts over a bundle act on its emails.** With the mouse on a bundle
+  row, a shortcut acts on the emails in that bundle, and never on a
+  different email elsewhere in the list. A bundle with more emails than it
+  shows is left alone; open it to act on them.
+  ([#239](https://github.com/NextOSP/comail/issues/239))
+
 ## [0.2.65] - 2026-12-14
 
 ### Added
@@ -1504,7 +1519,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.65...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.66...HEAD
+[0.2.66]: https://github.com/NextOSP/comail/compare/v0.2.65...v0.2.66
 [0.2.65]: https://github.com/NextOSP/comail/compare/v0.2.64...v0.2.65
 [0.2.64]: https://github.com/NextOSP/comail/compare/v0.2.63...v0.2.64
 [0.2.63]: https://github.com/NextOSP/comail/compare/v0.2.62...v0.2.63
