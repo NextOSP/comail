@@ -9,6 +9,8 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.68] - 2026-12-15
+
 ### Changed
 
 - **Comail is now Slim Email.** The app, its windows, menus, notifications,
@@ -25,6 +27,10 @@ Installers for every release are on the
 - **Ready for the project's new home.** Update checks and project notices
   look at both DeanOpen/slimemail and NextOSP/comail, so the app keeps
   updating before and after the repository moves.
+- **macOS: a new publisher.** The Mac app is now signed and notarized as
+  Binh Ong (team JJ2R5VS64Z). After this update macOS may ask once for your
+  Mac password so Slim Email can use its saved sign-ins: choose Always Allow,
+  or you'll need to sign in to those accounts again.
 
 ## [0.2.67] - 2026-12-15
 
@@ -1547,7 +1553,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.67...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.68...HEAD
+[0.2.68]: https://github.com/NextOSP/comail/compare/v0.2.67...v0.2.68
 [0.2.67]: https://github.com/NextOSP/comail/compare/v0.2.66...v0.2.67
 [0.2.66]: https://github.com/NextOSP/comail/compare/v0.2.65...v0.2.66
 [0.2.65]: https://github.com/NextOSP/comail/compare/v0.2.64...v0.2.65
