@@ -34,6 +34,8 @@
     "nextSplit": "Onglet suivant",
     "prevSplit": "Onglet précédent",
     "nextMessage": "Message suivant",
+    "scrollDown": "Faire défiler vers le bas",
+    "scrollUp": "Faire défiler vers le haut",
     "prevMessage": "Message précédent",
     "goInbox": "Aller à la boîte de réception",
     "goStarred": "Aller aux suivis",

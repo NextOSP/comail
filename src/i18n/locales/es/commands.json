@@ -34,6 +34,8 @@
     "nextSplit": "Pestaña siguiente",
     "prevSplit": "Pestaña anterior",
     "nextMessage": "Mensaje siguiente",
+    "scrollDown": "Desplazar hacia abajo",
+    "scrollUp": "Desplazar hacia arriba",
     "prevMessage": "Mensaje anterior",
     "goInbox": "Ir a Bandeja de entrada",
     "goStarred": "Ir a Destacados",

@@ -111,11 +111,11 @@ describe("override resolution", () => {
 
   it("replaces a slot, adds a key, removes a key and resets", () => {
     let map = bindKey({}, ALL_COMMANDS, "next-message", 0, "x");
-    expect(map["next-message"]).toEqual(["x", "arrowdown"]);
+    expect(map["next-message"]).toEqual(["x"]);
     map = bindKey(map, ALL_COMMANDS, "next-message", null, "g n");
-    expect(map["next-message"]).toEqual(["x", "arrowdown", "g n"]);
-    map = unbindSlot(map, cmd("next-message"), 1);
     expect(map["next-message"]).toEqual(["x", "g n"]);
+    map = unbindSlot(map, cmd("next-message"), 0);
+    expect(map["next-message"]).toEqual(["g n"]);
     expect(resetKeys(map, ALL_COMMANDS, ["next-message"])).toEqual({});
   });
 
@@ -153,9 +153,9 @@ describe("display", () => {
   });
 
   it("hints the preferred key while the command still has it", () => {
-    expect(shortcutHint("next-message", "arrowdown")).toBe("↓");
-    setKeyOverrides({ "next-message": ["n"] });
-    expect(shortcutHint("next-message", "arrowdown")).toBe("N");
+    expect(shortcutHint("list-down", "arrowdown")).toBe("↓");
+    setKeyOverrides({ "list-down": ["j"] });
+    expect(shortcutHint("list-down", "arrowdown")).toBe("J");
     expect(shortcutHint("no-such-command")).toBe("");
   });
 

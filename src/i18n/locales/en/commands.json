@@ -34,6 +34,8 @@
     "nextSplit": "Next split",
     "prevSplit": "Previous split",
     "nextMessage": "Next message",
+    "scrollDown": "Scroll down",
+    "scrollUp": "Scroll up",
     "prevMessage": "Previous message",
     "goInbox": "Go to Inbox",
     "goStarred": "Go to Starred",

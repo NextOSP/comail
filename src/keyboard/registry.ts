@@ -7,8 +7,8 @@ import { IS_MAC } from "../lib/format";
 import { useUi } from "../stores/ui";
 import { buildCommandContext, type CommandCtx } from "./context";
 
-/** Commands a held key may repeat: moving through mail, selecting by
- *  extending, zooming. Everything else fires once per press. */
+/** Commands a held key may repeat: moving through mail, scrolling an email,
+ *  selecting by extending, zooming. Everything else fires once per press. */
 const REPEATABLE = new Set([
   "next-thread",
   "prev-thread",
@@ -18,6 +18,8 @@ const REPEATABLE = new Set([
   "prev-thread-arrow",
   "next-message",
   "prev-message",
+  "scroll-down",
+  "scroll-up",
   "extend-selection-down",
   "extend-selection-up",
   "zoom-in",

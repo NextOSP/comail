@@ -695,7 +695,7 @@ export const ALL_COMMANDS: Command[] = [
   },
   {
     // Arrow keys move the thread cursor in the list / search. Inside a
-    // conversation they move between messages instead (next-message below),
+    // conversation they scroll the email instead (scroll-down below),
     // except in three panes, where the list sits beside the email and up /
     // down walk it, as in other three-pane mail apps (N / P still step
     // through messages).
@@ -804,10 +804,33 @@ export const ALL_COMMANDS: Command[] = [
     run: () => window.dispatchEvent(new CustomEvent("comail:toggle-expand-all")),
   },
   {
+    // Up / down scroll the open email, as in a browser or Gmail (#241); N / P
+    // step between its messages. Settings > Shortcuts can give the arrows back
+    // to Next / Previous message. Three panes keep the arrows on the list.
+    id: "scroll-down",
+    titleKey: "commands:title.scrollDown",
+    aliases: ["scroll down"],
+    keys: ["arrowdown"],
+    section: "Navigation",
+    when: (ctx) => noOverlay(ctx) && ctx.inConversation && !isReadingPane(),
+    run: () => window.dispatchEvent(new CustomEvent("comail:scroll", { detail: 1 })),
+    hiddenInPalette: true,
+  },
+  {
+    id: "scroll-up",
+    titleKey: "commands:title.scrollUp",
+    aliases: ["scroll up"],
+    keys: ["arrowup"],
+    section: "Navigation",
+    when: (ctx) => noOverlay(ctx) && ctx.inConversation && !isReadingPane(),
+    run: () => window.dispatchEvent(new CustomEvent("comail:scroll", { detail: -1 })),
+    hiddenInPalette: true,
+  },
+  {
     id: "next-message",
     titleKey: "commands:title.nextMessage",
     aliases: ["expand next"],
-    keys: ["n", "arrowdown"],
+    keys: ["n"],
     section: "Navigation",
     when: (ctx) => noOverlay(ctx) && ctx.inConversation,
     run: (ctx) => ctx.nextMessage(1),
@@ -817,7 +840,7 @@ export const ALL_COMMANDS: Command[] = [
     id: "prev-message",
     titleKey: "commands:title.prevMessage",
     aliases: ["expand previous"],
-    keys: ["p", "arrowup"],
+    keys: ["p"],
     section: "Navigation",
     when: (ctx) => noOverlay(ctx) && ctx.inConversation,
     run: (ctx) => ctx.nextMessage(-1),

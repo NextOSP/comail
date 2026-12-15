@@ -34,6 +34,8 @@
     "nextSplit": "下一个分栏",
     "prevSplit": "上一个分栏",
     "nextMessage": "下一封邮件",
+    "scrollDown": "向下滚动",
+    "scrollUp": "向上滚动",
     "prevMessage": "上一封邮件",
     "goInbox": "前往收件箱",
     "goStarred": "前往已加星标",

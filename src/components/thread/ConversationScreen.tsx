@@ -263,6 +263,28 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
     return () => window.removeEventListener("comail:toggle-expand-all", onToggle);
   }, [expandAll]);
 
+  // Up / down scroll the email from the keyboard, wherever focus is (#241).
+  // A step about three lines long; a held key repeats it. What actually
+  // scrolls differs between layouts and webviews (the wrapper or one of its
+  // ancestors), so move whichever has the most to scroll.
+  useEffect(() => {
+    const onScroll = (e: Event) => {
+      const dir = (e as CustomEvent<number>).detail;
+      let target: HTMLElement | null = null;
+      let range = 1;
+      for (let el: HTMLElement | null = scrollerRef.current; el; el = el.parentElement) {
+        const r = el.scrollHeight - el.clientHeight;
+        if (r > range && /auto|scroll/.test(getComputedStyle(el).overflowY)) {
+          target = el;
+          range = r;
+        }
+      }
+      (target ?? (document.scrollingElement as HTMLElement | null))?.scrollBy({ top: dir * 64, behavior: "instant" });
+    };
+    window.addEventListener("comail:scroll", onScroll);
+    return () => window.removeEventListener("comail:scroll", onScroll);
+  }, []);
+
   // Auto mark read shortly after opening.
   useEffect(() => {
     if (!data || data.thread.unreadCount === 0) return;
