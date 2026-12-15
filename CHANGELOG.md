@@ -9,6 +9,17 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.67] - 2026-12-15
+
+### Changed
+
+- **Up and down arrows scroll an open email.** Open an email with Enter,
+  read it with ↑ and ↓ (hold to keep scrolling), and go back with Esc,
+  without clicking into the email first. N and P still move between the
+  messages of a conversation, and Settings > Shortcuts can give the arrows
+  back to Next and Previous message. In three panes the arrows still walk
+  the list. ([#241](https://github.com/NextOSP/comail/issues/241))
+
 ## [0.2.66] - 2026-12-15
 
 ### Fixed
@@ -1519,7 +1530,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.66...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.67...HEAD
+[0.2.67]: https://github.com/NextOSP/comail/compare/v0.2.66...v0.2.67
 [0.2.66]: https://github.com/NextOSP/comail/compare/v0.2.65...v0.2.66
 [0.2.65]: https://github.com/NextOSP/comail/compare/v0.2.64...v0.2.65
 [0.2.64]: https://github.com/NextOSP/comail/compare/v0.2.63...v0.2.64
