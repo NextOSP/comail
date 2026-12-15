@@ -22,6 +22,9 @@ Installers for every release are on the
   Apps list entry and installs Slim Email in their place. "Start at sign-in"
   stays on if it was on.
 - **Linux:** the package is now `slim-email`, and it replaces `comail`.
+- **Ready for the project's new home.** Update checks and project notices
+  look at both DeanOpen/slimemail and NextOSP/comail, so the app keeps
+  updating before and after the repository moves.
 
 ## [0.2.67] - 2026-12-15
 
