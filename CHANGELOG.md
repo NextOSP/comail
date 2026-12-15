@@ -9,6 +9,8 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.69] - 2026-12-15
+
 ### Added
 
 - **About says what Slim Email is.** Settings > About opens with a short
@@ -1574,7 +1576,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.68...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.69...HEAD
+[0.2.69]: https://github.com/NextOSP/comail/compare/v0.2.68...v0.2.69
 [0.2.68]: https://github.com/NextOSP/comail/compare/v0.2.67...v0.2.68
 [0.2.67]: https://github.com/NextOSP/comail/compare/v0.2.66...v0.2.67
 [0.2.66]: https://github.com/NextOSP/comail/compare/v0.2.65...v0.2.66
