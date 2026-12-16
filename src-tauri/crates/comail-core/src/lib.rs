@@ -1664,20 +1664,11 @@ impl Core {
             .await?;
         let Some(last) = last else { return Ok(false) };
 
-        // Undo the whole gesture: same kind, created within 150ms of it.
-        let (kind, created) = (last.kind.clone(), last.created_at);
+        // Undo the whole gesture, newest action first.
         let undone_threads = self
             .db
             .write(move |conn| {
-                let mut stmt = conn.prepare(
-                    "SELECT id FROM pending_actions
-                     WHERE kind = ?1 AND ABS(created_at - ?2) <= 150
-                       AND state IN ('pending','inflight','done')",
-                )?;
-                let ids = stmt
-                    .query_map(rusqlite::params![kind, created], |r| r.get::<_, i64>(0))?
-                    .collect::<rusqlite::Result<Vec<_>>>()?;
-                drop(stmt);
+                let ids = repo::actions::gesture_ids(conn, &last)?;
                 let mut threads = Vec::new();
                 for id in ids {
                     if let Some(action) = repo::actions::get(conn, id)?
@@ -7144,6 +7135,71 @@ mod bulk_undo_tests {
     use super::*;
     use crate::db::testutil;
 
+    /// #244: deleting unread mail with "mark as read when archiving or
+    /// deleting" on queues mark_read and trash in one gesture. Undo must put
+    /// the mail back, not only mark it unread again.
+    #[tokio::test]
+    async fn undo_brings_back_mail_deleted_with_mark_read_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::start(Paths::for_tests(dir.path())).await.unwrap();
+        let (mids, thread_ids) = core
+            .db
+            .write(|conn| {
+                let tx = conn.transaction()?;
+                testutil::seed_account(&tx);
+                tx.execute_batch(
+                    "UPDATE folders SET uidvalidity=42;
+                     INSERT INTO folders(id,account_id,imap_name,role,uidvalidity)
+                     VALUES (2,1,'Trash','trash',42);",
+                )?;
+                let mut settings = repo::settings::get(&tx)?;
+                settings.archive_marks_read = true;
+                repo::settings::set(&tx, &settings)?;
+                let seeded: Vec<(i64, i64)> = (0..2)
+                    .map(|i| {
+                        testutil::seed_message(&tx, "news@list.example", &format!("#{i}"), true)
+                    })
+                    .collect();
+                tx.commit()?;
+                Ok((
+                    seeded.iter().map(|s| s.1).collect::<Vec<_>>(),
+                    seeded.iter().map(|s| s.0).collect::<Vec<_>>(),
+                ))
+            })
+            .await
+            .unwrap();
+
+        core.perform_action(PerformActionArgs {
+            kind: ActionKind::Trash,
+            thread_ids: thread_ids.clone(),
+            params: None,
+        })
+        .await
+        .unwrap();
+        assert!(core.undo_last().await.unwrap());
+
+        let state = core
+            .db
+            .read(move |conn| {
+                mids.iter()
+                    .map(|mid| {
+                        Ok(conn.query_row(
+                            "SELECT folder_id, is_read FROM messages WHERE id=?1",
+                            [mid],
+                            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, bool>(1)?)),
+                        )?)
+                    })
+                    .collect::<Result<Vec<_>>>()
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            state,
+            vec![(1, false), (1, false)],
+            "back in the inbox, unread"
+        );
+    }
+
     #[tokio::test]
     async fn one_undo_restores_a_whole_bulk_archive() {
         let dir = tempfile::tempdir().unwrap();
@@ -7562,6 +7618,42 @@ mod trash_regression_tests {
         c.execute("UPDATE pending_actions SET state='cancelled'", [])
             .unwrap();
         assert_eq!(outbox(&c), (0, 0));
+    }
+
+    #[test]
+    fn move_to_inbox_brings_mail_back_from_trash_spam_and_custom_folders() {
+        // #243: Move to Inbox from the Trash did nothing.
+        let mut c = testutil::conn();
+        testutil::seed_account(&c);
+        c.execute_batch(
+            "INSERT INTO folders(id,account_id,imap_name,role) VALUES
+            (2,1,'Trash','trash'),(3,1,'Spam','spam'),(4,1,'Custom',NULL),(5,1,'Sent','sent');",
+        )
+        .unwrap();
+        for from in [2, 3, 4] {
+            let (tid, mid) = testutil::seed_message(&c, "sender@test.dev", "back", false);
+            c.execute("UPDATE messages SET folder_id=?1 WHERE id=?2", [from, mid])
+                .unwrap();
+            repo::threads::recompute(&c, tid).unwrap();
+            let actions = apply_thread_action(&mut c, tid, ActionKind::Unarchive, None).unwrap();
+            assert_eq!(actions.len(), 1, "from folder {from}");
+            let folder: i64 = c
+                .query_row("SELECT folder_id FROM messages WHERE id=?1", [mid], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert_eq!(folder, 1, "from folder {from}");
+        }
+        // Sent mail in the thread stays in Sent.
+        let (tid, mid) = testutil::seed_message(&c, "me@test.dev", "mine", false);
+        c.execute("UPDATE messages SET folder_id=5 WHERE id=?1", [mid])
+            .unwrap();
+        repo::threads::recompute(&c, tid).unwrap();
+        assert!(
+            apply_thread_action(&mut c, tid, ActionKind::Unarchive, None)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -8308,9 +8400,18 @@ fn apply_thread_action_tx(
                 roles::SPAM
             };
             for (id, f, u, _r, _s, role) in &msgs {
-                if (role == from_role || (kind == ActionKind::Unarchive && role == roles::ALL))
-                    && f.is_some()
-                {
+                // Move to Inbox brings mail back from wherever it was filed:
+                // Archive, All Mail, a custom folder, the Trash or Spam (#243).
+                // Sent mail and drafts stay where they are.
+                let movable = if kind == ActionKind::Unarchive {
+                    matches!(
+                        role.as_str(),
+                        roles::ARCHIVE | roles::ALL | roles::TRASH | roles::SPAM | ""
+                    )
+                } else {
+                    role == from_role
+                };
+                if movable && f.is_some() {
                     if u.is_none() && move_local_draft(tx, *id, target, false)? {
                         continue;
                     }

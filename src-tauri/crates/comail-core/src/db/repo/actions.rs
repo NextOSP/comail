@@ -398,14 +398,36 @@ pub fn has_active_move_from(conn: &Connection, message_id: i64, folder_id: i64) 
 }
 
 /// Most recent undoable action (pending or just done, within the window).
+/// The action kinds Undo can revert.
+const UNDOABLE_KINDS: &str = "('archive','trash','spam','mark_read','mark_unread','star','unstar','snooze','send','move','add_label','remove_label')";
+
 pub fn last_undoable(conn: &Connection, since_ms: i64) -> Result<Option<PendingAction>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare(&format!(
         "SELECT * FROM pending_actions
          WHERE created_at >= ?1 AND state IN ('pending','inflight','done')
-           AND kind IN ('archive','trash','spam','mark_read','mark_unread','star','unstar','snooze','send','move','add_label','remove_label')
-         ORDER BY created_at DESC LIMIT 1",
-    )?;
+           AND kind IN {UNDOABLE_KINDS}
+         ORDER BY created_at DESC, id DESC LIMIT 1"
+    ))?;
     Ok(stmt.query_row(params![since_ms], from_row).optional()?)
+}
+
+/// The actions of the gesture `last` belongs to, newest first, to revert
+/// together. One gesture queues all its actions with one timestamp, of any
+/// kind: deleting unread mail with "mark as read when archiving or deleting"
+/// on queues mark_read and trash (#244). Actions of the same kind within
+/// 150ms count too, for callers that don't share a timestamp.
+pub fn gesture_ids(conn: &Connection, last: &PendingAction) -> Result<Vec<i64>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT id FROM pending_actions
+         WHERE (created_at = ?2 OR (kind = ?1 AND ABS(created_at - ?2) <= 150))
+           AND kind IN {UNDOABLE_KINDS}
+           AND state IN ('pending','inflight','done')
+         ORDER BY id DESC"
+    ))?;
+    let ids = stmt
+        .query_map(params![last.kind, last.created_at], |r| r.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(ids)
 }
 
 /// Is there any pending action referencing this message (local intent wins over remote flags)?

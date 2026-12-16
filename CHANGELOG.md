@@ -9,6 +9,17 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+### Fixed
+
+- **Move to Inbox works from the Trash.** Move to Inbox (Shift+E, or from
+  the command bar) brought mail back only from Archive and All Mail. It now
+  also brings it back from the Trash, Spam and your own folders; sent mail
+  stays in Sent. ([#243](https://github.com/NextOSP/comail/issues/243))
+- **Undo brings deleted mail back.** With "Mark as read when archiving or
+  deleting" on, undoing a delete or archive of unread mail only marked it
+  unread again and left it in the Trash. Undo now reverts the whole action.
+  ([#244](https://github.com/NextOSP/comail/issues/244))
+
 ## [0.2.69] - 2026-12-15
 
 ### Added
