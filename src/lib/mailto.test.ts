@@ -33,6 +33,18 @@ describe("parseMailto", () => {
     expect(r?.to).toEqual([{ name: "Ana M", email: "ana@x.com" }]);
   });
 
+  it("keeps '+' in to, cc and bcc query addresses (RFC 6068 section 5)", () => {
+    const r = parseMailto("mailto:?to=bill+ietf@example.org&cc=a+b@x.com&bcc=c+d@y.com");
+    expect(r?.to.map((a) => a.email)).toEqual(["bill+ietf@example.org"]);
+    expect(r?.cc.map((a) => a.email)).toEqual(["a+b@x.com"]);
+    expect(r?.bcc.map((a) => a.email)).toEqual(["c+d@y.com"]);
+  });
+
+  it("decodes %2B to '+' in query addresses", () => {
+    const r = parseMailto("mailto:?to=bill%2Bietf@example.org");
+    expect(r?.to.map((a) => a.email)).toEqual(["bill+ietf@example.org"]);
+  });
+
   it("handles an empty mailto", () => {
     expect(parseMailto("mailto:")).toEqual({
       to: [],

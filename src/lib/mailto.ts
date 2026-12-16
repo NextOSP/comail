@@ -47,10 +47,19 @@ export function parseMailto(url: string): MailtoFields | null {
   const pathPart = qIndex >= 0 ? rest.slice(0, qIndex) : rest;
   const queryPart = qIndex >= 0 ? rest.slice(qIndex + 1) : "";
   const params = new URLSearchParams(queryPart);
+  // URLSearchParams turns '+' into a space, but RFC 6068 section 5 keeps '+'
+  // literal so plus-addressed recipients survive. Read addresses raw.
+  const rawParams = new Map<string, string>();
+  for (const pair of queryPart.split("&")) {
+    const eq = pair.indexOf("=");
+    if (eq < 0) continue;
+    const key = pair.slice(0, eq).toLowerCase();
+    if (!rawParams.has(key)) rawParams.set(key, pair.slice(eq + 1));
+  }
 
-  const to = [...parseAddressList(pathPart), ...parseAddressList(params.get("to") ?? "")];
-  const cc = parseAddressList(params.get("cc") ?? "");
-  const bcc = parseAddressList(params.get("bcc") ?? "");
+  const to = [...parseAddressList(pathPart), ...parseAddressList(rawParams.get("to") ?? "")];
+  const cc = parseAddressList(rawParams.get("cc") ?? "");
+  const bcc = parseAddressList(rawParams.get("bcc") ?? "");
   const subject = params.get("subject") ?? undefined;
   const body = params.get("body") ?? undefined;
 
