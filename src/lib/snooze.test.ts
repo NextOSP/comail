@@ -12,3 +12,27 @@ describe("calendar times in snooze and send later", () => {
     expect(parseNaturalTime("24h", now)?.at).toBe(now.getTime() + 24 * 3_600_000);
   });
 });
+
+describe("tonight and today times", () => {
+  const day = (h: number, d = 16) => new Date(2026, 11, d, h).getTime();
+
+  it("reads a tonight time without am/pm as the evening", () => {
+    const afternoon = new Date(2026, 11, 16, 15);
+    expect(parseNaturalTime("tonight 8", afternoon)?.at).toBe(day(20));
+    expect(parseNaturalTime("tonight at 9", afternoon)?.at).toBe(day(21));
+    expect(parseNaturalTime("tonight 8pm", afternoon)?.at).toBe(day(20));
+    expect(parseNaturalTime("tonight 8", new Date(2026, 11, 16, 5))?.at).toBe(day(20));
+    expect(parseNaturalTime("tonight 00:30", afternoon)?.at).toBe(new Date(2026, 11, 17, 0, 30).getTime());
+    expect(parseNaturalTime("tonight 1", afternoon)?.at).toBe(day(1, 17));
+  });
+
+  it("rolls a passed tonight time to tomorrow", () => {
+    expect(parseNaturalTime("tonight 8pm", new Date(2026, 11, 16, 21))?.at).toBe(day(20, 17));
+  });
+
+  it("refuses a today time that has already passed", () => {
+    const afternoon = new Date(2026, 11, 16, 15);
+    expect(parseNaturalTime("today 9am", afternoon)).toBeNull();
+    expect(parseNaturalTime("today 11pm", afternoon)?.at).toBe(day(23));
+  });
+});

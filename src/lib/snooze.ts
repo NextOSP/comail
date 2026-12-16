@@ -36,7 +36,7 @@ function fmt(d: Date): string {
 
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
-function parseClock(s: string | undefined): { hour: number; minute: number } | null {
+function parseClock(s: string | undefined): { hour: number; minute: number; meridiem: boolean } | null {
   if (!s) return null;
   const m = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(s.trim());
   if (!m) return null;
@@ -46,7 +46,7 @@ function parseClock(s: string | undefined): { hour: number; minute: number } | n
   if (hour > 23 || minute > 59) return null;
   if (ap === "pm" && hour < 12) hour += 12;
   if (ap === "am" && hour === 12) hour = 0;
-  return { hour, minute };
+  return { hour, minute, meridiem: !!ap };
 }
 
 /**
@@ -84,8 +84,10 @@ export function parseNaturalTime(input: string, now = new Date()): ParsedTime | 
       return { at: d.getTime(), label: fmt(d) };
     }
     case "tonight": {
-      const t = at(now, clock?.hour ?? 19, clock?.minute ?? 0);
-      if (t.getTime() <= now.getTime()) return apply(new Date(addDays(now.getTime(), 1)), 19);
+      const evening = clock && !clock.meridiem && clock.hour >= 5 && clock.hour < 12;
+      const hour = clock ? clock.hour + (evening ? 12 : 0) : 19;
+      let t = at(now, hour, clock?.minute ?? 0);
+      if (t.getTime() <= now.getTime()) t = at(new Date(addDays(now.getTime(), 1)), hour, clock?.minute ?? 0);
       return { at: t.getTime(), label: fmt(t) };
     }
     case "tomorrow":
@@ -110,8 +112,10 @@ export function parseNaturalTime(input: string, now = new Date()): ParsedTime | 
       d.setMonth(d.getMonth() + 1, 1);
       return apply(d, 9);
     }
-    case "today":
-      return clock ? apply(now, 9) : null;
+    case "today": {
+      const t = clock && apply(now, 9);
+      return t && t.at > now.getTime() ? t : null;
+    }
   }
 
   const wd = WEEKDAYS.indexOf(word.replace(/^next\s+/, ""));
