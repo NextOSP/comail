@@ -22,6 +22,8 @@ describe("tonight and today times", () => {
     expect(parseNaturalTime("tonight at 9", afternoon)?.at).toBe(day(21));
     expect(parseNaturalTime("tonight 8pm", afternoon)?.at).toBe(day(20));
     expect(parseNaturalTime("tonight 8", new Date(2026, 11, 16, 5))?.at).toBe(day(20));
+    expect(parseNaturalTime("tonight 00:30", afternoon)?.at).toBe(new Date(2026, 11, 17, 0, 30).getTime());
+    expect(parseNaturalTime("tonight 1", afternoon)?.at).toBe(day(1, 17));
   });
 
   it("rolls a passed tonight time to tomorrow", () => {

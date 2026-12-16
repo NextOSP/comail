@@ -84,7 +84,8 @@ export function parseNaturalTime(input: string, now = new Date()): ParsedTime | 
       return { at: d.getTime(), label: fmt(d) };
     }
     case "tonight": {
-      const hour = clock ? (!clock.meridiem && clock.hour < 12 ? clock.hour + 12 : clock.hour) : 19;
+      const evening = clock && !clock.meridiem && clock.hour >= 5 && clock.hour < 12;
+      const hour = clock ? clock.hour + (evening ? 12 : 0) : 19;
       let t = at(now, hour, clock?.minute ?? 0);
       if (t.getTime() <= now.getTime()) t = at(new Date(addDays(now.getTime(), 1)), hour, clock?.minute ?? 0);
       return { at: t.getTime(), label: fmt(t) };
