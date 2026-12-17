@@ -75,7 +75,8 @@ fn parse_mailto(uri: &str) -> Option<UnsubscribePlan> {
         Some((a, q)) => (a, Some(q)),
         None => (rest, None),
     };
-    let to = percent_decode(addr.trim());
+    // '+' is literal in the address (RFC 6068), as in list+unsubscribe@host.
+    let to = percent_decode(&addr.trim().replace('+', "%2B"));
     // Exactly one plain address: the header must not fan the request out to
     // several recipients or smuggle in header text.
     let plain = !to
@@ -238,6 +239,26 @@ mod tests {
                 subject: "unsubscribe".into(),
                 body: "unsubscribe".into(),
             })
+        );
+    }
+
+    #[test]
+    fn mailto_keeps_plus_in_address() {
+        let expected = Some(UnsubscribePlan::Mailto {
+            to: "list-manage+123+unsubscribe@list.example".into(),
+            subject: "unsubscribe".into(),
+            body: "unsubscribe".into(),
+        });
+        assert_eq!(
+            plan("<mailto:list-manage+123+unsubscribe@list.example>", None),
+            expected
+        );
+        assert_eq!(
+            plan(
+                "<https://list.example/u>, <mailto:list-manage+123+unsubscribe@list.example>",
+                None
+            ),
+            expected
         );
     }
 
