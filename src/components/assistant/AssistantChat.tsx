@@ -1,3 +1,4 @@
+import { displaySubject } from "../../lib/subject";
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -172,7 +173,7 @@ const TurnView = memo(function TurnView({
               return (
                 <button key={n} type="button" className={s.source} onClick={() => onOpenSource(c)} title={c.subject}>
                   <span className={s.sourceIndex}>{n}</span>
-                  <span className={s.sourceSubject}>{c.subject || "—"}</span>
+                  <span className={s.sourceSubject}>{displaySubject(c.subject) || "—"}</span>
                   <span className={s.sourceFrom}>{c.from}</span>
                 </button>
               );

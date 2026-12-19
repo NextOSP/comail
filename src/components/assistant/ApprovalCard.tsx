@@ -1,3 +1,4 @@
+import { displaySubject } from "../../lib/subject";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -53,7 +54,7 @@ function Preview({ preview }: { preview: ApprovalPreview }) {
           <ul className={s.threadList}>
             {preview.threads.map((th, i) => (
               <li key={i} className={s.threadItem}>
-                <span className={s.threadSubject}>{th.subject || t("common:assistant.approval.noSubject")}</span>
+                <span className={s.threadSubject}>{displaySubject(th.subject) || t("common:assistant.approval.noSubject")}</span>
                 <span className={s.threadFrom}>{th.from}</span>
               </li>
             ))}

@@ -1,3 +1,4 @@
+import { displaySubject } from "../../lib/subject";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
@@ -443,7 +444,7 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
                 <Kbd size="sm">Esc</Kbd>
               </Button>
               <h1 className={st.subject}>
-                {data.thread.subject || t("thread:noSubject")}
+                {displaySubject(data.thread.subject) || t("thread:noSubject")}
                 {data.thread.isStarred && <span className={st.star}>★</span>}
               </h1>
               <p className={st.meta}>
@@ -500,7 +501,7 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
         <header className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <h1 className="text-[20px] leading-snug font-medium text-ink">
-              {data.thread.subject || t("thread:noSubject")}
+              {displaySubject(data.thread.subject) || t("thread:noSubject")}
               {data.thread.isStarred && <span className="ml-2 align-middle text-[15px] text-star">★</span>}
             </h1>
             <p className="mt-1 text-xs text-ink-faint">

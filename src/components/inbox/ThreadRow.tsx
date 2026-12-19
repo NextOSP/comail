@@ -1,3 +1,4 @@
+import { displaySubject } from "../../lib/subject";
 import { memo, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { Label, ThreadSummary } from "../../ipc/types";
@@ -105,7 +106,7 @@ function ThreadRowImpl({
             }
       }
       tabIndex={-1}
-      aria-label={t("common:threadRow.selectSubject", { subject: thread.subject || t("inbox:pane.noSubject") })}
+      aria-label={t("common:threadRow.selectSubject", { subject: displaySubject(thread.subject) || t("inbox:pane.noSubject") })}
       aria-pressed={checked}
     >
       {checked || selectionMode ? (
@@ -214,7 +215,7 @@ function ThreadRowImpl({
             {thread.followUpDue && <NoReplyChip />}
             <LabelChips labels={thread.labels} labelMap={labelMap} />
             <span className={`min-w-0 truncate ${unread ? "font-medium text-ink" : "text-ink-muted"}`}>
-              {thread.subject || t("inbox:pane.noSubject")}
+              {displaySubject(thread.subject) || t("inbox:pane.noSubject")}
             </span>
           </div>
           {showPreview && <div className="truncate text-sm text-ink-faint">{thread.snippet}</div>}
@@ -243,7 +244,7 @@ function ThreadRowImpl({
             {thread.followUpDue && <NoReplyChip />}
             <LabelChips labels={thread.labels} labelMap={labelMap} />
             <span className="shrink-0 truncate text-ink" style={{ maxWidth: "60%" }}>
-              {thread.subject}
+              {displaySubject(thread.subject)}
             </span>
             {thread.messageCount > 1 && (
               <span className="shrink-0 rounded border border-hairline bg-bg2 px-1 text-xs leading-[16px] text-ink-faint tabular-nums">
@@ -274,7 +275,7 @@ function ThreadRowImpl({
             {thread.followUpDue && <NoReplyChip />}
             <LabelChips labels={thread.labels} labelMap={labelMap} />
             <span className="min-w-0 truncate">
-              <span className="text-ink">{thread.subject}</span>
+              <span className="text-ink">{displaySubject(thread.subject)}</span>
               {showPreview && <span className="text-ink-faint">&ensp;{thread.snippet}</span>}
             </span>
           </span>

@@ -1,3 +1,4 @@
+import { displaySubject } from "./subject";
 import i18n from "../i18n";
 import { call } from "../ipc/commands";
 import { MOCK_MODE } from "../ipc/mock";
@@ -43,7 +44,7 @@ function buildPrintRoot(messages: MessageDetail[], loadRemoteImages: boolean): H
   root.className = "co-print-root";
   const title = document.createElement("h1");
   title.className = "co-print-subject";
-  title.textContent = messages[0]?.subject || i18n.t("inbox:pane.noSubject");
+  title.textContent = displaySubject(messages[0]?.subject) || i18n.t("inbox:pane.noSubject");
   root.appendChild(title);
   for (const m of messages) root.appendChild(printMessage(m, loadRemoteImages));
   return root;

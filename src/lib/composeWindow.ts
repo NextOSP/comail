@@ -1,3 +1,4 @@
+import { forwardSubject, replySubject } from "./subject";
 import i18n from "../i18n";
 import { call } from "../ipc/commands";
 import { MOCK_MODE } from "../ipc/mock";
@@ -45,8 +46,8 @@ export function composeWindowTitle(state: ComposerState): string {
     const original = state.replyTo.subject.trim();
     if (original) {
       return state.mode === "forward"
-        ? i18n.t("compose:forwardPrefix", { subject: original })
-        : /^re:/i.test(original) ? original : i18n.t("compose:replyPrefix", { subject: original });
+        ? forwardSubject(original, (subject) => i18n.t("compose:forwardPrefix", { subject }))
+        : replySubject(original, (subject) => i18n.t("compose:replyPrefix", { subject }));
     }
   }
   return i18n.t(`compose:modeTitles.${state.mode}`);

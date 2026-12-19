@@ -1,3 +1,4 @@
+import { displaySubject } from "../../lib/subject";
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useBetaUi } from "../../lib/betaUi";
@@ -54,7 +55,7 @@ export function SourcePreview({
     >
         <div className={beta ? css.previewHead : "co-hairline-b flex shrink-0 items-center gap-2 py-2.5 pr-2.5 pl-4"}>
           <span id={titleId} className={beta ? css.previewTitle : "min-w-0 flex-1 truncate text-md font-medium text-ink"}>
-            {data?.thread.subject || t("common:search.previewFallbackTitle")}
+            {displaySubject(data?.thread.subject) || t("common:search.previewFallbackTitle")}
           </span>
           <Button size="sm" onClick={onOpenFull}>
             {t("common:search.openFull")}

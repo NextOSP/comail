@@ -1,3 +1,4 @@
+import { displaySubject } from "../../lib/subject";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Bell, Check, ChevronDown, ChevronRight, Clock, Newspaper, Paperclip, Star } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
@@ -538,7 +539,7 @@ const FocusBundleRow = memo(function FocusBundleRow({
           ? bundle.threads.slice(0, 3).map((th, i) => (
               <span key={th.id} className={s.bundlePart} data-unread={th.unreadCount > 0 || undefined}>
                 {i > 0 && <span className={s.bundleSep} aria-hidden="true">|</span>}
-                <span className={s.bundleText}>{th.subject || t("inbox:pane.noSubject")}</span>
+                <span className={s.bundleText}>{displaySubject(th.subject) || t("inbox:pane.noSubject")}</span>
               </span>
             ))
           : (
@@ -641,7 +642,7 @@ const FocusRow = memo(function FocusRow({
           type="button"
           className={s.faceCheck}
           tabIndex={-1}
-          aria-label={t("common:threadRow.selectSubject", { subject: thread.subject || t("inbox:pane.noSubject") })}
+          aria-label={t("common:threadRow.selectSubject", { subject: displaySubject(thread.subject) || t("inbox:pane.noSubject") })}
           aria-pressed={checked}
           onMouseDown={(e) => {
             if (e.button !== 0) return;
@@ -690,7 +691,7 @@ const FocusRow = memo(function FocusRow({
             </span>
           );
         })}
-        <span className={s.subject}>{thread.subject || t("inbox:pane.noSubject")}</span>
+        <span className={s.subject}>{displaySubject(thread.subject) || t("inbox:pane.noSubject")}</span>
         {showPreview && <span className={s.preview}>{thread.snippet}</span>}
       </span>
 

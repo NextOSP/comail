@@ -1,6 +1,7 @@
 // Every command in the app, in one place. The keyboard registry, the command
 // palette, and the shortcut help panel all read from this list.
 
+import { displaySubject } from "../lib/subject";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import i18n from "../i18n";
 import { ASIDE_AT } from "../lib/aside";
@@ -212,7 +213,7 @@ function eventPrefillFromThread(ctx: CommandCtx) {
   }
   const subject = detail.messages[0]?.subject ?? "";
   return {
-    summary: subject.replace(/^((re|fwd?|aw|wg):\s*)+/i, "").trim(),
+    summary: displaySubject(subject),
     attendees,
   };
 }

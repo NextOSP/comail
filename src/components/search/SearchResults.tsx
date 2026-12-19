@@ -1,3 +1,4 @@
+import { displaySubject } from "../../lib/subject";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Check, Clock, Paperclip, Star } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
@@ -266,7 +267,7 @@ const ResultRow = memo(function ResultRow({
           type="button"
           className={s.faceCheck}
           tabIndex={-1}
-          aria-label={t("common:threadRow.selectSubject", { subject: thread.subject || t("inbox:pane.noSubject") })}
+          aria-label={t("common:threadRow.selectSubject", { subject: displaySubject(thread.subject) || t("inbox:pane.noSubject") })}
           aria-pressed={checked}
           onClick={(e) => {
             stop(e);
@@ -294,7 +295,7 @@ const ResultRow = memo(function ResultRow({
             </span>
           );
         })}
-        <span className={s.subject}>{thread.subject || t("inbox:pane.noSubject")}</span>
+        <span className={s.subject}>{displaySubject(thread.subject) || t("inbox:pane.noSubject")}</span>
         {showPreviews && <span className={s.preview}>{thread.snippet}</span>}
       </span>
 

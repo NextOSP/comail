@@ -611,3 +611,38 @@ fn address_only_match_ranks_below_subject_match() {
     );
     assert_eq!(ids(&ranked(&conn, "invoice", &[]))[0], 20);
 }
+
+/// #249: with more matches than the candidate pool holds, bm25 alone picked
+/// short, years-old mail, and recent mail never reached ranking.
+#[test]
+fn recent_mail_survives_a_flood_of_old_short_matches() {
+    let mut conn = db();
+    let ebay = addr("eBay", "ebay@ebay.com");
+    let t = now();
+    let tx = conn.transaction().unwrap();
+    for i in 0..600 {
+        insert_message(&tx, 1000 + i, 1000 + i, "eBay", &ebay, t - (6000 + i) * DAY);
+    }
+    // Newer mail that only mentions the word must not crowd out the order.
+    let blog = addr("Blog", "blog@x.com");
+    for i in 0..300 {
+        insert_message(&tx, 2000 + i, 2000 + i, "Weekly notes", &blog, t - DAY);
+        set_body(&tx, 2000 + i, "I sold it on ebay");
+    }
+    let order = "Order confirmed: your very long winded item title, with many more words in it";
+    insert_message(&tx, 100, 10, order, &ebay, t - 7 * DAY);
+    insert_message(&tx, 101, 20, order, &ebay, t - 400 * DAY);
+    tx.commit().unwrap();
+
+    for q in ["ebay", "ebay sort:newest"] {
+        let r = ranked(&conn, q, &[]);
+        assert_eq!(ids(&r)[..2], [10, 20], "{q}");
+        assert_eq!(r[0].1, 1, "{q}");
+    }
+    let r = ranked(&conn, "ebay sort:oldest", &[]);
+    assert_eq!(r[0].0, 1599, "the very oldest match comes first");
+
+    // Column operators combine with the subject/sender pool.
+    assert_eq!(ids(&ranked(&conn, "subject:confirmed ebay", &[]))[0], 10);
+    assert_eq!(ranked(&conn, "body:sold ebay", &[]).len(), 50);
+}

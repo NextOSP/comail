@@ -1,3 +1,4 @@
+import { displaySubject } from "../../lib/subject";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import type { Address, ThreadSummary } from "../../ipc/types";
@@ -89,7 +90,7 @@ function BundleRowImpl({
             <span key={th.id} className="flex min-w-0 shrink items-center gap-2">
               {i > 0 && <span className="text-ink-faint" aria-hidden>|</span>}
               <span className={`truncate ${th.unreadCount > 0 ? "font-medium text-ink" : "text-ink-muted"}`}>
-                {th.subject || t("inbox:pane.noSubject")}
+                {displaySubject(th.subject) || t("inbox:pane.noSubject")}
               </span>
             </span>
           ))}

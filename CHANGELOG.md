@@ -9,8 +9,25 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+### Changed
+
+- **Subjects without the "Re:" and "Fwd:" pile-up.** Lists, search results
+  and open conversations show "Termin" instead of "Re: AW: Re: AW: Termin",
+  whatever language the other mail app writes its markers in. Only what's
+  shown changes: Details still has the full subject, and replies keep
+  theirs, so conversations stay together.
+  ([#248](https://github.com/NextOSP/comail/issues/248))
+
 ### Fixed
 
+- **Search finds recent mail for common words.** When a word matched
+  hundreds of conversations, search only looked at the shortest emails among
+  them, often years old, so searching for "ebay" missed this week's order.
+  The newest matches are now always considered, and newer mail ranks higher
+  among equally good matches. `sort:newest` and `sort:oldest` had the same
+  gap. ([#249](https://github.com/NextOSP/comail/issues/249))
+- **Replying in French no longer stacks "Re :".** Replies and forwards now
+  recognize the markers the app itself adds in French and Spanish.
 - **Move to Inbox works from the Trash.** Move to Inbox (Shift+E, or from
   the command bar) brought mail back only from Archive and All Mail. It now
   also brings it back from the Trash, Spam and your own folders; sent mail

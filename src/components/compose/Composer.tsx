@@ -1,3 +1,4 @@
+import { forwardSubject, replySubject } from "../../lib/subject";
 import { createPortal } from "react-dom";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -356,17 +357,13 @@ function initialFields(c: ComposerState, selfEmails: Set<string>) {
   }
   // A passage the user selected in the thread seeds the body as a blockquote.
   const prefillHtml = c.prefillBody ? textToHtml(c.prefillBody) : c.prefillQuote ? selectionQuoteHtml(c.prefillQuote) : "";
-  const reSubject = /^re:/i.test(m.subject)
-    ? m.subject
-    : i18n.t("compose:replyPrefix", { subject: m.subject });
+  const reSubject = replySubject(m.subject, (subject) => i18n.t("compose:replyPrefix", { subject }));
   if (c.mode === "forward") {
     return {
       to: [],
       cc: [],
       bcc: [],
-      subject: /^fwd:/i.test(m.subject)
-        ? m.subject
-        : i18n.t("compose:forwardPrefix", { subject: m.subject }),
+      subject: forwardSubject(m.subject, (subject) => i18n.t("compose:forwardPrefix", { subject })),
       bodyHtml: "",
       quote: forwardBlock(m),
     };

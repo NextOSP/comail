@@ -1,3 +1,4 @@
+import { displaySubject } from "../../lib/subject";
 import type { TFunction } from "i18next";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -170,7 +171,7 @@ export function ContactPane({
                 className="flex items-baseline gap-2 rounded-control py-1 ps-[30px] pe-2 text-left text-ink-muted hover:bg-bg2 hover:text-ink"
                 onClick={() => onOpen(r.id)}
               >
-                <span className="min-w-0 flex-1 truncate text-sm">{r.subject || t("inbox:pane.noSubject")}</span>
+                <span className="min-w-0 flex-1 truncate text-sm">{displaySubject(r.subject) || t("inbox:pane.noSubject")}</span>
                 <span className="shrink-0 text-xs text-ink-faint tabular-nums">{relativeTime(r.lastMessageAt)}</span>
               </button>
             ))}

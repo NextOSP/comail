@@ -213,6 +213,15 @@ enum SearchUnit {
     Message,
 }
 
+/// Which matches survive when a query has more of them than the limit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Keep {
+    /// The best bm25 scores.
+    BestMatch,
+    /// The newest mail (the oldest for `sort:oldest`).
+    ByDate,
+}
+
 /// Apply all filters to the message that matched FTS before limiting results.
 /// FTS5's rank column exposes the weighted bm25 score even inside MIN().
 fn structured_ids(
@@ -220,6 +229,7 @@ fn structured_ids(
     q: &ParsedQuery,
     cap: i64,
     unit: SearchUnit,
+    keep: Keep,
 ) -> Result<Vec<i64>> {
     let mut clauses = Vec::new();
     let mut bind: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
@@ -232,11 +242,13 @@ fn structured_ids(
     } else {
         bind.push(Box::new(q.fts.clone()));
         clauses.push(format!("messages_fts MATCH ?{}", bind.len()));
-        clauses.push("messages_fts.rank MATCH 'bm25(4.0, 2.0, 2.0, 1.0)'".into());
-        (
-            "JOIN messages_fts ON messages_fts.rowid = m.id",
-            "messages_fts.rank",
-        )
+        let join = "JOIN messages_fts ON messages_fts.rowid = m.id";
+        if keep == Keep::ByDate {
+            (join, "0.0")
+        } else {
+            clauses.push("messages_fts.rank MATCH 'bm25(4.0, 2.0, 2.0, 1.0)'".into());
+            (join, "messages_fts.rank")
+        }
     };
     clauses.push("m.thread_id IS NOT NULL".into());
     let date_order = if q.sort == Sort::Oldest {
@@ -267,11 +279,11 @@ fn structured_ids(
 }
 
 fn structured_thread_ids(conn: &Connection, q: &ParsedQuery, cap: i64) -> Result<Vec<i64>> {
-    structured_ids(conn, q, cap, SearchUnit::Thread)
+    structured_ids(conn, q, cap, SearchUnit::Thread, Keep::BestMatch)
 }
 
 fn structured_message_ids(conn: &Connection, q: &ParsedQuery, cap: i64) -> Result<Vec<i64>> {
-    structured_ids(conn, q, cap, SearchUnit::Message)
+    structured_ids(conn, q, cap, SearchUnit::Message, Keep::BestMatch)
 }
 
 /// The subset of `ids` (input order preserved) whose messages satisfy the
@@ -349,8 +361,29 @@ pub struct Lexical {
     pub partial: Vec<i64>,
 }
 
+/// Threads matching `q.fts`, bm25 order first. When more than `cap` match,
+/// bm25 alone would decide what ranking gets to see, and it favours short
+/// mail whatever its age: "ebay" would offer up hundreds of one-line emails
+/// from 2007 and never this week's order (#249). So add the newest matches,
+/// those in the subject or sender (the top tiers) separately, so that a flood
+/// of newer mail that only mentions the word can't crowd them out.
+fn keyword_candidates(conn: &Connection, q: &ParsedQuery, cap: usize) -> Result<Vec<i64>> {
+    let mut ids = structured_thread_ids(conn, q, cap as i64)?;
+    if q.fts.is_empty() || ids.len() < cap {
+        return Ok(ids);
+    }
+    let mut in_fields = q.clone();
+    in_fields.fts = format!("{{subject from_text}} : ({})", q.fts);
+    let mut seen: HashSet<i64> = ids.iter().copied().collect();
+    for query in [&in_fields, q] {
+        let by_date = structured_ids(conn, query, cap as i64, SearchUnit::Thread, Keep::ByDate)?;
+        ids.extend(by_date.into_iter().filter(|id| seen.insert(*id)));
+    }
+    Ok(ids)
+}
+
 pub fn lexical_candidates(conn: &Connection, q: &ParsedQuery, cap: usize) -> Result<Lexical> {
-    let all = structured_thread_ids(conn, q, cap as i64)?;
+    let all = keyword_candidates(conn, q, cap)?;
     // Every sort ranks the all-term tier above the partial tier.
     // Once that tier fills the candidate pool an OR scan cannot add a result.
     let need_partial = all.len() < cap;
@@ -358,7 +391,7 @@ pub fn lexical_candidates(conn: &Connection, q: &ParsedQuery, cap: usize) -> Res
         let seen: HashSet<i64> = all.iter().copied().collect();
         let mut relaxed = q.clone();
         relaxed.fts = q.fts_or.clone();
-        structured_thread_ids(conn, &relaxed, cap as i64)?
+        keyword_candidates(conn, &relaxed, cap)?
             .into_iter()
             .filter(|id| !seen.contains(id))
             .collect()
@@ -782,14 +815,17 @@ fn rank_score(idx: Option<usize>) -> f32 {
 /// match can never be outranked by a weaker one. Within a tier (or by date,
 /// for `sort:` and operator-only queries):
 ///
-/// `0.60·match + 0.20·personal + 0.20·recency`
+/// `0.55·match + 0.20·personal + 0.25·recency`
 ///
 /// - match: how well and where the terms matched (subject/sender quality,
-///   bm25 position, agreement from semantic search)
+///   bm25 position, agreement from semantic search). bm25 counts for little
+///   once every term is in the subject or sender: what it adds there is
+///   mostly a preference for short mail
 /// - personal: what this user cares about - people they write to, threads
 ///   they replied in, starred/labelled mail, and what they've opened from
 ///   past searches; bulk/automated mail is discounted
-/// - recency: fresher threads first, all else equal
+/// - recency: fresher threads first, all else equal, on a log scale so that
+///   last year's mail still beats mail from fifteen years ago
 pub fn rank(
     conn: &Connection,
     q: &ParsedQuery,
@@ -886,7 +922,8 @@ pub fn rank(
         let matched = if tier == TIER_SIMILAR {
             sem
         } else {
-            0.65 * field_quality + 0.25 * rank_score(lexical_rank) + 0.10 * sem
+            let bm25_weight = if tier <= TIER_FIELDS { 0.05 } else { 0.25 };
+            0.65 * field_quality + bm25_weight * rank_score(lexical_rank) + 0.10 * sem
         };
 
         let affinity = f.affinity as f32;
@@ -908,7 +945,7 @@ pub fn rank(
         .clamp(-0.25, 1.0);
 
         let age_days = ((now_ms - f.latest).max(0) as f32) / 86_400_000.0;
-        let recency = 1.0 / (1.0 + age_days / 30.0);
+        let recency = 1.0 / (1.0 + (age_days / 30.0).ln_1p());
 
         scored.push(Scored {
             id,
@@ -916,7 +953,7 @@ pub fn rank(
             reason,
             // Recency outweighs personal history (#206): mail from the same
             // person last month beats a thread you replied to a year ago.
-            score: 0.60 * matched + 0.20 * personal + 0.20 * recency,
+            score: 0.55 * matched + 0.20 * personal + 0.25 * recency,
             latest: f.latest,
         });
     }
