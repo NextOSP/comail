@@ -9,6 +9,16 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.70] - 2026-12-19
+
+### Added
+
+- **Sign in with Emayler.** Mailboxes hosted at Emayler connect from the
+  welcome screen or Settings > Accounts, with no server settings to enter.
+  This needs a paid Emayler plan: its free plan has no IMAP or SMTP, so it
+  can't be used in mail apps.
+  ([#250](https://github.com/NextOSP/comail/pull/250))
+
 ### Changed
 
 - **Subjects without the "Re:" and "Fwd:" pile-up.** Lists, search results
@@ -36,6 +46,16 @@ Installers for every release are on the
   deleting" on, undoing a delete or archive of unread mail only marked it
   unread again and left it in the Trash. Undo now reverts the whole action.
   ([#244](https://github.com/NextOSP/comail/issues/244))
+- **"Tonight 8" means 8 PM.** Snooze, Send later and Follow-up read it as a
+  morning time. A "today" time that has already passed is no longer accepted,
+  so a scheduled email can't go out at once by mistake.
+  ([#246](https://github.com/NextOSP/comail/pull/246))
+- **Addresses with a "+" survive email links and Unsubscribe.** An email
+  link to `bill+ietf@example.org` could open a message to
+  "bill ietf@example.org", and lists with a "+" in their unsubscribe address,
+  such as Google Groups, couldn't be unsubscribed from by email.
+  ([#245](https://github.com/NextOSP/comail/pull/245),
+  [#247](https://github.com/NextOSP/comail/pull/247))
 
 ## [0.2.69] - 2026-12-15
 
@@ -1604,7 +1624,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.69...HEAD
+[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.70...HEAD
+[0.2.70]: https://github.com/NextOSP/comail/compare/v0.2.69...v0.2.70
 [0.2.69]: https://github.com/NextOSP/comail/compare/v0.2.68...v0.2.69
 [0.2.68]: https://github.com/NextOSP/comail/compare/v0.2.67...v0.2.68
 [0.2.67]: https://github.com/NextOSP/comail/compare/v0.2.66...v0.2.67
