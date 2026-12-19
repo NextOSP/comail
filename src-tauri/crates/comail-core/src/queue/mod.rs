@@ -1777,7 +1777,7 @@ async fn send_action(
     let envelope = smtp::envelope(&config.email, &recipients)?;
     let mut connection = smtp::connect(config, &auth).await?;
     smtp::prepare(&mut connection, &envelope, &raw).await?;
-    let needs_private_copy = config.provider != Provider::Gmail;
+    let needs_private_copy = needs_sent_append(config.provider);
     let with_bcc = (needs_private_copy && !bcc.is_empty())
         .then(|| crate::mime::sent_copy(&raw, &bcc).map(|mime| mime.into_owned()))
         .transpose()?;
@@ -1921,9 +1921,23 @@ fn mime_guess_from_name(name: &str) -> String {
     .to_string()
 }
 
+// Both services file SMTP submissions in Sent. An IMAP APPEND can race
+// server filing and create a second copy.
+fn needs_sent_append(provider: Provider) -> bool {
+    !matches!(provider, Provider::Gmail | Provider::Emayler)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_append_for_providers_without_automatic_filing() {
+        assert!(!needs_sent_append(Provider::Emayler));
+        assert!(!needs_sent_append(Provider::Gmail));
+        assert!(needs_sent_append(Provider::Imap));
+        assert!(needs_sent_append(Provider::Microsoft));
+    }
 
     #[tokio::test]
     async fn partial_delete_batch_preserves_done_members_on_error() {

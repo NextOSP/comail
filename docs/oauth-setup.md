@@ -15,7 +15,7 @@ Google/Microsoft "this app is allowed to ask for mail access."
 > **Emayler needs no setup.** Slim Email ships with a registered Emayler client
 > ID, so **Sign in with Emayler** works out of the box, and **Create a free
 > account** opens Emayler's sign-up page in the browser. On the consent page
-> you pick one mailbox; Slim Email reads its address and server settings from
+> select exactly one mailbox. Slim Email reads its address from
 > Emayler and connects over IMAP/SMTP with XOAUTH2. To use your own Emayler
 > client instead, set `COMAIL_EMAYLER_CLIENT_ID`.
 

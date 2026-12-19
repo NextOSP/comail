@@ -26,12 +26,17 @@ struct RawMailbox {
     display_name: Option<String>,
 }
 
-/// The first mailbox the grant covers. One account per sign-in: Emayler
+/// The single mailbox the grant covers. One account per sign-in: Emayler
 /// rotates refresh tokens on every use, so two accounts sharing one grant
 /// would race each other and the server would revoke it.
-pub fn first_mailbox(body: &str) -> Result<Mailbox> {
+pub fn selected_mailbox(body: &str) -> Result<Mailbox> {
     let cfg: MailConfig = serde_json::from_str(body)
         .map_err(|e| CoreError::Auth(format!("emayler mail-config parse: {e}")))?;
+    if cfg.mailboxes.len() > 1 {
+        return Err(CoreError::Auth(
+            "Slim Email connects one Emayler mailbox at a time. Sign in again and select only one mailbox.".into(),
+        ));
+    }
     let m = cfg
         .mailboxes
         .into_iter()
@@ -63,17 +68,16 @@ pub async fn fetch_mailbox(access_token: &str) -> Result<Mailbox> {
         .await
         .map_err(|e| CoreError::Network(format!("emayler mail-config: {}", e.without_url())))?;
     let status = resp.status();
-    let body = resp
-        .text()
-        .await
-        .map_err(|e| CoreError::Network(format!("emayler mail-config body: {}", e.without_url())))?;
+    let body = resp.text().await.map_err(|e| {
+        CoreError::Network(format!("emayler mail-config body: {}", e.without_url()))
+    })?;
     if !status.is_success() {
         return Err(CoreError::Auth(format!(
-            "emayler mail-config failed ({}): {body}",
+            "emayler mail-config failed ({})",
             status.as_u16()
         )));
     }
-    first_mailbox(&body)
+    selected_mailbox(&body)
 }
 
 #[cfg(test)]
@@ -81,19 +85,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn picks_the_first_shared_mailbox() {
+    fn reads_the_selected_mailbox() {
         let body = r#"{"imap":{"host":"imap.emayler.com"},"mailboxes":[
-            {"id":"mbx_1","address":" ada@example.com ","display_name":"Ada"},
-            {"id":"mbx_2","address":"team@example.com"}]}"#;
+            {"id":"mbx_1","address":" ada@example.com ","display_name":"Ada"}]}"#;
         assert_eq!(
-            first_mailbox(body).unwrap(),
-            Mailbox { address: "ada@example.com".into(), display_name: Some("Ada".into()) }
+            selected_mailbox(body).unwrap(),
+            Mailbox {
+                address: "ada@example.com".into(),
+                display_name: Some("Ada".into())
+            }
         );
     }
 
     #[test]
+    fn never_silently_chooses_a_sender() {
+        let body = r#"{"mailboxes":[{"address":"a@example.com"},{"address":"b@example.com"}]}"#;
+        assert!(selected_mailbox(body).is_err());
+    }
+
+    #[test]
     fn no_shared_mailbox_is_an_error() {
-        assert!(first_mailbox(r#"{"mailboxes":[]}"#).is_err());
-        assert!(first_mailbox(r#"{}"#).is_err());
+        assert!(selected_mailbox(r#"{"mailboxes":[]}"#).is_err());
+        assert!(selected_mailbox(r#"{}"#).is_err());
     }
 }

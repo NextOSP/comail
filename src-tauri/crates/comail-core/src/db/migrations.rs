@@ -135,7 +135,11 @@ fn allow_emayler_provider(tx: &rusqlite::Transaction) -> Result<()> {
     if !sql.contains(old) {
         return Ok(());
     }
-    let new_sql = sql.replacen(old, "CHECK (provider IN ('imap','gmail','microsoft','emayler'))", 1);
+    let new_sql = sql.replacen(
+        old,
+        "CHECK (provider IN ('imap','gmail','microsoft','emayler'))",
+        1,
+    );
     let schema_version: i64 = tx.query_row("PRAGMA schema_version", [], |r| r.get(0))?;
     tx.pragma_update(None, "writable_schema", true)?;
     tx.execute(
@@ -168,11 +172,18 @@ mod tests {
         assert!(conn.execute(insert, []).is_err());
         run_through(&mut conn, 68);
         conn.execute(insert, []).unwrap();
-        let msgs: i64 = conn.query_row("SELECT count(*) FROM messages", [], |r| r.get(0)).unwrap();
+        let msgs: i64 = conn
+            .query_row("SELECT count(*) FROM messages", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(msgs, 1);
-        let bad = conn.execute("UPDATE accounts SET provider='other' WHERE email='ada@example.com'", []);
+        let bad = conn.execute(
+            "UPDATE accounts SET provider='other' WHERE email='ada@example.com'",
+            [],
+        );
         assert!(bad.is_err());
-        let ok: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0)).unwrap();
+        let ok: String = conn
+            .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(ok, "ok");
     }
 
