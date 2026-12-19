@@ -447,7 +447,7 @@
     "addMicrosoftTitle": "Microsoft",
     "addMicrosoftHint": "Outlook, Hotmail y Microsoft 365",
     "addEmaylerTitle": "Emayler",
-    "addEmaylerHint": "Correo con dominio propio",
+    "addEmaylerHint": "Correo gratuito con tu propio dominio.",
     "addImapTitle": "Otro correo",
     "addImapHint": "Cualquier servidor IMAP y SMTP",
     "needsSetup": "Configura antes el inicio de sesión abajo",

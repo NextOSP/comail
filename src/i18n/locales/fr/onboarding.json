@@ -23,7 +23,10 @@
   "signInWithMicrosoft": "Se connecter avec Microsoft",
   "waitingForEmayler": "En attente d’Emayler…",
   "signInWithEmayler": "Se connecter avec Emayler",
-  "createEmaylerAccount": "Nouveau sur Emayler ? Créez un compte gratuit",
+  "emaylerDescription": "Obtenez une adresse e-mail professionnelle gratuite sur votre domaine, comme vous@votreentreprise.com.",
+  "createEmaylerAccount": "Créer un compte gratuit",
+  "hasEmaylerAccount": "Déjà un compte ?",
+  "emaylerSignIn": "Se connecter",
   "field": {
     "provider": "Fournisseur",
     "email": "E-mail",

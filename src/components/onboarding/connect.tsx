@@ -136,7 +136,6 @@ export function OAuthButtons({ oauth }: { oauth: ReturnType<typeof useOAuth> }) 
   const providers: { id: OAuthProvider; logo: React.ReactNode; label: string; waiting: string }[] = [
     { id: "gmail", logo: <GoogleLogo />, label: t("onboarding:signInWithGoogle"), waiting: t("onboarding:waitingForGoogle") },
     { id: "microsoft", logo: <MicrosoftLogo />, label: t("onboarding:signInWithMicrosoft"), waiting: t("onboarding:waitingForMicrosoft") },
-    { id: "emayler", logo: <EmaylerLogo />, label: t("onboarding:signInWithEmayler"), waiting: t("onboarding:waitingForEmayler") },
   ];
   return (
     <>
@@ -154,11 +153,32 @@ export function OAuthButtons({ oauth }: { oauth: ReturnType<typeof useOAuth> }) 
           </span>
         </button>
       ))}
-      {oauth.busy == null && (
-        <button type="button" className="co-onb-link self-start" onClick={() => void oauth.start("emayler", true)}>
-          {t("onboarding:createEmaylerAccount")}
-        </button>
-      )}
+      <section className="rounded-control bg-bg2 p-3 text-left">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
+          <EmaylerLogo /> {t("settings:accounts.addEmaylerTitle")}
+        </h3>
+        <p className="mt-1.5 text-sm leading-snug text-ink-muted">{t("onboarding:emaylerDescription")}</p>
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Button
+            variant="primary"
+            disabled={oauth.busy != null && oauth.busy !== "emayler"}
+            onClick={() => oauth.busy === "emayler" ? oauth.cancel() : void oauth.start("emayler", true)}
+          >
+            {oauth.busy === "emayler"
+              ? t("settings:accounts.cancelWaiting", { waiting: t("onboarding:waitingForEmayler") })
+              : t("onboarding:createEmaylerAccount")}
+          </Button>
+          {oauth.busy !== "emayler" && (
+            <span className="text-sm text-ink-muted">
+              {t("onboarding:hasEmaylerAccount")}{" "}
+              <button type="button" className="font-medium text-accent hover:underline disabled:opacity-50" disabled={oauth.busy != null}
+                aria-label={t("onboarding:signInWithEmayler")} onClick={() => void oauth.start("emayler")}>
+                {t("onboarding:emaylerSignIn")}
+              </button>
+            </span>
+          )}
+        </div>
+      </section>
     </>
   );
 }

@@ -23,7 +23,10 @@
   "signInWithMicrosoft": "Iniciar sesión con Microsoft",
   "waitingForEmayler": "Esperando a Emayler…",
   "signInWithEmayler": "Iniciar sesión con Emayler",
-  "createEmaylerAccount": "¿Nuevo en Emayler? Crea una cuenta gratis",
+  "emaylerDescription": "Crea gratis un correo profesional con tu propio dominio, como tu@tuempresa.com.",
+  "createEmaylerAccount": "Crear una cuenta gratis",
+  "hasEmaylerAccount": "¿Ya tienes una cuenta?",
+  "emaylerSignIn": "Inicia sesión",
   "field": {
     "provider": "Proveedor",
     "email": "Correo",

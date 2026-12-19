@@ -23,7 +23,10 @@
   "signInWithMicrosoft": "Sign in with Microsoft",
   "waitingForEmayler": "Waiting for Emayler…",
   "signInWithEmayler": "Sign in with Emayler",
-  "createEmaylerAccount": "New to Emayler? Create a free account",
+  "emaylerDescription": "Get a free professional email address on your own domain, like you@yourcompany.com.",
+  "createEmaylerAccount": "Create a free account",
+  "hasEmaylerAccount": "Already have an account?",
+  "emaylerSignIn": "Sign in",
   "field": {
     "provider": "Provider",
     "email": "Email",

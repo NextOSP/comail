@@ -23,7 +23,10 @@
   "signInWithMicrosoft": "使用 Microsoft 登录",
   "waitingForEmayler": "正在等待 Emayler…",
   "signInWithEmayler": "使用 Emayler 登录",
-  "createEmaylerAccount": "首次使用 Emayler？免费创建账户",
+  "emaylerDescription": "使用自己的域名免费创建专业邮箱，例如 you@yourcompany.com。",
+  "createEmaylerAccount": "免费创建账户",
+  "hasEmaylerAccount": "已有账户？",
+  "emaylerSignIn": "登录",
   "field": {
     "provider": "服务商",
     "email": "邮箱",
