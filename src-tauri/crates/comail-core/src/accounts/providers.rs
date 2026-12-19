@@ -21,3 +21,10 @@ pub const MICROSOFT: ProviderServers = ProviderServers {
     smtp_host: "smtp.office365.com",
     smtp_port: 587,
 };
+
+pub const EMAYLER: ProviderServers = ProviderServers {
+    imap_host: "imap.emayler.com",
+    imap_port: 993,
+    smtp_host: "smtp.emayler.com",
+    smtp_port: 465,
+};

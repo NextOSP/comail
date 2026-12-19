@@ -446,6 +446,8 @@
     "addGoogleHint": "Gmail 和 Google Workspace",
     "addMicrosoftTitle": "Microsoft",
     "addMicrosoftHint": "Outlook、Hotmail 和 Microsoft 365",
+    "addEmaylerTitle": "Emayler",
+    "addEmaylerHint": "免费托管你自己的域名邮箱。",
     "addImapTitle": "其他邮箱",
     "addImapHint": "任意 IMAP 和 SMTP 服务器",
     "needsSetup": "请先在下方设置登录",

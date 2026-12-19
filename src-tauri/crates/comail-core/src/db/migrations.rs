@@ -72,6 +72,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/065_gmail_inbox_repair.sql"),
     include_str!("migrations/066_follow_ups.sql"),
     include_str!("migrations/067_draft_send_time.sql"),
+    include_str!("migrations/068_emayler_provider.sql"),
 ];
 
 pub fn run(conn: &mut Connection) -> Result<()> {
@@ -109,11 +110,44 @@ fn apply(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
             if target == 62 {
                 crate::sync::threading::recompute_subject_keys(&tx)?;
             }
+            if target == 68 {
+                allow_emayler_provider(&tx)?;
+            }
             tx.pragma_update(None, "user_version", target)?;
             tx.commit()?;
             tracing::info!("applied db migration {target}");
         }
     }
+    Ok(())
+}
+
+/// Widens the accounts.provider CHECK to accept 'emayler', in place. SQLite's
+/// documented writable_schema procedure is safe for a CHECK that only gets
+/// looser (every existing row still passes); a table rebuild would cascade
+/// deletes, because foreign keys are on while migrations run.
+fn allow_emayler_provider(tx: &rusqlite::Transaction) -> Result<()> {
+    let sql: String = tx.query_row(
+        "SELECT sql FROM sqlite_schema WHERE type='table' AND name='accounts'",
+        [],
+        |r| r.get(0),
+    )?;
+    let old = "CHECK (provider IN ('imap','gmail','microsoft'))";
+    if !sql.contains(old) {
+        return Ok(());
+    }
+    let new_sql = sql.replacen(
+        old,
+        "CHECK (provider IN ('imap','gmail','microsoft','emayler'))",
+        1,
+    );
+    let schema_version: i64 = tx.query_row("PRAGMA schema_version", [], |r| r.get(0))?;
+    tx.pragma_update(None, "writable_schema", true)?;
+    tx.execute(
+        "UPDATE sqlite_schema SET sql=?1 WHERE type='table' AND name='accounts'",
+        [&new_sql],
+    )?;
+    tx.pragma_update(None, "schema_version", schema_version + 1)?;
+    tx.pragma_update(None, "writable_schema", false)?;
     Ok(())
 }
 
@@ -126,6 +160,32 @@ pub(crate) fn run_through(conn: &mut Connection, version: usize) {
 mod tests {
     use super::*;
     use rusqlite::params;
+
+    #[test]
+    fn migration_068_accepts_emayler_accounts_and_keeps_existing_mail() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        run_through(&mut conn, 67);
+        crate::db::testutil::seed_account(&conn);
+        crate::db::testutil::seed_message(&conn, "a@b.test", "Kept", true);
+        let insert = "INSERT INTO accounts (email, provider, auth_kind, username, imap_host, imap_port, smtp_host, smtp_port, created_at) VALUES ('ada@example.com', 'emayler', 'oauth2', 'ada@example.com', 'imap.emayler.com', 993, 'smtp.emayler.com', 465, 0)";
+        assert!(conn.execute(insert, []).is_err());
+        run_through(&mut conn, 68);
+        conn.execute(insert, []).unwrap();
+        let msgs: i64 = conn
+            .query_row("SELECT count(*) FROM messages", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(msgs, 1);
+        let bad = conn.execute(
+            "UPDATE accounts SET provider='other' WHERE email='ada@example.com'",
+            [],
+        );
+        assert!(bad.is_err());
+        let ok: String = conn
+            .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(ok, "ok");
+    }
 
     #[test]
     fn migration_063_adds_unsubscribes_and_keeps_existing_mail() {

@@ -55,7 +55,7 @@ const PRESETS: Record<string, Preset> = {
   },
 };
 
-export type OAuthProvider = "gmail" | "microsoft";
+export type OAuthProvider = "gmail" | "microsoft" | "emayler";
 
 /** OAuth sign-in. `onDone` runs once the account is stored; a missing OAuth
  *  app opens Settings (and calls `onLeave`), a user cancel stays silent. */
@@ -63,11 +63,11 @@ export function useOAuth({ onDone, onLeave }: { onDone?: () => void; onLeave?: (
   const { t } = useTranslation();
   const [busy, setBusy] = useState<OAuthProvider | null>(null);
 
-  const start = async (provider: OAuthProvider) => {
+  const start = async (provider: OAuthProvider, signup = false) => {
     const pushToast = useUi.getState().pushToast;
     setBusy(provider);
     try {
-      await call("start_oauth", { provider });
+      await call("start_oauth", { provider, signup });
       await queryClient.invalidateQueries({ queryKey: ["accounts"] });
       pushToast({ kind: "info", message: t("onboarding:oauthConnected") });
       onDone?.();
@@ -119,7 +119,17 @@ export function MicrosoftLogo({ size = 16 }: { size?: number }) {
   );
 }
 
-/** Google / Microsoft sign-in buttons. While a provider is waiting on the
+export function EmaylerLogo({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden>
+      <rect width="16" height="16" fill="#191c1d" />
+      <path fill="#5c6463" d="M3 7h1v1h-1zM3 9h1v1h-1zM4 8h1v1h-1zM4 10h1v1h-1zM5 9h1v1h-1zM6 10h1v1h-1zM8 10h1v1h-1zM9 9h1v1h-1zM10 8h1v1h-1zM10 10h1v1h-1zM11 7h1v1h-1zM11 9h1v1h-1zM12 6h1v1h-1zM12 8h1v1h-1zM12 10h1v1h-1z" />
+      <path fill="#edf0ef" d="M2 4h1v1h-1zM2 5h1v1h-1zM2 6h1v1h-1zM2 7h1v1h-1zM2 8h1v1h-1zM2 9h1v1h-1zM2 10h1v1h-1zM2 11h1v1h-1zM3 4h1v1h-1zM3 5h1v1h-1zM3 11h1v1h-1zM4 4h1v1h-1zM4 6h1v1h-1zM4 11h1v1h-1zM5 4h1v1h-1zM5 7h1v1h-1zM5 11h1v1h-1zM6 4h1v1h-1zM6 8h1v1h-1zM6 11h1v1h-1zM7 4h1v1h-1zM7 9h1v1h-1zM7 11h1v1h-1zM8 4h1v1h-1zM8 9h1v1h-1zM8 11h1v1h-1zM9 4h1v1h-1zM9 8h1v1h-1zM9 11h1v1h-1zM10 4h1v1h-1zM10 7h1v1h-1zM10 11h1v1h-1zM11 4h1v1h-1zM11 6h1v1h-1zM11 11h1v1h-1zM12 4h1v1h-1zM12 5h1v1h-1zM12 11h1v1h-1zM13 4h1v1h-1zM13 5h1v1h-1zM13 6h1v1h-1zM13 7h1v1h-1zM13 8h1v1h-1zM13 9h1v1h-1zM13 10h1v1h-1zM13 11h1v1h-1z" />
+    </svg>
+  );
+}
+
+/** Google / Microsoft / Emayler sign-in buttons. While a provider is waiting on the
  *  browser its button becomes the cancel button; the other is disabled. */
 export function OAuthButtons({ oauth }: { oauth: ReturnType<typeof useOAuth> }) {
   const { t } = useTranslation();
@@ -143,6 +153,32 @@ export function OAuthButtons({ oauth }: { oauth: ReturnType<typeof useOAuth> }) 
           </span>
         </button>
       ))}
+      <section className="rounded-control bg-bg2 p-3 text-left">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
+          <EmaylerLogo /> {t("settings:accounts.addEmaylerTitle")}
+        </h3>
+        <p className="mt-1.5 text-sm leading-snug text-ink-muted">{t("onboarding:emaylerDescription")}</p>
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Button
+            variant="primary"
+            disabled={oauth.busy != null && oauth.busy !== "emayler"}
+            onClick={() => oauth.busy === "emayler" ? oauth.cancel() : void oauth.start("emayler", true)}
+          >
+            {oauth.busy === "emayler"
+              ? t("settings:accounts.cancelWaiting", { waiting: t("onboarding:waitingForEmayler") })
+              : t("onboarding:createEmaylerAccount")}
+          </Button>
+          {oauth.busy !== "emayler" && (
+            <span className="text-sm text-ink-muted">
+              {t("onboarding:hasEmaylerAccount")}{" "}
+              <button type="button" className="font-medium text-accent hover:underline disabled:opacity-50" disabled={oauth.busy != null}
+                aria-label={t("onboarding:signInWithEmayler")} onClick={() => void oauth.start("emayler")}>
+                {t("onboarding:emaylerSignIn")}
+              </button>
+            </span>
+          )}
+        </div>
+      </section>
     </>
   );
 }

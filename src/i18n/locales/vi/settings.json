@@ -446,6 +446,8 @@
     "addGoogleHint": "Gmail và Google Workspace",
     "addMicrosoftTitle": "Microsoft",
     "addMicrosoftHint": "Outlook, Hotmail và Microsoft 365",
+    "addEmaylerTitle": "Emayler",
+    "addEmaylerHint": "Dịch vụ email miễn phí với tên miền riêng.",
     "addImapTitle": "Email khác",
     "addImapHint": "Mọi máy chủ IMAP và SMTP",
     "needsSetup": "Thiết lập đăng nhập bên dưới trước",

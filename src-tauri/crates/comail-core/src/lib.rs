@@ -758,6 +758,7 @@ impl Core {
     pub async fn start_oauth(
         &self,
         provider: Provider,
+        signup: bool,
         open_url: impl FnOnce(String) + Send,
     ) -> Result<Account> {
         // Microsoft: fold the Teams (Graph) scope into the sign-in consent so
@@ -773,7 +774,7 @@ impl Core {
             _ => &[],
         };
         let outcome = tokio::select! {
-            r = oauth::flow::authorize_with(provider, consent_extra, None, open_url) => r?,
+            r = oauth::flow::authorize_full(provider, consent_extra, None, signup, open_url) => r?,
             _ = self.oauth_cancel.notified() => {
                 return Err(CoreError::Auth("sign-in cancelled".into()));
             }
@@ -781,6 +782,7 @@ impl Core {
         let servers = match provider {
             Provider::Gmail => &accounts::providers::GMAIL,
             Provider::Microsoft => &accounts::providers::MICROSOFT,
+            Provider::Emayler => &accounts::providers::EMAYLER,
             Provider::Imap => return Err(CoreError::Auth("not an oauth provider".into())),
         };
 
@@ -848,7 +850,7 @@ impl Core {
         // accounts recover by re-entering credentials in the account editor.
         let consent_extra: &[&str] = match account.provider {
             Provider::Microsoft => &[oauth::providers::MS_ONLINE_MEETINGS_SCOPE],
-            Provider::Gmail => &[],
+            Provider::Gmail | Provider::Emayler => &[],
             Provider::Imap => return Err(CoreError::Auth("not an oauth provider".into())),
         };
         let outcome = tokio::select! {

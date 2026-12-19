@@ -21,6 +21,12 @@
   "signInWithGoogle": "Đăng nhập bằng Google",
   "waitingForMicrosoft": "Đang chờ Microsoft…",
   "signInWithMicrosoft": "Đăng nhập bằng Microsoft",
+  "waitingForEmayler": "Đang chờ Emayler…",
+  "signInWithEmayler": "Đăng nhập bằng Emayler",
+  "emaylerDescription": "Tạo địa chỉ email chuyên nghiệp miễn phí với tên miền riêng, ví dụ ban@congtyban.com.",
+  "createEmaylerAccount": "Tạo tài khoản miễn phí",
+  "hasEmaylerAccount": "Đã có tài khoản?",
+  "emaylerSignIn": "Đăng nhập",
   "field": {
     "provider": "Nhà cung cấp",
     "email": "Email",

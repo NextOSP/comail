@@ -60,6 +60,7 @@ pub async fn start_oauth(
     state: State<'_, AppState>,
     app: tauri::AppHandle,
     provider: Provider,
+    signup: Option<bool>,
 ) -> CmdResult<Account> {
     // The sign-in opens the system browser, which steals foreground. Whatever
     // the outcome, pull Comail back in front so the user isn't left staring at
@@ -67,7 +68,7 @@ pub async fn start_oauth(
     let opener = app.clone();
     let result = state
         .core
-        .start_oauth(provider, move |url| {
+        .start_oauth(provider, signup.unwrap_or(false), move |url| {
             let _ = opener.opener().open_url(url, None::<String>);
         })
         .await
