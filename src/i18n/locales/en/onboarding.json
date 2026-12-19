@@ -21,6 +21,9 @@
   "signInWithGoogle": "Sign in with Google",
   "waitingForMicrosoft": "Waiting for Microsoft…",
   "signInWithMicrosoft": "Sign in with Microsoft",
+  "waitingForEmayler": "Waiting for Emayler…",
+  "signInWithEmayler": "Sign in with Emayler",
+  "createEmaylerAccount": "New to Emayler? Create a free account",
   "field": {
     "provider": "Provider",
     "email": "Email",

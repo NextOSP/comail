@@ -71,6 +71,18 @@ pub async fn authorize_with(
     login_hint: Option<&str>,
     open_url: impl FnOnce(String) + Send,
 ) -> Result<OAuthOutcome> {
+    authorize_full(provider, extra_scopes, login_hint, false, open_url).await
+}
+
+/// Like `authorize_with`, and `signup` opens the provider's create-account
+/// page instead of sign-in (`screen_hint=signup`; only Emayler honours it).
+pub async fn authorize_full(
+    provider: Provider,
+    extra_scopes: &[&str],
+    login_hint: Option<&str>,
+    signup: bool,
+    open_url: impl FnOnce(String) + Send,
+) -> Result<OAuthOutcome> {
     let cfg = for_provider(provider)
         .ok_or_else(|| CoreError::Auth("provider does not use oauth".into()))?;
     let (client_id, client_secret) = crate::oauth::providers::resolve_credentials(provider)?;
@@ -107,6 +119,9 @@ pub async fn authorize_with(
     );
     if provider == Provider::Gmail {
         auth_url.push_str("&access_type=offline&prompt=consent");
+    }
+    if signup && provider == Provider::Emayler {
+        auth_url.push_str("&screen_hint=signup");
     }
     if let Some(hint) = login_hint {
         auth_url.push_str(&format!("&login_hint={}", urlencode(hint)));
@@ -172,6 +187,17 @@ pub async fn authorize_with(
         expires_in = ?tok.expires_in,
         "oauth: token exchange succeeded"
     );
+
+    if provider == Provider::Emayler {
+        let mailbox = crate::oauth::emayler::fetch_mailbox(&tok.access_token).await?;
+        return Ok(OAuthOutcome {
+            email: mailbox.address,
+            name: mailbox.display_name,
+            access_token: tok.access_token,
+            expires_in: tok.expires_in,
+            refresh_token: tok.refresh_token,
+        });
+    }
 
     let claims = tok.id_token.as_deref().and_then(id_token_claims);
     let email = claims

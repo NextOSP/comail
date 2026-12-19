@@ -21,6 +21,9 @@
   "signInWithGoogle": "使用 Google 登录",
   "waitingForMicrosoft": "等待 Microsoft…",
   "signInWithMicrosoft": "使用 Microsoft 登录",
+  "waitingForEmayler": "正在等待 Emayler…",
+  "signInWithEmayler": "使用 Emayler 登录",
+  "createEmaylerAccount": "首次使用 Emayler？免费创建账户",
   "field": {
     "provider": "服务商",
     "email": "邮箱",

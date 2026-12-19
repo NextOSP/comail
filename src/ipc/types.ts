@@ -1,7 +1,7 @@
 // IPC contract between the React frontend and the Rust backend.
 // Rust DTOs serialize with serde(rename_all = "camelCase") to match these shapes.
 
-export type Provider = "imap" | "gmail" | "microsoft";
+export type Provider = "imap" | "gmail" | "microsoft" | "emayler";
 export type AuthKind = "password" | "oauth2";
 export type SyncState =
   "idle" | "syncing" | "error" | "needs_reauth" | "offline";
@@ -1471,7 +1471,8 @@ export interface Commands {
   }): Promise<ConnectionTestResult>;
   set_account_display_name(args: { accountId: number; name: string }): Promise<Account>;
   remove_account(args: { accountId: number }): Promise<void>;
-  start_oauth(args: { provider: Provider }): Promise<Account>;
+  /** `signup` opens the provider's create-account page (Emayler only). */
+  start_oauth(args: { provider: Provider; signup?: boolean }): Promise<Account>;
   reauth_account(args: { accountId: number }): Promise<Account>;
   cancel_oauth(args: Record<string, never>): Promise<void>;
 

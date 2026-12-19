@@ -32,6 +32,10 @@ pub struct OAuthProviderConfig {
     /// Env var names let users supply their own app registrations.
     pub client_id_env: &'static str,
     pub client_secret_env: &'static str,
+    /// A public client ID shipped with the app, used when the user has not
+    /// configured their own. Only for providers that register Slim Email as a
+    /// first-class app (no bring-your-own registration needed).
+    pub default_client_id: Option<&'static str>,
 }
 
 pub const GOOGLE: OAuthProviderConfig = OAuthProviderConfig {
@@ -42,6 +46,7 @@ pub const GOOGLE: OAuthProviderConfig = OAuthProviderConfig {
     scopes: &["https://mail.google.com/", "openid", "email", "profile"],
     client_id_env: "COMAIL_GOOGLE_CLIENT_ID",
     client_secret_env: "COMAIL_GOOGLE_CLIENT_SECRET",
+    default_client_id: None,
 };
 
 pub const MICROSOFT: OAuthProviderConfig = OAuthProviderConfig {
@@ -57,12 +62,27 @@ pub const MICROSOFT: OAuthProviderConfig = OAuthProviderConfig {
     ],
     client_id_env: "COMAIL_MS_CLIENT_ID",
     client_secret_env: "COMAIL_MS_CLIENT_SECRET",
+    default_client_id: None,
+};
+
+/// Emayler (custom-domain email hosting). Slim Email is a registered public
+/// client, so users sign in or create an account with no setup. PKCE, no
+/// secret. The mailbox address comes from `/v1/oauth/mail-config`, not the
+/// login identity (see `oauth::emayler`).
+pub const EMAYLER: OAuthProviderConfig = OAuthProviderConfig {
+    auth_url: "https://app.emayler.com/oauth/authorize",
+    token_url: "https://api.emayler.com/v1/oauth/token",
+    scopes: &["mail:config", "mail:imap", "mail:smtp"],
+    client_id_env: "COMAIL_EMAYLER_CLIENT_ID",
+    client_secret_env: "COMAIL_EMAYLER_CLIENT_SECRET",
+    default_client_id: Some("oac_01KCC0MA100000000000000001"),
 };
 
 pub fn for_provider(p: Provider) -> Option<&'static OAuthProviderConfig> {
     match p {
         Provider::Gmail => Some(&GOOGLE),
         Provider::Microsoft => Some(&MICROSOFT),
+        Provider::Emayler => Some(&EMAYLER),
         Provider::Imap => None,
     }
 }
@@ -98,6 +118,9 @@ pub fn resolve_credentials(provider: Provider) -> Result<(String, Option<String>
     if let Some(entry) = configured().read().unwrap().get(&provider) {
         return Ok(entry.clone());
     }
+    if let Some(id) = cfg.default_client_id {
+        return Ok((id.to_string(), None));
+    }
     Err(CoreError::Auth(format!(
         "no OAuth app configured for {}: add a client ID in Settings → Accounts, or set {}",
         provider.as_str(),
@@ -124,6 +147,13 @@ mod tests {
         // Empty id clears the registration entirely.
         set_configured(Provider::Microsoft, "", "whatever");
         assert!(resolve_credentials(Provider::Microsoft).is_err());
+    }
+
+    #[test]
+    fn emayler_uses_the_built_in_public_client() {
+        let (id, secret) = resolve_credentials(Provider::Emayler).unwrap();
+        assert_eq!(Some(id.as_str()), EMAYLER.default_client_id);
+        assert_eq!(secret, None);
     }
 
     #[test]

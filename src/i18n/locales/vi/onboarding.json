@@ -21,6 +21,9 @@
   "signInWithGoogle": "Đăng nhập bằng Google",
   "waitingForMicrosoft": "Đang chờ Microsoft…",
   "signInWithMicrosoft": "Đăng nhập bằng Microsoft",
+  "waitingForEmayler": "Đang chờ Emayler…",
+  "signInWithEmayler": "Đăng nhập bằng Emayler",
+  "createEmaylerAccount": "Mới dùng Emayler? Tạo tài khoản miễn phí",
   "field": {
     "provider": "Nhà cung cấp",
     "email": "Email",

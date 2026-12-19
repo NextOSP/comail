@@ -9,6 +9,7 @@ pub enum Provider {
     Imap,
     Gmail,
     Microsoft,
+    Emayler,
 }
 
 impl Provider {
@@ -17,12 +18,14 @@ impl Provider {
             Provider::Imap => "imap",
             Provider::Gmail => "gmail",
             Provider::Microsoft => "microsoft",
+            Provider::Emayler => "emayler",
         }
     }
     pub fn from_str(s: &str) -> Self {
         match s {
             "gmail" => Provider::Gmail,
             "microsoft" => Provider::Microsoft,
+            "emayler" => Provider::Emayler,
             _ => Provider::Imap,
         }
     }

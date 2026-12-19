@@ -21,6 +21,9 @@
   "signInWithGoogle": "Se connecter avec Google",
   "waitingForMicrosoft": "En attente de Microsoft…",
   "signInWithMicrosoft": "Se connecter avec Microsoft",
+  "waitingForEmayler": "En attente d’Emayler…",
+  "signInWithEmayler": "Se connecter avec Emayler",
+  "createEmaylerAccount": "Nouveau sur Emayler ? Créez un compte gratuit",
   "field": {
     "provider": "Fournisseur",
     "email": "E-mail",

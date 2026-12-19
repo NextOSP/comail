@@ -14,7 +14,7 @@ import { Modal } from "../ui/Modal";
 import { SWATCHES } from "./LabelsPanel";
 import { updateSettings } from "../../queries/settings";
 import { useBetaUi } from "../../lib/betaUi";
-import { GoogleLogo, ImapForm, MicrosoftLogo } from "../onboarding/connect";
+import { EmaylerLogo, GoogleLogo, ImapForm, MicrosoftLogo } from "../onboarding/connect";
 import onb from "../onboarding/onboarding.module.css";
 import { OAuthApps, oauthReady, type OAuthAppId } from "./OAuthApps";
 import { fx, FxButton, FxFormField } from "./betaKit";
@@ -65,7 +65,7 @@ export function AccountsSection() {
   };
   const [reauthId, setReauthId] = useState<number | null>(null);
 
-  const oauth = async (provider: "gmail" | "microsoft") => {
+  const oauth = async (provider: "gmail" | "microsoft" | "emayler") => {
     setOauthBusy(provider);
     try {
       await call("start_oauth", { provider });
@@ -115,8 +115,10 @@ export function AccountsSection() {
 
   // Signing in needs the provider's app registration; without one, open its
   // setup panel instead of starting a sign-in that can only fail.
-  const startOAuth = (provider: "gmail" | "microsoft") => {
+  const startOAuth = (provider: "gmail" | "microsoft" | "emayler") => {
     if (oauthBusy === provider) return cancelOauth();
+    // Emayler ships a built-in client ID: nothing to set up first.
+    if (provider === "emayler") return void oauth(provider);
     const app: OAuthAppId = provider === "gmail" ? "google" : "ms";
     if (!oauthReady(settings, app)) {
       setOauthOpen(app);
@@ -127,13 +129,14 @@ export function AccountsSection() {
   };
 
   const addOptions: {
-    id: "gmail" | "microsoft" | "imap";
+    id: "gmail" | "microsoft" | "emayler" | "imap";
     logo: ReactNode;
     title: string;
     hint: string;
   }[] = [
     { id: "gmail", logo: <GoogleLogo size={20} />, title: t("settings:accounts.addGoogleTitle"), hint: t("settings:accounts.addGoogleHint") },
     { id: "microsoft", logo: <MicrosoftLogo size={20} />, title: t("settings:accounts.addMicrosoftTitle"), hint: t("settings:accounts.addMicrosoftHint") },
+    { id: "emayler", logo: <EmaylerLogo size={20} />, title: t("settings:accounts.addEmaylerTitle"), hint: t("settings:accounts.addEmaylerHint") },
     { id: "imap", logo: <Icon name="mail" size={18} className="text-ink-muted" />, title: t("settings:accounts.addImapTitle"), hint: t("settings:accounts.addImapHint") },
   ];
 
@@ -173,11 +176,11 @@ export function AccountsSection() {
             <ImapForm onDone={() => setImapOpen(false)} onBack={() => setImapOpen(false)} />
           </div>
         ) : (
-        <div className="grid grid-cols-3 gap-2 p-2">
+        <div className="grid grid-cols-2 gap-2 p-2">
           {addOptions.map((o) => {
             const waiting = o.id !== "imap" && oauthBusy === o.id;
             const needsSetup =
-              o.id !== "imap" && !oauthReady(settings, o.id === "gmail" ? "google" : "ms");
+              o.id !== "imap" && o.id !== "emayler" && !oauthReady(settings, o.id === "gmail" ? "google" : "ms");
             return (
               <button
                 key={o.id}
@@ -261,6 +264,7 @@ const STATUS_TONE: Record<SyncState, string> = {
 function ProviderMark({ provider }: { provider: Provider }) {
   if (provider === "gmail") return <GoogleLogo size={10} />;
   if (provider === "microsoft") return <MicrosoftLogo size={10} />;
+  if (provider === "emayler") return <EmaylerLogo size={10} />;
   return <Icon name="mail" size={10} className="text-ink-muted" />;
 }
 

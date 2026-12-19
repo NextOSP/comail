@@ -447,6 +447,8 @@
     "addGoogleHint": "Gmail and Google Workspace",
     "addMicrosoftTitle": "Microsoft",
     "addMicrosoftHint": "Outlook, Hotmail and Microsoft 365",
+    "addEmaylerTitle": "Emayler",
+    "addEmaylerHint": "Custom-domain email",
     "addImapTitle": "Other email",
     "addImapHint": "Any IMAP and SMTP server",
     "needsSetup": "Set up sign-in below first",
