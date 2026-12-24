@@ -4406,9 +4406,10 @@ export async function mockInvoke(
     case "list_events": {
       const startMs = (a.startMs as number) ?? 0;
       const endMs = (a.endMs as number) ?? Number.MAX_SAFE_INTEGER;
+      const off = new Set(mockCalendars.filter((c) => !c.enabled).map((c) => c.id));
       const hits = calendarEvents
         .filter(
-          (ev) => ev.startsAt < endMs &&
+          (ev) => !(ev.calendarId != null && off.has(ev.calendarId)) && ev.startsAt < endMs &&
             (ev.startsAt >= startMs || (ev.endsAt ?? ev.startsAt + 30 * 60_000) > startMs),
         )
         .sort((x, y) => x.startsAt - y.startsAt)

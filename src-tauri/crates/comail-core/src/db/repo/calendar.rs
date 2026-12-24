@@ -770,10 +770,13 @@ pub fn uid_and_sequence(conn: &Connection, event_id: i64) -> Result<Option<(Stri
     Ok(rows.next().transpose()?)
 }
 
+/// Events in calendars the user turned off stay stored, so turning one back on
+/// restores them, but they are left out here and in the reminder queries.
 pub fn list_range(conn: &Connection, start_ms: i64, end_ms: i64) -> Result<Vec<CalendarEvent>> {
     let mut stmt = conn.prepare(
         "SELECT * FROM calendar_events
          WHERE deleted = 0 AND starts_at < ?2
+           AND (calendar_id IS NULL OR calendar_id IN (SELECT id FROM calendars WHERE enabled = 1))
            AND (starts_at >= ?1 OR COALESCE(ends_at, starts_at + 1800000) > ?1)
          ORDER BY starts_at ASC",
     )?;
@@ -794,6 +797,7 @@ pub fn recurring_masters(conn: &Connection, end_ms: i64) -> Result<Vec<SyncRow>>
            ON ex.account_id = m.account_id AND ex.ical_uid = m.ical_uid
              AND ex.sequence >= COALESCE(m.last_invite_sequence, 0)
          WHERE m.deleted = 0 AND m.rrule IS NOT NULL
+           AND (m.calendar_id IS NULL OR m.calendar_id IN (SELECT id FROM calendars WHERE enabled = 1))
            AND (m.starts_at < ?1 OR ex.starts_at < ?1 OR m.ical_raw IS NOT NULL)
          ORDER BY m.id",
     )?;
@@ -839,6 +843,7 @@ pub fn upcoming_for_notify(
     let mut stmt = conn.prepare(
         "SELECT * FROM calendar_events
          WHERE deleted = 0 AND all_day = 0 AND rrule IS NULL
+           AND (calendar_id IS NULL OR calendar_id IN (SELECT id FROM calendars WHERE enabled = 1))
            AND COALESCE(status,'') != 'CANCELLED'
            AND COALESCE(rsvp_status,'') != 'DECLINED'
            AND starts_at > ?1 AND starts_at <= ?1 + ?2
@@ -1803,6 +1808,35 @@ END:VCALENDAR";
         assert_eq!(n, 1);
         let ev = &for_message(&c, msg).unwrap()[0];
         assert_eq!(ev.calendar_id, Some(cal));
+    }
+
+    #[test]
+    fn turned_off_calendars_leave_the_grid_and_reminders() {
+        let c = testutil::conn();
+        testutil::seed_account(&c);
+        c.execute_batch(
+            "INSERT INTO calendars (id, account_id, url) VALUES (1, 1, 'https://cal/on/'),
+                                                               (2, 1, 'https://cal/off/');
+             INSERT INTO calendar_events (account_id, calendar_id, ical_uid, starts_at, rrule) VALUES
+                (1, NULL, 'local', 1000, NULL),
+                (1, 1, 'on', 1000, NULL), (1, 1, 'on-weekly', 1000, 'FREQ=WEEKLY'),
+                (1, 2, 'off', 1000, NULL), (1, 2, 'off-weekly', 1000, 'FREQ=WEEKLY');",
+        )
+        .unwrap();
+        let counts = || {
+            (
+                list_range(&c, 0, 2000).unwrap().len(),
+                recurring_masters(&c, 2000).unwrap().len(),
+                upcoming_for_notify(&c, 0, 2000).unwrap().len(),
+            )
+        };
+        assert_eq!(counts(), (5, 2, 3));
+
+        crate::db::repo::caldav::set_calendar_enabled(&c, 2, false).unwrap();
+        assert_eq!(counts(), (3, 1, 2));
+
+        crate::db::repo::caldav::set_calendar_enabled(&c, 2, true).unwrap();
+        assert_eq!(counts(), (5, 2, 3));
     }
 
     #[test]
