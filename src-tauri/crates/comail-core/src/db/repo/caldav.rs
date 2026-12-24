@@ -79,6 +79,11 @@ pub fn get_config(conn: &Connection, account_id: i64) -> Result<Option<CaldavCon
     .map_err(Into::into)
 }
 
+/// Whether the account's own Google sign-in also has to cover its calendar.
+pub fn uses_google_calendar(conn: &Connection, account_id: i64) -> Result<bool> {
+    Ok(get_config(conn, account_id)?.is_some_and(|c| c.enabled && c.kind == "google"))
+}
+
 pub fn all_configs(conn: &Connection) -> Result<Vec<CaldavConfig>> {
     let mut stmt = conn.prepare("SELECT * FROM caldav_config WHERE enabled = 1")?;
     let rows = stmt
@@ -240,6 +245,37 @@ pub fn sync_state(conn: &Connection, calendar_id: i64) -> Result<(Option<String>
 mod tests {
     use super::*;
     use crate::db::testutil;
+
+    #[test]
+    fn only_a_connected_google_calendar_needs_the_calendar_scope() {
+        let c = testutil::conn();
+        testutil::seed_account(&c);
+        assert!(!uses_google_calendar(&c, 1).unwrap());
+        for (kind, enabled, expected) in [
+            ("google", true, true),
+            ("google", false, false),
+            ("generic", true, false),
+        ] {
+            let cfg = CaldavConfig {
+                account_id: 1,
+                kind: kind.into(),
+                base_url: "https://dav.example.com/".into(),
+                username: None,
+                principal_url: None,
+                home_set_url: None,
+                enabled,
+                last_error: None,
+            };
+            upsert_config(&c, &cfg).unwrap();
+            assert_eq!(
+                uses_google_calendar(&c, 1).unwrap(),
+                expected,
+                "{kind} {enabled}"
+            );
+        }
+        delete_config(&c, 1).unwrap();
+        assert!(!uses_google_calendar(&c, 1).unwrap());
+    }
 
     #[test]
     fn config_and_calendar_lifecycle() {

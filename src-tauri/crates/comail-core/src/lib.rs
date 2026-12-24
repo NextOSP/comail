@@ -850,6 +850,16 @@ impl Core {
         // accounts recover by re-entering credentials in the account editor.
         let consent_extra: &[&str] = match account.provider {
             Provider::Microsoft => &[oauth::providers::MS_ONLINE_MEETINGS_SCOPE],
+            // The new tokens replace the old ones, so a connected calendar
+            // loses access unless its scope is requested again.
+            Provider::Gmail
+                if self
+                    .db
+                    .read(move |conn| repo::caldav::uses_google_calendar(conn, account_id))
+                    .await? =>
+            {
+                &[oauth::providers::GOOGLE_CALENDAR_SCOPE]
+            }
             Provider::Gmail | Provider::Emayler => &[],
             Provider::Imap => return Err(CoreError::Auth("not an oauth provider".into())),
         };
@@ -909,6 +919,7 @@ impl Core {
                 .ok_or_else(|| CoreError::NotFound("account".into()))?;
             self.spawn_actor(cfg).await;
         }
+        self.nudge_cal(Some(account_id)).await;
 
         self.db
             .read(move |conn| repo::accounts::get(conn, account_id))
