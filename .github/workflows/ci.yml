@@ -96,7 +96,10 @@ jobs:
       - name: Rust libraries
         if: always()
         working-directory: src-tauri
-        run: cargo audit --deny unsound
+        # RUSTSEC-2026-0724: zbus 5, Linux only. Tauri's notification, opener and
+        # single-instance plugins still need it; the fix is in zbus 6.9. Remove
+        # the exception once they have moved.
+        run: cargo audit --deny unsound --ignore RUSTSEC-2026-0724
 
   windows-check:
     name: Windows app check
