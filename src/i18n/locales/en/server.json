@@ -310,5 +310,16 @@
     "twice": "Your server already has this message and sends it. If you also send it from here, the recipients get it twice.",
     "onlyIf": "Go on only if you cancelled it on another device, or know that the server no longer runs. A copy opens for you to check, and nothing is sent yet.",
     "confirm": "Open a copy"
+  },
+  "notSent": {
+    "badge": "Not sent",
+    "body": "It never reached your server before this computer disconnected, and nothing sends it on its own. Edit the draft to send it, or delete it."
+  },
+  "maySend": {
+    "badge": "May still be sent",
+    "title": "Your server may still send this message",
+    "body": "The connection ended before your server confirmed that it has this message. Check on a device that is still connected, or ask the recipients. Deleting it here doesn't stop it.",
+    "twice": "Your server may still send this message, or may have sent it already. If you also send it from here, the recipients could get it twice.",
+    "onlyIf": "Check on a device that is still connected, or ask the recipients first. A copy opens for you to check, and nothing is sent yet."
   }
 }

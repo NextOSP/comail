@@ -304,5 +304,16 @@
     "twice": "Máy chủ của bạn đã có thư này và sẽ gửi. Nếu bạn cũng gửi từ đây, người nhận sẽ nhận hai lần.",
     "onlyIf": "Chỉ tiếp tục nếu bạn đã hủy thư trên thiết bị khác, hoặc biết chắc máy chủ không còn chạy. Một bản sao sẽ mở ra để bạn kiểm tra và chưa có gì được gửi.",
     "confirm": "Mở bản sao"
+  },
+  "notSent": {
+    "badge": "Chưa gửi",
+    "body": "Thư chưa lên đến máy chủ trước khi máy tính này ngắt kết nối, và sẽ không được gửi tự động. Hãy sửa bản nháp để gửi, hoặc xóa đi."
+  },
+  "maySend": {
+    "badge": "Có thể vẫn được gửi",
+    "title": "Máy chủ của bạn có thể vẫn gửi thư này",
+    "body": "Kết nối kết thúc trước khi máy chủ xác nhận đã nhận thư này. Hãy kiểm tra trên một thiết bị vẫn còn kết nối, hoặc hỏi người nhận. Xóa ở đây không ngăn được việc gửi.",
+    "twice": "Máy chủ của bạn có thể vẫn gửi thư này, hoặc đã gửi rồi. Nếu bạn cũng gửi từ đây, người nhận có thể nhận hai lần.",
+    "onlyIf": "Trước tiên hãy kiểm tra trên một thiết bị vẫn còn kết nối, hoặc hỏi người nhận. Một bản sao sẽ mở ra để bạn kiểm tra và chưa có gì được gửi."
   }
 }

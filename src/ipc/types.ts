@@ -134,9 +134,13 @@ export interface MessageDetail {
   /** Email from the Sender: header; shown as "via <domain>" when it differs from `from`. */
   via: string | null;
   /** Delivery state of a queued draft, or "filing" while an accepted message
-   *  waits for its private copy to reach the server's Sent mailbox. */
-  sendState?: "queued" | "sending" | "failed" | "unconfirmed" | "accepted" | "filing" | null;
-  /** The last delivery error when `sendState` is "failed". */
+   *  waits for its private copy to reach the server's Sent mailbox.
+   *  "not_sent": it waited for the server and never got there before this
+   *  computer disconnected; nothing sends or retries it. */
+  sendState?: "queued" | "sending" | "failed" | "unconfirmed" | "accepted" | "filing" | "not_sent" | null;
+  /** The last delivery error when `sendState` is "failed". With "unconfirmed",
+   *  "Your server may still send this message." means the server was told to
+   *  send it but never answered before this computer disconnected. */
   sendError?: string | null;
   /** When a queued draft is due to go out (ms epoch); scheduled sends show it. */
   sendAt?: number | null;

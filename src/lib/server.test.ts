@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ServerMoveProgress, ServerStatus } from "../ipc/types";
 import {
   clockText, formatFingerprint, moveOnHold, moveRunning, moveStepState, nextStep, readServerTarget,
-  leftAtServer, needsNewLink, oldCopies, scheduledBadge, secondsLeft, sendLaterSide, serverErrorKey,
+  MAY_STILL_SEND, needsNewLink, oldCopies, scheduledBadge, secondsLeft, sendLaterSide, serverErrorKey, serverStillSends,
 } from "./server";
 
 const FP = "ab".repeat(32);
@@ -90,16 +90,22 @@ describe("what to show", () => {
     expect(scheduledBadge("waiting", null, now)).toBeNull();
   });
 
-  it("knows a message that the server still sends after disconnecting", () => {
+  it("knows which messages a server still sends after disconnecting", () => {
     const draft = { isDraft: true, sendFrom: "server", sendState: "unconfirmed" } as const;
-    expect(leftAtServer(draft, "off")).toBe(true);
+    expect(serverStillSends(draft, "off")).toBe("yes");
     // Also once this computer uses another server.
-    expect(leftAtServer(draft, "online")).toBe(true);
+    expect(serverStillSends(draft, "online")).toBe("yes");
     // Scheduled on the connected server: that can still be cancelled.
-    expect(leftAtServer({ ...draft, sendState: "queued" }, "online")).toBe(false);
-    expect(leftAtServer({ ...draft, sendState: "queued" }, "off")).toBe(true);
-    expect(leftAtServer({ ...draft, sendFrom: null }, "off")).toBe(false);
-    expect(leftAtServer({ ...draft, isDraft: false }, "off")).toBe(false);
+    expect(serverStillSends({ ...draft, sendState: "queued" }, "online")).toBeNull();
+    expect(serverStillSends({ ...draft, sendState: "queued" }, "off")).toBe("yes");
+    expect(serverStillSends({ ...draft, isDraft: false }, "off")).toBeNull();
+  });
+
+  it("tells a lost answer from other unconfirmed deliveries and from mail that never left", () => {
+    const draft = { isDraft: true, sendFrom: null, sendState: "unconfirmed" } as const;
+    expect(serverStillSends({ ...draft, sendError: MAY_STILL_SEND }, "off")).toBe("maybe");
+    expect(serverStillSends({ ...draft, sendError: "Delivery could not be confirmed." }, "off")).toBeNull();
+    expect(serverStillSends({ ...draft, sendState: "not_sent" }, "off")).toBeNull();
   });
 
   it("guesses earlier installs of this computer only when their time and name fit", () => {

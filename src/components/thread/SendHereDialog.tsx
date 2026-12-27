@@ -2,10 +2,15 @@ import { useTranslation } from "react-i18next";
 import { Button } from "../ui/Button";
 import { Notice, ServerDialog } from "../settings/server/ServerDialog";
 
-/** Before a message the server already has is also sent from this computer.
+/** Before a message the server has, or may have, is also sent from this computer.
  *  Going on only opens a copy: the original stays, so it keeps saying who
  *  sends it. */
-export function SendHereDialog({ onClose, onCopy }: { onClose: () => void; onCopy: () => void }) {
+export function SendHereDialog({ certain, onClose, onCopy }: {
+  /** The server confirmed having it, rather than only being told. */
+  certain: boolean;
+  onClose: () => void;
+  onCopy: () => void;
+}) {
   const { t } = useTranslation();
   return (
     <ServerDialog
@@ -26,8 +31,8 @@ export function SendHereDialog({ onClose, onCopy }: { onClose: () => void; onCop
         </>
       }
     >
-      <Notice>{t("server:atServer.twice")}</Notice>
-      <p className="text-sm text-ink-muted">{t("server:atServer.onlyIf")}</p>
+      <Notice>{t(certain ? "server:atServer.twice" : "server:maySend.twice")}</Notice>
+      <p className="text-sm text-ink-muted">{t(certain ? "server:atServer.onlyIf" : "server:maySend.onlyIf")}</p>
     </ServerDialog>
   );
 }

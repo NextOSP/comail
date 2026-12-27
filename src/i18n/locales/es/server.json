@@ -316,5 +316,16 @@
     "twice": "Tu servidor ya tiene este mensaje y lo envía. Si también lo envías desde aquí, los destinatarios lo recibirán dos veces.",
     "onlyIf": "Continúa solo si lo cancelaste en otro dispositivo o sabes que el servidor ya no funciona. Se abre una copia para que la revises y todavía no se envía nada.",
     "confirm": "Abrir una copia"
+  },
+  "notSent": {
+    "badge": "No enviado",
+    "body": "No llegó a tu servidor antes de que este ordenador se desconectara y nada lo envía por sí solo. Edita el borrador para enviarlo o elimínalo."
+  },
+  "maySend": {
+    "badge": "Puede que aún se envíe",
+    "title": "Puede que tu servidor aún envíe este mensaje",
+    "body": "La conexión terminó antes de que tu servidor confirmara que tiene este mensaje. Compruébalo en un dispositivo que siga conectado o pregunta a los destinatarios. Eliminarlo aquí no lo detiene.",
+    "twice": "Puede que tu servidor aún envíe este mensaje o que ya lo haya enviado. Si también lo envías desde aquí, los destinatarios podrían recibirlo dos veces.",
+    "onlyIf": "Compruébalo antes en un dispositivo que siga conectado o pregunta a los destinatarios. Se abre una copia para que la revises y todavía no se envía nada."
   }
 }

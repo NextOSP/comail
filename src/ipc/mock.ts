@@ -13,6 +13,7 @@ import { forgetMockSend, mockComputerIsEmpty, mockLeft, mockSendFrom, mockServer
 import { createMockAssistant } from "./mockAssistant";
 import { mockAvatar, mockBanner, mockDocHtml, mockImage, mockSheet, mockText } from "./mockMedia";
 import { seedCorpus } from "./mockCorpus";
+import { MAY_STILL_SEND } from "../lib/server";
 import mockNotice from "../../NOTIFICATION.md?raw";
 import type {
   DataLocationReport,
@@ -2453,7 +2454,7 @@ function summarize(t: MockThread): ThreadSummary {
 }
 
 const sendFromOf = (m: MockMessage) =>
-  pendingSends.has(m.id) && mockLeft(m.id) !== "notSent" ? mockSendFrom(m.id) : null;
+  pendingSends.has(m.id) && (mockLeft(m.id) ?? "server") === "server" ? mockSendFrom(m.id) : null;
 
 /** A follow-up reminder came due with no reply since it was set. */
 function followUpDue(t: MockThread): boolean {
@@ -2477,8 +2478,9 @@ function toDetail(m: MockMessage): MessageDetail {
     isStarred: m.isStarred,
     isDraft: m.isDraft,
     sendState: !pendingSends.has(m.id) ? null
-      : mockLeft(m.id) === "server" ? "unconfirmed"
-      : mockLeft(m.id) === "notSent" ? "failed" : "queued",
+      : mockLeft(m.id) === "notSent" ? "not_sent"
+      : mockLeft(m.id) ? "unconfirmed" : "queued",
+    sendError: mockLeft(m.id) === "unsure" ? MAY_STILL_SEND : null,
     sendAt: pendingSends.get(m.id)?.dispatchAt ?? null,
     sendFrom: sendFromOf(m),
     isOutgoing: m.isOutgoing,
@@ -2808,12 +2810,12 @@ interface PendingSend {
 }
 const pendingSends = new Map<number, PendingSend>();
 
-setMockScheduleExample(() => {
-  const body = "Hi Ana,\n\nHere is the agenda for Thursday. Tell me if I missed anything.";
+setMockScheduleExample((subject) => {
+  const body = "Hi Ana,\n\nHere it is. Tell me if I missed anything.";
   const { draftId } = saveDraft({
     draftId: null, mode: "new", accountId: accounts[0].id,
     to: [{ name: "Ana Moreau", email: "ana@example.org" }], cc: [], bcc: [],
-    subject: "Agenda for Thursday", bodyHtml: `<p>${body.replace(/\n\n/g, "</p><p>")}</p>`, bodyText: body,
+    subject, bodyHtml: `<p>${body.replace(/\n\n/g, "</p><p>")}</p>`, bodyText: body,
     inReplyToMessageId: null, attachments: [],
   });
   const dispatchAt = Date.now() + 26 * 3_600_000;
@@ -3893,7 +3895,7 @@ export async function mockInvoke(
       const draftId = a.draftId as number;
       const draft = getDraft(draftId);
       const pending = pendingSends.get(draftId);
-      if (mockLeft(draftId) === "server") {
+      if (mockLeft(draftId) === "server" || mockLeft(draftId) === "unsure") {
         throw new Error(JSON.stringify({ code: "draft_delivery_review", message: "The server sends this message" }));
       }
       if (pending) {

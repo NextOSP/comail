@@ -19,7 +19,7 @@ import {
   trimTrailingEmptyHtml,
 } from "../../lib/quotes";
 import { emailFrameHeight, FRAME_MAX_PX, pinViewportUnits } from "../../lib/emailFrame";
-import { leftAtServer, scheduledBadge } from "../../lib/server";
+import { scheduledBadge, serverStillSends } from "../../lib/server";
 import { useServerStatus } from "../../queries/server";
 import { InviteCard } from "../calendar/InviteCard";
 import { MessageTranslate } from "./MessageTranslate";
@@ -84,14 +84,15 @@ export function MessageCard({
   const ref = useRef<HTMLDivElement>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const lastUndo = useUi((s) => s.lastUndo);
-  const atServer = leftAtServer(message, useServerStatus().data?.state);
+  const atServer = serverStillSends(message, useServerStatus().data?.state);
   const [sendHere, setSendHere] = useState(false);
   const sendUnconfirmed = !atServer && message.sendState === "unconfirmed";
+  const notSent = message.isDraft && message.sendState === "not_sent";
   const filing = message.sendState === "filing" ? t("thread:sentCopyPending") : null;
   const sendAccepted = message.sendState === "accepted";
   const showSendNotice =
-    message.isDraft && !atServer && (message.sendState === "failed" || sendUnconfirmed || sendAccepted);
-  const sendError = sendUnconfirmed || sendAccepted ? undefined : message.sendError;
+    message.isDraft && !atServer && (message.sendState === "failed" || notSent || sendUnconfirmed || sendAccepted);
+  const sendError = notSent || sendUnconfirmed || sendAccepted ? undefined : message.sendError;
   const sendTitle = sendUnconfirmed
     ? t("thread:sendUnconfirmedTitle")
     : sendAccepted
@@ -101,6 +102,8 @@ export function MessageCard({
     ? t("thread:sendUnconfirmedHint")
     : sendAccepted
       ? t("thread:sendAcceptedHint")
+      : notSent
+        ? t("server:notSent.body")
       : t("thread:sendFailedHint");
   // Draft queued in the undo-send window reads "Sending…", not "Draft".
   const isSendPending =
@@ -120,12 +123,14 @@ export function MessageCard({
     hour: "numeric",
     minute: "2-digit",
   });
-  const draftBadge = atServer
+  const draftBadge = atServer === "maybe"
+    ? t("server:maySend.badge")
+    : atServer
     ? sendTime ? t("server:badge.scheduledServer", { when: sendTime }) : t("server:badge.rowServer")
     : sendUnconfirmed || sendAccepted
     ? sendTitle
     : showSendNotice
-      ? t("thread:sendFailedBadge")
+      ? t(notSent ? "server:notSent.badge" : "thread:sendFailedBadge")
       : isSendPending
         ? t("thread:sendingBadge")
         : scheduled != null
@@ -162,7 +167,7 @@ export function MessageCard({
     message.isDraft && !isSendPending && !message.sendState && onEditDraft ? () => onEditDraft(false) : onToggle;
   const editDraft = () => (atServer ? setSendHere(true) : onEditDraft?.(false));
   const sendHereDialog = sendHere && (
-    <SendHereDialog onClose={() => setSendHere(false)} onCopy={() => onEditDraft?.(true)} />
+    <SendHereDialog certain={atServer === "yes"} onClose={() => setSendHere(false)} onCopy={() => onEditDraft?.(true)} />
   );
   if (!expanded && kit) {
     // BETA: the collapsed message is its own kit card (thread.module.css).
@@ -321,8 +326,8 @@ export function MessageCard({
           {sendHereDialog}
           {atServer && (
             <aside className={s.notice}>
-              <div className={s.noticeTitle}>{t("server:atServer.title")}</div>
-              <div>{t("server:atServer.body")}</div>
+              <div className={s.noticeTitle}>{t(`server:${atServer === "yes" ? "atServer" : "maySend"}.title`)}</div>
+              <div>{t(`server:${atServer === "yes" ? "atServer" : "maySend"}.body`)}</div>
             </aside>
           )}
           {showSendNotice && (
@@ -502,8 +507,8 @@ export function MessageCard({
         {sendHereDialog}
         {atServer && (
           <aside className="mb-4 rounded-control border border-hairline bg-bg2 px-3.5 py-3 text-base leading-relaxed text-ink">
-            <div className="font-medium">{t("server:atServer.title")}</div>
-            <div className="text-ink-muted">{t("server:atServer.body")}</div>
+            <div className="font-medium">{t(`server:${atServer === "yes" ? "atServer" : "maySend"}.title`)}</div>
+            <div className="text-ink-muted">{t(`server:${atServer === "yes" ? "atServer" : "maySend"}.body`)}</div>
           </aside>
         )}
         {showSendNotice && (

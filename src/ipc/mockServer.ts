@@ -65,9 +65,9 @@ let moveTimer: ReturnType<typeof setTimeout> | undefined;
 /** Queued drafts the server hasn't confirmed, and those it has. */
 const sends = new Map<number, SendFrom>();
 /** What became of those when this computer disconnected. */
-const left = new Map<number, "server" | "notSent">();
+const left = new Map<number, "server" | "unsure" | "notSent">();
 /** Makes a scheduled message; the mock mailbox provides it. */
-let scheduleExample: (() => number) | undefined;
+let scheduleExample: ((subject: string) => number) | undefined;
 
 export type MockServerScenario =
   | "off" | "hostUnsupported" | "reinstalled" | "existingHere" | "hostFails" | "recovery" | "notMoved" | "moveFails" | "answerLost" | "online" | "hosted"
@@ -130,10 +130,13 @@ export function setMockServerScenario(scenario: MockServerScenario): void {
   left.clear();
   setStatus(byScenario[scenario]);
   if (scenario === "leftServer") {
-    const draftId = scheduleExample?.();
-    if (draftId != null) {
-      sends.set(draftId, "server");
-      left.set(draftId, "server");
+    for (const [subject, what] of [
+      ["Agenda for Thursday", "server"], ["Offer for the spring campaign", "unsure"], ["Photos from the open day", "notSent"],
+    ] as const) {
+      const draftId = scheduleExample?.(subject);
+      if (draftId == null) continue;
+      sends.set(draftId, what === "server" ? "server" : "waiting");
+      left.set(draftId, what);
     }
   }
 }
@@ -156,7 +159,7 @@ export const forgetMockSend = (draftId: number) => {
 
 export const mockLeft = (draftId: number) => left.get(draftId) ?? null;
 
-export const setMockScheduleExample = (make: () => number) => { scheduleExample = make; };
+export const setMockScheduleExample = (make: (subject: string) => number) => { scheduleExample = make; };
 
 const wait = <T>(value: T, ms = 60) => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
 

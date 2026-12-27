@@ -154,14 +154,20 @@ export function scheduledBadge(
   return sendFrom === "server" ? "scheduledServer" : "scheduled";
 }
 
-/** A draft the server accepted before this computer disconnected. It still goes
- *  out from there, so here it can't be edited or cancelled, only copied. */
-export function leftAtServer(
-  message: Pick<MessageDetail, "isDraft" | "sendFrom" | "sendState">,
+/** The engine's `sendError` when the server never answered; not shown as is. */
+export const MAY_STILL_SEND = "Your server may still send this message.";
+
+/** Whether a server this computer left still sends a draft: "yes" when it had
+ *  accepted it, "maybe" when its answer was lost. Here such a draft can't be
+ *  edited or cancelled, only copied after a warning. */
+export function serverStillSends(
+  message: Pick<MessageDetail, "isDraft" | "sendFrom" | "sendState" | "sendError">,
   server: ServerConnectionState | undefined,
-): boolean {
-  return message.isDraft && message.sendFrom === "server" &&
-    (message.sendState === "unconfirmed" || server === "off");
+): "yes" | "maybe" | null {
+  if (!message.isDraft) return null;
+  const unconfirmed = message.sendState === "unconfirmed";
+  if (message.sendFrom === "server" && (unconfirmed || server === "off")) return "yes";
+  return unconfirmed && message.sendError === MAY_STILL_SEND ? "maybe" : null;
 }
 
 /** Whole seconds a one-time code still works, never negative. */

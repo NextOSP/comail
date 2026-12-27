@@ -316,5 +316,16 @@
     "twice": "Votre serveur a déjà ce message et l'envoie. Si vous l'envoyez aussi d'ici, les destinataires le recevront deux fois.",
     "onlyIf": "Ne continuez que si vous l'avez annulé sur un autre appareil ou si vous savez que le serveur ne fonctionne plus. Une copie s'ouvre pour vérification et rien n'est encore envoyé.",
     "confirm": "Ouvrir une copie"
+  },
+  "notSent": {
+    "badge": "Non envoyé",
+    "body": "Il n'a pas atteint votre serveur avant la déconnexion de cet ordinateur, et rien ne l'enverra automatiquement. Modifiez le brouillon pour l'envoyer, ou supprimez-le."
+  },
+  "maySend": {
+    "badge": "Peut encore être envoyé",
+    "title": "Votre serveur peut encore envoyer ce message",
+    "body": "La connexion s'est terminée avant que votre serveur confirme avoir ce message. Vérifiez sur un appareil encore connecté ou demandez aux destinataires. Le supprimer ici ne l'arrête pas.",
+    "twice": "Votre serveur peut encore envoyer ce message, ou l'a peut-être déjà envoyé. Si vous l'envoyez aussi d'ici, les destinataires pourraient le recevoir deux fois.",
+    "onlyIf": "Vérifiez d'abord sur un appareil encore connecté ou demandez aux destinataires. Une copie s'ouvre pour vérification et rien n'est encore envoyé."
   }
 }
