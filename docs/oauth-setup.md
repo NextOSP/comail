@@ -32,6 +32,7 @@ Either method works. Environment variables win if both are set.
 
 - [Part 1: Google (Gmail)](#part-1-google-gmail)
 - [Part 2: Microsoft (Outlook.com / Microsoft 365)](#part-2-microsoft-outlookcom--microsoft-365)
+- [Zoom meetings (optional)](#zoom-meetings-optional)
 - [Part 3: Testing the flow end to end](#part-3-testing-the-flow-end-to-end)
 - [Troubleshooting](#troubleshooting)
 - [Where things are stored](#where-things-are-stored)
@@ -197,7 +198,10 @@ mailbox's own credentials and your tenant's policies, not by this switch.
    | `openid` | Sign-in itself |
    | `email` | Lets Slim Email read the account's address to label the account |
 
-4. Click **Add permissions**. The default `User.Read` that Entra adds on
+4. For the Outlook calendar and Teams meetings, also add
+   `Calendars.ReadWrite`. Slim Email creates the event with its Teams meeting
+   in Outlook, so `OnlineMeetings.ReadWrite` is no longer needed.
+5. Click **Add permissions**. The default `User.Read` that Entra adds on
    registration is harmless, so leave it.
 
 > [!TIP]
@@ -231,6 +235,47 @@ Settings (`Cmd/Ctrl` + `,`) &rarr; **OAuth apps** &rarr; paste the Application
 > sign-in succeeds but sync errors, the tenant admin needs to enable IMAP and
 > Authenticated SMTP for the mailbox (Microsoft 365 admin center &rarr; user
 > &rarr; Mail &rarr; Manage email apps).
+
+---
+
+## Zoom meetings (optional)
+
+Slim Email creates Zoom meetings on your own Zoom account. A one-click
+connection through an official Slim Email app is prepared but not available
+yet, so for now you register an app yourself. When your own client ID is filled
+in, it is always the one used. Changing it means connecting again, because a
+Zoom sign-in belongs to one app.
+
+1. In the [Zoom App Marketplace](https://marketplace.zoom.us/develop/create)
+   choose **General App**, managed by the **user**.
+2. Enter this redirect address, exactly, as the OAuth redirect URL and in the
+   OAuth allow list:
+
+   ```text
+   http://127.0.0.1:47823/
+   ```
+
+3. Add the scopes for your own meetings:
+
+   | Scope | Why |
+   | --- | --- |
+   | `meeting:write:meeting` | Create the meeting with the event |
+   | `meeting:update:meeting` | Follow a new time, title or notes |
+   | `meeting:delete:meeting` | Delete the meeting with the event |
+
+4. If Zoom offers a **public client** option, turn it on and use the public
+   client ID, without a secret. Otherwise use the normal client ID and secret.
+5. In Slim Email: Settings &rarr; **OAuth apps** &rarr; **Zoom**, fill in **Use
+   your own Zoom app**, then choose **Connect Zoom**.
+
+> [!NOTE]
+> **Not verified against a real Zoom account yet:** the exact names of the
+> update and delete scopes, whether Zoom accepts an `http` loopback address in
+> both fields for every app type, and where the public client option appears.
+> An app you haven't published works only with the Zoom account that created it.
+
+The sign-in is kept in the system keychain. Slim Email never reads or stores the
+host's start link, only the link guests join with.
 
 ---
 
