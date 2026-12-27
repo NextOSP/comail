@@ -327,7 +327,7 @@ export async function mockServer(cmd: ServerCommand, a: Record<string, unknown>,
       if (status.state !== "online") fail("unreachable");
       const server = encodeURIComponent(status.hostedHere ? HOME_URL : status.url!);
       return wait<ServerPairingCode>({
-        link: `slimmail://pair?server=${server}&code=${"demo".repeat(10)}&fp=${status.fingerprint ?? FINGERPRINT}`,
+        link: `slimemail://pair?server=${server}&code=${"demo".repeat(10)}&fp=${status.fingerprint ?? FINGERPRINT}`,
         expiresAt: Date.now() + 2 * MINUTE,
       }, 300);
     }

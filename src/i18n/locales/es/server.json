@@ -34,7 +34,7 @@
     "noCommand": "El instalador aún no está disponible.",
     "pasteLink": "2. Pega el enlace que muestra",
     "target": "Enlace o dirección",
-    "targetHint": "El enlace empieza por slimmail://. Una dirección es como https://mail.example.org.",
+    "targetHint": "El enlace empieza por slimemail://. Una dirección es como https://mail.example.org.",
     "next": "Continuar",
     "change": "Cambiar",
     "pinned": "El certificado coincide con el del enlace.",

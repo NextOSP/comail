@@ -34,7 +34,7 @@
     "noCommand": "安装程序尚不可用。",
     "pasteLink": "2. 粘贴它显示的链接",
     "target": "链接或地址",
-    "targetHint": "链接以 slimmail:// 开头。地址类似 https://mail.example.org。",
+    "targetHint": "链接以 slimemail:// 开头。地址类似 https://mail.example.org。",
     "next": "继续",
     "change": "更改",
     "pinned": "证书与链接中的一致。",

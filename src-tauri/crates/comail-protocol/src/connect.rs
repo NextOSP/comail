@@ -68,8 +68,8 @@ pub enum LinkKind {
 }
 
 /// A setup link or pairing code:
-/// `slimmail://setup?server=<address>&id=<server id>&code=<code>&fp=<fingerprint>`
-/// (or `slimmail://pair?…`). `fp` is left out when the server has a certificate
+/// `slimemail://setup?server=<address>&id=<server id>&code=<code>&fp=<fingerprint>`
+/// (or `slimemail://pair?…`). `fp` is left out when the server has a certificate
 /// from a public authority. The code works once and expires, but until then
 /// the link is as good as a password. A later form of the link would carry `v`
 /// with a number above 1.
@@ -96,7 +96,7 @@ pub enum LinkError {
     BadFingerprint,
 }
 
-const SCHEME: &str = "slimmail://";
+const SCHEME: &str = "slimemail://";
 const LINK_VERSION: &str = "1";
 
 impl ConnectLink {

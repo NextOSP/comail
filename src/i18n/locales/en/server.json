@@ -34,7 +34,7 @@
     "noCommand": "The installer isn't available yet.",
     "pasteLink": "2. Paste the link it shows",
     "target": "Link or address",
-    "targetHint": "The link starts with slimmail://. An address looks like https://mail.example.org.",
+    "targetHint": "The link starts with slimemail://. An address looks like https://mail.example.org.",
     "next": "Continue",
     "change": "Change",
     "pinned": "The certificate matches the one in the link.",

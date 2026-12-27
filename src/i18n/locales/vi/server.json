@@ -34,7 +34,7 @@
     "noCommand": "Trình cài đặt chưa sẵn sàng.",
     "pasteLink": "2. Dán liên kết mà máy đó hiển thị",
     "target": "Liên kết hoặc địa chỉ",
-    "targetHint": "Liên kết bắt đầu bằng slimmail://. Địa chỉ có dạng https://mail.example.org.",
+    "targetHint": "Liên kết bắt đầu bằng slimemail://. Địa chỉ có dạng https://mail.example.org.",
     "next": "Tiếp tục",
     "change": "Đổi",
     "pinned": "Chứng chỉ khớp với chứng chỉ trong liên kết.",

@@ -223,7 +223,7 @@ export function ConnectDialog({
               setTarget(e.target.value);
               setError(null);
             }}
-            placeholder={install ? "slimmail://…" : "https://"}
+            placeholder={install ? "slimemail://…" : "https://"}
             autoFocus
             autoComplete="off"
             spellCheck={false}

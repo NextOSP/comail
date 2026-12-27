@@ -34,7 +34,7 @@
     "noCommand": "Le programme d'installation n'est pas encore disponible.",
     "pasteLink": "2. Collez le lien qu'elle affiche",
     "target": "Lien ou adresse",
-    "targetHint": "Le lien commence par slimmail://. Une adresse ressemble à https://mail.example.org.",
+    "targetHint": "Le lien commence par slimemail://. Une adresse ressemble à https://mail.example.org.",
     "next": "Continuer",
     "change": "Modifier",
     "pinned": "Le certificat correspond à celui du lien.",

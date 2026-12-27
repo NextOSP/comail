@@ -32,13 +32,13 @@ function readOrigin(text: string): { url: string } | AddressProblem {
   return url.protocol === "https:" ? { url: url.origin } : "bad_address";
 }
 
-/** What the person typed or pasted: an address, or a `slimmail://` link. */
+/** What the person typed or pasted: an address, or a `slimemail://` link. */
 export function readServerTarget(input: string): ServerTarget {
   const text = input.trim();
   if (!text) return { ok: false, problem: "empty" };
-  const link = /^slimmail:\/\/(pair|setup)\/?\?(.*)$/i.exec(text);
+  const link = /^slimemail:\/\/(pair|setup)\/?\?(.*)$/i.exec(text);
   if (!link) {
-    if (/^slimmail:/i.test(text)) return { ok: false, problem: "bad_address" };
+    if (/^slimemail:/i.test(text)) return { ok: false, problem: "bad_address" };
     const origin = readOrigin(text);
     return typeof origin === "string"
       ? { ok: false, problem: origin }
@@ -102,9 +102,9 @@ export const needsNewLink = (code: string) =>
 
 /** How to print a link on the machine that runs the server. */
 export const LINK_COMMANDS = {
-  compose: "docker compose exec slimmail slimmail-server link",
-  docker: "docker exec slimmail slimmail-server link",
-  direct: "slimmail-server link",
+  compose: "docker compose exec slim-email slim-email-server link",
+  docker: "docker exec slim-email slim-email-server link",
+  direct: "slim-email-server link",
 } as const;
 
 /** Earlier installs of this computer: same name, and not seen since this one

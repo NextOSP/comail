@@ -829,7 +829,7 @@ impl Session {
     }
 
     async fn check(&self, text: &str) -> Reply {
-        let link = match text.trim().starts_with("slimmail://") {
+        let link = match text.trim().starts_with("slimemail://") {
             true => Some(link(text)?),
             false => None,
         };

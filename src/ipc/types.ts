@@ -1564,7 +1564,7 @@ export interface ServerDevice {
 
 /** A one-time sign-in for a phone. */
 export interface ServerPairingCode {
-  /** `slimmail://pair?server=<url>&code=<code>&fp=<fingerprint>`, drawn as a QR
+  /** `slimemail://pair?server=<url>&code=<code>&fp=<fingerprint>`, drawn as a QR
    *  code and also usable as pasted text. `fp` is left out only when an
    *  authority vouches for the certificate. */
   link: string;
@@ -2169,7 +2169,7 @@ export interface Commands {
 
   /** Cheap: answers from memory, also while the server can't be reached. */
   server_status(args: Record<string, never>): Promise<ServerStatus>;
-  /** Look at an address or a `slimmail://` link before signing in. Sends no
+  /** Look at an address or a `slimemail://` link before signing in. Sends no
    *  code or password. */
   server_check(args: { url: string }): Promise<ServerCheck>;
   /**
