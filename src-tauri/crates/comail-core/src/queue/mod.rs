@@ -9,6 +9,7 @@ use crate::events::CoreEvent;
 use crate::imap::{self, Session};
 use crate::models::*;
 use crate::smtp;
+use rusqlite::OptionalExtension;
 mod sent;
 use crate::sync::engine::SyncCtx;
 use sent::file_sent;
