@@ -9,6 +9,8 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.71] - 2026-12-27
+
 ### Added
 
 - **Reply from the list.** Reply is in the bar at the bottom, in the bar for a
@@ -18,6 +20,19 @@ Installers for every release are on the
 
 - **Reply no longer does nothing.** Moving the mouse over another email while
   the one you were answering was still loading cancelled the reply silently.
+- **Calendars you turned off stay hidden.** Their events no longer show on the
+  grid or trigger reminders, and come back when you turn the calendar on.
+  ([#251](https://github.com/NextOSP/comail/pull/251))
+
+### Changed
+
+- **New app icon,** with the envelope from the Slim Email website.
+
+### Security
+
+- **Updated libraries with known security holes.** They clean the HTML of
+  received mail, send mail, preview spreadsheets and unpack Windows updates.
+  The app also moves to a newer version of Tauri, the framework it runs on.
 
 ## [0.2.70] - 2026-12-19
 
