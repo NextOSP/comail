@@ -332,6 +332,38 @@ impl Default for CoreOptions {
     }
 }
 
+/// What the AI is asked about a thread's tab, apart from the thread.
+struct RoutingInputs {
+    settings: Settings,
+    splits: Vec<SplitRule>,
+    catalog: Vec<route::CategoryDef>,
+}
+
+impl RoutingInputs {
+    fn load(conn: &rusqlite::Connection) -> Result<Self> {
+        let settings = repo::settings::get(conn)?;
+        Ok(RoutingInputs {
+            splits: repo::splits::list(conn)?,
+            catalog: route::category_catalog(conn, &settings.ai_category_descriptions)?,
+            settings,
+        })
+    }
+
+    /// Whether answers to these hold for `now` too.
+    fn same_questions(&self, now: &Self) -> bool {
+        let about = |s: &Settings| {
+            (
+                s.auto_labels_enabled,
+                s.ai_categorize,
+                s.ai_category_prompt.clone(),
+            )
+        };
+        self.splits == now.splits
+            && self.catalog == now.catalog
+            && about(&self.settings) == about(&now.settings)
+    }
+}
+
 #[derive(Clone)]
 pub struct Core {
     pub db: Db,
@@ -5892,15 +5924,31 @@ impl Core {
     /// at all, checks count as "no" and categories use the built-in heuristic,
     /// so nothing stays pending for want of an API key. A configured AI that
     /// fails leaves the thread pending for a later retry.
+    ///
+    /// Adding a category or changing a rule doesn't wait for this. Answers to
+    /// the old questions are dropped then, and the threads are asked about anew.
     pub async fn classify_pending(&self, limit: i64) -> Result<i64> {
         let _guard = self.ai_router_lock.lock().await;
-        let settings = self.db.read(|conn| repo::settings::get(conn)).await?;
+        loop {
+            if let Some(count) = self.classify_once(limit).await? {
+                return Ok(count);
+            }
+            tracing::debug!("ai routing: the tabs changed meanwhile, asking again");
+        }
+    }
+
+    /// One pass of [`Core::classify_pending`]; `None` when its answers were
+    /// dropped.
+    async fn classify_once(&self, limit: i64) -> Result<Option<i64>> {
+        let RoutingInputs {
+            settings,
+            splits,
+            catalog,
+        } = self.db.read(|conn| RoutingInputs::load(conn)).await?;
         let fallback =
             route::Fallback::from_settings(settings.auto_labels_enabled, settings.ai_categorize);
-        let descriptions = settings.ai_category_descriptions.clone();
-
         // (thread id, facts if it has inbound mail, rule facts)
-        let (jobs, cache, splits, catalog) = self
+        let (jobs, cache) = self
             .db
             .read(move |conn| {
                 let ids: Vec<i64> = conn
@@ -5918,16 +5966,11 @@ impl Core {
                         route::RuleSubject::load(conn, id)?,
                     ));
                 }
-                Ok((
-                    jobs,
-                    route::load_cache(conn)?,
-                    repo::splits::list(conn)?,
-                    route::category_catalog(conn, &descriptions)?,
-                ))
+                Ok((jobs, route::load_cache(conn)?))
             })
             .await?;
         if jobs.is_empty() {
-            return Ok(0);
+            return Ok(Some(0));
         }
 
         let split_ai = if splits.iter().any(|s| s.ai.is_some()) {
@@ -6053,10 +6096,20 @@ impl Core {
             )));
         }
 
+        let asked = RoutingInputs {
+            settings,
+            splits,
+            catalog,
+        };
         let count = self
             .db
             .write(move |conn| {
                 use rusqlite::OptionalExtension;
+                let tx = conn.transaction()?;
+                let conn = &*tx;
+                if !asked.same_questions(&RoutingInputs::load(conn)?) {
+                    return Ok(None);
+                }
                 for (domain, key) in &cache_writes {
                     route::cache_put(conn, domain, key)?;
                 }
@@ -6081,10 +6134,11 @@ impl Core {
                         count += 1;
                     }
                 }
-                Ok(count)
+                tx.commit()?;
+                Ok(Some(count))
             })
             .await?;
-        if count > 0 {
+        if count.is_some_and(|n| n > 0) {
             self.bus.emit(CoreEvent::MailUpdated { thread_ids: vec![] });
         }
         Ok(count)

@@ -31,6 +31,18 @@ async fn fake_decisions_with(
     probability: f64,
     choice: Option<&'static str>,
 ) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    let open = std::sync::Arc::new(tokio::sync::Semaphore::new(
+        tokio::sync::Semaphore::MAX_PERMITS,
+    ));
+    fake_decisions_behind(probability, choice, open).await
+}
+
+/// The same, but each answer waits for a permit of `gate`.
+async fn fake_decisions_behind(
+    probability: f64,
+    choice: Option<&'static str>,
+    gate: std::sync::Arc<tokio::sync::Semaphore>,
+) -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -40,7 +52,7 @@ async fn fake_decisions_with(
             let Ok((mut sock, _)) = listener.accept().await else {
                 return;
             };
-            let log = log.clone();
+            let (log, gate) = (log.clone(), gate.clone());
             tokio::spawn(async move {
                 let mut buf = Vec::new();
                 let mut chunk = [0u8; 4096];
@@ -68,6 +80,7 @@ async fn fake_decisions_with(
                 };
                 let req: serde_json::Value = serde_json::from_str(&body).unwrap();
                 log.lock().unwrap().push(body);
+                gate.acquire().await.unwrap().forget();
                 let mut answers = serde_json::Map::new();
                 for (name, q) in req["questions"].as_object().unwrap() {
                     if q["type"] == "noul" {
@@ -469,6 +482,83 @@ async fn custom_category_is_chosen_by_decision_model() {
     assert!(
         bodies.iter().any(|b| b.contains("Purchase receipts")),
         "guidance sent"
+    );
+}
+
+/// A category made while the model still thinks about the old list: those
+/// answers must not count, and making it must not wait for the model.
+#[tokio::test(flavor = "multi_thread")]
+async fn answers_from_before_a_category_existed_are_dropped() {
+    if !support::in_test_process(answers_from_before_a_category_existed_are_dropped, false) {
+        return;
+    }
+    let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
+    let (port, seen) = fake_decisions_behind(0.9, Some("Receipts"), gate.clone()).await;
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = Paths::for_tests(tmp.path());
+    paths.ensure().unwrap();
+    let db = Db::open(&paths.db_file()).unwrap();
+    let mut settings = Settings::default();
+    settings.ai_categorize = true;
+    settings.decision_provider = "custom".into();
+    settings.decision_base_url = format!("http://127.0.0.1:{port}/api/alpha/decisions");
+    let threads = seed(&db, settings).await;
+    let set_all = async |tab: &'static str| {
+        db.write(move |c| Ok(c.execute("UPDATE threads SET routed_tab = ?1", [tab])?))
+            .await
+            .unwrap()
+    };
+    let moment = std::time::Duration::from_millis(25);
+    set_all("pending").await;
+    let core = Core::start(Paths::for_tests(tmp.path())).await.unwrap();
+    let old = tokio::spawn({
+        let core = core.clone();
+        async move { core.classify_pending(50).await }
+    });
+    // The model has the question, with the old list.
+    for _ in 0..600 {
+        if !seen.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(moment).await;
+    }
+    assert!(!seen.lock().unwrap().is_empty(), "nobody asked the model");
+    let making = core.create_category(
+        "Receipts".into(),
+        "#888888".into(),
+        "Purchase receipts".into(),
+    );
+    let cat = tokio::time::timeout(std::time::Duration::from_secs(20), making)
+        .await
+        .expect("making a category waits for the model")
+        .unwrap();
+    // Sort everything again, and only then let the old answers arrive.
+    set_all("other").await;
+    let again = tokio::spawn({
+        let core = core.clone();
+        async move { core.reroute_all().await }
+    });
+    let waiting = async || {
+        let t = tabs(&db, &threads).await;
+        t.iter().all(|k| k.as_deref() == Some("pending"))
+    };
+    for _ in 0..600 {
+        if waiting().await {
+            break;
+        }
+        tokio::time::sleep(moment).await;
+    }
+    assert!(waiting().await, "not sorted again");
+    gate.add_permits(1000);
+    old.await.unwrap().unwrap();
+    again.await.unwrap().unwrap();
+    while core.classify_pending(50).await.unwrap() > 0 {}
+
+    let key = format!("label:{}", cat.id);
+    let t = tabs(&db, &threads).await;
+    assert!(
+        t.iter().all(|k| k.as_deref() == Some(key.as_str())),
+        "{t:?}"
     );
 }
 
