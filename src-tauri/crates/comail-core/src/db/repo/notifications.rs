@@ -1,5 +1,5 @@
 use crate::error::{CoreError, Result};
-use crate::models::now_ms;
+use crate::models::{Settings, now_ms};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,6 +125,110 @@ fn heuristic_bucket(conn: &Connection, thread_id: i64) -> Result<&'static str> {
     } else {
         "important"
     })
+}
+
+/// How long to hold a notification while its thread awaits AI routing before
+/// giving up and scoping against the thread's Important/Other fallback bucket
+/// (the tab the list shows it under meanwhile).
+const MAX_ROUTING_WAIT_MS: i64 = 30_000;
+/// How far out a still-routing notification is deferred between re-checks.
+pub const ROUTING_RECHECK_MS: i64 = 3_000;
+
+/// What to do with one due notification once the user's scope is applied.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decision {
+    Deliver,
+    /// Wait for the thread's tab to resolve; re-check at this epoch-ms.
+    Defer(i64),
+    Suppress(&'static str),
+}
+
+/// Whether a resolved route key passes the configured notification scope.
+/// `"all"` lets everything through; `"tabs"` matches the selected route keys;
+/// any other value (including the default `"important"`) keeps the historical
+/// Important-only behavior.
+fn scope_allows(scope: &str, tabs: &[String], routed_key: &str) -> bool {
+    match scope {
+        "all" => true,
+        "tabs" => tabs.iter().any(|t| t == routed_key),
+        _ => routed_key == "important",
+    }
+}
+
+/// Whether the notification scope everyone shares lets mail in this tab through.
+pub fn shared_scope_allows(settings: &Settings, routed_key: &str) -> bool {
+    scope_allows(
+        &settings.notification_scope,
+        &settings.notification_tabs,
+        routed_key,
+    )
+}
+
+/// The tab a notification goes by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SettledTab {
+    In(String),
+    /// Still being chosen; look again at this epoch-ms.
+    Wait(i64),
+    NoThread,
+}
+
+/// The tab of mail that was enqueued at `created_at`. Waits only so long for
+/// the AI, then takes the tab the list shows the thread under meanwhile.
+pub fn settled_tab(
+    conn: &Connection,
+    thread_id: i64,
+    created_at: i64,
+    now: i64,
+) -> Result<SettledTab> {
+    Ok(match resolve_tab(conn, thread_id)? {
+        Some(RoutedTab::Resolved(key)) => SettledTab::In(key),
+        Some(RoutedTab::Pending { .. }) if now - created_at < MAX_ROUTING_WAIT_MS => {
+            SettledTab::Wait(now + ROUTING_RECHECK_MS)
+        }
+        Some(RoutedTab::Pending { fallback }) => SettledTab::In(fallback),
+        None => SettledTab::NoThread,
+    })
+}
+
+/// Decide the fate of one of the desktop's banners without claiming it, so a
+/// wait-for-routing deferral never consumes a delivery attempt.
+pub fn decide(
+    conn: &Connection,
+    item: &NotificationOutboxItem,
+    settings: &Settings,
+    now: i64,
+) -> Result<Decision> {
+    // "all" needs no tab lookup at all.
+    if settings.notification_scope == "all" {
+        return Ok(Decision::Deliver);
+    }
+    let Some(thread_id) = item.thread_id else {
+        return Ok(Decision::Suppress(
+            "thread unavailable for notification scope",
+        ));
+    };
+    Ok(match settled_tab(conn, thread_id, item.created_at, now)? {
+        SettledTab::In(key) if shared_scope_allows(settings, &key) => Decision::Deliver,
+        SettledTab::In(_) => Decision::Suppress("out of notification scope"),
+        SettledTab::Wait(until) => Decision::Defer(until),
+        SettledTab::NoThread => Decision::Suppress("thread no longer present"),
+    })
+}
+
+/// Every inbox tab there is, by its route key. The AI's categories are tabs
+/// only while they are on.
+pub fn inbox_tabs(conn: &Connection) -> Result<Vec<String>> {
+    let categories = crate::db::repo::settings::get(conn)?.auto_labels_enabled;
+    let mut stmt = conn.prepare(
+        "SELECT 'important' UNION ALL SELECT 'other'
+         UNION ALL SELECT 'split:' || id FROM split_rules WHERE target IS NULL
+         UNION ALL SELECT 'label:' || id FROM labels WHERE is_auto = 1 AND ?1",
+    )?;
+    let keys = stmt
+        .query_map([categories], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(keys)
 }
 
 /// Longest body excerpt a notification shows, in characters (before the "…").
@@ -283,6 +387,28 @@ pub fn list_due(conn: &Connection, now: i64, limit: i64) -> Result<Vec<Notificat
     )?;
     let rows = stmt
         .query_map(params![now, limit], from_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+/// The message came while the server was stopped or offline.
+pub fn mark_missed(conn: &Connection, message_id: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE notification_outbox SET missed = 1
+         WHERE message_id = ?1 AND state = 'pending'",
+        params![message_id],
+    )?;
+    Ok(())
+}
+
+/// Everything missed that nobody decided about yet, due or not.
+pub fn list_missed(conn: &Connection) -> Result<Vec<NotificationOutboxItem>> {
+    let mut stmt = conn.prepare(
+        "SELECT * FROM notification_outbox WHERE state = 'pending' AND missed = 1
+         ORDER BY created_at, id",
+    )?;
+    let rows = stmt
+        .query_map([], from_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
@@ -447,6 +573,48 @@ mod tests {
         );
 
         assert_eq!(resolve_tab(&c, 9999).unwrap(), None);
+    }
+
+    #[test]
+    fn scope_gates_by_routed_tab() {
+        let tabs = vec!["important".to_owned(), "split:3".to_owned()];
+
+        // "all" ignores the tab entirely.
+        assert!(scope_allows("all", &[], "other"));
+        assert!(scope_allows("all", &[], "label:9"));
+
+        // "tabs" matches only the selected route keys.
+        assert!(scope_allows("tabs", &tabs, "important"));
+        assert!(scope_allows("tabs", &tabs, "split:3"));
+        assert!(!scope_allows("tabs", &tabs, "other"));
+        assert!(!scope_allows("tabs", &tabs, "split:4"));
+
+        // The default (and any unknown value) is Important-only.
+        assert!(scope_allows("important", &tabs, "important"));
+        assert!(!scope_allows("important", &tabs, "other"));
+        assert!(!scope_allows("", &tabs, "other"));
+    }
+
+    #[test]
+    fn inbox_tabs_are_the_ones_the_app_shows() {
+        let c = testutil::conn();
+        c.execute_batch(
+            "DELETE FROM labels; DELETE FROM split_rules;
+             INSERT INTO labels (id, name, color, keyword, position, is_auto) VALUES
+                 (3, 'News', '#fff', 'news', 0, 1), (4, 'Mine', '#fff', 'mine', 1, 0);
+             INSERT INTO split_rules (id, name, target) VALUES
+                 (7, 'Team', NULL), (8, 'Into news', 'label:3');",
+        )
+        .unwrap();
+        let mut settings = crate::db::repo::settings::get(&c).unwrap();
+        for (categories, expected) in [
+            (true, &["important", "other", "split:7", "label:3"][..]),
+            (false, &["important", "other", "split:7"][..]),
+        ] {
+            settings.auto_labels_enabled = categories;
+            crate::db::repo::settings::set(&c, &settings).unwrap();
+            assert_eq!(inbox_tabs(&c).unwrap(), expected);
+        }
     }
 
     #[test]

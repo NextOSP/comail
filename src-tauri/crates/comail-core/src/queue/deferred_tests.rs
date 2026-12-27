@@ -42,6 +42,7 @@ async fn bounded_deferrals_release_chain_without_consuming_remote_attempts() {
         .unwrap();
     let ctx = SyncCtx {
         send_fence: None,
+        last_checked: None,
         db,
         bus: crate::events::EventBus::new(),
         paths: std::sync::Arc::new(paths),

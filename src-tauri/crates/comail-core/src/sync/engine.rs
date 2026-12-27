@@ -191,6 +191,9 @@ pub struct SyncCtx {
     pub paths: Arc<Paths>,
     pub tokens: TokenProvider,
     pub send_fence: Option<Arc<dyn crate::queue::SendFence>>,
+    /// On a server that announces mail: when each account's inbox had last been
+    /// looked at before this start (see [`crate::announce`]).
+    pub last_checked: Option<Arc<std::collections::HashMap<i64, i64>>>,
 }
 
 pub(crate) fn spawn_account(
@@ -405,6 +408,7 @@ mod mutation_worker_tests {
             paths: Arc::new(paths),
             tokens: TokenProvider::new(),
             send_fence: None,
+            last_checked: None,
         };
         let (canonical_msg, other_msg) = db
             .write(|conn| {
@@ -498,6 +502,7 @@ mod mutation_worker_tests {
             paths: Arc::new(paths),
             tokens: TokenProvider::new(),
             send_fence: None,
+            last_checked: None,
         };
         let id = db.write(|conn| {
             crate::db::testutil::seed_account(conn);
@@ -2025,9 +2030,20 @@ async fn sync_folder(
             } else {
                 None
             };
-            let (thread_ids, fresh, count) =
-                fetch_and_store_headers(ctx, config, session, &fresh_folder, &uids, notify_min_uid)
-                    .await?;
+            let missed_since = match &ctx.last_checked {
+                Some(checks) if is_inbox => checks.get(&account_id).copied(),
+                _ => None,
+            };
+            let (thread_ids, fresh, count) = fetch_and_store_headers(
+                ctx,
+                config,
+                session,
+                &fresh_folder,
+                &uids,
+                notify_min_uid,
+                missed_since,
+            )
+            .await?;
             if count > 0 {
                 tracing::info!(
                     account_id,
@@ -2078,6 +2094,11 @@ async fn sync_folder(
         if !fresh_folder.backfill_done {
             let _ = hist_tx.send(());
         }
+    }
+    if is_inbox && !forward_remaining && ctx.last_checked.is_some() {
+        ctx.db
+            .write(move |conn| crate::announce::note_checked(conn, account_id, now_ms()))
+            .await?;
     }
     Ok(forward_remaining)
 }
@@ -2672,7 +2693,7 @@ async fn initial_backfill(
     // of after the whole window has downloaded.
     for chunk in missing.chunks(HEADER_CHUNK).rev() {
         let (thread_ids, _, count) =
-            fetch_and_store_headers(ctx, config, session, folder, chunk, None).await?;
+            fetch_and_store_headers(ctx, config, session, folder, chunk, None, None).await?;
         done += count as u64;
         if !thread_ids.is_empty() {
             // Let the UI fill in live while the backfill runs.
@@ -3147,6 +3168,7 @@ async fn fetch_and_store_headers(
     folder: &Folder,
     uids: &[u32],
     notify_min_uid: Option<u32>,
+    missed_since: Option<i64>,
 ) -> Result<(Vec<i64>, Vec<i64>, usize)> {
     let fetched = fetch_headers_tolerant(ctx, config, session, folder, uids).await?;
     ledger_unreadable_headers(ctx, folder, fetched.unreadable).await?;
@@ -3155,7 +3177,8 @@ async fn fetch_and_store_headers(
     if headers.is_empty() {
         return Ok((Vec::new(), Vec::new(), 0));
     }
-    let (thread_ids, fresh) = store_headers(ctx, config, folder, headers, notify_min_uid).await?;
+    let (thread_ids, fresh) =
+        store_new_headers(ctx, config, folder, headers, notify_min_uid, missed_since).await?;
     Ok((thread_ids, fresh, count))
 }
 
@@ -3205,7 +3228,7 @@ async fn extend_history(
     let lo = hi.saturating_sub(HISTORY_CHUNK - 1).max(floor as u32);
     let uids: Vec<_> = (lo..=hi).collect();
     let (thread_ids, _, _) =
-        fetch_and_store_headers(ctx, config, session, folder, &uids, None).await?;
+        fetch_and_store_headers(ctx, config, session, folder, &uids, None, None).await?;
     if !thread_ids.is_empty() {
         ctx.bus.emit(CoreEvent::MailUpdated { thread_ids });
     }
@@ -3633,6 +3656,20 @@ pub(crate) async fn store_headers(
     headers: Vec<FetchedHeader>,
     notify_min_uid: Option<u32>,
 ) -> Result<(Vec<i64>, Vec<i64>)> {
+    store_new_headers(ctx, config, folder, headers, notify_min_uid, None).await
+}
+
+/// [`store_headers`], which also announces unread mail from before
+/// `notify_min_uid` when it came after `missed_since`. Such mail makes no sound
+/// and is not among the fresh ones.
+async fn store_new_headers(
+    ctx: &SyncCtx,
+    config: &AccountConfig,
+    folder: &Folder,
+    headers: Vec<FetchedHeader>,
+    notify_min_uid: Option<u32>,
+    missed_since: Option<i64>,
+) -> Result<(Vec<i64>, Vec<i64>)> {
     if headers.is_empty() {
         return Ok((Vec::new(), Vec::new()));
     }
@@ -3778,14 +3815,19 @@ pub(crate) async fn store_headers(
                 // watermark) is a candidate for both the chime and a desktop
                 // notification.
                 let arrival_ms = fh.internal_date_ms.unwrap_or(date_ms);
-                if arrival_eligible(
+                let live = arrival_eligible(
                     notify_min_uid,
                     fh.uid,
                     nm.is_read,
                     nm.is_outgoing,
                     arrival_ms,
                     now_ms(),
-                ) {
+                );
+                let missed = !live
+                    && !nm.is_read
+                    && !nm.is_outgoing
+                    && crate::announce::was_missed(missed_since, arrival_ms, now_ms());
+                if live || missed {
                     // Enqueue a durable outbox row (once per thread this batch).
                     // The native dispatcher consumes it after commit and applies
                     // the user's notification scope against the thread's resolved
@@ -3795,9 +3837,14 @@ pub(crate) async fn store_headers(
                     if !enqueued_threads.contains(&thread_id) {
                         enqueued_threads.push(thread_id);
                         repo::notifications::enqueue(&tx, msg_id)?;
+                        if missed {
+                            repo::notifications::mark_missed(&tx, msg_id)?;
+                        }
                     }
                     // The audible chime stays human-only regardless of scope.
-                    if chime_worthy(nm.is_automated, &from_email) && !fresh_ids.contains(&thread_id)
+                    if live
+                        && chime_worthy(nm.is_automated, &from_email)
+                        && !fresh_ids.contains(&thread_id)
                     {
                         tracing::info!(account_id, thread_id, "receive: chime-worthy new mail",);
                         fresh_ids.push(thread_id);
@@ -4319,6 +4366,7 @@ mod content_batch_tests {
                 paths: Arc::new(paths),
                 tokens: TokenProvider::new(),
                 send_fence: None,
+                last_checked: None,
             },
         )
     }

@@ -247,12 +247,20 @@ impl Files {
         }
     }
 
-    /// Take in a file from outside.
+    /// Take in a file from outside, or one of our own from another folder, such
+    /// as a received attachment that is forwarded. That one is encrypted
+    /// already: doing it twice would send the encrypted bytes.
     pub async fn import(&self, from: impl AsRef<Path>, to: impl AsRef<Path>) -> Result<()> {
         if self.are_plain() {
             return tokio::fs::copy(from, to).await.map(drop);
         }
-        self.write(to, &tokio::fs::read(from).await?).await
+        let bytes = tokio::fs::read(from).await?;
+        let own = match bytes.starts_with(MAGIC) {
+            // Only the key's owner can have written what it opens.
+            true => self.open(bytes.clone()).ok(),
+            false => None,
+        };
+        self.write(to, own.as_deref().unwrap_or(&bytes)).await
     }
 
     /// Copy a stored file out, readable by anyone.

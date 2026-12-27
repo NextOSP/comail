@@ -25,6 +25,7 @@ async fn fixture() -> (tempfile::TempDir, SyncCtx, AccountConfig, Folder) {
             paths: Arc::new(paths),
             tokens: TokenProvider::new(),
             send_fence: None,
+            last_checked: None,
         },
         config,
         folder,
@@ -665,6 +666,7 @@ async fn old_sent_snapshot_remains_private_when_an_indistinguishable_header_retu
             paths: Arc::new(paths),
             tokens: TokenProvider::new(),
             send_fence: None,
+            last_checked: None,
         };
         let (config, folder) = ctx
             .db
@@ -1127,4 +1129,78 @@ async fn gmail_sent_copy_binds_to_the_local_send_instead_of_duplicating_it() {
         })
         .await
         .unwrap();
+}
+
+/// `(subject, missed)` of what sync wants to be announced.
+async fn wanted(ctx: &SyncCtx) -> Vec<(String, bool)> {
+    ctx.db
+        .read(|conn| {
+            let mut stmt =
+                conn.prepare("SELECT subject, missed FROM notification_outbox ORDER BY subject")?;
+            let all = stmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(all)
+        })
+        .await
+        .unwrap()
+}
+
+/// What a server announces to phones begins with these rows too.
+#[tokio::test]
+async fn only_mail_that_comes_while_connected_or_was_missed_is_news() {
+    let (_dir, ctx, cfg, inbox) = fixture().await;
+    let mail = |uid: u32, from: &str, seen: bool, age_ms: i64| {
+        let mut header = header(uid, "News");
+        header.internal_date_ms = Some(now_ms() - age_ms);
+        header.flags.seen = seen;
+        header.header_bytes =
+            format!("From: {from}\r\nMessage-ID: <{uid}@test.dev>\r\nSubject: Mail {uid}\r\n\r\n")
+                .into_bytes();
+        header
+    };
+    let other = "bob@test.dev";
+    // The first sync, history and repairs have no point from which mail is new.
+    let first = vec![mail(3, other, false, 0)];
+    store_headers(&ctx, &cfg, &inbox, first, None)
+        .await
+        .unwrap();
+    let live = || {
+        vec![
+            mail(9, other, false, 0), // came while nobody was connected
+            mail(10, other, false, 0),
+            mail(11, "me@test.dev", false, 0),
+            mail(12, other, true, 0),
+            mail(13, other, false, CHIME_RECENT_MS),
+        ]
+    };
+    for _ in 0..2 {
+        store_headers(&ctx, &cfg, &inbox, live(), Some(10))
+            .await
+            .unwrap();
+    }
+    assert_eq!(wanted(&ctx).await, [("Mail 10".to_owned(), false)]);
+
+    // A server that was stopped for an hour, and mail nobody has seen yet.
+    let hour = 60 * 60 * 1000;
+    let since = Some(now_ms() - hour);
+    let away = || {
+        vec![
+            mail(20, other, false, 0),
+            mail(21, other, true, 0),
+            mail(22, "me@test.dev", false, 0),
+            mail(23, other, false, 2 * hour),
+            mail(9, other, false, 0), // known already
+            mail(30, other, false, 0),
+        ]
+    };
+    for _ in 0..2 {
+        let (_, fresh) = store_new_headers(&ctx, &cfg, &inbox, away(), Some(30), since)
+            .await
+            .unwrap();
+        assert!(fresh.len() <= 1, "missed mail makes no sound");
+    }
+    let expected = [("Mail 10", false), ("Mail 20", true), ("Mail 30", false)];
+    let expected = expected.map(|(subject, missed)| (subject.to_owned(), missed));
+    assert_eq!(wanted(&ctx).await, expected);
 }

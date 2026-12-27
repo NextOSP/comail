@@ -5,7 +5,7 @@
 //! tray-hidden windows and temporarily unmounted frontend listeners cannot lose
 //! notifications.
 
-use comail_core::{BodyExcerpt, Core, NotificationOutboxItem, RoutedTab};
+use comail_core::{BodyExcerpt, Core, Decision, NotificationOutboxItem, ROUTING_RECHECK_MS};
 use std::collections::VecDeque;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::AppHandle;
@@ -16,12 +16,6 @@ use tokio::time::MissedTickBehavior;
 const POLL_INTERVAL: Duration = Duration::from_secs(3);
 const DISPATCH_BATCH: i64 = 16;
 const MAX_RETRY_DELAY_MS: i64 = 5 * 60 * 1_000;
-/// How long to hold a notification while its thread awaits AI routing before
-/// giving up and scoping against the thread's Important/Other fallback bucket
-/// (the tab the list shows it under meanwhile).
-const MAX_ROUTING_WAIT_MS: i64 = 30_000;
-/// How far out a still-routing notification is deferred between re-checks.
-const ROUTING_RECHECK_MS: i64 = 3_000;
 /// How long a notification waits for its body to download when the body
 /// excerpt is on, before showing without one.
 const MAX_BODY_WAIT_MS: i64 = 15_000;
@@ -31,67 +25,6 @@ fn now_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
-}
-
-/// What to do with one due notification once the user's scope is applied.
-enum Decision {
-    Deliver,
-    /// Wait for the thread's tab to resolve; re-check at this epoch-ms.
-    Defer(i64),
-    Suppress(&'static str),
-}
-
-/// Whether a resolved route key passes the configured notification scope.
-/// `"all"` lets everything through; `"tabs"` matches the selected route keys;
-/// any other value (including the default `"important"`) keeps the historical
-/// Important-only behavior.
-fn scope_allows(scope: &str, tabs: &[String], routed_key: &str) -> bool {
-    match scope {
-        "all" => true,
-        "tabs" => tabs.iter().any(|t| t == routed_key),
-        _ => routed_key == "important",
-    }
-}
-
-/// Decide one item's fate without claiming it, so a wait-for-routing deferral
-/// never consumes a delivery attempt.
-async fn delivery_decision(
-    core: &Core,
-    item: &NotificationOutboxItem,
-    scope: &str,
-    tabs: &[String],
-    now: i64,
-) -> Decision {
-    // "all" needs no tab lookup at all.
-    if scope == "all" {
-        return Decision::Deliver;
-    }
-    let Some(thread_id) = item.thread_id else {
-        return Decision::Suppress("thread unavailable for notification scope");
-    };
-    match core.notification_thread_tab(thread_id).await {
-        Ok(Some(RoutedTab::Resolved(key))) => {
-            if scope_allows(scope, tabs, &key) {
-                Decision::Deliver
-            } else {
-                Decision::Suppress("out of notification scope")
-            }
-        }
-        Ok(Some(RoutedTab::Pending { fallback })) => {
-            if now - item.created_at < MAX_ROUTING_WAIT_MS {
-                Decision::Defer(now + ROUTING_RECHECK_MS)
-            } else if scope_allows(scope, tabs, &fallback) {
-                Decision::Deliver
-            } else {
-                Decision::Suppress("out of notification scope")
-            }
-        }
-        Ok(None) => Decision::Suppress("thread no longer present"),
-        Err(error) => {
-            tracing::warn!(outbox_id = item.id, %error, "notification tab lookup failed");
-            Decision::Defer(now + ROUTING_RECHECK_MS)
-        }
-    }
 }
 
 /// Start the single notification dispatcher of a mail engine.
@@ -131,8 +64,6 @@ async fn dispatch_due(
         }
     };
     let notifications_enabled = settings.notifications_enabled;
-    let scope = settings.notification_scope;
-    let tabs = settings.notification_tabs;
     let due = match core.due_notifications(DISPATCH_BATCH).await {
         Ok(due) => due,
         Err(error) => {
@@ -185,7 +116,14 @@ async fn dispatch_due(
 
         // Apply the user's scope before claiming, so waiting for a thread's tab
         // to resolve never consumes a delivery attempt.
-        match delivery_decision(core, &item, &scope, &tabs, now_ms()).await {
+        let decision = match core.notification_decision(&item, &settings).await {
+            Ok(decision) => decision,
+            Err(error) => {
+                tracing::warn!(outbox_id = item.id, %error, "notification tab lookup failed");
+                Decision::Defer(now_ms() + ROUTING_RECHECK_MS)
+            }
+        };
+        match decision {
             Decision::Deliver => {}
             Decision::Defer(not_before) => {
                 if let Err(error) = core.defer_notification_delivery(item.id, not_before).await {
@@ -518,26 +456,6 @@ mod tests {
         assert!(copy_once(&mut copied, 7, || Ok::<_, ()>(())).is_ok());
         assert!(copy_once(&mut copied, 7, || Err(())).is_ok());
         assert_eq!(copied.len(), 1);
-    }
-
-    #[test]
-    fn scope_gates_by_routed_tab() {
-        let tabs = vec!["important".to_owned(), "split:3".to_owned()];
-
-        // "all" ignores the tab entirely.
-        assert!(scope_allows("all", &[], "other"));
-        assert!(scope_allows("all", &[], "label:9"));
-
-        // "tabs" matches only the selected route keys.
-        assert!(scope_allows("tabs", &tabs, "important"));
-        assert!(scope_allows("tabs", &tabs, "split:3"));
-        assert!(!scope_allows("tabs", &tabs, "other"));
-        assert!(!scope_allows("tabs", &tabs, "split:4"));
-
-        // The default (and any unknown value) is Important-only.
-        assert!(scope_allows("important", &tabs, "important"));
-        assert!(!scope_allows("important", &tabs, "other"));
-        assert!(!scope_allows("", &tabs, "other"));
     }
 
     #[test]

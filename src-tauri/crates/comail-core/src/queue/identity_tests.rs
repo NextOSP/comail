@@ -140,6 +140,7 @@ async fn actual_flag_resolution_unblocks_read_trash_delete_including_legacy_rows
             .unwrap();
         let ctx = SyncCtx {
             send_fence: None,
+            last_checked: None,
             db,
             bus: crate::events::EventBus::new(),
             paths: std::sync::Arc::new(paths),
