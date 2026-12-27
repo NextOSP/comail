@@ -6,9 +6,11 @@ use crate::connection::Connection;
 use crate::replica::{Replica, SyncError, Transport, TransportError};
 use async_trait::async_trait;
 use comail_core::config::Paths;
+use comail_core::db::{Db, DbOptions};
 use comail_core::error::CoreError;
 use comail_core::moving::local::{Collected, HeldSend, OpenMove, Stage, changed_since};
 use comail_core::moving::{digest, secrets_proof};
+use comail_core::replication::schema;
 use comail_core::{Core, data_location};
 use comail_protocol::blob::BlobId;
 use comail_protocol::error::ErrorCode;
@@ -18,7 +20,7 @@ use comail_protocol::moving::{
 use comail_protocol::secret::Secret;
 use rusqlite::OptionalExtension;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -490,6 +492,37 @@ pub async fn remember(core: &Core, key: &'static str, value: String) -> Result<(
         .await
 }
 
+/// Set once this device's own settings have come over from the old data.
+const DEVICE_SETTINGS_KEPT: &str = "device_settings_kept";
+
+async fn keep_device_settings(core: &Core, before: Map<String, Value>) -> Result<(), CoreError> {
+    core.db
+        .write(move |c| {
+            let tx = c.transaction()?;
+            schema::keep_device_settings(&tx, &before)?;
+            tx.commit()?;
+            Ok(())
+        })
+        .await?;
+    remember(core, DEVICE_SETTINGS_KEPT, "1".into()).await
+}
+
+/// Copies made by 0.2.72 started with default settings for this device. The
+/// old ones are still in the backup.
+pub async fn restore_device_settings(core: &Core, options: DbOptions) -> Result<(), CoreError> {
+    if remembered(core, DEVICE_SETTINGS_KEPT).await?.is_some() {
+        return Ok(());
+    }
+    let Some(backup) = remembered(core, BACKUP).await? else {
+        return Ok(());
+    };
+    let file = Paths::at(backup.into()).db_file();
+    let before = tokio::task::spawn_blocking(move || Db::device_settings(&file, options))
+        .await
+        .map_err(|e| CoreError::Other(e.to_string()))??;
+    keep_device_settings(core, before).await
+}
+
 /// Starts the engine of a copy in a folder.
 pub type StartCopy<'a> = &'a (dyn Fn(Paths) -> Starting + Send + Sync);
 pub type Starting =
@@ -538,6 +571,8 @@ async fn fill_copy(
     connection.save(core).await?;
     let copy = Replica::new(core.clone(), transport, None);
     copy.sync().await?;
+    let device = old.db.read(|c| schema::device_settings(c)).await?;
+    keep_device_settings(core, device).await?;
     let Some(open) = old.open_move().await? else {
         return Ok(());
     };

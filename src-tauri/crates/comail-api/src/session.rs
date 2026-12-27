@@ -6,7 +6,7 @@ use crate::connection::{Connection, Found, Introduce};
 use crate::http::{AddressError, Client, Server, parse_address};
 use crate::moving::{
     BACKUP, End, Mover, Phase, Problem, Progress, StartCopy, Starting, Still, Wish, build_copy,
-    discard_given_up, remember, remembered, switch,
+    discard_given_up, remember, remembered, restore_device_settings, switch,
 };
 use crate::replica::{Outcome, Replica, SyncError, TransportError};
 use crate::{OpenUrl, Policy, SERVER_COMMANDS, dispatch, policy};
@@ -19,7 +19,7 @@ use comail_core::models::now_ms;
 use comail_core::moving::local::Stage;
 use comail_core::oauth::loopback::RedirectListener;
 use comail_core::replication::copy;
-use comail_core::replication::schema::Role;
+use comail_core::replication::schema::{Role, role as schema_role};
 use comail_core::{Core, SyncRole, data_location};
 use comail_protocol::PROTOCOL;
 use comail_protocol::connect::{
@@ -253,6 +253,14 @@ impl Session {
     /// whatever was interrupted.
     pub async fn start(data_dir: PathBuf, host: Host) -> Result<Arc<Self>> {
         let core = start_engine(&host, &data_dir).await?;
+        if core
+            .db
+            .read(|c| Ok(schema_role(c)? == Some(Role::Replica)))
+            .await?
+            && let Err(e) = restore_device_settings(&core, host.db).await
+        {
+            tracing::warn!("this device's own settings didn't come back: {e}");
+        }
         let session = Arc::new(Session {
             host,
             data_dir,
@@ -407,6 +415,9 @@ impl Session {
                 self.host.body_days,
             ))
         });
+        if let Some(replica) = &replica {
+            replica.lend_files().await;
+        }
         Ok(Link {
             connection,
             client,

@@ -249,6 +249,18 @@ impl Db {
         }
     }
 
+    /// The settings of this device in the database at `path`, which nothing else
+    /// has open. Nothing is changed or upgraded.
+    pub fn device_settings(
+        path: &Path,
+        options: DbOptions,
+    ) -> Result<serde_json::Map<String, serde_json::Value>> {
+        if !path.is_file() {
+            return Ok(Default::default());
+        }
+        crate::replication::schema::device_settings(&open_connection(path, options)?)
+    }
+
     /// Close the files, whoever still holds this. Every later call fails.
     pub async fn close(&self) -> Result<()> {
         // The writer last: it then clears the write-ahead log.

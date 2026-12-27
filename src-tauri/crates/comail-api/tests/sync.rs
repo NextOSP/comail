@@ -227,8 +227,8 @@ impl Transport for Line {
         Ok(self.server().core().blob_bytes(id).await.unwrap())
     }
 
-    async fn attachment(&self, _: i64) -> std::result::Result<Vec<u8>, TransportError> {
-        Err(TransportError::Unreachable)
+    async fn attachment(&self, id: i64) -> std::result::Result<Vec<u8>, TransportError> {
+        Ok(self.server().core().attachment_bytes(id).await.unwrap())
     }
 
     async fn rpc(
@@ -1033,6 +1033,44 @@ async fn fresh_copy(w: &World, name: &str) -> (Replica, Arc<Line>) {
     });
     let core = start(&dir, SyncRole::Replica, false).await;
     (Replica::new(core, line.clone(), None), line)
+}
+
+#[tokio::test]
+async fn pictures_inside_a_message_come_from_the_server() {
+    let w = world(121, 1).await;
+    let home = w.server.core();
+    home.db
+        .write(|c| {
+            c.execute_batch(
+                r#"INSERT INTO attachments (id, message_id, part_id, filename, mime_type, size,
+                                           content_id, is_inline)
+                       VALUES (900, 3, 1, 'image.png', 'image/png', 7, 'pic@test.dev', 1);
+                   UPDATE message_bodies SET html_body = '<p>Look</p><img src="cid:pic@test.dev">'
+                       WHERE message_id = 3;"#,
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    home.store_attachment(900, b"picture").await.unwrap();
+    let (copy, _line) = fresh_copy(&w, "reader").await;
+    let copy = Arc::new(copy);
+    copy.lend_files().await;
+    copy.sync().await.unwrap();
+
+    // The message opens at once, and the picture follows.
+    let html = async || {
+        let thread = copy.core().get_thread(3).await.unwrap();
+        thread.messages[0].html_body.clone().unwrap()
+    };
+    assert!(html().await.contains("cid:pic@test.dev"));
+    for _ in 0..200 {
+        if html().await.contains("data:image/png;base64,cGljdHVyZQ==") {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("the picture never came");
 }
 
 #[tokio::test]

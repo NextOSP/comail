@@ -1,7 +1,8 @@
 //! Which rows are shared, and the triggers that notice when one changes.
 
 use crate::error::{CoreError, Result};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Map, Value};
 
 /// A shared table. Columns not listed in `private` are shared, new ones
 /// included, so a private column has to be named here.
@@ -122,6 +123,55 @@ pub const DEVICE_SETTINGS: &[&str] = &[
     "mcpAllowCalendar",
     "mcpInstructions",
 ];
+
+/// What `conn` holds of [`DEVICE_SETTINGS`].
+pub fn device_settings(conn: &Connection) -> Result<Map<String, Value>> {
+    let mut all = stored_settings(conn)?;
+    all.retain(|name, _| DEVICE_SETTINGS.contains(&name.as_str()));
+    Ok(all)
+}
+
+/// Give a copy the settings this device had before. What was chosen here since
+/// wins: only what is missing or still at its default is filled in, and what AI
+/// clients may do only where nothing is stored, so that nothing is allowed again.
+pub fn keep_device_settings(conn: &Connection, before: &Map<String, Value>) -> Result<()> {
+    let now = stored_settings(conn)?;
+    let defaults = serde_json::to_value(crate::models::Settings::default())?;
+    conn.execute(
+        "INSERT INTO app_settings (key, value) VALUES ('settings', '{}') ON CONFLICT DO NOTHING",
+        [],
+    )?;
+    for name in DEVICE_SETTINGS {
+        let Some(value) = before.get(*name) else {
+            continue;
+        };
+        let free = match now.get(*name) {
+            None => true,
+            Some(here) => !name.starts_with("mcp") && defaults.get(*name) == Some(here),
+        };
+        if free {
+            conn.execute(
+                "UPDATE app_settings SET value = json_set(value, ?1, json(?2)) WHERE key = 'settings'",
+                params![format!("$.\"{name}\""), value.to_string()],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn stored_settings(conn: &Connection) -> Result<Map<String, Value>> {
+    let text: Option<String> = conn
+        .query_row(
+            "SELECT value FROM app_settings WHERE key = 'settings'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(match text {
+        Some(text) => serde_json::from_str(&text)?,
+        None => Map::new(),
+    })
+}
 
 /// Secrets inside the settings. A copy may change them but never gets them.
 pub const SECRET_SETTINGS: &[&str] = &["googleClientSecret", "msClientSecret"];

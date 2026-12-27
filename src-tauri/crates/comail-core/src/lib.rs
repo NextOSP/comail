@@ -372,6 +372,11 @@ impl RoutingInputs {
     }
 }
 
+/// Gets an attachment from the server this device is a copy of.
+pub type RemoteFiles = Arc<
+    dyn Fn(i64) -> std::pin::Pin<Box<dyn Future<Output = Result<Vec<u8>>> + Send>> + Send + Sync,
+>;
+
 #[derive(Clone)]
 pub struct Core {
     pub db: Db,
@@ -391,6 +396,8 @@ pub struct Core {
     /// share one remote fetch and cache update.
     attachment_locks:
         Arc<tokio::sync::Mutex<HashMap<i64, std::sync::Weak<tokio::sync::Mutex<()>>>>>,
+    /// A copy has no mail connection of its own: its files come from here.
+    remote_files: Arc<RwLock<Option<RemoteFiles>>>,
     embed: Arc<embed::EmbedState>,
     /// Fired by `cancel_oauth` to abort a pending browser sign-in (the
     /// loopback wait otherwise blocks the UI until its 5-minute timeout).
@@ -548,6 +555,7 @@ impl Core {
             ai_router_lock: Arc::new(tokio::sync::Mutex::new(())),
             check_body_waits: Arc::new(std::sync::Mutex::new(HashMap::new())),
             org_photo_blocked: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            remote_files: Default::default(),
             mcp: Arc::new(mcp::McpManager::default()),
             assistant: Arc::new(assistant::AssistantState::default()),
             tasks: tasks::Tasks::default(),
@@ -2311,6 +2319,16 @@ impl Core {
 
     /// Keep an attachment downloaded from the server.
     pub async fn store_attachment(&self, attachment_id: i64, bytes: &[u8]) -> Result<()> {
+        self.keep_attachment(attachment_id, bytes).await.map(|_| ())
+    }
+
+    /// Where a copy gets attachments that aren't on this device yet, also the
+    /// pictures inside a message.
+    pub async fn set_remote_files(&self, remote: RemoteFiles) {
+        *self.remote_files.write().await = Some(remote);
+    }
+
+    async fn keep_attachment(&self, attachment_id: i64, bytes: &[u8]) -> Result<String> {
         let (account_id, filename): (i64, Option<String>) = self
             .db
             .read(move |conn| {
@@ -2330,6 +2348,7 @@ impl Core {
         let path = dir.join(safe_filename(filename.as_deref().unwrap_or("attachment")));
         self.db.files().write(&path, bytes).await?;
         let path = path.to_string_lossy().into_owned();
+        let kept = path.clone();
         self.db
             .write(move |conn| {
                 conn.execute(
@@ -2338,7 +2357,8 @@ impl Core {
                 )?;
                 Ok(())
             })
-            .await
+            .await?;
+        Ok(kept)
     }
 
     /// Keep an uploaded file. False: `bytes` are not what `id` names.
@@ -2739,6 +2759,14 @@ impl Core {
                 // file until a complete replacement has been obtained.
                 Err(_) => {}
             }
+        }
+
+        let remote = self.remote_files.read().await.clone();
+        if let Some(remote) = remote {
+            let bytes = remote(attachment_id).await?;
+            let path = self.keep_attachment(attachment_id, &bytes).await?;
+            quarantine::mark(std::path::Path::new(&path))?;
+            return Ok(path);
         }
 
         let message_id = source.message_id;

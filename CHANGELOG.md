@@ -9,6 +9,25 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.73] - 2026-12-28
+
+### Fixed
+
+- **Moving to your own server keeps this computer's settings.** The inbox style,
+  zoom, badges and what AI clients may do went back to their defaults, so the
+  sender photos were gone from the list. If you moved with 0.2.72, they come back
+  from the backup on this computer when you open this version. Your writing style
+  moves too.
+- **Large folders on a slow mail server finish loading.** Slim Email asked for
+  hundreds of emails with one time limit and started over when it ran out, for
+  Outlook's Archive and Deleted Items again and again. It now waits for as long
+  as emails keep coming, and one that the server gets stuck on no longer holds up
+  the others.
+- **Pictures inside emails show again when you use your own server**, on this
+  computer and on the phone.
+- When this computer still belongs to another server, the message that says so
+  now has the button to disconnect from it.
+
 ## [0.2.72] - 2026-12-27
 
 ### Added
@@ -1691,7 +1710,8 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/DeanOpen/slim-email/compare/v0.2.72...HEAD
+[Unreleased]: https://github.com/DeanOpen/slim-email/compare/v0.2.73...HEAD
+[0.2.73]: https://github.com/DeanOpen/slim-email/compare/v0.2.72...v0.2.73
 [0.2.72]: https://github.com/DeanOpen/slim-email/compare/v0.2.71...v0.2.72
 [0.2.71]: https://github.com/DeanOpen/slim-email/compare/v0.2.70...v0.2.71
 [0.2.70]: https://github.com/DeanOpen/slim-email/compare/v0.2.69...v0.2.70

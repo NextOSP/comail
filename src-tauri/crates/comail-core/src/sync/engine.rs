@@ -2833,7 +2833,7 @@ async fn fetch_headers_tolerant(
             unreadable: Vec::new(),
         },
         Err(error) => {
-            let Some(rejected) = imap::unparseable_response(&error) else {
+            let Some(rejected) = blamed(&error) else {
                 return Err(error);
             };
             reopen_folder(ctx, config, session, folder).await?;
@@ -2891,6 +2891,24 @@ impl HeaderSource for SessionHeaders<'_> {
     }
 }
 
+/// `Some` when smaller fetches may get past `error`: a response the parser
+/// rejects (with its UID when known), or a server that goes silent. Asking for
+/// the same messages again would end the same way every time.
+fn blamed(error: &CoreError) -> Option<Option<u32>> {
+    imap::unparseable_response(error).or_else(|| imap::headers_stalled(error).then_some(None))
+}
+
+/// Every silence costs half a minute, and a server that is silent about
+/// everything has no bad message to find.
+const MAX_STALLS: usize = 20;
+
+fn may_go_on(error: &CoreError, stalls: &mut usize) -> bool {
+    if imap::headers_stalled(error) {
+        *stalls += 1;
+    }
+    *stalls <= MAX_STALLS
+}
+
 /// Fetch headers for `uids` after a FETCH over them was rejected, naming
 /// `rejected` when the error could. Each further rejection costs a reconnect
 /// and either sets the named message aside or halves the set, so this ends
@@ -2902,6 +2920,7 @@ async fn isolate_unparseable(
 ) -> Result<HeaderFetch> {
     let mut out = HeaderFetch::default();
     let mut pending: Vec<PendingUids> = isolate_rejected(uids, rejected).into();
+    let mut stalls = 0;
     while let Some(PendingUids { uids, named }) = pending.pop() {
         if uids.is_empty() {
             continue;
@@ -2914,7 +2933,7 @@ async fn isolate_unparseable(
                 }
                 Err(error) => error,
             };
-            let Some(rejected) = imap::unparseable_response(&error) else {
+            let Some(rejected) = blamed(&error).filter(|_| may_go_on(&error, &mut stalls)) else {
                 return Err(error);
             };
             source.reopen().await?;
@@ -2930,7 +2949,7 @@ async fn isolate_unparseable(
         };
         match source.fetch(&uids, false).await {
             Ok(headers) => out.headers.extend(headers),
-            Err(error) if imap::unparseable_response(&error).is_some() => {
+            Err(error) if blamed(&error).is_some() && may_go_on(&error, &mut stalls) => {
                 source.reopen().await?;
                 out.unreadable.push(only);
             }
@@ -3083,6 +3102,57 @@ mod isolate_tests {
             .await
             .unwrap_err();
         assert!(error.to_string().contains("connection reset"), "{error}");
+    }
+
+    /// Goes silent when asked for `slow` or for more than `most` messages.
+    struct Silent {
+        slow: Option<u32>,
+        most: usize,
+        asked: usize,
+    }
+
+    impl HeaderSource for Silent {
+        async fn fetch(&mut self, uids: &[u32], _: bool) -> Result<Vec<FetchedHeader>> {
+            self.asked += 1;
+            if uids.len() > self.most || self.slow.is_some_and(|uid| uids.contains(&uid)) {
+                return Err(CoreError::Imap(
+                    "UID FETCH headers timed out after 30s".into(),
+                ));
+            }
+            FakeServer::new(&[], &[], false).fetch(uids, true).await
+        }
+
+        async fn reopen(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_message_the_server_goes_silent_on_does_not_hold_up_the_others() {
+        let mut server = Silent {
+            slow: Some(123),
+            most: 500,
+            asked: 0,
+        };
+        let fetch = isolate_unparseable(&mut server, (1..=500).collect(), None)
+            .await
+            .unwrap();
+        assert_eq!(fetch.headers.len(), 499);
+        assert_eq!(fetch.unreadable, vec![123]);
+    }
+
+    #[tokio::test]
+    async fn a_server_silent_about_everything_is_given_up_soon() {
+        let mut server = Silent {
+            slow: None,
+            most: 0,
+            asked: 0,
+        };
+        let error = isolate_unparseable(&mut server, (1..=500).collect(), None)
+            .await
+            .unwrap_err();
+        assert!(imap::headers_stalled(&error));
+        assert_eq!(server.asked, MAX_STALLS + 1);
     }
 
     #[test]

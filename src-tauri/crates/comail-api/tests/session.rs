@@ -374,6 +374,46 @@ async fn connecting_leaves_the_computer_sending_until_it_moves() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_move_keeps_how_this_computer_looks_and_what_ai_clients_may_do() {
+    let w = world().await;
+    let app = App::start(&w.data(), &w.keychain).await;
+    let mut settings = app.call("get_settings", json!({})).await.unwrap();
+    settings["inboxUi"] = json!("avatar");
+    settings["zoomPercent"] = json!(110);
+    settings["mcpAllowSend"] = json!(true);
+    settings["voiceProfile"] = json!("short and warm");
+    app.call("set_settings", json!({ "settings": settings }))
+        .await
+        .unwrap();
+    app.sign_in(&w.web).await.unwrap();
+    app.move_there().await;
+    let own = |s: &Value| json!([s["inboxUi"], s["zoomPercent"], s["mcpAllowSend"]]);
+    let now = app.call("get_settings", json!({})).await.unwrap();
+    assert_eq!(own(&now), json!(["avatar", 110, true]));
+    assert_eq!(now["voiceProfile"], "short and warm");
+
+    // As 0.2.72 left it: the settings only in the backup, one chosen again since.
+    app.session
+        .core()
+        .db
+        .write(|c| {
+            c.execute_batch(
+                "DELETE FROM app_settings WHERE key = 'device_settings_kept';
+                 UPDATE app_settings SET value = json_set(json_remove(value, '$.mcpAllowSend'),
+                     '$.inboxUi', 'classic', '$.zoomPercent', 125) WHERE key = 'settings';",
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    app.session.stop().await;
+    let app = App::start(&w.data(), &w.keychain).await;
+    let now = app.call("get_settings", json!({})).await.unwrap();
+    assert_eq!(own(&now), json!(["avatar", 125, true]));
+    app.session.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_new_install_needs_no_move() {
     let (w, first) = moved().await;
     let keychain = Keychain::default();

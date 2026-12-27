@@ -17,6 +17,7 @@ use comail_protocol::ops::{IdKind, Op, OpStatus, OpsReply, OpsRequest, PATCH_SET
 use comail_protocol::sync::SyncPage;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -174,6 +175,23 @@ impl Replica {
             checked: AtomicBool::new(false),
             open: Default::default(),
         }
+    }
+
+    /// Let the engine get files from the server by itself, such as the pictures
+    /// inside a message that is opened.
+    pub async fn lend_files(self: &Arc<Self>) {
+        let replica = Arc::downgrade(self);
+        let files = move |id: i64| -> Pin<Box<dyn Future<Output = Result<Vec<u8>>> + Send>> {
+            let replica = replica.clone();
+            Box::pin(async move {
+                let gone = || CoreError::Network("the server isn't connected".into());
+                let replica = replica.upgrade().ok_or_else(gone)?;
+                replica.check_reachable().await.map_err(|_| gone())?;
+                let bytes = replica.transport.attachment(id).await;
+                bytes.map_err(|e| CoreError::Network(e.to_ipc_json()))
+            })
+        };
+        self.core.set_remote_files(Arc::new(files)).await;
     }
 
     pub fn core(&self) -> &Core {

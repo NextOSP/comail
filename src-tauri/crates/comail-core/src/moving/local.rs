@@ -21,6 +21,10 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+/// Settings that never go into a file, but the person's own server has all
+/// their mail anyway.
+const WRITING_STYLE: &[&str] = &["voiceProfile", "voiceLearnedAt"];
+
 /// JSON array in `app_settings`: the drafts not to send now, or `"all"`. The
 /// queue looks at it before it takes a message (`repo::actions`).
 const PAUSED: &str = "sending_paused";
@@ -504,9 +508,10 @@ fn collect(tx: &rusqlite::Transaction<'_>) -> Result<(MoveBundle, DraftFiles)> {
     }
     let mut all = object(&settings)?;
     all.retain(|name, _| {
-        ![DEVICE_SETTINGS, SECRET_SETTINGS, NEVER_EXPORT]
-            .concat()
-            .contains(&name.as_str())
+        WRITING_STYLE.contains(&name.as_str())
+            || ![DEVICE_SETTINGS, SECRET_SETTINGS, NEVER_EXPORT]
+                .concat()
+                .contains(&name.as_str())
     });
     let mut files = DraftFiles::new();
     Ok((

@@ -72,6 +72,8 @@ export function ConnectDialog({
   /** The server couldn't prove it is the known one. There is deliberately no
    *  way to connect anyway. */
   const [unproven, setUnproven] = useState(false);
+  /** This computer still belongs to another server: leaving that one comes first. */
+  const [elsewhere, setElsewhere] = useState(false);
 
   // Say it while they type: nothing else they enter would help.
   const typed = readServerTarget(target);
@@ -88,6 +90,7 @@ export function ConnectDialog({
     if (!ready || busy) return;
     setBusy(true);
     setError(null);
+    setElsewhere(false);
     try {
       if (!found) {
         const check = await call("server_check", { url: target.trim() });
@@ -110,6 +113,7 @@ export function ConnectDialog({
         return;
       }
       setError(serverErrorText(err));
+      setElsewhere(code === "other_server");
       // Only another link helps now, so go back to where one is pasted.
       if (needsNewLink(code) && !found?.needsSetup) {
         setFound(null);
@@ -222,6 +226,7 @@ export function ConnectDialog({
             onChange={(e) => {
               setTarget(e.target.value);
               setError(null);
+              setElsewhere(false);
             }}
             placeholder={install ? "slimemail://…" : "https://"}
             autoFocus
@@ -298,6 +303,9 @@ export function ConnectDialog({
           <Notice>
             {insecure ? t("server:errors.insecure_address") : error ?? t("server:connect.mismatch")}
           </Notice>
+        )}
+        {elsewhere && error && (
+          <Button size="sm" variant="ghost" className="self-start" onClick={onDisconnect}>{t("server:disconnect.action")}</Button>
         )}
       </form>
       {!found && !install && (help ? <LinkHelp /> : (
