@@ -131,6 +131,7 @@ fn upgraded_mailbox(
     }
     let db = crate::db::Db::open(&paths.db_file()).unwrap();
     SyncCtx {
+        send_fence: None,
         db,
         bus: crate::events::EventBus::new(),
         paths: std::sync::Arc::new(paths),

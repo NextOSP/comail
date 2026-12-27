@@ -169,6 +169,13 @@ fn is_plain(path: &Path) -> bool {
 }
 
 impl Db {
+    pub(crate) fn set_missing_file(
+        &mut self,
+        missing: Option<std::sync::Arc<dyn crate::files::MissingFile>>,
+    ) {
+        self.files.set_missing(missing);
+    }
+
     /// The files kept next to this database.
     pub fn files(&self) -> &Files {
         &self.files

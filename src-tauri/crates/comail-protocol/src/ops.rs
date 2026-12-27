@@ -16,6 +16,11 @@ pub const MAX_OPS: usize = 100;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpsRequest {
+    /// Names the replica: random, made with its database. Local ids and op ids
+    /// belong to it, not to the login, so an app that has to sign in again goes
+    /// on with the same outbox, and a reinstalled app can't be mistaken for its
+    /// former self.
+    pub replica: String,
     /// Oldest first.
     pub ops: Vec<Op>,
 }
@@ -40,15 +45,15 @@ pub struct Op {
     /// server treats a time in its future as now.
     pub at: i64,
     /// Local ids for what this op makes, in the order it makes them. The
-    /// server remembers which id each became, for this device, so later ops
-    /// may go on using the local one. Local ids are negative and a device
+    /// server remembers which id each became, for this replica, so later ops
+    /// may go on using the local one. Local ids are negative and a replica
     /// never reuses one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub creates: Vec<LocalId>,
     /// `save_draft` and `queue_send` of an existing draft: the
     /// [`digest`](crate::sync::Change::digest) of the version the person
     /// started from. When the server's draft has changed since, and not by
-    /// this device, both versions are kept: see [`OpResult::conflict`]. A
+    /// this replica, both versions are kept: see [`OpResult::conflict`]. A
     /// `queue_send` never sends a version the person hasn't seen: it is
     /// rejected with code [`DRAFT_CHANGED`], and the draft stays a draft.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -80,7 +85,7 @@ pub enum IdKind {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UndoArgs {
-    /// Ids of ops of this device: everything they queued is undone. One op can
+    /// Ids of ops of this replica: everything they queued is undone. One op can
     /// queue a different number of actions on the server than on the device.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ops: Vec<String>,

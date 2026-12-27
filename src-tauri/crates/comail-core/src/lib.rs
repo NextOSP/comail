@@ -31,6 +31,7 @@ pub mod preview;
 pub mod provider;
 pub mod quarantine;
 pub mod queue;
+pub use queue::SendFence;
 pub mod replication;
 pub mod route;
 pub mod scheduler;
@@ -281,7 +282,13 @@ pub struct CoreOptions {
     /// gone out after the backup was made. Set it until a start succeeds;
     /// repeating it is harmless as long as nothing new was queued.
     pub restored: bool,
+    /// A server's database that isn't in its very last state, such as a backup
+    /// taken before the final changes: its devices pull everything once and
+    /// hand over again what it may have lost. `restored` implies this.
+    pub new_epoch: bool,
     pub role: SyncRole,
+    pub send_fence: Option<Arc<dyn SendFence>>,
+    pub missing_file: Option<Arc<dyn files::MissingFile>>,
 }
 
 /// Whose mailbox a database holds.
@@ -306,7 +313,10 @@ impl Default for CoreOptions {
             local_embeddings: cfg!(feature = "local-embeddings"),
             mcp_server: true,
             restored: false,
+            new_epoch: false,
             role: SyncRole::Standalone,
+            send_fence: None,
+            missing_file: None,
         }
     }
 }
@@ -321,6 +331,7 @@ pub struct Core {
     local_embeddings: bool,
     mcp_server: bool,
     role: SyncRole,
+    send_fence: Option<Arc<dyn SendFence>>,
     handles: Arc<RwLock<HashMap<i64, AccountHandle>>>,
     cal_handles: Arc<RwLock<HashMap<i64, caldav::task::CalTaskHandle>>>,
     /// Read-only CardDAV contact sync tasks, one per connected account.
@@ -364,7 +375,8 @@ impl Core {
 
     pub async fn start_with(paths: Paths, options: CoreOptions) -> Result<Core> {
         paths.ensure()?;
-        let db = Db::open_with(&paths.db_file(), options.db)?;
+        let mut db = Db::open_with(&paths.db_file(), options.db)?;
+        db.set_missing_file(options.missing_file);
         // Cached-file paths in the DB are absolute: point them at this folder
         // if the data was moved since they were written.
         let data_dir = paths.data_dir.clone();
@@ -377,7 +389,7 @@ impl Core {
                 "pointed cached file paths at the moved data folder"
             );
         }
-        let (role, restored) = (options.role, options.restored);
+        let (role, restored) = (options.role, options.restored || options.new_epoch);
         let blobs = paths
             .draft_attachments_dir()
             .join("blobs")
@@ -438,6 +450,7 @@ impl Core {
             // Its tools change mail without going through the outbox.
             mcp_server: options.mcp_server && !replica,
             role,
+            send_fence: options.send_fence,
             handles: Arc::new(RwLock::new(HashMap::new())),
             cal_handles: Arc::new(RwLock::new(HashMap::new())),
             contacts_handles: Arc::new(RwLock::new(HashMap::new())),
@@ -740,6 +753,7 @@ impl Core {
     fn sync_ctx(&self) -> SyncCtx {
         SyncCtx {
             db: self.db.clone(),
+            send_fence: self.send_fence.clone(),
             bus: self.bus.clone(),
             paths: self.paths.clone(),
             tokens: self.tokens.clone(),
@@ -1165,8 +1179,9 @@ impl Core {
                 repo::accounts::delete(conn, account_id)
             })
             .await?;
-        let _ = tokio::fs::remove_dir_all(self.paths.mail_dir(account_id)).await;
-        let _ = tokio::fs::remove_dir_all(self.paths.attachments_dir(account_id)).await;
+        let files = self.db.files();
+        files.remove(self.paths.mail_dir(account_id)).await;
+        files.remove(self.paths.attachments_dir(account_id)).await;
         Ok(())
     }
 
@@ -1182,6 +1197,81 @@ impl Core {
             }
         };
         await_sync_passes(receivers, SYNC_NOW_TIMEOUT, "Inbox sync timed out").await
+    }
+
+    /// The earliest moment something timed has to happen: a message or retry, a
+    /// snoozed conversation, a follow-up, a meeting reminder. It may have
+    /// passed. For hosts that stop in between.
+    pub async fn next_due(&self) -> Result<Option<i64>> {
+        self.db
+            .read(|conn| {
+                let mut due: Vec<i64> = repo::actions::next_due_at(conn)?.into_iter().collect();
+                let timed: Option<i64> = conn.query_row(
+                    "SELECT MIN(at) FROM (
+                         SELECT MIN(wake_at) AS at FROM snoozes
+                         UNION ALL SELECT MIN(remind_at) FROM follow_ups WHERE fired_at IS NULL)",
+                    [],
+                    |r| r.get(0),
+                )?;
+                due.extend(timed);
+                due.extend(scheduler::next_reminder(conn, now_ms())?);
+                Ok(due.into_iter().min())
+            })
+            .await
+    }
+
+    /// Check every account once and do all that is due, for hosts that run only
+    /// now and then. True: every account finished its pass and nothing is left
+    /// to do now. False: the time ran out first.
+    pub async fn check_now(&self, timeout: std::time::Duration) -> Result<bool> {
+        let work = async {
+            self.notify_ui_ready();
+            let accounts = self
+                .db
+                .read(|c| repo::accounts::list_configs(c))
+                .await?
+                .len();
+            let pause = std::time::Duration::from_millis(200);
+            // The accounts' tasks start in the background.
+            while self.handles.read().await.len() < accounts {
+                tokio::time::sleep(pause).await;
+            }
+            scheduler::tick(
+                &self.db,
+                &self.bus,
+                &self.handles,
+                &self.cal_handles,
+                &mut 0,
+            )
+            .await;
+            // One unreachable mail server must not keep the others waiting.
+            let (mail, calendars) = tokio::join!(self.sync_now(None), self.calendar_sync_now(None));
+            for error in [mail.err(), calendars.err()].into_iter().flatten() {
+                tracing::warn!("a check was incomplete: {error}");
+            }
+            loop {
+                let busy: bool = self
+                    .db
+                    .read(|conn| {
+                        Ok(conn.query_row(
+                            "SELECT EXISTS (SELECT 1 FROM pending_actions
+                             WHERE state = 'inflight'
+                                OR (state = 'pending' AND COALESCE(not_before, 0) <= ?1))",
+                            [now_ms()],
+                            |r| r.get(0),
+                        )?)
+                    })
+                    .await?;
+                if !busy {
+                    return Ok(());
+                }
+                tokio::time::sleep(pause).await;
+            }
+        };
+        match tokio::time::timeout(timeout, work).await {
+            Ok(result) => result.map(|()| true),
+            Err(_) => Ok(false),
+        }
     }
 
     pub async fn get_sync_status(&self) -> Result<Vec<SyncStatus>> {
@@ -1973,9 +2063,7 @@ impl Core {
     }
 
     pub async fn has_blob(&self, id: &BlobId) -> bool {
-        tokio::fs::try_exists(self.blob_path(id))
-            .await
-            .unwrap_or(false)
+        self.db.files().is_here(self.blob_path(id)).await
     }
 
     pub async fn blob_bytes(&self, id: &BlobId) -> Result<Vec<u8>> {
@@ -2012,7 +2100,7 @@ impl Core {
             })
             .await?;
         Ok(match path {
-            Some(path) => tokio::fs::try_exists(path).await.unwrap_or(false),
+            Some(path) => self.db.files().is_here(path).await,
             None => false,
         })
     }
@@ -2374,6 +2462,7 @@ impl Core {
             .await?;
 
         if let Some(path) = file_path
+            && self.db.files().is_here(&path).await
             && let Ok(meta) = tokio::fs::metadata(&path).await
         {
             let old_part =
@@ -2414,6 +2503,7 @@ impl Core {
         // Materialize a separate, normal attachment cache file. Opening it in
         // an editor must never hand out the original snapshot used by drafts.
         let staged = if let Some(path) = staged_path
+            && self.db.files().is_here(&path).await
             && let (Ok(path), Ok(root)) = (
                 tokio::fs::canonicalize(path).await,
                 tokio::fs::canonicalize(self.paths.draft_attachments_dir()).await,
@@ -7260,6 +7350,9 @@ async fn stage_draft_attachment(
     }
     tokio::fs::create_dir_all(&staging.dir).await?;
     let root = tokio::fs::canonicalize(&staging.dir).await?;
+    if std::path::Path::new(src).starts_with(&staging.dir) {
+        staging.files.is_here(src).await;
+    }
     let canon_src = tokio::fs::canonicalize(src)
         .await
         .map_err(|e| CoreError::Other(format!("attachment {filename}: {e}")))?;

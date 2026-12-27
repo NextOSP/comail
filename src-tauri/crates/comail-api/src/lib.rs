@@ -3,7 +3,10 @@
 //! server all go through here, so a command means the same in each.
 
 mod commands;
+pub mod connection;
 pub mod events;
+#[cfg(feature = "client")]
+pub mod http;
 pub mod inputs;
 pub mod replica;
 pub mod server;

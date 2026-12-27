@@ -33,6 +33,10 @@ pub enum ErrorCode {
     Unauthorized,
     /// 401, from `/v1/login`: the name or the password is wrong.
     WrongLogin,
+    /// HTTP 421. This isn't the server the client is connected to: see
+    /// [`crate::SERVER_HEADER`]. The app stops syncing and keeps its replica
+    /// and its outbox.
+    OtherServer,
     /// HTTP 403. The setup or pairing code is wrong, used or expired.
     WrongCode,
     /// HTTP 400. The request doesn't make sense. Sending it again won't help.
@@ -77,6 +81,7 @@ impl ErrorCode {
     pub fn status(self) -> u16 {
         match self {
             ErrorCode::Unauthorized | ErrorCode::WrongLogin => 401,
+            ErrorCode::OtherServer => 421,
             ErrorCode::WrongCode => 403,
             ErrorCode::Invalid | ErrorCode::BadLogin | ErrorCode::BadPassword => 400,
             ErrorCode::TooManyAttempts => 429,

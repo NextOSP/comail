@@ -14,6 +14,7 @@ fn links_keep_the_fingerprint_or_fail() {
     let link = ConnectLink {
         kind: LinkKind::Setup,
         url: "https://192.168.1.5:8443".into(),
+        server_id: Some("k3x9".into()),
         code: Secret::new("a&b=c"),
         fingerprint: Fingerprint::parse(&format!("{}CD", "AB:".repeat(31))),
     };
@@ -62,6 +63,8 @@ fn recovery_keys_survive_being_written_down() {
 fn secrets_do_not_print() {
     let reply = SetupReply {
         device: DeviceLogin {
+            server_id: "k3x9".into(),
+            server_key: "ab".repeat(32),
             device_id: "d".into(),
             login: "me".into(),
             token: Secret::new("tok-123"),

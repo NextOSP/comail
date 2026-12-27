@@ -14,9 +14,26 @@ use std::sync::Arc;
 const MAGIC: &[u8; 5] = b"SLMF\x01";
 const TAG_LEN: usize = 16;
 
+/// Brings back files a host keeps elsewhere, for a machine whose disk doesn't
+/// last. The files are as stored here (encrypted, with a key) and never change
+/// once written.
+#[async_trait::async_trait]
+pub trait MissingFile: Send + Sync {
+    /// `path` is needed and isn't on disk. True: it is now.
+    async fn fetch(&self, path: &Path) -> Result<bool>;
+
+    /// The engine has no more use for this file, or for this folder and all in
+    /// it. Called whether or not it is on disk, around the time the database
+    /// changes, so remove the copy only with or after the next backup.
+    fn removed(&self, _path: &Path) {}
+}
+
 /// Reads and writes those files. The default doesn't encrypt.
 #[derive(Clone, Default)]
-pub struct Files(Option<Arc<LessSafeKey>>);
+pub struct Files {
+    key: Option<Arc<LessSafeKey>>,
+    missing: Option<Arc<dyn MissingFile>>,
+}
 
 impl Files {
     pub(crate) fn encrypted(key: &DbKey) -> Self {
@@ -27,17 +44,57 @@ impl Files {
             .expand(&[b"files v1"], &AES_256_GCM)
             .expect("one key fits HKDF's output")
             .into();
-        Files(Some(Arc::new(LessSafeKey::new(key))))
+        Files {
+            key: Some(Arc::new(LessSafeKey::new(key))),
+            missing: None,
+        }
+    }
+
+    pub(crate) fn set_missing(&mut self, missing: Option<Arc<dyn MissingFile>>) {
+        self.missing = missing;
+    }
+
+    /// Whether a file can be read, fetching it if a host keeps it elsewhere.
+    /// Ask this before any direct look at the path.
+    pub async fn is_here(&self, path: impl AsRef<Path>) -> bool {
+        let path = path.as_ref();
+        if tokio::fs::try_exists(path).await.unwrap_or(false) {
+            return true;
+        }
+        match &self.missing {
+            Some(missing) => missing.fetch(path).await.unwrap_or_else(|e| {
+                tracing::warn!("fetching a stored file failed: {e}");
+                false
+            }),
+            None => false,
+        }
+    }
+
+    /// Delete a file, or a folder with everything in it.
+    pub async fn remove(&self, path: impl AsRef<Path>) {
+        let path = path.as_ref();
+        let _ = match tokio::fs::metadata(path).await {
+            Ok(meta) if meta.is_dir() => tokio::fs::remove_dir_all(path).await,
+            _ => tokio::fs::remove_file(path).await,
+        };
+        self.forget(path);
+    }
+
+    /// A stored file isn't needed any more, wherever it is kept.
+    pub fn forget(&self, path: impl AsRef<Path>) {
+        if let Some(missing) = &self.missing {
+            missing.removed(path.as_ref());
+        }
     }
 
     /// Whether paths can be handed to other apps.
     pub fn are_plain(&self) -> bool {
-        self.0.is_none()
+        self.key.is_none()
     }
 
     /// The bytes to store for `plain`.
     pub fn seal(&self, plain: &[u8]) -> Result<Vec<u8>> {
-        let Some(key) = &self.0 else {
+        let Some(key) = &self.key else {
             return Ok(plain.to_vec());
         };
         let mut nonce = [0u8; NONCE_LEN];
@@ -63,7 +120,7 @@ impl Files {
     /// The opposite of [`Files::seal`]. With a key, anything that wasn't
     /// written with it is refused, plain files included.
     pub fn open(&self, mut stored: Vec<u8>) -> Result<Vec<u8>> {
-        let Some(key) = &self.0 else {
+        let Some(key) = &self.key else {
             return Ok(stored);
         };
         let refused = || Error::new(ErrorKind::InvalidData, "not a file encrypted with this key");
@@ -82,7 +139,20 @@ impl Files {
     }
 
     pub async fn read(&self, path: impl AsRef<Path>) -> Result<Vec<u8>> {
-        self.open(tokio::fs::read(path).await?)
+        let path = path.as_ref();
+        let stored = match tokio::fs::read(path).await {
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                let Some(missing) = &self.missing else {
+                    return Err(e);
+                };
+                if !missing.fetch(path).await? {
+                    return Err(e);
+                }
+                tokio::fs::read(path).await?
+            }
+            stored => stored?,
+        };
+        self.open(stored)
     }
 
     pub async fn write(&self, path: impl AsRef<Path>, plain: &[u8]) -> Result<()> {
@@ -94,7 +164,7 @@ impl Files {
 
     /// How many bytes a stored file of `stored` bytes holds.
     pub fn plain_len(&self, stored: u64) -> u64 {
-        match self.0 {
+        match self.key {
             None => stored,
             Some(_) => stored.saturating_sub((MAGIC.len() + NONCE_LEN + TAG_LEN) as u64),
         }

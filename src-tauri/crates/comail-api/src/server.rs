@@ -11,12 +11,14 @@ use comail_core::replication::{self, feed, inner, map_ids};
 use comail_protocol::blob::{BlobFile, BlobId};
 use comail_protocol::ops::{
     DRAFT_CHANGED, DraftConflict, IdKind, NewId, Op, OpError, OpResult, OpStatus, OpsReply,
-    PATCH_SETTINGS, SettingsPatch, UndoArgs,
+    OpsRequest, PATCH_SETTINGS, SettingsPatch, UndoArgs,
 };
+use comail_protocol::sync::SyncPage;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicI64, Ordering};
 
 /// Tries that fail for a passing reason before the op is given up, so one bad
 /// op can't hold back everything after it.
@@ -29,6 +31,8 @@ const LATE_MS: i64 = 60_000;
 pub struct SyncServer {
     core: Core,
     turn: tokio::sync::Mutex<()>,
+    /// Below 0: the host promises nothing.
+    backed_up: AtomicI64,
 }
 
 struct Failure {
@@ -65,27 +69,57 @@ impl From<CoreError> for Failure {
 type Redirects = HashMap<i64, i64>;
 
 impl SyncServer {
-    /// `core` must have been started as a server's.
-    pub fn new(core: Core) -> Self {
+    /// `core` must have been started as a server's. `backed_up`: the number up
+    /// to which the database is safe outside this machine, 0 when nothing is
+    /// yet. With it devices keep their changes until [`Self::set_backed_up`]
+    /// says they are safe. `None`: this host promises nothing, and they drop a
+    /// change once it is answered.
+    pub fn new(core: Core, backed_up: Option<i64>) -> Self {
         SyncServer {
             core,
             turn: tokio::sync::Mutex::new(()),
+            backed_up: AtomicI64::new(backed_up.map_or(-1, |seq| seq.max(0))),
         }
+    }
+
+    /// The number of the latest change. Read it, then take the backup, then
+    /// call [`Self::set_backed_up`] with it: the backup may hold more.
+    pub async fn current_seq(&self) -> Result<i64> {
+        self.core.db.read(|c| feed::last_seq(c)).await
+    }
+
+    pub fn set_backed_up(&self, seq: i64) {
+        self.backed_up.fetch_max(seq, Ordering::Relaxed);
+    }
+
+    fn backed_up(&self) -> Option<i64> {
+        Some(self.backed_up.load(Ordering::Relaxed)).filter(|seq| *seq >= 0)
+    }
+
+    /// Answer `GET /v1/sync`. `None`: refuse with
+    /// [`ErrorCode::Reset`](comail_protocol::error::ErrorCode::Reset).
+    pub async fn page(&self, request: feed::PageRequest) -> Result<Option<SyncPage>> {
+        let page = feed::page(&self.core.db, request).await?;
+        Ok(page.map(|page| SyncPage {
+            backed_up_seq: self.backed_up(),
+            ..page
+        }))
     }
 
     pub fn core(&self) -> &Core {
         &self.core
     }
 
-    /// Answer `POST /v1/ops` for a device. An error means the reply is lost,
+    /// Answer `POST /v1/ops`. An error means the reply is lost,
     /// not the ops: the device sends them again.
-    pub async fn apply(&self, device: &str, ops: Vec<Op>) -> Result<OpsReply> {
+    pub async fn apply(&self, request: OpsRequest) -> Result<OpsReply> {
+        let OpsRequest { replica, ops } = request;
         let mut redirects = Redirects::new();
         let mut results = Vec::with_capacity(ops.len());
         for op in ops {
             // One op per turn, so a long queue doesn't hold up other devices.
             let turn = self.turn.lock().await;
-            let result = self.apply_one(device, op, &mut redirects).await?;
+            let result = self.apply_one(&replica, op, &mut redirects).await?;
             drop(turn);
             let stop = result.status == OpStatus::Retry;
             results.push(result);
@@ -97,13 +131,18 @@ impl SyncServer {
         Ok(OpsReply {
             epoch,
             results,
-            backed_up_seq: None,
+            backed_up_seq: self.backed_up(),
         })
     }
 
-    async fn apply_one(&self, device: &str, op: Op, redirects: &mut Redirects) -> Result<OpResult> {
+    async fn apply_one(
+        &self,
+        replica: &str,
+        op: Op,
+        redirects: &mut Redirects,
+    ) -> Result<OpResult> {
         let contents: [u8; 32] = Sha256::digest(serde_json::to_vec(&op)?).into();
-        let (id, by) = (op.id.clone(), device.to_owned());
+        let (id, by) = (op.id.clone(), replica.to_owned());
         let known = self
             .core
             .db
@@ -126,7 +165,7 @@ impl SyncServer {
             }
             feed::Known::Interrupted => Ok(Value::Null),
             feed::Known::New { attempts } => {
-                let done = self.run(device, &op, redirects).await;
+                let done = self.run(replica, &op, redirects).await;
                 let id = op.id.clone();
                 let had_effect = self.core.db.read(move |c| feed::had_effect(c, &id)).await?;
                 match done {
@@ -141,19 +180,19 @@ impl SyncServer {
         };
         let mut result = self.result(&op, done).await?;
         if result.status == OpStatus::Applied {
-            self.describe(device, &op, &mut result).await?;
+            self.describe(replica, &op, &mut result).await?;
             if let Some(c) = &result.conflict {
                 redirects.insert(c.draft_id, c.copy_id);
             }
         }
-        let (stored, by) = (result.clone(), device.to_owned());
+        let (stored, by) = (result.clone(), replica.to_owned());
         let draft = result
             .ids
             .iter()
             .find(|i| i.kind == IdKind::Draft)
             .map(|i| i.id)
             .or(result.conflict.as_ref().map(|c| c.copy_id))
-            .or(self.named_draft(device, &op, redirects).await?);
+            .or(self.named_draft(replica, &op, redirects).await?);
         self.core
             .db
             .write(move |c| {
@@ -194,7 +233,7 @@ impl SyncServer {
 
     /// Fill in what follows from the rows an applied op made. It reads only
     /// those, so it gives the same answer after an interruption.
-    async fn describe(&self, device: &str, op: &Op, result: &mut OpResult) -> Result<()> {
+    async fn describe(&self, replica: &str, op: &Op, result: &mut OpResult) -> Result<()> {
         let id = op.id.clone();
         let made = self
             .core
@@ -214,7 +253,7 @@ impl SyncServer {
         }
         match op.command.as_str() {
             "save_draft" => {
-                let named = self.named_draft(device, op, &Redirects::new()).await?;
+                let named = self.named_draft(replica, op, &Redirects::new()).await?;
                 let made = made.iter().find(|m| m.kind == IdKind::Draft);
                 if let (Some(draft_id), Some(copy)) = (named, made) {
                     result.conflict = Some(DraftConflict {
@@ -241,7 +280,7 @@ impl SyncServer {
     /// The existing draft an op names, by the server's id.
     async fn named_draft(
         &self,
-        device: &str,
+        replica: &str,
         op: &Op,
         redirects: &Redirects,
     ) -> Result<Option<i64>> {
@@ -254,7 +293,7 @@ impl SyncServer {
         let Some(id) = inner(&op.args)["draftId"].as_i64() else {
             return Ok(None);
         };
-        let by = device.to_owned();
+        let by = replica.to_owned();
         let id = match id {
             id if id < 0 => {
                 self.core
@@ -269,12 +308,12 @@ impl SyncServer {
 
     async fn run(
         &self,
-        device: &str,
+        replica: &str,
         op: &Op,
         redirects: &Redirects,
     ) -> std::result::Result<Value, Failure> {
         // The server resolves ids first, so the commands see only its own.
-        let (by, mut args, moved) = (device.to_owned(), op.args.clone(), redirects.clone());
+        let (by, mut args, moved) = (replica.to_owned(), op.args.clone(), redirects.clone());
         let mut args = self
             .core
             .db
@@ -307,8 +346,8 @@ impl SyncServer {
             }
             command if policy(command) == Some(Policy::OfflineOp) => {
                 match command {
-                    "save_draft" => self.prepare_draft(device, op, &mut args).await?,
-                    "queue_send" => self.check_send(device, op, &args).await?,
+                    "save_draft" => self.prepare_draft(replica, op, &mut args).await?,
+                    "queue_send" => self.check_send(replica, op, &args).await?,
                     _ => {}
                 }
                 Box::pin(async move { self.dispatch(command, args).await })
@@ -341,7 +380,7 @@ impl SyncServer {
     /// that changed elsewhere (or is gone, or on its way out) into a new draft.
     async fn prepare_draft(
         &self,
-        device: &str,
+        replica: &str,
         op: &Op,
         args: &mut Value,
     ) -> std::result::Result<(), Failure> {
@@ -372,7 +411,7 @@ impl SyncServer {
         }
         fields.insert("attachments".into(), files.into());
         if let Some(draft) = fields.get("draftId").and_then(Value::as_i64) {
-            let (by, base) = (device.to_owned(), op.base.clone());
+            let (by, base) = (replica.to_owned(), op.base.clone());
             let in_place = self
                 .core
                 .db
@@ -391,7 +430,7 @@ impl SyncServer {
     /// A message goes out only as the person who sent it saw it.
     async fn check_send(
         &self,
-        device: &str,
+        replica: &str,
         op: &Op,
         args: &Value,
     ) -> std::result::Result<(), Failure> {
@@ -402,7 +441,7 @@ impl SyncServer {
         let Some(draft) = args["draftId"].as_i64() else {
             return Err(Failure::new("invalid", "queue_send without draftId"));
         };
-        let (by, base) = (device.to_owned(), op.base.clone());
+        let (by, base) = (replica.to_owned(), op.base.clone());
         let current = self
             .core
             .db

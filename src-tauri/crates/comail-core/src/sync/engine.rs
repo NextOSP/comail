@@ -190,6 +190,7 @@ pub struct SyncCtx {
     pub bus: EventBus,
     pub paths: Arc<Paths>,
     pub tokens: TokenProvider,
+    pub send_fence: Option<Arc<dyn crate::queue::SendFence>>,
 }
 
 pub(crate) fn spawn_account(

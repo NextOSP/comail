@@ -1,7 +1,7 @@
 //! Which rows are shared, and the triggers that notice when one changes.
 
 use crate::error::{CoreError, Result};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension};
 
 /// A shared table. Columns not listed in `private` are shared, new ones
 /// included, so a private column has to be named here.
@@ -208,7 +208,7 @@ pub fn role(conn: &Connection) -> Result<Option<Role>> {
     }))
 }
 
-fn drop_triggers(conn: &Connection) -> Result<()> {
+pub(super) fn drop_triggers(conn: &Connection) -> Result<()> {
     let names: Vec<String> = conn
         .prepare("SELECT name FROM sqlite_schema WHERE type = 'trigger' AND name LIKE 'sync!_%' ESCAPE '!'")?
         .query_map([], |r| r.get(0))?
@@ -399,7 +399,8 @@ pub fn install_replica(tx: &rusqlite::Transaction<'_>) -> Result<()> {
                 ));
             }
             tx.execute(
-                "INSERT INTO sync_state (id, role) VALUES (1, 'replica')",
+                "INSERT INTO sync_state (id, role, replica)
+                 VALUES (1, 'replica', lower(hex(randomblob(16))))",
                 [],
             )?;
             // Pulled rows are the server's finished state; running its other
@@ -479,12 +480,8 @@ pub fn install_replica(tx: &rusqlite::Transaction<'_>) -> Result<()> {
     Ok(())
 }
 
-/// Turn a copy into an ordinary database that talks to mail servers itself.
-/// Rows changed by unanswered ops keep what the person sees.
-pub fn detach_replica(tx: &rusqlite::Transaction<'_>) -> Result<()> {
-    if role(tx)? != Some(Role::Replica) {
-        return Ok(());
-    }
+/// Remove everything that makes a database a copy. See [`super::copy::detach`].
+pub(super) fn uninstall_replica(tx: &rusqlite::Transaction<'_>) -> Result<()> {
     drop_triggers(tx)?;
     let aside: Vec<String> = tx
         .prepare("SELECT sql FROM sync_set_aside")?
@@ -503,8 +500,12 @@ pub fn detach_replica(tx: &rusqlite::Transaction<'_>) -> Result<()> {
         "sync_seen",
         "sync_set_aside",
     ] {
-        tx.execute(&format!("DELETE FROM {table}"), params![])?;
+        tx.execute(&format!("DELETE FROM {table}"), [])?;
     }
+    tx.execute(
+        "DELETE FROM app_settings WHERE key IN ('sync_blob_dir', 'server_connection')",
+        [],
+    )?;
     Ok(())
 }
 

@@ -6,8 +6,16 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerInfo {
-    /// Random, made at first start, kept for the server's life and across a
-    /// restore. An app that finds another id at a known address stops syncing.
+    /// Random letters and digits, made at first start and kept for the server's
+    /// life: across restores, new addresses and moves to another machine. It is
+    /// no secret and proves nothing by itself.
+    ///
+    /// An app remembers it with its replica. A link to the same id leads to the
+    /// same server when it shows the pinned certificate or a proof
+    /// ([`crate::prove`]); the app then saves the address and goes on. Another
+    /// id at a known address is another server: the app stops, says so, and keeps its
+    /// replica and outbox. It asks again after every lost connection, before it
+    /// sends its token.
     pub server_id: String,
     /// The oldest and newest [`crate::PROTOCOL`] this server speaks.
     pub protocol_min: u32,

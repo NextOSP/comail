@@ -4,6 +4,9 @@
 CREATE TABLE sync_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     role TEXT NOT NULL CHECK (role IN ('server', 'replica')),
+    -- Copy: its own name, and its server's (ServerInfo::server_id).
+    replica TEXT,
+    server TEXT,
     -- Server: names the run of sequence numbers. Copy: the one it follows.
     epoch TEXT,
     -- Server: the last number given out. Copy: how far it has pulled.

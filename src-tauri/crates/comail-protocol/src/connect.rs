@@ -12,7 +12,7 @@ use std::fmt;
 /// nothing else: public authorities, host names and expiry dates don't count.
 /// When the server presents another certificate, the app stops before it sends
 /// anything, its token included, and says so. It offers no way to go on; the
-/// person opens a new link from the server instead. A server that makes its
+/// person opens a new link from the server instead (see [`crate::prove`]). A server that makes its
 /// own certificate must therefore keep it.
 ///
 /// Without a fingerprint an app accepts only certificates from a public
@@ -68,8 +68,8 @@ pub enum LinkKind {
 }
 
 /// A setup link or pairing code:
-/// `slimmail://setup?server=<address>&code=<code>&fp=<fingerprint>` (or
-/// `slimmail://pair?…`). `fp` is left out when the server has a certificate
+/// `slimmail://setup?server=<address>&id=<server id>&code=<code>&fp=<fingerprint>`
+/// (or `slimmail://pair?…`). `fp` is left out when the server has a certificate
 /// from a public authority. The code works once and expires, but until then
 /// the link is as good as a password. A later form of the link would carry `v`
 /// with a number above 1.
@@ -78,6 +78,10 @@ pub struct ConnectLink {
     pub kind: LinkKind,
     /// The server's address, without a trailing slash.
     pub url: String,
+    /// See [`crate::info::ServerInfo::server_id`]. Lets an app that has a
+    /// replica see at once whether the link is for the server it knows.
+    /// Servers always put it in.
+    pub server_id: Option<String>,
     pub code: Secret,
     pub fingerprint: Option<Fingerprint>,
 }
@@ -106,6 +110,10 @@ impl ConnectLink {
             escape(&self.url),
             escape(self.code.expose())
         );
+        if let Some(id) = &self.server_id {
+            link.push_str("&id=");
+            link.push_str(&escape(id));
+        }
         if let Some(fingerprint) = &self.fingerprint {
             link.push_str("&fp=");
             link.push_str(fingerprint.as_str());
@@ -124,10 +132,13 @@ impl ConnectLink {
             "pair" => LinkKind::Pair,
             _ => return Err(LinkError::NotALink),
         };
-        let mut fields: [Option<String>; 4] = Default::default();
+        let mut fields: [Option<String>; 5] = Default::default();
         for pair in query.split('&') {
             let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-            let Some(slot) = ["v", "server", "code", "fp"].iter().position(|k| *k == key) else {
+            let Some(slot) = ["v", "server", "code", "fp", "id"]
+                .iter()
+                .position(|k| *k == key)
+            else {
                 continue;
             };
             // A repeated field could show one server and connect to another.
@@ -136,7 +147,7 @@ impl ConnectLink {
             }
             fields[slot] = Some(unescape(value).ok_or(LinkError::NotALink)?);
         }
-        let [version, url, code, fingerprint] = fields;
+        let [version, url, code, fingerprint, server_id] = fields;
         if version.is_some_and(|v| v != LINK_VERSION) {
             return Err(LinkError::NewerVersion);
         }
@@ -144,6 +155,7 @@ impl ConnectLink {
         Ok(ConnectLink {
             kind,
             url: url.trim_end_matches('/').to_owned(),
+            server_id: server_id.filter(|id| !id.is_empty()),
             code: Secret::new(code.filter(|c| !c.is_empty()).ok_or(LinkError::NotALink)?),
             fingerprint: fingerprint
                 .map(|f| Fingerprint::parse(&f).ok_or(LinkError::BadFingerprint))
@@ -206,6 +218,8 @@ pub struct SetupReply {
 pub struct LoginRequest {
     pub login: String,
     pub password: Secret,
+    /// The computer's or phone's own name. It stays the same when the app is
+    /// installed again, so the person can tell which login is the old one.
     pub device_name: String,
 }
 
@@ -253,6 +267,7 @@ pub struct PairingReply {
 #[serde(rename_all = "camelCase")]
 pub struct ClaimRequest {
     pub code: Secret,
+    /// See [`LoginRequest::device_name`].
     pub device_name: String,
 }
 
@@ -261,6 +276,10 @@ pub struct ClaimRequest {
 #[serde(rename_all = "camelCase")]
 pub struct DeviceLogin {
     pub device_id: String,
+    /// See [`crate::info::ServerInfo::server_id`].
+    pub server_id: String,
+    /// The server's Ed25519 public key, 32 bytes as hex: see [`crate::prove`].
+    pub server_key: String,
     /// The owner's name on this server, to show in the app.
     pub login: String,
     pub token: Secret,

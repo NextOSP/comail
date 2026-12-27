@@ -1,7 +1,7 @@
 //! A copy's side: the outbox, pulled pages, and rows with changes the server
 //! hasn't answered yet.
 
-use super::schema::{TABLES, Table, find, json_object, list};
+use super::schema::{self, Role, TABLES, Table, find, json_object, list};
 use super::{created, kind_text, map_ids, remember_id, resolve_id};
 use crate::db::repo;
 use crate::error::{CoreError, Result};
@@ -19,6 +19,20 @@ pub fn position(conn: &Connection) -> Result<(Option<String>, Option<i64>)> {
             Ok((r.get(0)?, r.get(1)?))
         })?,
     )
+}
+
+/// This copy's name: see [`comail_protocol::ops::OpsRequest::replica`].
+pub fn replica_id(conn: &Connection) -> Result<String> {
+    Ok(conn.query_row("SELECT replica FROM sync_state", [], |r| r.get(0))?)
+}
+
+/// Whether `id` is this copy's server. A new copy takes the first one it meets.
+pub fn is_server(conn: &Connection, id: &str) -> Result<bool> {
+    conn.execute(
+        "UPDATE sync_state SET server = ?1 WHERE server IS NULL",
+        [id],
+    )?;
+    Ok(conn.query_row("SELECT server = ?1 FROM sync_state", [id], |r| r.get(0))?)
 }
 
 // ---------- the outbox ----------
@@ -637,6 +651,24 @@ fn remove_unseen(tx: &Transaction<'_>, touched: &mut Touched) -> Result<()> {
             }
         }
     }
+    let settings: Vec<String> = tx
+        .prepare(
+            "SELECT s.key FROM app_settings a, json_each(a.value) s
+             WHERE a.key = 'settings' AND json_array(s.key) NOT IN
+                 (SELECT k FROM sync_seen WHERE tbl = 'settings')",
+        )?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for name in settings {
+        let k = json!([name]).to_string();
+        if tx.execute(
+            "UPDATE sync_shadow SET row = NULL WHERE tbl = 'settings' AND k = ?1",
+            [&k],
+        )? == 0
+        {
+            put_setting(tx, &k, None)?;
+        }
+    }
     // Rows deleted here by a waiting op exist only as the server's version.
     tx.execute(
         "UPDATE sync_shadow SET row = NULL WHERE tbl <> 'settings' AND NOT EXISTS
@@ -787,6 +819,13 @@ fn rename(tx: &Transaction<'_>, kind: IdKind, local: i64, id: i64) -> Result<()>
             params![table, local, id],
         )?;
     }
+    if kind == IdKind::Event {
+        tx.execute(
+            "UPDATE pending_actions SET payload = json_set(payload, '$.eventId', ?2)
+             WHERE json_valid(payload) AND json_extract(payload, '$.eventId') = ?1",
+            params![local, id],
+        )?;
+    }
     if kind == IdKind::Draft {
         tx.execute("DELETE FROM message_refs WHERE message_id = ?1", [local])?;
         repo::search::index_message(tx, local)?;
@@ -823,6 +862,126 @@ pub fn op_of_action(conn: &Connection, action_id: i64) -> Result<Option<String>>
             |r| r.get(0),
         )
         .optional()?)
+}
+
+// ---------- leaving the server ----------
+
+/// What became of messages waiting to go out when a copy left its server.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Left {
+    /// Drafts the server never heard of. They are shown as not sent.
+    pub not_sent: Vec<i64>,
+    /// Drafts the server may have: it was told, but didn't answer.
+    pub unsure: Vec<i64>,
+    /// Drafts the server accepted and sends itself.
+    pub at_server: Vec<i64>,
+}
+
+/// Make a copy an ordinary database, for a device that leaves its server. All
+/// that was done here stays, also what the server never heard of. Nothing goes
+/// out by itself afterwards: what the server has it sends, and the rest is for
+/// the person to decide.
+pub fn detach(conn: &mut Connection) -> Result<Left> {
+    if schema::role(conn)? != Some(Role::Replica) {
+        return Err(CoreError::Other("this database is not a copy".into()));
+    }
+    with_keys_off(conn, |tx| {
+        // First, so that nothing below looks like an op.
+        schema::drop_triggers(tx)?;
+        let mut left = Left::default();
+        let sends: Vec<(i64, i64, Option<String>)> = tx
+            .prepare(
+                "SELECT a.id, a.message_id,
+                        (SELECT o.state FROM sync_touched t JOIN sync_outbox o ON o.id = t.op
+                         WHERE t.tbl = 'pending_actions' AND t.k = json_array(a.id)
+                           AND t.inserted = 1)
+                 FROM pending_actions a
+                 WHERE a.kind = 'send' AND a.state IN ('pending', 'inflight')
+                   AND a.message_id IS NOT NULL
+                 ORDER BY a.id",
+            )?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut found = Vec::new();
+        for (action, draft, op) in sends {
+            // A send phase keeps a message from being edited or sent again by
+            // accident; one that never left needs no such care.
+            let (list, phase, why) = match op.as_deref() {
+                Some("local" | "queued") => (0, None, "This message was not sent."),
+                Some("sent") => (1, Some("dispatching"), "Delivery could not be confirmed."),
+                _ => (
+                    2,
+                    Some("dispatching"),
+                    "Your server has this message and sends it.",
+                ),
+            };
+            tx.execute(
+                "UPDATE pending_actions SET state = 'failed', finished_at = ?2, send_phase = ?3,
+                        last_error = ?4 WHERE id = ?1",
+                params![action, crate::models::now_ms(), phase, why],
+            )?;
+            found.push((list, draft));
+        }
+        // The server carries out what it knows. Only what it never heard of is
+        // left to do here.
+        tx.execute(
+            "DELETE FROM pending_actions WHERE kind <> 'send' AND state IN ('pending', 'inflight')
+               AND NOT EXISTS
+                   (SELECT 1 FROM sync_touched t JOIN sync_outbox o ON o.id = t.op
+                    WHERE t.tbl = 'pending_actions' AND t.k = json_array(pending_actions.id)
+                      AND t.inserted = 1 AND o.state IN ('local', 'queued', 'sent'))",
+            [],
+        )?;
+        let mut new_ids = std::collections::HashMap::new();
+        for (kind, table) in [
+            (IdKind::Thread, "threads"),
+            (IdKind::Draft, "messages"),
+            (IdKind::Event, "calendar_events"),
+            (IdKind::Action, "pending_actions"),
+        ] {
+            for id in local_rows(tx, table)? {
+                let new = next_id(tx, table)?;
+                rename(tx, kind, id, new)?;
+                if kind == IdKind::Draft {
+                    new_ids.insert(id, new);
+                }
+            }
+        }
+        for table in ["draft_attachments", "search_events"] {
+            for id in local_rows(tx, table)? {
+                let new = next_id(tx, table)?;
+                tx.execute(
+                    &format!("UPDATE {table} SET id = ?2 WHERE id = ?1"),
+                    params![id, new],
+                )?;
+            }
+        }
+        for (list, draft) in found {
+            let draft = new_ids.get(&draft).copied().unwrap_or(draft);
+            [&mut left.not_sent, &mut left.unsure, &mut left.at_server][list].push(draft);
+        }
+        schema::uninstall_replica(tx)?;
+        Ok(left)
+    })
+}
+
+/// Rows made here that the server hasn't named, oldest first.
+fn local_rows(tx: &Transaction<'_>, table: &str) -> Result<Vec<i64>> {
+    let mut stmt = tx.prepare(&format!(
+        "SELECT id FROM {table} WHERE id < 0 ORDER BY id DESC"
+    ))?;
+    let ids = stmt
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(ids)
+}
+
+fn next_id(tx: &Transaction<'_>, table: &str) -> Result<i64> {
+    Ok(tx.query_row(
+        &format!("SELECT MAX(0, COALESCE(MAX(id), 0)) + 1 FROM {table}"),
+        [],
+        |r| r.get(0),
+    )?)
 }
 
 /// For tests and support: every shared row as text, without what is private to

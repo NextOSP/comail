@@ -1698,6 +1698,7 @@ async fn send_action(
         .ok();
     let mut attachments = Vec::new();
     for (path, filename) in att_rows {
+        ctx.db.files().is_here(&path).await;
         let canon = tokio::fs::canonicalize(&path)
             .await
             .map_err(|e| CoreError::Other(format!("attachment {filename}: {e}")))?;
@@ -1796,6 +1797,13 @@ async fn send_action(
     {
         return Ok(());
     }
+    if let Some(fence) = &ctx.send_fence
+        && let Err(error) = fence.before_send(id).await
+    {
+        // Nothing has left yet.
+        not_dispatched(&ctx.db, id).await?;
+        return Err(error);
+    }
     match smtp::dispatch(&mut connection, &raw).await {
         Ok(()) => {
             let private_copy = needs_private_copy.then(|| with_bcc.unwrap_or(raw));
@@ -1812,15 +1820,7 @@ async fn send_action(
                 .await?
         }
         Err(smtp::DispatchError::Rejected(error)) => {
-            ctx.db
-                .write(move |conn| {
-                    conn.execute(
-                        "UPDATE pending_actions SET send_phase = NULL WHERE id = ?1",
-                        [id],
-                    )?;
-                    Ok(())
-                })
-                .await?;
+            not_dispatched(&ctx.db, id).await?;
             return Err(error);
         }
         Err(smtp::DispatchError::Unconfirmed(error)) => return Err(error),
@@ -1933,6 +1933,28 @@ fn needs_sent_append(provider: Provider) -> bool {
     !matches!(provider, Provider::Gmail | Provider::Emayler)
 }
 
+/// Lets a host make sure that "this message is going out" survives the loss of
+/// the machine before the message goes out.
+#[async_trait::async_trait]
+pub trait SendFence: Send + Sync {
+    /// The database says that action `action_id` is being sent, and nothing has
+    /// left yet. An error keeps it from leaving; it is tried again later. The
+    /// mail server is waiting meanwhile, so take a minute at most.
+    async fn before_send(&self, action_id: i64) -> Result<()>;
+}
+
+/// The mail server didn't get the message, so it may be sent again.
+async fn not_dispatched(db: &crate::db::Db, id: i64) -> Result<()> {
+    db.write(move |conn| {
+        conn.execute(
+            "UPDATE pending_actions SET send_phase = NULL WHERE id = ?1",
+            [id],
+        )?;
+        Ok(())
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1975,6 +1997,7 @@ mod tests {
             .await
             .unwrap();
         let ctx = SyncCtx {
+            send_fence: None,
             db,
             bus: crate::events::EventBus::new(),
             paths: std::sync::Arc::new(paths),
@@ -2056,6 +2079,7 @@ mod tests {
             .await
             .unwrap();
         let ctx = SyncCtx {
+            send_fence: None,
             db,
             bus: crate::events::EventBus::new(),
             paths: std::sync::Arc::new(paths),

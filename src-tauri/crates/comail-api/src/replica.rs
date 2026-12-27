@@ -12,10 +12,12 @@ use comail_core::replication::schema::DEVICE_SETTINGS;
 use comail_core::replication::{self, copy, map_ids};
 use comail_protocol::blob::{BlobFile, BlobId};
 use comail_protocol::error::{ApiError, ErrorCode};
+use comail_protocol::info::ServerInfo;
 use comail_protocol::ops::{IdKind, Op, OpStatus, OpsReply, OpsRequest, PATCH_SETTINGS, UndoArgs};
 use comail_protocol::sync::SyncPage;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -34,6 +36,11 @@ pub enum TransportError {
     /// The server shows another certificate than the one the person confirmed.
     /// Nothing was sent.
     CertificateChanged,
+    /// No public authority vouches for the server's certificate, and there was
+    /// no fingerprint to compare it with. Nothing was sent.
+    UntrustedCertificate,
+    /// Another server answers at this address. Nothing was sent.
+    OtherServer,
     /// The server refused.
     Refused(ApiError),
 }
@@ -47,6 +54,14 @@ impl TransportError {
                 "certificate_changed".into(),
                 "the server's certificate changed".into(),
             ),
+            TransportError::UntrustedCertificate => (
+                "untrusted_certificate".into(),
+                "the server's certificate is not trusted".into(),
+            ),
+            TransportError::OtherServer => (
+                "other_server".into(),
+                "another server answers at this address".into(),
+            ),
             TransportError::Refused(e) => (
                 serde_json::to_value(e.code).unwrap_or(Value::Null),
                 e.message.clone(),
@@ -59,6 +74,8 @@ impl TransportError {
 /// How a copy reaches its server. A trait, so tests need no network.
 #[async_trait]
 pub trait Transport: Send + Sync {
+    /// `GET /v1/info`, without the token.
+    async fn info(&self) -> std::result::Result<ServerInfo, TransportError>;
     /// `GET /v1/sync`. [`ErrorCode::Reset`] when the position can't be continued.
     async fn sync(
         &self,
@@ -107,6 +124,8 @@ pub struct Replica {
     /// One exchange with the server at a time.
     syncing: tokio::sync::Mutex<()>,
     wake: tokio::sync::Notify,
+    /// The server at the other end is the right one. False after every failure.
+    checked: AtomicBool,
     open: Mutex<OpenDrafts>,
 }
 
@@ -150,6 +169,7 @@ impl Replica {
             changing: Default::default(),
             syncing: Default::default(),
             wake: Default::default(),
+            checked: AtomicBool::new(false),
             open: Default::default(),
         }
     }
@@ -190,14 +210,14 @@ impl Replica {
                 if complete {
                     return here;
                 }
-                match self.transport.rpc(command, &args, open_url).await {
+                match self.ask(command, &args, open_url).await {
                     Ok(reply) => reply,
                     // The headers are better than nothing.
                     Err(TransportError::Unreachable) => here,
                     Err(e) => Err(e.to_ipc_json()),
                 }
             }
-            ("search", _) => match self.transport.rpc(command, &args, open_url).await {
+            ("search", _) => match self.ask(command, &args, open_url).await {
                 Ok(reply) => reply,
                 Err(TransportError::Unreachable) => {
                     dispatch(&self.core, command, &args, Box::new(|_| {})).await
@@ -211,8 +231,7 @@ impl Replica {
                     self.current_ids(&mut args).await.map_err(ipc)?;
                 }
                 let reply = self
-                    .transport
-                    .rpc(command, &args, open_url)
+                    .ask(command, &args, open_url)
                     .await
                     .map_err(|e| e.to_ipc_json())?;
                 self.wake();
@@ -405,10 +424,33 @@ impl Replica {
         Ok(files)
     }
 
+    async fn ask(
+        &self,
+        command: &str,
+        args: &Value,
+        open_url: OpenUrl,
+    ) -> std::result::Result<Reply, TransportError> {
+        self.check_reachable().await?;
+        let reply = self.transport.rpc(command, args, open_url).await;
+        if reply.is_err() {
+            self.checked.store(false, Ordering::Relaxed);
+        }
+        reply
+    }
+
+    async fn check_reachable(&self) -> std::result::Result<(), TransportError> {
+        match self.check_server().await {
+            Ok(()) => Ok(()),
+            Err(SyncError::Transport(e)) => Err(e),
+            Err(_) => Err(TransportError::Unreachable),
+        }
+    }
+
     async fn fetch_attachment(&self, id: i64) -> std::result::Result<(), String> {
         if self.core.attachment_is_here(id).await.map_err(ipc)? {
             return Ok(());
         }
+        self.check_reachable().await.map_err(|e| e.to_ipc_json())?;
         let bytes = self
             .transport
             .attachment(id)
@@ -435,6 +477,29 @@ impl Replica {
     /// Hand over what waits, then take in what is new.
     pub async fn sync(&self) -> std::result::Result<Outcome, SyncError> {
         let _turn = self.syncing.lock().await;
+        let result = self.exchange().await;
+        if result.is_err() {
+            self.checked.store(false, Ordering::Relaxed);
+        }
+        result
+    }
+
+    /// Stop at a server this copy doesn't belong to: its numbers and ids mean
+    /// other things there.
+    async fn check_server(&self) -> std::result::Result<(), SyncError> {
+        if self.checked.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        let id = self.transport.info().await?.server_id;
+        if !self.core.db.write(move |c| copy::is_server(c, &id)).await? {
+            return Err(TransportError::OtherServer.into());
+        }
+        self.checked.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
+    async fn exchange(&self) -> std::result::Result<Outcome, SyncError> {
+        self.check_server().await?;
         let mut outcome = Outcome::default();
         // A server that starts over needs the kept ops again: at most one more
         // round, since after it the positions agree.
@@ -458,7 +523,8 @@ impl Replica {
                 return Ok(());
             }
             self.upload_files(&ops).await?;
-            let request = OpsRequest { ops };
+            let replica = self.core.db.read(|c| copy::replica_id(c)).await?;
+            let request = OpsRequest { replica, ops };
             let reply = self.transport.ops(&request).await?;
             let mut later = false;
             for result in &reply.results {
@@ -596,10 +662,14 @@ impl SyncError {
     /// Trying again won't help until the person acts.
     pub fn needs_person(&self) -> bool {
         match self {
-            SyncError::Transport(TransportError::CertificateChanged) => true,
+            SyncError::Transport(
+                TransportError::CertificateChanged
+                | TransportError::UntrustedCertificate
+                | TransportError::OtherServer,
+            ) => true,
             SyncError::Transport(TransportError::Refused(e)) => matches!(
                 e.code,
-                ErrorCode::Unauthorized | ErrorCode::ProtocolUnsupported
+                ErrorCode::Unauthorized | ErrorCode::OtherServer | ErrorCode::ProtocolUnsupported
             ),
             _ => false,
         }

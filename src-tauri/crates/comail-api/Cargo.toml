@@ -8,18 +8,29 @@ description = "The commands and events every Slim Email host offers its interfac
 [features]
 default = ["local-embeddings"]
 local-embeddings = ["comail-core/local-embeddings"]
+# The connection to a server, for apps. A server does without.
+client = ["dep:futures-util", "dep:reqwest", "dep:rustls", "dep:tokio-tungstenite", "dep:url", "dep:webpki-roots"]
 
 [dependencies]
 async-trait = "0.1"
 rand = "0.9"
 comail-core = { path = "../comail-core", default-features = false }
 comail-protocol = { path = "../comail-protocol" }
+rusqlite = "0.43"
+ring = "0.17"
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
+futures-util = { version = "0.3", optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json", "stream"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"], optional = true }
+url = { version = "2", optional = true }
+webpki-roots = { version = "0.26", optional = true }
 tokio.workspace = true
 
 [dev-dependencies]
-rusqlite = "0.41"
+rcgen = "0.14"
+tokio-rustls = "0.26"
 tempfile = "3"
 tokio.workspace = true

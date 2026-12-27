@@ -11,6 +11,7 @@
 //! | Request | Body | Reply |
 //! |---|---|---|
 //! | `GET /v1/info` (no login) | | [`info::ServerInfo`] |
+//! | `POST /v1/prove` (no login) | [`prove::ProofRequest`] | [`prove::Proof`] |
 //! | `POST /v1/setup` (no login) | [`connect::SetupRequest`] | [`connect::SetupReply`] |
 //! | `POST /v1/login` (no login) | [`connect::LoginRequest`] | [`connect::DeviceLogin`] |
 //! | `POST /v1/logout` | | 204 |
@@ -42,6 +43,10 @@
 //! token>`, and every request carries [`PROTOCOL_HEADER`]. A refused request
 //! has a 4xx or 5xx status and an [`error::ApiError`] body.
 //!
+//! When a command itself fails, `rpc` and `sign-ins` answer 422 with the error
+//! the interface translates (`code`, `message` and perhaps `messageKey`), not an
+//! [`error::ApiError`].
+//!
 //! `rpc` refuses commands that belong to the device or take a file path with
 //! `invalid`, and commands it doesn't know with `not_found`.
 
@@ -51,6 +56,7 @@ pub mod error;
 pub mod info;
 pub mod moving;
 pub mod ops;
+pub mod prove;
 pub mod secret;
 pub mod signin;
 pub mod sync;
@@ -61,3 +67,9 @@ pub const PROTOCOL: u32 = 1;
 /// Header naming the version a client speaks. The server answers
 /// [`error::ErrorCode::ProtocolUnsupported`] when it doesn't speak it.
 pub const PROTOCOL_HEADER: &str = "slim-protocol";
+
+/// Header with the [`info::ServerInfo::server_id`] the client expects. It is on
+/// every request once the client knows the id. A server with another id answers
+/// [`error::ErrorCode::OtherServer`] before it looks at anything else, the
+/// token included.
+pub const SERVER_HEADER: &str = "slim-server";

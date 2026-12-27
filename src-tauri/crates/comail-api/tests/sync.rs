@@ -14,6 +14,7 @@ use comail_core::replication::{copy, feed};
 use comail_core::{Core, CoreOptions, SyncRole};
 use comail_protocol::blob::BlobId;
 use comail_protocol::error::{ApiError, ErrorCode};
+use comail_protocol::info::ServerInfo;
 use comail_protocol::ops::{OpsReply, OpsRequest};
 use comail_protocol::sync::SyncPage;
 use rand::rngs::StdRng;
@@ -92,7 +93,6 @@ async fn seed(dir: &Path) {
 struct Line {
     /// `None` while the server is down.
     server: Mutex<Option<Arc<SyncServer>>>,
-    device: String,
     state: Mutex<LineState>,
 }
 
@@ -104,6 +104,7 @@ struct LineState {
     old: Vec<OpsRequest>,
     /// Answer that nothing is backed up yet.
     keep_all: bool,
+    server_id: String,
 }
 
 enum Fate {
@@ -146,6 +147,17 @@ fn internal(e: comail_core::error::CoreError) -> TransportError {
 
 #[async_trait]
 impl Transport for Line {
+    async fn info(&self) -> std::result::Result<ServerInfo, TransportError> {
+        Ok(ServerInfo {
+            server_id: self.state.lock().unwrap().server_id.clone(),
+            protocol_min: 1,
+            protocol_max: 1,
+            version: "test".into(),
+            needs_setup: false,
+            now: now_ms(),
+        })
+    }
+
     async fn sync(
         &self,
         epoch: Option<&str>,
@@ -162,7 +174,8 @@ impl Transport for Line {
             limit: Some(limit),
             body_days,
         };
-        feed::page(&self.server().core().db, request)
+        self.server()
+            .page(request)
             .await
             .map_err(internal)?
             .ok_or_else(|| TransportError::Refused(ApiError::new(ErrorCode::Reset, "start over")))
@@ -187,16 +200,9 @@ impl Transport for Line {
         };
         // A copy of an earlier request arrives late.
         if let Some(old) = repeat {
-            self.server()
-                .apply(&self.device, old.ops)
-                .await
-                .map_err(internal)?;
+            self.server().apply(old).await.map_err(internal)?;
         }
-        let mut reply = self
-            .server()
-            .apply(&self.device, request.ops)
-            .await
-            .map_err(internal)?;
+        let mut reply = self.server().apply(request).await.map_err(internal)?;
         if self.state.lock().unwrap().keep_all {
             reply.backed_up_seq = Some(0);
         }
@@ -246,7 +252,7 @@ async fn world(seed_value: u64, copies: usize) -> World {
     let dir = tempfile::tempdir().unwrap();
     seed(&dir.path().join("server")).await;
     let core = start(&dir.path().join("server"), SyncRole::Server, false).await;
-    let server = Arc::new(SyncServer::new(core));
+    let server = Arc::new(SyncServer::new(core, None));
     let mut world = World {
         server: server.clone(),
         lines: Vec::new(),
@@ -256,12 +262,12 @@ async fn world(seed_value: u64, copies: usize) -> World {
     for n in 0..copies {
         let line = Arc::new(Line {
             server: Mutex::new(Some(server.clone())),
-            device: format!("device {n}"),
             state: Mutex::new(LineState {
                 rng: StdRng::seed_from_u64(seed_value * 10 + n as u64),
                 lost: 0,
                 old: Vec::new(),
                 keep_all: false,
+                server_id: "home".into(),
             }),
         });
         let core = start(
@@ -532,6 +538,20 @@ async fn subjects(core: &Core) -> Vec<String> {
         .unwrap()
 }
 
+/// The next ops of a copy, as it would send them.
+async fn next_request(copy: &Replica) -> OpsRequest {
+    copy.core()
+        .db
+        .write(|c| {
+            Ok(OpsRequest {
+                replica: copy::replica_id(c)?,
+                ops: copy::take(c, 100)?,
+            })
+        })
+        .await
+        .unwrap()
+}
+
 const SENDS: &str =
     "SELECT COUNT(*) FROM pending_actions WHERE kind = 'send' AND state = 'pending'";
 
@@ -564,14 +584,11 @@ async fn an_offline_message_is_sent_once_although_every_answer_was_lost() {
     assert_eq!(count(w.server.core(), SENDS).await, 0);
 
     // The server gets it several times, and the answers never arrive.
-    let ops = a.core().db.write(|c| copy::take(c, 100)).await.unwrap();
-    assert_eq!(ops.len(), 3);
-    let first = w.server.apply("device 0", ops.clone()).await.unwrap();
+    let request = next_request(a).await;
+    assert_eq!(request.ops.len(), 3);
+    let first = w.server.apply(request.clone()).await.unwrap();
     for _ in 0..3 {
-        assert_eq!(
-            w.server.apply("device 0", ops.clone()).await.unwrap(),
-            first
-        );
+        assert_eq!(w.server.apply(request.clone()).await.unwrap(), first);
     }
     let outcome = a.sync().await.unwrap();
     assert!(outcome.refused.is_empty() && outcome.copies.is_empty());
@@ -584,9 +601,9 @@ async fn an_offline_message_is_sent_once_although_every_answer_was_lost() {
     assert_eq!(there["subject"], "offline, edited");
 
     // The same id for something else is refused, not applied.
-    let mut other = ops[0].clone();
-    other.args["args"]["subject"] = "another".into();
-    let reply = w.server.apply("device 0", vec![other]).await.unwrap();
+    let mut other = request.clone();
+    other.ops[0].args["args"]["subject"] = "another".into();
+    let reply = w.server.apply(other).await.unwrap();
     assert_eq!(reply.results[0].error.as_ref().unwrap().code, "op_reused");
     assert_eq!(subjects(w.server.core()).await, ["offline, edited"]);
 }
@@ -662,8 +679,8 @@ async fn a_send_cancelled_before_the_server_heard_of_it_never_leaves() {
     let sent = send(a, id, now_ms() + 1).await.unwrap();
     let cancelled = call(a, "cancel_send", json!({ "actionId": sent["actionId"] })).await;
     assert_eq!(cancelled.unwrap()["cancelled"], true);
-    let ops = a.core().db.write(|c| copy::take(c, 100)).await.unwrap();
-    let commands: Vec<_> = ops.iter().map(|o| o.command.as_str()).collect();
+    let request = next_request(a).await;
+    let commands: Vec<_> = request.ops.iter().map(|o| o.command.as_str()).collect();
     assert_eq!(commands, ["save_draft"]);
     a.sync().await.unwrap();
     assert_eq!(count(w.server.core(), SENDS).await, 0);
@@ -682,8 +699,8 @@ async fn a_message_that_reaches_the_server_late_says_so() {
     let a = &w.copies[0];
     let id = save(a, None, "late").await;
     send(a, id, now_ms() - 10 * 60_000).await.unwrap();
-    let ops = a.core().db.write(|c| copy::take(c, 100)).await.unwrap();
-    let reply = w.server.apply("device 0", ops).await.unwrap();
+    let request = next_request(a).await;
+    let reply = w.server.apply(request).await.unwrap();
     assert!(reply.results[1].late);
     assert_eq!(count(w.server.core(), SENDS).await, 1);
 }
@@ -786,7 +803,8 @@ async fn files_of_an_offline_draft_reach_the_server() {
     assert_eq!(subjects(w.server.core()).await, ["still with a file"]);
 
     // A device can't name a file of the server.
-    let ops = vec![comail_protocol::ops::Op {
+    let mut forged = next_request(a).await;
+    forged.ops = vec![comail_protocol::ops::Op {
         id: "11111111-1111-4111-8111-111111111111".into(),
         command: "save_draft".into(),
         args: draft(
@@ -798,7 +816,7 @@ async fn files_of_an_offline_draft_reach_the_server() {
         creates: vec![],
         base: None,
     }];
-    let reply = w.server.apply("device 0", ops).await.unwrap();
+    let reply = w.server.apply(forged).await.unwrap();
     assert_eq!(reply.results[0].error.as_ref().unwrap().code, "invalid");
 }
 
@@ -810,8 +828,8 @@ async fn an_op_cut_off_after_its_change_is_not_repeated() {
     call(a, "use_snippet", json!({ "snippetId": 1 }))
         .await
         .unwrap();
-    let ops = a.core().db.write(|c| copy::take(c, 100)).await.unwrap();
-    let first = w.server.apply("device 0", ops.clone()).await.unwrap();
+    let request = next_request(a).await;
+    let first = w.server.apply(request.clone()).await.unwrap();
     // As if the server had stopped before it stored the answers.
     w.server
         .core()
@@ -822,7 +840,7 @@ async fn an_op_cut_off_after_its_change_is_not_repeated() {
         })
         .await
         .unwrap();
-    let again = w.server.apply("device 0", ops).await.unwrap();
+    let again = w.server.apply(request).await.unwrap();
     assert_eq!(again.results.len(), first.results.len());
     assert_eq!(subjects(w.server.core()).await, ["once"]);
     assert_eq!(
@@ -875,6 +893,7 @@ async fn a_server_restored_from_an_old_backup_gets_the_lost_changes_again() {
     std::fs::copy(&backup, &db).unwrap();
     let restored = Arc::new(SyncServer::new(
         start(&server_dir, SyncRole::Server, true).await,
+        None,
     ));
     assert!(subjects(restored.core()).await.is_empty());
     for line in &lines {
@@ -919,4 +938,207 @@ async fn a_database_can_only_be_opened_as_what_it_is() {
         .await;
         assert!(opened.is_err(), "{folder} as {role:?}");
     }
+}
+
+/// A device with a fresh app: no accounts, some settings of its own.
+async fn fresh_copy(w: &World, name: &str) -> (Replica, Arc<Line>) {
+    let dir = w._dir.path().join(name);
+    let core = start(&dir, SyncRole::Standalone, false).await;
+    let mut settings = core.get_settings().await.unwrap();
+    settings.undo_send_seconds = 77;
+    core.set_settings(settings).await.unwrap();
+    core.shutdown(std::time::Duration::from_secs(1)).await;
+    drop(core);
+    let line = Arc::new(Line {
+        server: Mutex::new(Some(w.server.clone())),
+        state: Mutex::new(LineState {
+            rng: StdRng::seed_from_u64(1),
+            lost: 0,
+            old: Vec::new(),
+            keep_all: false,
+            server_id: "home".into(),
+        }),
+    });
+    let core = start(&dir, SyncRole::Replica, false).await;
+    (Replica::new(core, line.clone(), None), line)
+}
+
+#[tokio::test]
+async fn a_reinstalled_app_gets_everything_back() {
+    let mut w = world(120, 2).await;
+    let (lost, other) = (w.copies.remove(0), 0);
+    let id = save(&lost, None, "accepted").await;
+    send(&lost, id, now_ms() + DAY).await.unwrap();
+    lost.sync().await.unwrap();
+    save(&lost, None, "never uploaded").await;
+    save(&w.copies[other], None, "of the other device").await;
+    // The phone is gone, and with it what it had not handed over.
+    drop(lost);
+    w.lines.remove(0);
+
+    let (again, line) = fresh_copy(&w, "reinstalled").await;
+    again.sync().await.unwrap();
+    assert_eq!(
+        count(again.core(), "SELECT COUNT(*) FROM accounts").await,
+        1
+    );
+    // Its local ids start over, and so meet those the lost device once used.
+    let id = save(&again, None, "after reinstalling").await;
+    assert_eq!(id, -2);
+    save(&again, Some(id), "after reinstalling, edited").await;
+    again.sync().await.unwrap();
+    w.copies[other].sync().await.unwrap();
+    again.sync().await.unwrap();
+    w.copies.push(again);
+    w.lines.push(line);
+
+    assert_eq!(count(w.server.core(), SENDS).await, 1);
+    assert_eq!(
+        subjects(w.server.core()).await,
+        [
+            "accepted",
+            "after reinstalling, edited",
+            "of the other device"
+        ]
+    );
+    assert_same(&w, "after the reinstall").await;
+}
+
+#[tokio::test]
+async fn another_server_at_the_address_gets_nothing() {
+    let w = world(121, 1).await;
+    let (a, line) = (&w.copies[0], &w.lines[0]);
+    save(a, None, "unsent").await;
+    // Any failure makes the copy ask again who is there.
+    line.set_lost(100);
+    a.sync().await.unwrap_err();
+    line.set_lost(0);
+    line.state.lock().unwrap().server_id = "stranger".into();
+    for _ in 0..2 {
+        let error = a.sync().await.unwrap_err();
+        assert!(matches!(
+            error,
+            SyncError::Transport(TransportError::OtherServer)
+        ));
+        assert!(error.needs_person());
+    }
+    let refused = call(a, "save_snippet", json!({})).await.unwrap_err();
+    assert!(refused.contains("other_server"), "{refused}");
+    assert!(subjects(w.server.core()).await.is_empty());
+    assert_eq!(subjects(a.core()).await, ["unsent"]);
+
+    // The right one is back, wherever it is now.
+    line.state.lock().unwrap().server_id = "home".into();
+    a.sync().await.unwrap();
+    assert_eq!(subjects(w.server.core()).await, ["unsent"]);
+    assert_same(&w, "after the right server came back").await;
+}
+
+#[tokio::test]
+async fn leaving_the_server_keeps_everything_and_sends_nothing() {
+    let w = world(130, 1).await;
+    let a = &w.copies[0];
+    let there = save(a, None, "the server sends this").await;
+    send(a, there, now_ms() + DAY).await.unwrap();
+    a.sync().await.unwrap();
+    let unsure = save(a, None, "perhaps").await;
+    send(a, unsure, now_ms() + DAY).await.unwrap();
+    let asked = next_request(a).await;
+    assert_eq!(asked.ops.len(), 2);
+    let waiting = save(a, None, "never left").await;
+    send(a, waiting, now_ms() - 1).await.unwrap();
+    save(a, None, "just a draft").await;
+    let star = json!({ "args": { "kind": "star", "threadIds": [3] } });
+    call(a, "perform_action", star).await.unwrap();
+    let before = subjects(a.core()).await;
+
+    let left = a.core().db.write(copy::detach).await.unwrap();
+    assert_eq!(subjects(a.core()).await, before);
+    assert_eq!(
+        (left.not_sent.len(), left.unsure.len(), left.at_server.len()),
+        (1, 1, 1)
+    );
+    // Nothing goes out from here, not even what is overdue.
+    assert_eq!(count(a.core(), SENDS).await, 0);
+    let mut reasons: Vec<(String, String)> = a
+        .core()
+        .db
+        .read(|c| {
+            Ok(c.prepare(
+                "SELECT m.subject, a.last_error FROM pending_actions a
+                 JOIN messages m ON m.id = a.message_id WHERE a.kind = 'send'",
+            )?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?)
+        })
+        .await
+        .unwrap();
+    reasons.sort();
+    let expected = [
+        ("never left", "This message was not sent."),
+        ("perhaps", "Delivery could not be confirmed."),
+        (
+            "the server sends this",
+            "Your server has this message and sends it.",
+        ),
+    ];
+    assert_eq!(reasons, expected.map(|(a, b)| (a.to_owned(), b.to_owned())));
+    for table in ["messages", "threads", "pending_actions"] {
+        let sql: &'static str = match table {
+            "messages" => "SELECT COUNT(*) FROM messages WHERE id < 0",
+            "threads" => "SELECT COUNT(*) FROM threads WHERE id < 0",
+            _ => "SELECT COUNT(*) FROM pending_actions WHERE id < 0",
+        };
+        assert_eq!(count(a.core(), sql).await, 0, "{table}");
+    }
+    assert_eq!(
+        count(a.core(), "SELECT COUNT(*) FROM pragma_foreign_key_check").await,
+        0
+    );
+
+    // It opens as an ordinary mailbox, and the unsent message can be edited.
+    let dir = w._dir.path().join("copy 0");
+    a.core().shutdown(std::time::Duration::from_secs(1)).await;
+    let core = start(&dir, SyncRole::Standalone, false).await;
+    let id = left.not_sent[0];
+    let edit = draft(Some(id), "never left, edited", json!([]));
+    comail_api::dispatch(&core, "save_draft", &edit, Box::new(|_| {}))
+        .await
+        .unwrap();
+    let new = draft(None, "made afterwards", json!([]));
+    let reply = comail_api::dispatch(&core, "save_draft", &new, Box::new(|_| {})).await;
+    assert!(!reply.unwrap().contains('-'), "ids are ordinary again");
+}
+
+#[tokio::test]
+async fn changes_are_kept_until_a_backup_has_them() {
+    let w = world(131, 1).await;
+    let dir = w._dir.path().join("careful");
+    seed(&dir).await;
+    let careful = Arc::new(SyncServer::new(
+        start(&dir, SyncRole::Server, false).await,
+        Some(0),
+    ));
+    let line = Arc::new(Line {
+        server: Mutex::new(Some(careful.clone())),
+        state: Mutex::new(LineState {
+            rng: StdRng::seed_from_u64(1),
+            lost: 0,
+            old: Vec::new(),
+            keep_all: false,
+            server_id: "careful".into(),
+        }),
+    });
+    let core = start(&w._dir.path().join("kept"), SyncRole::Replica, false).await;
+    let a = Replica::new(core, line, None);
+    a.sync().await.unwrap();
+    save(&a, None, "precious").await;
+    a.sync().await.unwrap();
+    const KEPT: &str = "SELECT COUNT(*) FROM sync_outbox";
+    assert_eq!(count(a.core(), KEPT).await, 1);
+    assert_eq!(a.core().db.read(|c| copy::waiting(c)).await.unwrap(), 0);
+    let seq = careful.current_seq().await.unwrap();
+    careful.set_backed_up(seq);
+    a.sync().await.unwrap();
+    assert_eq!(count(a.core(), KEPT).await, 0);
 }
