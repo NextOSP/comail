@@ -404,6 +404,7 @@ mod mutation_worker_tests {
             bus: EventBus::new(),
             paths: Arc::new(paths),
             tokens: TokenProvider::new(),
+            send_fence: None,
         };
         let (canonical_msg, other_msg) = db
             .write(|conn| {
@@ -496,6 +497,7 @@ mod mutation_worker_tests {
             bus: EventBus::new(),
             paths: Arc::new(paths),
             tokens: TokenProvider::new(),
+            send_fence: None,
         };
         let id = db.write(|conn| {
             crate::db::testutil::seed_account(conn);
@@ -4316,6 +4318,7 @@ mod content_batch_tests {
                 bus: EventBus::new(),
                 paths: Arc::new(paths),
                 tokens: TokenProvider::new(),
+                send_fence: None,
             },
         )
     }

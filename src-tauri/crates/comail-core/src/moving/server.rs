@@ -67,7 +67,6 @@ struct Stored {
     bundle: Option<String>,
     /// Names of the secrets waiting under [`staged`] names.
     secrets: Vec<String>,
-    begun_at: i64,
     made: Made,
 }
 
@@ -84,14 +83,14 @@ fn state_name(state: MoveState) -> &'static str {
 }
 
 fn load(conn: &Connection, id: &str) -> Result<Option<Stored>> {
-    let row: Option<(String, Option<String>, String, i64, String)> = conn
+    let row: Option<(String, Option<String>, String, String)> = conn
         .query_row(
-            "SELECT state, bundle, secrets, begun_at, made FROM moves WHERE id = ?1",
+            "SELECT state, bundle, secrets, made FROM moves WHERE id = ?1",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()?;
-    row.map(|(state, bundle, secrets, begun_at, made)| {
+    row.map(|(state, bundle, secrets, made)| {
         Ok(Stored {
             state: match state.as_str() {
                 "open" => MoveState::Open,
@@ -100,7 +99,6 @@ fn load(conn: &Connection, id: &str) -> Result<Option<Stored>> {
             },
             bundle,
             secrets: serde_json::from_str(&secrets)?,
-            begun_at,
             made: serde_json::from_str(&made)?,
         })
     })

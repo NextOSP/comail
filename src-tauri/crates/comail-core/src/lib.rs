@@ -2248,7 +2248,7 @@ impl Core {
                 conn.execute(
                     "INSERT INTO sync_blobs (path, blob, kept_at) VALUES (?1, ?2, ?3)
                      ON CONFLICT DO UPDATE SET kept_at = excluded.kept_at",
-                    params![key, name.as_str(), now_ms()],
+                    rusqlite::params![key, name.as_str(), now_ms()],
                 )?;
                 Ok(())
             })

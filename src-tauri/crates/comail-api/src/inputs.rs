@@ -1,7 +1,7 @@
 //! Argument and reply shapes that exist only between a host and its interface.
 
 use comail_core::models::{AiCheck, RouteKey, RuleCondition, SplitRuleQuery};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

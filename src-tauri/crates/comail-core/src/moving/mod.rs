@@ -34,11 +34,7 @@ fn hex(bytes: &[u8]) -> String {
 /// Whole rows as JSON. None of the tables moved holds bytes.
 fn rows(conn: &Connection, sql: &str, params: impl Params) -> Result<Vec<Row>> {
     let mut stmt = conn.prepare(sql)?;
-    let names: Vec<String> = stmt
-        .column_names()
-        .iter()
-        .map(|n| (*n).to_owned())
-        .collect();
+    let names: Vec<String> = stmt.column_names().map(str::to_owned).collect();
     let mut rows = stmt.query(params)?;
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {

@@ -312,7 +312,7 @@ struct Elsewhere {
 
 #[async_trait::async_trait]
 impl MissingFile for Elsewhere {
-    async fn fetch(&self, path: &Path) -> Result<bool> {
+    async fn fetch(&self, path: &Path) -> std::io::Result<bool> {
         let files = self.files.lock().unwrap();
         let Some((_, bytes)) = files.iter().find(|(p, _)| p == path) else {
             return Ok(false);
