@@ -88,3 +88,12 @@ pub struct SyncHint {
 
 /// Name of the event that carries a [`SyncHint`].
 pub const SYNC_EVENT: &str = "sync";
+
+/// A message on `/v1/events`: an engine event with its usual payload, or
+/// [`SYNC_EVENT`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Event {
+    pub event: String,
+    pub payload: Value,
+}

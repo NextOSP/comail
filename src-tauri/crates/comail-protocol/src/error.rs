@@ -28,42 +28,42 @@ impl ApiError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
-    /// 401. The device token is unknown or was revoked. The app stops syncing
+    /// HTTP 401. The device token is unknown or was revoked. The app stops syncing
     /// and asks for a new login. It keeps its replica and its outbox.
     Unauthorized,
     /// 401, from `/v1/login`: the name or the password is wrong.
     WrongLogin,
-    /// 403. The setup or pairing code is wrong, used or expired.
+    /// HTTP 403. The setup or pairing code is wrong, used or expired.
     WrongCode,
-    /// 400. The request doesn't make sense. Sending it again won't help.
+    /// HTTP 400. The request doesn't make sense. Sending it again won't help.
     Invalid,
-    /// 409. The server already has its owner.
+    /// HTTP 409. The server already has its owner.
     AlreadySetUp,
-    /// 400. Not a name or a password the server accepts for its owner.
+    /// HTTP 400. Not a name or a password the server accepts for its owner.
     BadLogin,
     BadPassword,
-    /// 409. Revoke a device first.
+    /// HTTP 409. Revoke a device first.
     DeviceLimit,
-    /// 429. Too many wrong logins or codes; see `retryAfterMs`.
+    /// HTTP 429. Too many wrong logins or codes; see `retryAfterMs`.
     TooManyAttempts,
     /// 404.
     NotFound,
-    /// 409. The cursor can't be continued: see [`crate::sync::SyncPage::epoch`].
+    /// HTTP 409. The cursor can't be continued: see [`crate::sync::SyncPage::epoch`].
     Reset,
-    /// 409. The move is in a state that doesn't allow this request. Ask for
+    /// HTTP 409. The move is in a state that doesn't allow this request. Ask for
     /// its [`crate::moving::MoveStatus`].
     WrongState,
-    /// 409. An op id was used before with different contents.
+    /// HTTP 409. An op id was used before with different contents.
     OpReused,
     /// 413.
     TooLarge,
-    /// 422. The bytes don't match the blob id.
+    /// HTTP 422. The bytes don't match the blob id.
     BlobMismatch,
-    /// 426. The server doesn't speak the client's protocol version.
+    /// HTTP 426. The server doesn't speak the client's protocol version.
     ProtocolUnsupported,
-    /// 503. Try again later.
+    /// HTTP 503. Try again later.
     Busy,
-    /// 507. The server's disk is nearly full. Nothing was stored.
+    /// HTTP 507. The server's disk is nearly full. Nothing was stored.
     StorageFull,
     /// 500.
     Internal,

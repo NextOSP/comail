@@ -195,7 +195,8 @@ pub struct SetupRequest {
 pub struct SetupReply {
     #[serde(flatten)]
     pub device: DeviceLogin,
-    /// Sent this once. The app shows it and asks the person to keep it.
+    /// The app shows it and asks the person to keep it. The owner can read it
+    /// again ([`RecoveryKeyReply`]) until they confirm that they have it.
     pub recovery_key: RecoveryKey,
 }
 
@@ -220,6 +221,21 @@ pub struct Device {
     pub last_seen: i64,
     /// The device that asks.
     pub current: bool,
+}
+
+/// `POST /v1/password`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasswordChange {
+    pub current: Secret,
+    pub new: Secret,
+}
+
+/// `GET /v1/recovery-key`, until `POST /v1/recovery-key/confirm`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryKeyReply {
+    pub recovery_key: RecoveryKey,
 }
 
 /// `POST /v1/pairing`, from a device that is already connected.
@@ -252,7 +268,7 @@ pub struct DeviceLogin {
 
 /// Opens the server's encrypted data and backups when the server itself is
 /// lost. 256 random bits, written as 13 groups of 4 characters. The server
-/// keeps no copy that it could show again.
+/// erases its readable copy once the owner confirms having kept the key.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct RecoveryKey([u8; 32]);

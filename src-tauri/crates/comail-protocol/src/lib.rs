@@ -14,6 +14,9 @@
 //! | `POST /v1/setup` (no login) | [`connect::SetupRequest`] | [`connect::SetupReply`] |
 //! | `POST /v1/login` (no login) | [`connect::LoginRequest`] | [`connect::DeviceLogin`] |
 //! | `POST /v1/logout` | | 204 |
+//! | `POST /v1/password` | [`connect::PasswordChange`] | 204; every other device is signed out |
+//! | `GET /v1/recovery-key` | | [`connect::RecoveryKeyReply`], or 404 once confirmed |
+//! | `POST /v1/recovery-key/confirm` | | 204 |
 //! | `GET /v1/devices` | | a list of [`connect::Device`] |
 //! | `DELETE /v1/devices/{id}` | | 204 |
 //! | `POST /v1/pairing` | | [`connect::PairingReply`] |
@@ -22,16 +25,25 @@
 //! | `POST /v1/ops` | [`ops::OpsRequest`] | [`ops::OpsReply`] |
 //! | `PUT /v1/blobs/{id}` | the bytes | 204 |
 //! | `GET /v1/blobs/{id}` | | the bytes |
+//! | `GET /v1/attachments/{id}` | | the bytes of a message's attachment (its `attachments` row id) |
+//! | `POST /v1/rpc/{command}` | the command's arguments | the command's reply, or 202 with [`signin::SignInPending`] |
+//! | `GET /v1/sign-ins/{id}` | | 202 while it waits, then the command's reply |
+//! | `POST /v1/sign-ins/redirect` | [`signin::Redirect`] | 204 |
+//! | `GET /v1/events` | | a WebSocket of [`sync::Event`] |
 //! | `POST /v1/move` | [`moving::MoveBegin`] | [`moving::MoveStatus`] |
 //! | `PUT /v1/move/{id}/bundle` | [`moving::MoveBundle`] | [`moving::MoveStatus`] |
 //! | `PUT /v1/move/{id}/secrets` | [`moving::MoveSecrets`] | [`moving::MoveStatus`] |
 //! | `GET /v1/move/{id}` | | [`moving::MoveStatus`] |
 //! | `POST /v1/move/{id}/commit` | [`moving::MoveCommit`] | [`moving::MoveStatus`] |
 //! | `POST /v1/move/{id}/cancel` | | [`moving::MoveStatus`] |
+//! | `POST /v1/move/{id}/abandon` | | [`moving::MoveStatus`] |
 //!
 //! Every request except those marked carries `Authorization: Bearer <device
 //! token>`, and every request carries [`PROTOCOL_HEADER`]. A refused request
 //! has a 4xx or 5xx status and an [`error::ApiError`] body.
+//!
+//! `rpc` refuses commands that belong to the device or take a file path with
+//! `invalid`, and commands it doesn't know with `not_found`.
 
 pub mod blob;
 pub mod connect;
@@ -40,6 +52,7 @@ pub mod info;
 pub mod moving;
 pub mod ops;
 pub mod secret;
+pub mod signin;
 pub mod sync;
 
 /// The version this crate describes.

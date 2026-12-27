@@ -16,10 +16,19 @@
 //!    send, and the computer never sends them again.
 //! 6. The computer switches to a new replica and keeps its old database.
 //!
-//! A server state is final once it is `committed` or `cancelled`. If the reply
+//! `cancel` ends an open move and is refused with `wrong_state` once the move
+//! is committed. `committed` and `cancelled` are final but for one case, below. If the reply
 //! to `commit` is lost, the computer asks for the status before it does
 //! anything else. While it can't find out, it holds the messages that were
 //! part of the move, since the server may be sending them.
+//!
+//! A server can stay silent for good. The person may then give up: the computer
+//! keeps the held messages as drafts, never sends them by itself, and sends
+//! `abandon` whenever the server answers again. `abandon` works in every state
+//! and can be repeated. After a commit it cancels the scheduled sends of the
+//! move that have not begun and removes the accounts the move added, with their
+//! data; accounts that were there before stay. It can't take back what was
+//! sent: see [`MoveStatus::already_sent`].
 
 use crate::blob::BlobFile;
 use crate::secret::Secret;
@@ -45,7 +54,8 @@ pub enum MoveState {
     Open,
     /// The server owns the data. Final.
     Committed,
-    /// Nothing was kept, and a later `commit` is refused. Final.
+    /// Cancelled or abandoned. Nothing is kept, and a later `commit` is
+    /// refused. Final.
     Cancelled,
 }
 
@@ -57,6 +67,10 @@ pub struct MoveStatus {
     /// What the server read back from its own storage.
     #[serde(default)]
     pub receipt: MoveReceipt,
+    /// After `abandon`: the scheduled drafts, by [`MovedDraft::id`], that the
+    /// server had sent or begun to send.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub already_sent: Vec<i64>,
 }
 
 /// Proof of what is stored, computed from the stored copy and not from the
