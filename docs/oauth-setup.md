@@ -248,8 +248,11 @@ Zoom sign-in belongs to one app.
 
 1. In the [Zoom App Marketplace](https://marketplace.zoom.us/develop/create)
    choose **General App**, managed by the **user**.
-2. Enter this redirect address, exactly, as the OAuth redirect URL and in the
-   OAuth allow list:
+2. Under **App credentials**, turn on **Use public client OAuth**. Copy the
+   **Public client ID** that appears; it differs from the client ID above it.
+   Under **OAuth information**, enter this address, exactly, as the **OAuth
+   redirect URL**, the **PKCE OAuth Redirect URL** and in the **OAuth allow
+   lists**:
 
    ```text
    http://127.0.0.1:47823/
@@ -263,15 +266,14 @@ Zoom sign-in belongs to one app.
    | `meeting:update:meeting` | Follow a new time, title or notes |
    | `meeting:delete:meeting` | Delete the meeting with the event |
 
-4. If Zoom offers a **public client** option, turn it on and use the public
-   client ID, without a secret. Otherwise use the normal client ID and secret.
+4. On **Local Test**, choose **Add App Now** and allow it. In Slim Email, use
+   the public client ID and leave the secret empty.
 5. In Slim Email: Settings &rarr; **OAuth apps** &rarr; **Zoom**, fill in **Use
    your own Zoom app**, then choose **Connect Zoom**.
 
 > [!NOTE]
-> **Not verified against a real Zoom account yet:** the exact names of the
-> update and delete scopes, whether Zoom accepts an `http` loopback address in
-> both fields for every app type, and where the public client option appears.
+> **Not verified against a real Zoom account yet:** whether Zoom accepts the
+> `http` address outside the PKCE field.
 > An app you haven't published works only with the Zoom account that created it.
 
 The sign-in is kept in the system keychain. Slim Email never reads or stores the
