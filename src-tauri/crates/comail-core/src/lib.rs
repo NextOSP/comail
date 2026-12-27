@@ -40,15 +40,16 @@ pub mod trash;
 pub mod unsubscribe;
 pub mod webhook;
 
-use crate::accounts::credentials::{self, Slot};
+use crate::accounts::credentials::{Credentials, Slot};
 use crate::calendar::scheduling::NoticeKind;
 use crate::config::Paths;
-use crate::db::Db;
 use crate::db::repo;
+use crate::db::{Db, DbOptions};
 use crate::embed::Embedder;
 use crate::error::{CoreError, Result};
 use crate::events::{CoreEvent, EventBus};
 use crate::models::*;
+use crate::oauth::providers::OAuthClient;
 use crate::oauth::tokens::TokenProvider;
 use crate::sync::engine::{AccountHandle, SyncCmd, SyncCtx, spawn_account};
 use rusqlite::OptionalExtension;
@@ -258,12 +259,42 @@ fn resolve_ai_model(settings: &Settings, scenario: Scenario) -> String {
     }
 }
 
+/// What a host decides about a [`Core`]. The default is the desktop app.
+///
+/// A process running several Cores (one per user) must give each its own
+/// `credentials`: account ids repeat across databases.
+pub struct CoreOptions {
+    pub credentials: Credentials,
+    pub oauth: OAuthClient,
+    pub db: DbOptions,
+    /// Run the local embedding model. Off: no model is copied, downloaded or
+    /// loaded, whatever the settings say, and search is by keyword.
+    pub local_embeddings: bool,
+    /// Let the settings turn on the MCP server, which listens on localhost.
+    pub mcp_server: bool,
+}
+
+impl Default for CoreOptions {
+    fn default() -> Self {
+        CoreOptions {
+            credentials: Credentials::default(),
+            oauth: OAuthClient::default(),
+            db: DbOptions::default(),
+            local_embeddings: cfg!(feature = "local-embeddings"),
+            mcp_server: true,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Core {
     pub db: Db,
     pub bus: EventBus,
     paths: Arc<Paths>,
+    /// Also holds this Core's credentials and OAuth app registrations.
     tokens: TokenProvider,
+    local_embeddings: bool,
+    mcp_server: bool,
     handles: Arc<RwLock<HashMap<i64, AccountHandle>>>,
     cal_handles: Arc<RwLock<HashMap<i64, caldav::task::CalTaskHandle>>>,
     /// Read-only CardDAV contact sync tasks, one per connected account.
@@ -301,8 +332,12 @@ pub struct Core {
 
 impl Core {
     pub async fn start(paths: Paths) -> Result<Core> {
+        Self::start_with(paths, CoreOptions::default()).await
+    }
+
+    pub async fn start_with(paths: Paths, options: CoreOptions) -> Result<Core> {
         paths.ensure()?;
-        let db = Db::open(&paths.db_file())?;
+        let db = Db::open_with(&paths.db_file(), options.db)?;
         // Cached-file paths in the DB are absolute: point them at this folder
         // if the data was moved since they were written.
         let data_dir = paths.data_dir.clone();
@@ -328,7 +363,9 @@ impl Core {
             db,
             bus,
             paths: Arc::new(paths),
-            tokens: TokenProvider::new(),
+            tokens: TokenProvider::with(options.credentials, options.oauth),
+            local_embeddings: options.local_embeddings && cfg!(feature = "local-embeddings"),
+            mcp_server: options.mcp_server,
             handles: Arc::new(RwLock::new(HashMap::new())),
             cal_handles: Arc::new(RwLock::new(HashMap::new())),
             contacts_handles: Arc::new(RwLock::new(HashMap::new())),
@@ -346,7 +383,7 @@ impl Core {
         // Make saved OAuth app registrations available before any actor
         // needs a token refresh.
         let settings = core.db.read(|conn| repo::settings::get(conn)).await?;
-        apply_oauth_settings(&settings);
+        core.apply_oauth_settings(&settings);
 
         // Recover any actions orphaned mid-flight by a previous crash/kill, so a
         // send that was executing when the app died retries instead of sticking
@@ -456,8 +493,10 @@ impl Core {
 
         // Make the bundled default model available for offline first run, then
         // start the background embedding worker.
-        core.provision_bundled_model().await;
-        embed::worker::spawn(core.db.clone(), core.embed.clone(), core.paths.clone());
+        if core.local_embeddings {
+            core.provision_bundled_model().await;
+            embed::worker::spawn(core.db.clone(), core.embed.clone(), core.paths.clone());
+        }
 
         // One-shot routing backfill: on a fresh 007 install or an upgrade to the
         // 014 routing column, resolve every existing thread's tab once. Guarded
@@ -573,6 +612,25 @@ impl Core {
         }
     }
 
+    fn credentials(&self) -> &Credentials {
+        self.tokens.credentials()
+    }
+
+    /// Push user-entered OAuth app registrations into the resolver.
+    fn apply_oauth_settings(&self, settings: &Settings) {
+        let oauth = self.tokens.oauth();
+        oauth.set_configured(
+            Provider::Gmail,
+            &settings.google_client_id,
+            &settings.google_client_secret,
+        );
+        oauth.set_configured(
+            Provider::Microsoft,
+            &settings.ms_client_id,
+            &settings.ms_client_secret,
+        );
+    }
+
     fn sync_ctx(&self) -> SyncCtx {
         SyncCtx {
             db: self.db.clone(),
@@ -604,7 +662,12 @@ impl Core {
     }
 
     async fn spawn_contacts_task(&self, account_id: i64) {
-        let handle = carddav::task::spawn(self.db.clone(), self.bus.clone(), account_id);
+        let handle = carddav::task::spawn(
+            self.db.clone(),
+            self.bus.clone(),
+            self.credentials().clone(),
+            account_id,
+        );
         self.contacts_handles
             .write()
             .await
@@ -725,7 +788,9 @@ impl Core {
             })
             .await?;
 
-        credentials::store_async(id, Slot::Password, args.password.clone()).await?;
+        self.credentials()
+            .store_async(id, Slot::Password, args.password.clone())
+            .await?;
 
         let cfg = self
             .db
@@ -774,7 +839,7 @@ impl Core {
             _ => &[],
         };
         let outcome = tokio::select! {
-            r = oauth::flow::authorize_full(provider, consent_extra, None, signup, open_url) => r?,
+            r = oauth::flow::authorize_full(self.tokens.oauth(), provider, consent_extra, None, signup, open_url) => r?,
             _ = self.oauth_cancel.notified() => {
                 return Err(CoreError::Auth("sign-in cancelled".into()));
             }
@@ -857,7 +922,7 @@ impl Core {
             // Hint the provider at the account being repaired so the browser
             // preselects it instead of silently reusing whatever session is
             // active (which then fails the email match below).
-            r = oauth::flow::authorize_with(account.provider, consent_extra, Some(&account.email), open_url) => r?,
+            r = oauth::flow::authorize_with(self.tokens.oauth(), account.provider, consent_extra, Some(&account.email), open_url) => r?,
             _ = self.oauth_cancel.notified() => {
                 return Err(CoreError::Auth("sign-in cancelled".into()));
             }
@@ -948,7 +1013,7 @@ impl Core {
         }
         self.cal_handles.write().await.remove(&account_id);
         self.contacts_handles.write().await.remove(&account_id);
-        credentials::delete_all(account_id);
+        self.credentials().delete_all(account_id);
         self.db
             .write(move |conn| {
                 // Unwind address-book names before the cascade drops the cards.
@@ -1363,7 +1428,9 @@ impl Core {
         let (_msg_id, raw) = crate::mime::build_message(&out)?;
         let auth = match cfg.auth_kind {
             AuthKind::Password => crate::smtp::SmtpAuth::Password(
-                credentials::load_async(cfg.id, Slot::Password).await?,
+                self.credentials()
+                    .load_async(cfg.id, Slot::Password)
+                    .await?,
             ),
             AuthKind::Oauth2 => crate::smtp::SmtpAuth::XOAuth2(
                 self.tokens.access_token(cfg.id, cfg.provider).await?,
@@ -2756,7 +2823,9 @@ impl Core {
         if kind == "generic"
             && let Some(pass) = args.password.clone()
         {
-            credentials::store_async(account_id, Slot::CaldavPassword, pass).await?;
+            self.credentials()
+                .store_async(account_id, Slot::CaldavPassword, pass)
+                .await?;
         }
         let cfg = repo::caldav::CaldavConfig {
             account_id,
@@ -2829,6 +2898,7 @@ impl Core {
 
         let outcome = tokio::select! {
             r = oauth::flow::authorize_with(
+                self.tokens.oauth(),
                 Provider::Gmail,
                 &[oauth::providers::GOOGLE_CALENDAR_SCOPE],
                 Some(&account.email),
@@ -2893,6 +2963,7 @@ impl Core {
             Err(CoreError::NeedsReauth) => {
                 let outcome = tokio::select! {
                     r = oauth::flow::authorize_with(
+                        self.tokens.oauth(),
                         Provider::Microsoft,
                         &extra_scopes,
                         Some(&account.email),
@@ -3031,10 +3102,10 @@ impl Core {
                 Ok(())
             })
             .await?;
-        let _ = tokio::task::spawn_blocking(move || {
-            let _ = credentials::store(account_id, Slot::CaldavPassword, "");
-        })
-        .await;
+        let _ = self
+            .credentials()
+            .store_async(account_id, Slot::CaldavPassword, String::new())
+            .await;
         self.bus.emit(CoreEvent::CalendarUpdated { account_id });
         Ok(())
     }
@@ -3155,7 +3226,10 @@ impl Core {
                         "the calendar sign-in belongs to a different server than {origin}"
                     )));
                 }
-                let pass = credentials::load_async(cal_account, Slot::CaldavPassword).await?;
+                let pass = self
+                    .credentials()
+                    .load_async(cal_account, Slot::CaldavPassword)
+                    .await?;
                 (login.username, pass)
             }
             None => {
@@ -3192,7 +3266,9 @@ impl Core {
         }
 
         // Persist: keyring first, then config + address books.
-        credentials::store_async(account_id, Slot::CarddavPassword, password).await?;
+        self.credentials()
+            .store_async(account_id, Slot::CarddavPassword, password)
+            .await?;
         let cfg = repo::carddav::CarddavConfig {
             account_id,
             base_url,
@@ -3250,7 +3326,10 @@ impl Core {
                 Ok(())
             })
             .await?;
-        let _ = credentials::delete_async(account_id, Slot::CarddavPassword).await;
+        let _ = self
+            .credentials()
+            .delete_async(account_id, Slot::CarddavPassword)
+            .await;
         self.bus.emit(CoreEvent::ContactsUpdated {
             account_id,
             changed: true,
@@ -3405,7 +3484,7 @@ impl Core {
         scenario: Scenario,
     ) -> Result<ai::AiConfig> {
         let on_device = ai::apple::is_apple(&settings.ai_base_url);
-        let api_key = match credentials::load_async(0, Slot::AiApiKey).await {
+        let api_key = match self.credentials().load_async(0, Slot::AiApiKey).await {
             // Never put the key on the wire in plain text to another machine.
             Ok(_) if !on_device && !key_may_travel_to(&settings.ai_base_url) => String::new(),
             Ok(k) if !on_device => k,
@@ -3517,10 +3596,10 @@ impl Core {
             "custom" => same_origin(&url, &settings.ai_base_url),
             _ => true,
         };
-        let api_key = match credentials::load_async(0, slot).await {
+        let api_key = match self.credentials().load_async(0, slot).await {
             _ if !key_may_travel_to(&url) => String::new(),
             Ok(k) => k,
-            Err(_) => match credentials::load_async(0, Slot::AiApiKey).await {
+            Err(_) => match self.credentials().load_async(0, Slot::AiApiKey).await {
                 Ok(k) if share_ai_key => k,
                 // Local custom endpoints may need no key.
                 _ if url.starts_with("http://") => String::new(),
@@ -3625,9 +3704,11 @@ impl Core {
 
     pub async fn set_ai_key(&self, api_key: String) -> Result<()> {
         if api_key.trim().is_empty() {
-            return credentials::delete_async(0, Slot::AiApiKey).await;
+            return self.credentials().delete_async(0, Slot::AiApiKey).await;
         }
-        credentials::store_async(0, Slot::AiApiKey, api_key.trim().to_string()).await
+        self.credentials()
+            .store_async(0, Slot::AiApiKey, api_key.trim().to_string())
+            .await
     }
 
     /// Store (or, when empty, forget) the decision API key for one provider
@@ -3640,9 +3721,9 @@ impl Core {
         };
         let key = api_key.trim().to_string();
         if key.is_empty() {
-            return credentials::delete_async(0, slot()).await;
+            return self.credentials().delete_async(0, slot()).await;
         }
-        credentials::store_async(0, slot(), key).await
+        self.credentials().store_async(0, slot(), key).await
     }
 
     pub async fn ai_status(&self) -> Result<AiStatus> {
@@ -3656,7 +3737,10 @@ impl Core {
             )
         } else {
             (
-                credentials::load_async(0, Slot::AiApiKey).await.is_ok()
+                self.credentials()
+                    .load_async(0, Slot::AiApiKey)
+                    .await
+                    .is_ok()
                     || settings.ai_base_url.starts_with("http://"),
                 settings.ai_model,
             )
@@ -3675,7 +3759,9 @@ impl Core {
     /// so this is available before an API key is saved.
     pub async fn ai_list_models(&self) -> Result<Vec<String>> {
         let settings = self.db.read(|conn| repo::settings::get(conn)).await?;
-        let api_key = credentials::load_async(0, Slot::AiApiKey)
+        let api_key = self
+            .credentials()
+            .load_async(0, Slot::AiApiKey)
             .await
             .unwrap_or_default();
         ai::list_models(&settings.ai_base_url, &api_key).await
@@ -4168,7 +4254,7 @@ impl Core {
 
     pub async fn embedding_status(&self) -> Result<EmbeddingStatus> {
         let settings = self.db.read(|conn| repo::settings::get(conn)).await?;
-        let enabled = settings.embedding_backend == "local";
+        let enabled = self.local_embeddings && settings.embedding_backend == "local";
         let model = settings.embedding_model.clone();
         let model_id = embed::spec_or_default(&model).key.to_string();
         let m = model_id.clone();
@@ -5391,7 +5477,7 @@ impl Core {
             _ if !webhook::token_goes_to(&rules, &hook.rule_id, &hook.url) => None,
             Some(token) => token.clone(),
             None => {
-                let token = Self::rule_webhook_token(&hook.rule_id).await;
+                let token = self.rule_webhook_token(&hook.rule_id).await;
                 tokens.insert(hook.rule_id.clone(), token.clone());
                 token
             }
@@ -5582,17 +5668,19 @@ impl Core {
         }
         let token = token.trim().to_string();
         if token.is_empty() {
-            let forget = move || credentials::delete(0, Slot::WebhookToken(rule_id));
-            return tokio::task::spawn_blocking(forget)
-                .await
-                .map_err(|e| CoreError::Other(e.to_string()))?;
+            return self
+                .credentials()
+                .delete_async(0, Slot::WebhookToken(rule_id))
+                .await;
         }
         if !webhook::valid_token(&token) {
             return Err(CoreError::Other(
                 "a webhook token cannot contain spaces or non-ASCII characters".into(),
             ));
         }
-        credentials::store_async(0, Slot::WebhookToken(rule_id), token).await
+        self.credentials()
+            .store_async(0, Slot::WebhookToken(rule_id), token)
+            .await
     }
 
     /// Send one made-up message ([`webhook::sample_message`]) to a webhook from
@@ -5630,7 +5718,7 @@ impl Core {
                 .await?
                 .ai_automation_rules;
             if webhook::token_goes_to(&rules, &rule_id, &url) {
-                Self::rule_webhook_token(&rule_id).await
+                self.rule_webhook_token(&rule_id).await
             } else {
                 None
             }
@@ -5655,16 +5743,16 @@ impl Core {
     /// Whether a rule's webhook has a stored bearer token. The token itself
     /// never travels back to the UI.
     pub async fn has_rule_webhook_token(&self, rule_id: String) -> Result<bool> {
-        Ok(Self::rule_webhook_token(&rule_id).await.is_some())
+        Ok(self.rule_webhook_token(&rule_id).await.is_some())
     }
 
     /// The bearer token stored for a rule's webhook, if any.
-    async fn rule_webhook_token(rule_id: &str) -> Option<String> {
+    async fn rule_webhook_token(&self, rule_id: &str) -> Option<String> {
         if !webhook::valid_token_owner(rule_id) {
             return None;
         }
         let slot = Slot::WebhookToken(rule_id.to_string());
-        credentials::load_async(0, slot).await.ok()
+        self.credentials().load_async(0, slot).await.ok()
     }
 
     /// Send one tiny question to every configured decision provider, in chain
@@ -5985,7 +6073,7 @@ impl Core {
     pub(crate) async fn store_settings(&self, mut settings: Settings) -> Result<()> {
         // A negative delay would send at once; keep it in the range the UI offers.
         settings.undo_send_seconds = settings.undo_send_seconds.clamp(0, 300);
-        apply_oauth_settings(&settings);
+        self.apply_oauth_settings(&settings);
         let orphaned = self
             .db
             .write(move |conn| {
@@ -6005,10 +6093,11 @@ impl Core {
             .await?;
         // A deleted rule, or one that no longer posts anywhere, keeps no token.
         if !orphaned.is_empty() {
+            let credentials = self.credentials().clone();
             let forget = move || {
                 for rule_id in orphaned {
                     if webhook::valid_token_owner(&rule_id)
-                        && let Err(e) = credentials::delete(0, Slot::WebhookToken(rule_id))
+                        && let Err(e) = credentials.delete(0, Slot::WebhookToken(rule_id))
                     {
                         tracing::warn!("webhooks: forgetting an unused token failed: {e}");
                     }
@@ -6045,6 +6134,7 @@ impl Core {
             settings_transfer::Extras::default()
         };
         let text = settings_transfer::export(
+            self.credentials(),
             &settings,
             kind,
             include_secrets,
@@ -6143,13 +6233,11 @@ impl Core {
         let forget = settings_transfer::keys_to_forget(&current_copy, &merged, &secrets);
         self.set_settings(merged).await?;
         for slot in forget {
-            tokio::task::spawn_blocking(move || credentials::delete(0, slot))
-                .await
-                .map_err(|e| CoreError::Other(e.to_string()))??;
+            self.credentials().delete_async(0, slot).await?;
         }
         let secrets_applied = secrets.len();
         for (slot, secret) in secrets {
-            credentials::store_async(0, slot, secret).await?;
+            self.credentials().store_async(0, slot, secret).await?;
         }
         Ok(settings_transfer::ImportSummary {
             kind: match kind {
@@ -6908,20 +6996,6 @@ fn invite_body_text(args: &CreateEventArgs) -> String {
         out.push_str(&format!("\n{desc}\n"));
     }
     out
-}
-
-/// Push user-entered OAuth app registrations into the resolver.
-fn apply_oauth_settings(settings: &Settings) {
-    oauth::providers::set_configured(
-        Provider::Gmail,
-        &settings.google_client_id,
-        &settings.google_client_secret,
-    );
-    oauth::providers::set_configured(
-        Provider::Microsoft,
-        &settings.ms_client_id,
-        &settings.ms_client_secret,
-    );
 }
 
 /// Which mail an automation pass looks at.

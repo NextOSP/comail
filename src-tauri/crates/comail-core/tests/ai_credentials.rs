@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use comail_core::Core;
-use comail_core::accounts::credentials::{self, Slot};
+use comail_core::accounts::credentials::{Credentials, Slot};
 use comail_core::config::Paths;
 
 #[test]
@@ -33,8 +33,12 @@ fn clearing_the_chat_key_preserves_other_credentials() {
 
     tokio::runtime::Runtime::new().unwrap().block_on(async {
         let core = Core::start(Paths::for_tests(&root)).await.unwrap();
-        credentials::store(0, Slot::McpToken, "local fixture").unwrap();
-        credentials::store(1, Slot::Password, "mail fixture").unwrap();
+        Credentials::default()
+            .store(0, Slot::McpToken, "local fixture")
+            .unwrap();
+        Credentials::default()
+            .store(1, Slot::Password, "mail fixture")
+            .unwrap();
         let (chat, decision) = tokio::join!(
             core.set_ai_key("chat fixture".into()),
             core.set_decision_key("openrouter".into(), "decision fixture".into()),
@@ -46,17 +50,19 @@ fn clearing_the_chat_key_preserves_other_credentials() {
         core.set_ai_key(" ".into()).await.unwrap();
         core.set_ai_key(String::new()).await.unwrap();
         assert!(!core.ai_status().await.unwrap().configured);
-        assert!(credentials::load(0, Slot::AiApiKey).is_err());
+        assert!(Credentials::default().load(0, Slot::AiApiKey).is_err());
         assert_eq!(
-            credentials::load(0, Slot::McpToken).unwrap(),
+            Credentials::default().load(0, Slot::McpToken).unwrap(),
             "local fixture"
         );
         assert_eq!(
-            credentials::load(0, Slot::DecisionApiKey).unwrap(),
+            Credentials::default()
+                .load(0, Slot::DecisionApiKey)
+                .unwrap(),
             "decision fixture"
         );
         assert_eq!(
-            credentials::load(1, Slot::Password).unwrap(),
+            Credentials::default().load(1, Slot::Password).unwrap(),
             "mail fixture"
         );
 

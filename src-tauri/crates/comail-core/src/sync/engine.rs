@@ -13,7 +13,7 @@
 //! way Sync Now interrupts the wait immediately. Body reads and all queued
 //! mutations route directly to independent workers with their own connections.
 
-use crate::accounts::credentials::{self, Slot};
+use crate::accounts::credentials::Slot;
 use crate::config::Paths;
 use crate::db::Db;
 use crate::db::repo::{self, folders::Folder, messages::NewMessage};
@@ -1182,7 +1182,11 @@ async fn remote_location_is_current(
 async fn imap_credentials(ctx: &SyncCtx, config: &AccountConfig) -> Result<ImapCredentials> {
     match config.auth_kind {
         AuthKind::Password => {
-            let password = credentials::load_async(config.id, Slot::Password).await?;
+            let password = ctx
+                .tokens
+                .credentials()
+                .load_async(config.id, Slot::Password)
+                .await?;
             Ok(ImapCredentials::Password {
                 user: config.username.clone(),
                 password,

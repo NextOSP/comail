@@ -19,9 +19,30 @@ pub struct Db {
     read_tx: mpsc::Sender<Job>,
 }
 
-fn spawn_conn_thread(path: std::path::PathBuf, name: &str) -> Result<mpsc::Sender<Job>> {
+/// Memory each of a database's two connections may use for reads.
+#[derive(Debug, Clone, Copy)]
+pub struct DbOptions {
+    pub page_cache_kib: i64,
+    pub mmap_bytes: i64,
+}
+
+impl Default for DbOptions {
+    /// Sized for a desktop with one database open.
+    fn default() -> Self {
+        DbOptions {
+            page_cache_kib: 65_536,
+            mmap_bytes: 268_435_456,
+        }
+    }
+}
+
+fn spawn_conn_thread(
+    path: std::path::PathBuf,
+    name: &str,
+    options: DbOptions,
+) -> Result<mpsc::Sender<Job>> {
     let (tx, rx) = mpsc::channel::<Job>();
-    let mut conn = open_connection(&path)?;
+    let mut conn = open_connection(&path, options)?;
     std::thread::Builder::new()
         .name(format!("comail-db-{name}"))
         .spawn(move || {
@@ -48,16 +69,16 @@ fn run_job(conn: &mut Connection, job: Job) {
     }
 }
 
-fn open_connection(path: &Path) -> Result<Connection> {
+fn open_connection(path: &Path, options: DbOptions) -> Result<Connection> {
     let conn = Connection::open(path)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
-    // Read-latency tuning: mmap the db file (256 MB window) so page reads
-    // skip the syscall path, keep a 64 MB page cache, and spill temp
+    // Read-latency tuning: mmap the db file (256 MB window by default) so page reads
+    // skip the syscall path, keep a page cache (64 MB by default), and spill temp
     // b-trees (sorts, group-bys) to memory instead of disk.
-    conn.pragma_update(None, "mmap_size", 268_435_456i64)?;
-    conn.pragma_update(None, "cache_size", -65_536i64)?;
+    conn.pragma_update(None, "mmap_size", options.mmap_bytes)?;
+    conn.pragma_update(None, "cache_size", -options.page_cache_kib)?;
     conn.pragma_update(None, "temp_store", "MEMORY")?;
     conn.busy_timeout(std::time::Duration::from_secs(10))?;
     Ok(conn)
@@ -65,17 +86,21 @@ fn open_connection(path: &Path) -> Result<Connection> {
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
+        Self::open_with(path, DbOptions::default())
+    }
+
+    pub fn open_with(path: &Path, options: DbOptions) -> Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
         // Run migrations on a throwaway connection before the threads start.
         {
-            let mut conn = open_connection(path)?;
+            let mut conn = open_connection(path, options)?;
             migrations::run(&mut conn)?;
             repo::contacts::backfill_folded(&conn)?;
         }
-        let write_tx = spawn_conn_thread(path.to_path_buf(), "writer")?;
-        let read_tx = spawn_conn_thread(path.to_path_buf(), "reader")?;
+        let write_tx = spawn_conn_thread(path.to_path_buf(), "writer", options)?;
+        let read_tx = spawn_conn_thread(path.to_path_buf(), "reader", options)?;
         Ok(Db { write_tx, read_tx })
     }
 

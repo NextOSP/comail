@@ -20,6 +20,41 @@ pub struct AuthCode {
     pub state: Option<String>,
 }
 
+/// How a sign-in's redirect reaches the app. Desktop listens on localhost; a
+/// server or a phone receives it at its own address.
+#[async_trait::async_trait]
+pub trait RedirectListener: Send + Sync {
+    /// Get ready for the redirect carrying `state`, before the browser opens.
+    async fn listen(&self, state: &str) -> Result<Box<dyn PendingRedirect>>;
+}
+
+/// One sign-in waiting for its redirect. Dropping it gives up.
+#[async_trait::async_trait]
+pub trait PendingRedirect: Send {
+    fn redirect_uri(&self) -> String;
+    async fn wait_for_code(self: Box<Self>, timeout: std::time::Duration) -> Result<AuthCode>;
+}
+
+/// The desktop's [`RedirectListener`]: a fresh localhost port per sign-in.
+pub struct Loopback;
+
+#[async_trait::async_trait]
+impl RedirectListener for Loopback {
+    async fn listen(&self, _state: &str) -> Result<Box<dyn PendingRedirect>> {
+        Ok(Box::new(LoopbackServer::bind().await?))
+    }
+}
+
+#[async_trait::async_trait]
+impl PendingRedirect for LoopbackServer {
+    fn redirect_uri(&self) -> String {
+        LoopbackServer::redirect_uri(self)
+    }
+    async fn wait_for_code(self: Box<Self>, timeout: std::time::Duration) -> Result<AuthCode> {
+        LoopbackServer::wait_for_code(*self, timeout).await
+    }
+}
+
 impl LoopbackServer {
     pub async fn bind() -> Result<Self> {
         // Bind IPv4 loopback on an ephemeral port first, then try to grab the

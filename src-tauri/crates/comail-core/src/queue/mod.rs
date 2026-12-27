@@ -2,7 +2,7 @@
 //! when the action was enqueued (see Core::perform_action); this module
 //! replays the intent against the server, in order, when connected.
 
-use crate::accounts::credentials::{self, Slot};
+use crate::accounts::credentials::Slot;
 use crate::db::repo;
 use crate::error::{CoreError, Result};
 use crate::events::CoreEvent;
@@ -1748,9 +1748,12 @@ async fn send_action(
 
     // SMTP auth.
     let auth = match config.auth_kind {
-        AuthKind::Password => {
-            smtp::SmtpAuth::Password(credentials::load_async(config.id, Slot::Password).await?)
-        }
+        AuthKind::Password => smtp::SmtpAuth::Password(
+            ctx.tokens
+                .credentials()
+                .load_async(config.id, Slot::Password)
+                .await?,
+        ),
         AuthKind::Oauth2 => {
             smtp::SmtpAuth::XOAuth2(ctx.tokens.access_token(config.id, config.provider).await?)
         }

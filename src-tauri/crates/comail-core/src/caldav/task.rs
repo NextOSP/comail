@@ -11,7 +11,7 @@ use rusqlite::OptionalExtension;
 
 use tokio::sync::{mpsc, oneshot};
 
-use crate::accounts::credentials::{self, Slot};
+use crate::accounts::credentials::Slot;
 use crate::db::Db;
 use crate::db::repo;
 use crate::error::{CoreError, Result};
@@ -108,7 +108,10 @@ pub async fn transport_for(
         }
         _ => {
             let user = cfg.username.clone().unwrap_or_default();
-            let pass = credentials::load_async(account_id, Slot::CaldavPassword).await?;
+            let pass = tokens
+                .credentials()
+                .load_async(account_id, Slot::CaldavPassword)
+                .await?;
             DavAuth::Basic(user, pass)
         }
     };

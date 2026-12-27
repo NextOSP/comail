@@ -1,0 +1,19 @@
+[package]
+name = "comail-api"
+version = "0.2.70"
+edition = "2024"
+license = "AGPL-3.0-only"
+description = "The commands and events every Slim Email host offers its interface"
+
+[features]
+default = ["local-embeddings"]
+local-embeddings = ["comail-core/local-embeddings"]
+
+[dependencies]
+comail-core = { path = "../comail-core", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+tokio.workspace = true
