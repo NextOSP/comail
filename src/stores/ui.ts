@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type {
+  MeetingProvider,
   Address,
   AiAutomationRule,
   AiThreadSummary,
@@ -267,6 +268,7 @@ interface UiState {
       description?: string;
       location?: string;
       joinUrl?: string;
+      meetingProvider?: MeetingProvider;
       allDay?: boolean;
       accountId?: number;
       /** editing: the calendar the event lives on (shown read-only) */

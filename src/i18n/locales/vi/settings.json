@@ -376,7 +376,13 @@
       "m6": "Chỉ với hộp thư công ty hoặc trường học: nếu đăng nhập báo \"Cần quản trị viên phê duyệt\", quản trị viên tenant phải đồng ý một lần bằng Grant admin consent trên trang API permissions. Tài khoản Outlook.com cá nhân không bao giờ cần.",
       "msNote": "Tài khoản Outlook.com / Hotmail / Live cá nhân? Bạn vẫn đăng ký ứng dụng tại đây. Đăng nhập cổng bằng tài khoản cá nhân của bạn (miễn phí, không cần gói đăng ký Azure) và chọn tùy chọn đa tenant + cá nhân ở bước 2. Tài khoản dùng để đăng ký và hộp thư bạn kết nối có thể khác nhau.",
       "docsHint": "Muốn xem hướng dẫn đầy đủ có ảnh chụp màn hình và khắc phục sự cố?",
-      "viewDocs": "Xem hướng dẫn đầy đủ trên GitHub"
+      "viewDocs": "Xem hướng dẫn đầy đủ trên GitHub",
+      "z1": "Trong Zoom App Marketplace, chọn Develop, Build App, rồi General App do người dùng quản lý.",
+      "z2": "Chép địa chỉ chuyển hướng ở trên vào OAuth Redirect URL và danh sách OAuth allow list.",
+      "z3": "Trong Scopes, thêm quyền tạo, cập nhật và xóa cuộc họp của chính bạn.",
+      "z4": "Chép client ID vào đây, rồi chọn Kết nối Zoom.",
+      "openZoom": "Mở Zoom App Marketplace",
+      "zoomNote": "Ứng dụng chưa phát hành chỉ dùng được với tài khoản Zoom đã tạo ra nó."
     },
     "shortDescription": "Đăng nhập Google và Microsoft dùng đăng ký ứng dụng miễn phí của riêng bạn. Chỉ cần thiết lập nhà cung cấp bạn dùng.",
     "googleSubtitle": "Cần cho Đăng nhập bằng Google",
@@ -385,7 +391,26 @@
     "notSetUp": "Chưa thiết lập",
     "howTo": "Cách lấy các mã này",
     "show": "Hiện",
-    "hide": "Ẩn"
+    "hide": "Ẩn",
+    "zoom": {
+      "title": "Zoom",
+      "subtitle": "Tạo cuộc họp Zoom từ email và lịch",
+      "connected": "Đã kết nối",
+      "clientId": "Client ID",
+      "clientIdHint": "Từ ứng dụng Zoom của riêng bạn. Zoom không cần tài khoản thư.",
+      "clientSecret": "Client secret (không bắt buộc)",
+      "clientSecretHint": "Để trống nếu bạn dùng client ID công khai.",
+      "redirect": "Địa chỉ chuyển hướng",
+      "redirectHint": "Thêm đúng địa chỉ này vào ứng dụng Zoom của bạn.",
+      "copy": "Sao chép",
+      "copied": "Đã sao chép địa chỉ",
+      "connect": "Kết nối Zoom",
+      "disconnect": "Ngắt kết nối",
+      "cancel": "Hủy",
+      "ownApp": "Dùng ứng dụng Zoom của riêng bạn",
+      "ownAppHint": "Không bắt buộc. Khi điền, ứng dụng này được dùng thay cho ứng dụng Slim Email và cần kết nối riêng.",
+      "ownAppNeeded": "Slim Email chưa có ứng dụng Zoom riêng, hãy điền ứng dụng của bạn để kết nối."
+    }
   },
   "accounts": {
     "signedOut": "Đã đăng xuất. Đồng bộ thư tạm dừng cho đến khi bạn đăng nhập lại.",

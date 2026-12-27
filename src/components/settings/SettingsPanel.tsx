@@ -159,6 +159,8 @@ const DEFAULT_SETTINGS: Settings = {
   aiTierVoice: "cheap",
   googleClientId: "",
   googleClientSecret: "",
+  zoomClientId: "",
+  zoomClientSecret: "",
   msClientId: "",
   msClientSecret: "",
   embeddingBackend: "local",

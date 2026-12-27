@@ -608,6 +608,8 @@ export interface Settings {
   /** OAuth app registrations; env vars (COMAIL_GOOGLE_CLIENT_ID…) override. */
   googleClientId: string;
   googleClientSecret: string;
+  zoomClientId: string;
+  zoomClientSecret: string;
   msClientId: string;
   /** Only for Web-type Entra registrations; leave empty for desktop apps. */
   msClientSecret: string;
@@ -833,6 +835,24 @@ export interface CalendarEvent {
   allDay: boolean;
   status: string | null;
   method: string | null;
+  /** The service hosting its online meeting, when we know it. */
+  meetingProvider?: MeetingProvider | null;
+  /** Its Teams link hasn't arrived from Outlook yet. */
+  meetingPending?: boolean;
+  /** Set on a just-saved event that Outlook or Zoom didn't fully take. */
+  syncError?: string | null;
+}
+
+export type MeetingProvider = "teams" | "zoom";
+
+export interface ZoomStatus {
+  /** The official app is available for a one-click connection. */
+  builtIn: boolean;
+  /** Some Zoom app is set up: the person's own, or the official one. */
+  configured: boolean;
+  connected: boolean;
+  /** The one address the Zoom app must allow. */
+  redirectUri: string;
 }
 
 /** A discovered CalDAV calendar collection. */
@@ -924,6 +944,9 @@ export interface CreateEventArgs {
   allDay?: boolean;
   /** Invites are emailed (ICS METHOD:REQUEST) to every attendee. */
   attendees?: Address[];
+  /** Create an online meeting with the event. On an update, "none" removes a
+   *  Zoom meeting and leaving it out keeps what the event has. */
+  onlineMeeting?: MeetingProvider | "none" | null;
 }
 
 export type RsvpResponse = "accepted" | "tentative" | "declined";
@@ -1689,7 +1712,8 @@ export interface Commands {
   /** Edit an event we organize; attendees get an updated ICS when notify. */
   update_event(args: { args: UpdateEventArgs }): Promise<CalendarEvent>;
   /** Delete an event; organized events email METHOD:CANCEL when notify. */
-  delete_event(args: { eventId: number; notify?: boolean }): Promise<void>;
+  /** Resolves to the reason when the event's Zoom meeting couldn't be deleted. */
+  delete_event(args: { eventId: number; notify?: boolean }): Promise<string | null>;
   /**
    * Connect a calendar: "google" runs OAuth re-consent then CalDAV,
    * "microsoft" runs Graph consent (Outlook has no CalDAV), "generic" is a
@@ -1705,16 +1729,10 @@ export interface Commands {
     };
   }): Promise<Calendar[]>;
   disconnect_calendar(args: { accountId: number }): Promise<void>;
-  /**
-   * Create a Teams online meeting (Microsoft accounts only) and return its
-   * join URL. May open the browser for one-time Graph consent on first use.
-   */
-  create_teams_meeting(args: {
-    accountId: number;
-    subject: string;
-    startMs: number;
-    endMs: number;
-  }): Promise<{ joinUrl: string }>;
+  zoom_status(args: Record<string, never>): Promise<ZoomStatus>;
+  /** Sign in to Zoom in the browser; cancel_oauth stops waiting. */
+  connect_zoom(args: Record<string, never>): Promise<ZoomStatus>;
+  disconnect_zoom(args: Record<string, never>): Promise<ZoomStatus>;
   list_calendars(args: { accountId?: number | null }): Promise<Calendar[]>;
   set_calendar_enabled(args: {
     calendarId: number;

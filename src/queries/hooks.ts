@@ -1,3 +1,4 @@
+import i18n from "../i18n";
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -329,7 +330,11 @@ export function useCreateEvent() {
   return useMutation({
     mutationFn: (args: import("../ipc/types").CreateEventArgs) =>
       call("create_event", { args }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["events"] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["events"] });
+      // The first Teams meeting may have connected the Outlook calendar.
+      void queryClient.invalidateQueries({ queryKey: ["calendars"] });
+    },
   });
 }
 
@@ -353,10 +358,18 @@ export function useUpdateEvent() {
 export function useDeleteEvent() {
   return useMutation({
     mutationFn: (vars: { eventId: number; notify?: boolean }) => call("delete_event", vars),
-    onSuccess: () => Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["events"] }),
-      queryClient.invalidateQueries({ queryKey: ["messageEvents"] }),
-    ]),
+    onSuccess: (meetingError) => {
+      if (meetingError) {
+        useUi.getState().pushToast({
+          kind: "error",
+          message: i18n.t("calendar:meeting.deleteError", { error: meetingError }),
+        });
+      }
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["events"] }),
+        queryClient.invalidateQueries({ queryKey: ["messageEvents"] }),
+      ]);
+    },
   });
 }
 
@@ -400,6 +413,13 @@ export function useMoveEvent() {
         queryClient.setQueryData(key, list);
       }
       useUi.getState().pushToast({ kind: "error", message: errorMessage(err) });
+    },
+    onSuccess: (saved) => {
+      if (!saved?.syncError) return;
+      useUi.getState().pushToast({
+        kind: "error",
+        message: i18n.t("calendar:meeting.syncError", { error: saved.syncError }),
+      });
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["events"] });
