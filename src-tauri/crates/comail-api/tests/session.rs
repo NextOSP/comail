@@ -757,7 +757,10 @@ async fn coming_back_reaches_the_server_without_waiting() {
 async fn other_parts_of_the_app_ask_with_its_sign_in() {
     let (w, app) = moved().await;
     let session = &app.session;
-    assert_eq!(app.status().await["serverId"], w.web.near.id.as_str());
+    let status = app.status().await;
+    assert_eq!(status["serverId"], w.web.near.id.as_str());
+    // The key it proves itself with, as the login gave it.
+    assert!(status["serverKey"].as_str().is_some_and(|k| k.len() == 64));
     assert_eq!(session.is_same_server().await, Ok(true));
     let devices = session.request("GET", "/v1/devices", None).await.unwrap();
     assert_eq!(devices[0]["current"], true);
@@ -773,7 +776,9 @@ async fn other_parts_of_the_app_ask_with_its_sign_in() {
     app.call("server_disconnect", json!({ "keepCopy": false }))
         .await
         .unwrap();
-    assert_eq!(app.status().await["serverId"], Value::Null);
+    let status = app.status().await;
+    assert_eq!(status["serverId"], Value::Null);
+    assert_eq!(status["serverKey"], Value::Null);
     let after = session.request("GET", "/v1/devices", None).await;
     assert!(after.unwrap_err().contains("signed_out"));
     app.session.stop().await;

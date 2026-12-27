@@ -708,6 +708,7 @@ impl Session {
             "state": live.state,
             "url": connection.map(|c| &c.url),
             "serverId": connection.map(|c| &c.server_id),
+            "serverKey": connection.map(|c| &c.server_key),
             "login": connection.map(|c| &c.login),
             "fingerprint": connection.and_then(|c| c.fingerprint.as_ref()),
             "seenFingerprint": live.seen,
