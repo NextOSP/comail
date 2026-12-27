@@ -43,6 +43,10 @@ export function ThreadContextMenu() {
             })}
           />
           <Divider />
+          <Item label={t("common:focus.reply")} kbd={hint("reply")} onClick={run((c) => c.compose("reply"))} />
+          <Item label={t("common:focus.replyAll")} onClick={run((c) => c.compose("reply_all"))} />
+          <Item label={t("common:focus.forward")} kbd={hint("forward")} onClick={run((c) => c.compose("forward"))} />
+          <Divider />
         </>
       )}
       <Item

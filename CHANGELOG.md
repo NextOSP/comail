@@ -9,6 +9,16 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+### Added
+
+- **Reply from the list.** Reply is in the bar at the bottom, in the bar for a
+  checked email, and in the right-click menu, next to Reply all and Forward.
+
+### Fixed
+
+- **Reply no longer does nothing.** Moving the mouse over another email while
+  the one you were answering was still loading cancelled the reply silently.
+
 ## [0.2.70] - 2026-12-19
 
 ### Added

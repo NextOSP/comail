@@ -261,6 +261,9 @@ export function inboxTabs() {
   }));
 }
 
+/** The latest reply or forward asked for: a slower earlier one gives way. */
+let composeRequest = 0;
+
 export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
   const ui = useUi.getState();
   const screen = workspaceScreen(ui);
@@ -451,6 +454,7 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     const threadId = state.selectedThreadId != null && targets.includes(state.selectedThreadId)
       ? state.selectedThreadId : targets[0];
     if (threadId == null) return;
+    const request = ++composeRequest;
     void (async () => {
       // From the list the detail usually isn't cached yet - fetch it so
       // replying from anywhere works.
@@ -475,10 +479,17 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
       if (!replyTo) return;
       const original = await prepareComposeSource(replyTo, mode === "forward");
       const ui = useUi.getState();
-      if (ui.composer !== state.composer ||
+      // The cursor is left out on purpose: it follows the mouse, so a nudge
+      // while the email loads would drop the reply without a word. Going
+      // somewhere else, or asking for another reply, does call it off.
+      if (request !== composeRequest ||
+          ui.composer !== state.composer ||
           ui.openThreadId !== state.openThreadId ||
-          ui.selectedThreadId !== state.selectedThreadId ||
+          ui.view !== state.view ||
+          workspaceScreen(ui) !== workspaceScreen(state) ||
           ui.focusedMessageId !== state.focusedMessageId) return;
+      // The checked row is the email now open, no longer a target of its own.
+      if (ui.selection.includes(threadId)) ui.clearSelection();
       ui.openComposer({
         mode,
         replyTo: original,
