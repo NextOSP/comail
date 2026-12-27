@@ -25,10 +25,11 @@ pub const REDIRECT_PORT: u16 = 47823;
 /// Holds the client ID of the app the saved sign-in belongs to.
 const CONNECTED_KEY: &str = "zoom_connected";
 /// The public client ID of the official Slim Email app on Zoom, for the
-/// one-click connection. None until it is registered. Never add a client
-/// secret: nothing in a desktop app stays secret.
-/// `COMAIL_ZOOM_CLIENT_ID` overrides it for testing.
-const DEFAULT_CLIENT_ID: Option<&str> = None;
+/// one-click connection. Never add a client secret: nothing in a desktop app
+/// stays secret. This is the development ID, which only works for the Zoom
+/// account that registered the app: put the production one here once Zoom has
+/// approved it. `COMAIL_ZOOM_CLIENT_ID` overrides it for testing.
+const DEFAULT_CLIENT_ID: Option<&str> = Some("fYSXMxW1SwKGXLYK8BEj0g");
 const MAX_MINUTES: i64 = 24 * 60;
 
 pub fn redirect_uri() -> String {
