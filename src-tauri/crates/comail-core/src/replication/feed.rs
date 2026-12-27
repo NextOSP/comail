@@ -96,8 +96,10 @@ fn read_page(conn: &mut Connection, request: &PageRequest) -> Result<Option<(Syn
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     let cursor = request.cursor.unwrap_or(0);
-    let continues = cursor == 0
-        || (request.epoch.as_deref() == Some(&epoch) && cursor >= pruned && cursor <= last);
+    let continues = match request.epoch.as_deref() {
+        None => cursor == 0,
+        Some(known) => known == epoch && (cursor == 0 || (pruned..=last).contains(&cursor)),
+    };
     if !continues {
         return Ok(None);
     }

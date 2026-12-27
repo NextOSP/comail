@@ -150,8 +150,14 @@ async fn a_stopped_core_lets_go_of_its_folder() {
 
     assert!(a.shutdown(std::time::Duration::from_secs(10)).await);
     drop(a);
-    // SQLite removes the log when the last connection closes.
+    // SQLite removes the log when the last connection closes. The Core's own
+    // two can close at the same moment, each taking the other for the last, so
+    // one more is opened: it is the last only when nothing else is left.
     for _ in 0..200 {
+        let conn = rusqlite::Connection::open(wal.with_extension("db")).unwrap();
+        conn.query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get::<_, i64>(0))
+            .unwrap();
+        drop(conn);
         if !wal.exists() {
             break;
         }
