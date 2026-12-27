@@ -660,9 +660,13 @@ button.sync:hover {
   font-size: var(--text-xs);
   white-space: nowrap;
 }
-.sendFrom[data-waiting] {
+.sendFrom[data-tone="warning"] {
   background: color-mix(in oklab, var(--warning) 14%, transparent);
   color: var(--warning);
+}
+.sendFrom[data-tone="danger"] {
+  background: color-mix(in oklab, var(--danger) 14%, transparent);
+  color: var(--danger);
 }
 
 .accountTag {

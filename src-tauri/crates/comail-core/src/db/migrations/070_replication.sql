@@ -111,9 +111,26 @@ CREATE TABLE sync_set_aside (
     name TEXT PRIMARY KEY,
     sql TEXT NOT NULL
 ) WITHOUT ROWID;
--- What became of a message that waited when this copy left its server: the
--- server had accepted it and sends it, or never heard of it.
-ALTER TABLE pending_actions ADD COLUMN left_as TEXT CHECK (left_as IN ('server', 'not_sent'));
+-- What became of a message that waited when this computer stopped relying on a
+-- server: the server had accepted it and sends it, may have it because its
+-- answer was lost, or never heard of it.
+ALTER TABLE pending_actions ADD COLUMN left_as TEXT
+    CHECK (left_as IN ('server', 'unsure', 'not_sent'));
+-- How far a message's delivery is. `active` ones count before finished ones.
+CREATE INDEX idx_actions_message ON pending_actions(message_id);
+CREATE VIEW send_states AS
+SELECT id, message_id, kind, state,
+       (state IN ('pending','inflight') OR send_phase IS NOT NULL) AS active,
+       CASE WHEN kind = 'file_sent' THEN 'filing'
+            WHEN state = 'inflight' AND send_phase IS NOT NULL THEN 'sending'
+            WHEN state = 'failed' AND left_as = 'unsure' THEN 'may_still_send'
+            WHEN state = 'failed' AND left_as = 'not_sent' THEN 'not_sent'
+            WHEN state = 'failed' AND send_phase = 'dispatching' THEN 'unconfirmed'
+            WHEN state = 'failed' AND send_phase = 'accepted' THEN 'accepted'
+            WHEN state = 'failed' OR last_error IS NOT NULL THEN 'failed'
+            ELSE 'queued' END AS send_state
+FROM pending_actions
+WHERE kind IN ('send','file_sent') AND state IN ('pending','inflight','failed');
 -- Messages that are to go out, and from where. A copy's own actions have ids
 -- below 0 until the server has them.
 CREATE VIEW queued_sends AS

@@ -153,6 +153,8 @@ pub struct ThreadSummary {
     pub follow_up_due: bool,
     /// Which side sends the message queued in this thread.
     pub send_from: Option<SendFrom>,
+    /// That message's delivery state, as [`MessageDetail::send_state`].
+    pub send_state: Option<String>,
     /// Ids of labels present on any message in the thread.
     pub labels: Vec<i64>,
 }
@@ -218,9 +220,11 @@ pub struct MessageDetail {
     /// A queued draft's delivery state, or "filing" while an accepted message
     /// awaits its private Sent copy on the server. "not_sent": it waited for a
     /// server this computer has left, which never got it; nothing sends it.
+    /// "may_still_send": a server was told to send it, but its answer was lost
+    /// before this computer stopped relying on it. It may also be sent already.
     pub send_state: Option<String>,
-    /// The last delivery error when `send_state` is `"failed"` or
-    /// `"not_sent"`.
+    /// The last delivery error when `send_state` is `"failed"`. For
+    /// logs and support otherwise: what a state means is in the state.
     pub send_error: Option<String>,
     /// When a queued draft is due to go out (ms epoch), so a scheduled send
     /// can show its time. `None` for anything not waiting to send.

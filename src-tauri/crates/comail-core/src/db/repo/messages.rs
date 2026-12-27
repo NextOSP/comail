@@ -1032,18 +1032,10 @@ fn detail_from_row(row: &rusqlite::Row) -> rusqlite::Result<MessageDetail> {
 /// active send action. Kept as a shared fragment so `detail` and
 /// `list_for_thread` expose the same columns `detail_from_row` reads.
 const SEND_STATE_COLS: &str = "
-    (SELECT CASE WHEN pa.kind = 'file_sent' THEN 'filing'
-                 WHEN pa.state = 'inflight' AND pa.send_phase IS NOT NULL THEN 'sending'
-                 WHEN pa.state = 'failed' AND pa.send_phase = 'dispatching' THEN 'unconfirmed'
-                 WHEN pa.state = 'failed' AND pa.send_phase = 'accepted' THEN 'accepted'
-                 WHEN pa.state = 'failed' AND pa.left_as = 'not_sent' THEN 'not_sent'
-                 WHEN pa.state = 'failed' OR pa.last_error IS NOT NULL
-                 THEN 'failed' ELSE 'queued' END
-     FROM pending_actions pa
-     WHERE pa.message_id = m.id AND ((m.is_draft = 1 AND pa.kind = 'send'
-       AND pa.state IN ('pending', 'inflight', 'failed')) OR (m.is_draft = 0 AND pa.kind = 'file_sent'
-       AND pa.state IN ('pending', 'inflight')))
-     ORDER BY (pa.state IN ('pending', 'inflight') OR pa.send_phase IS NOT NULL) DESC, pa.id DESC LIMIT 1) AS send_state,
+    (SELECT s.send_state FROM send_states s
+     WHERE s.message_id = m.id AND ((m.is_draft = 1 AND s.kind = 'send')
+       OR (m.is_draft = 0 AND s.kind = 'file_sent' AND s.state <> 'failed'))
+     ORDER BY s.active DESC, s.id DESC LIMIT 1) AS send_state,
     (SELECT pa.last_error
      FROM pending_actions pa
      WHERE pa.message_id = m.id AND pa.kind = 'send'

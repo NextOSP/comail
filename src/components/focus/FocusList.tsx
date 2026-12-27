@@ -16,6 +16,7 @@ import {
 } from "../../lib/format";
 import { buildListItems, bundledThreadIds, inlineThreadOrder, type Bundle } from "../../lib/listItems";
 import { useBundles, useLeaveEmptiedTab } from "../../lib/useBundles";
+import { rowSendBadge } from "../../lib/server";
 import { indexAtOffset, useRowSweep } from "../../lib/useRowSweep";
 import {
   flattenThreads,
@@ -597,6 +598,7 @@ const FocusRow = memo(function FocusRow({
   onQuick: (id: number, action: "done" | "later" | "star") => void;
 }) {
   const { t } = useTranslation();
+  const sendBadge = rowSendBadge(thread);
   const unread = thread.unreadCount > 0;
   const who = primaryCorrespondent(thread.participants, selfEmails);
   const stop = (e: MouseEvent) => e.stopPropagation();
@@ -682,9 +684,9 @@ const FocusRow = memo(function FocusRow({
             {t("common:followUp.noReply")}
           </span>
         )}
-        {(thread.sendFrom === "waiting" || thread.sendFrom === "server") && (
-          <span className={s.sendFrom} data-waiting={thread.sendFrom === "waiting" || undefined}>
-            {t(thread.sendFrom === "waiting" ? "server:badge.rowWaiting" : "server:badge.rowServer")}
+        {sendBadge && (
+          <span className={s.sendFrom} data-tone={sendBadge.tone}>
+            {t(sendBadge.key)}
           </span>
         )}
         {thread.labels.slice(0, 2).map((id) => {

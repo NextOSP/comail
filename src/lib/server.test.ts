@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ServerMoveProgress, ServerStatus } from "../ipc/types";
 import {
   clockText, formatFingerprint, moveOnHold, moveRunning, moveStepState, nextStep, readServerTarget,
-  MAY_STILL_SEND, needsNewLink, oldCopies, scheduledBadge, secondsLeft, sendLaterSide, serverErrorKey, serverStillSends,
+  needsNewLink, oldCopies, rowSendBadge, scheduledBadge, secondsLeft, sendLaterSide, serverErrorKey, serverStillSends,
 } from "./server";
 
 const FP = "ab".repeat(32);
@@ -102,10 +102,19 @@ describe("what to show", () => {
   });
 
   it("tells a lost answer from other unconfirmed deliveries and from mail that never left", () => {
-    const draft = { isDraft: true, sendFrom: null, sendState: "unconfirmed" } as const;
-    expect(serverStillSends({ ...draft, sendError: MAY_STILL_SEND }, "off")).toBe("maybe");
-    expect(serverStillSends({ ...draft, sendError: "Delivery could not be confirmed." }, "off")).toBeNull();
+    const draft = { isDraft: true, sendFrom: null } as const;
+    expect(serverStillSends({ ...draft, sendState: "may_still_send" }, "off")).toBe("maybe");
+    expect(serverStillSends({ ...draft, sendState: "unconfirmed" }, "off")).toBeNull();
     expect(serverStillSends({ ...draft, sendState: "not_sent" }, "off")).toBeNull();
+  });
+
+  it("says in a list what became of a queued message", () => {
+    expect(rowSendBadge({ sendState: "not_sent" })?.key).toBe("server:notSent.badge");
+    expect(rowSendBadge({ sendState: "may_still_send" })?.key).toBe("server:maySend.badge");
+    expect(rowSendBadge({ sendState: "queued", sendFrom: "waiting" })?.key).toBe("server:badge.rowWaiting");
+    expect(rowSendBadge({ sendState: "unconfirmed", sendFrom: "server" })?.key).toBe("server:badge.rowServer");
+    expect(rowSendBadge({ sendState: "queued", sendFrom: "device" })).toBeNull();
+    expect(rowSendBadge({})).toBeNull();
   });
 
   it("guesses earlier installs of this computer only when their time and name fit", () => {

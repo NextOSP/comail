@@ -349,7 +349,7 @@ impl Core {
                 for send in &held {
                     tx.execute(
                         "UPDATE pending_actions SET state = 'failed', finished_at = ?2,
-                                send_phase = 'dispatching',
+                                send_phase = 'dispatching', left_as = 'unsure',
                                 last_error = 'Your server may already have sent this message.'
                          WHERE kind = 'send' AND state = 'pending' AND message_id = ?1",
                         params![send.draft_id, now_ms()],

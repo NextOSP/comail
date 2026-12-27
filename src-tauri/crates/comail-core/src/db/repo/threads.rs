@@ -21,6 +21,7 @@ fn summary_from_row(row: &Row) -> rusqlite::Result<ThreadSummary> {
         follow_up_at: row.get("follow_up_at")?,
         follow_up_due: row.get::<_, Option<i64>>("follow_up_fired")?.is_some(),
         send_from: row.get("send_from")?,
+        send_state: row.get("send_state")?,
         labels: parse_id_list(
             &row.get::<_, Option<String>>("label_ids")?
                 .unwrap_or_default(),
@@ -48,6 +49,9 @@ const SUMMARY_SELECT: &str = "
               WHERE fm.thread_id = t.id) AS follow_up_fired,
            (SELECT q.send_from FROM messages qm JOIN queued_sends q ON q.message_id = qm.id
               WHERE qm.thread_id = t.id AND qm.is_draft = 1 ORDER BY q.id DESC LIMIT 1) AS send_from,
+           (SELECT q.send_state FROM messages qm JOIN send_states q ON q.message_id = qm.id
+              WHERE qm.thread_id = t.id AND qm.is_draft = 1 AND q.kind = 'send'
+              ORDER BY q.active DESC, q.id DESC LIMIT 1) AS send_state,
            (SELECT group_concat(DISTINCT ml.label_id) FROM message_labels ml
               JOIN visible_messages ml_m ON ml_m.id = ml.message_id
               WHERE ml_m.thread_id = t.id) AS label_ids

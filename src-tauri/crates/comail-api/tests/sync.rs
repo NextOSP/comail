@@ -1050,6 +1050,7 @@ async fn outbox(core: &Core) -> Vec<(String, String, String)> {
         let detail: Value = serde_json::from_str(&detail.unwrap()).unwrap();
         let message = &detail["messages"][0];
         assert_eq!(message["sendFrom"], thread["sendFrom"]);
+        assert_eq!(message["sendState"], thread["sendState"]);
         // A date to show for everything that is still to go out.
         assert_eq!(message["sendAt"].is_i64(), message["sendFrom"].is_string());
         let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
@@ -1097,7 +1098,7 @@ async fn leaving_the_server_keeps_everything_and_sends_nothing() {
         outbox(a.core()).await,
         [
             shown("never left", "not_sent", ""),
-            shown("perhaps", "unconfirmed", ""),
+            shown("perhaps", "may_still_send", ""),
             shown("the server sends this", "unconfirmed", "server"),
         ]
     );

@@ -13,7 +13,6 @@ import { forgetMockSend, mockComputerIsEmpty, mockLeft, mockSendFrom, mockServer
 import { createMockAssistant } from "./mockAssistant";
 import { mockAvatar, mockBanner, mockDocHtml, mockImage, mockSheet, mockText } from "./mockMedia";
 import { seedCorpus } from "./mockCorpus";
-import { MAY_STILL_SEND } from "../lib/server";
 import mockNotice from "../../NOTIFICATION.md?raw";
 import type {
   DataLocationReport,
@@ -63,6 +62,7 @@ import type {
   SyncStatus,
   ThreadDetail,
   ThreadPage,
+  SendState,
   ThreadSummary,
   UnsubscribeRecord,
   VerificationCode,
@@ -2449,9 +2449,16 @@ function summarize(t: MockThread): ThreadSummary {
     followUpAt: t.followUpAt ?? null,
     followUpDue: followUpDue(t),
     sendFrom: t.messages.filter((m) => m.isDraft).map(sendFromOf).find((from) => from != null) ?? null,
+    sendState: t.messages.filter((m) => m.isDraft).map(sendStateOf).find((state) => state != null) ?? null,
     labels: [...t.labels],
   };
 }
+
+const sendStateOf = (m: MockMessage): SendState | null => {
+  if (!pendingSends.has(m.id)) return null;
+  const left = mockLeft(m.id);
+  return left === "notSent" ? "not_sent" : left === "unsure" ? "may_still_send" : left ? "unconfirmed" : "queued";
+};
 
 const sendFromOf = (m: MockMessage) =>
   pendingSends.has(m.id) && (mockLeft(m.id) ?? "server") === "server" ? mockSendFrom(m.id) : null;
@@ -2477,10 +2484,8 @@ function toDetail(m: MockMessage): MessageDetail {
     isRead: m.isRead,
     isStarred: m.isStarred,
     isDraft: m.isDraft,
-    sendState: !pendingSends.has(m.id) ? null
-      : mockLeft(m.id) === "notSent" ? "not_sent"
-      : mockLeft(m.id) ? "unconfirmed" : "queued",
-    sendError: mockLeft(m.id) === "unsure" ? MAY_STILL_SEND : null,
+    sendState: sendStateOf(m),
+    sendError: null,
     sendAt: pendingSends.get(m.id)?.dispatchAt ?? null,
     sendFrom: sendFromOf(m),
     isOutgoing: m.isOutgoing,

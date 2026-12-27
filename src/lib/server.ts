@@ -2,7 +2,7 @@
 // person typed, and turning the engine's status into what to show.
 
 import { parseError } from "../ipc/errors";
-import type { MessageDetail, SendFrom, ServerConnectionState, ServerDevice, ServerMovePhase, ServerMoveProgress, ServerStatus } from "../ipc/types";
+import type { MessageDetail, SendFrom, ServerConnectionState, ServerDevice, ServerMovePhase, ServerMoveProgress, ServerStatus, ThreadSummary } from "../ipc/types";
 
 export type AddressProblem = "empty" | "bad_address" | "insecure_address" | "protocol_unsupported";
 
@@ -154,20 +154,25 @@ export function scheduledBadge(
   return sendFrom === "server" ? "scheduledServer" : "scheduled";
 }
 
-/** The engine's `sendError` when the server never answered; not shown as is. */
-export const MAY_STILL_SEND = "Your server may still send this message.";
-
 /** Whether a server this computer left still sends a draft: "yes" when it had
  *  accepted it, "maybe" when its answer was lost. Here such a draft can't be
  *  edited or cancelled, only copied after a warning. */
 export function serverStillSends(
-  message: Pick<MessageDetail, "isDraft" | "sendFrom" | "sendState" | "sendError">,
+  message: Pick<MessageDetail, "isDraft" | "sendFrom" | "sendState">,
   server: ServerConnectionState | undefined,
 ): "yes" | "maybe" | null {
   if (!message.isDraft) return null;
-  const unconfirmed = message.sendState === "unconfirmed";
-  if (message.sendFrom === "server" && (unconfirmed || server === "off")) return "yes";
-  return unconfirmed && message.sendError === MAY_STILL_SEND ? "maybe" : null;
+  if (message.sendState === "may_still_send") return "maybe";
+  return message.sendFrom === "server" && (message.sendState === "unconfirmed" || server === "off") ? "yes" : null;
+}
+
+/** What a list row says about the message queued in its thread. */
+export function rowSendBadge(thread: Pick<ThreadSummary, "sendFrom" | "sendState">) {
+  if (thread.sendState === "not_sent") return { key: "server:notSent.badge", tone: "danger" } as const;
+  if (thread.sendState === "may_still_send") return { key: "server:maySend.badge", tone: "warning" } as const;
+  if (thread.sendFrom === "waiting") return { key: "server:badge.rowWaiting", tone: "warning" } as const;
+  if (thread.sendFrom === "server") return { key: "server:badge.rowServer", tone: "neutral" } as const;
+  return null;
 }
 
 /** Whole seconds a one-time code still works, never negative. */

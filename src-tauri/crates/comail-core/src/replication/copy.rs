@@ -903,7 +903,7 @@ pub fn detach(conn: &mut Connection) -> Result<Left> {
             )?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        let left_as = [Some("not_sent"), None, Some("server")];
+        let left_as = ["not_sent", "unsure", "server"];
         let mut found = Vec::new();
         for (action, draft, op) in sends {
             // A send phase keeps a message from being edited or sent again by
