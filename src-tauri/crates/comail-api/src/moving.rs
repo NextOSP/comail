@@ -579,7 +579,7 @@ async fn fill_copy(
         args.insert("attachments".into(), json!(files));
         let saved = run(&copy, "save_draft", json!({ "args": args })).await?;
         if let Some(send) = draft.scheduled {
-            let args = json!({ "args": { "draftId": saved, "sendAt": send.send_at,
+            let args = json!({ "args": { "draftId": saved["draftId"], "sendAt": send.send_at,
                                          "followUpAt": send.follow_up_at } });
             run(&copy, "queue_send", args).await?;
         }

@@ -529,7 +529,8 @@ impl Replica {
             .change("save_draft", args, Box::new(|_| {}))
             .await
             .map_err(CoreError::Other)?;
-        if let Ok(new) = serde_json::from_str::<i64>(&saved) {
+        let saved: Value = serde_json::from_str(&saved)?;
+        if let Some(new) = saved["draftId"].as_i64() {
             let mut open = self.open.lock().unwrap();
             open.base.remove(&gone);
             open.moved.insert(gone, new);
