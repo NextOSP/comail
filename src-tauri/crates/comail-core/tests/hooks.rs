@@ -476,7 +476,7 @@ async fn send_mail(core: &Core, subject: &str, html: Option<&str>, track: Option
 fn delivered(sink: &Sink, n: usize) -> String {
     let raw = sink.messages.lock().unwrap()[n].clone();
     let mail = comail_core::mime::parse_message(raw.as_bytes()).unwrap();
-    mail.html_body.unwrap_or_default()
+    mail.html.unwrap_or_default()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -524,7 +524,7 @@ async fn a_tracked_message_carries_one_image_and_only_its_opens_count() {
     let sent = comail_core::mime::parse_message(sent.as_bytes()).unwrap();
     assert_eq!(copy.headers.message_id, sent.headers.message_id);
     assert_eq!(copy.headers.bcc[0].email, "hidden@test.dev");
-    let copy = copy.html_body.unwrap();
+    let copy = copy.html.unwrap();
     assert!(
         copy.contains("<p>new</p>") && !copy.contains("open.test"),
         "{copy}"

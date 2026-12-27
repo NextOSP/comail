@@ -170,7 +170,8 @@ mod tests {
             let mut conn = Connection::open_in_memory().unwrap();
             run_through(&mut conn, 70);
             conn.execute(
-                "INSERT INTO sync_state (id, role, epoch, seq) VALUES (1, ?1, 'e', 7)",
+                "INSERT INTO sync_state (id, role, epoch, seq, full_pull)
+                 VALUES (1, ?1, 'e', 7, 0)",
                 [role],
             )
             .unwrap();
