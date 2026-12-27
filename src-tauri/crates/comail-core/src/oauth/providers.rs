@@ -1,21 +1,19 @@
 use crate::error::{CoreError, Result};
 use crate::models::Provider;
+use crate::oauth::loopback::{Loopback, RedirectListener};
 
 /// Incremental-consent scope for Google Calendar (CalDAV access). Not in
 /// the default GOOGLE scopes: mail-only accounts should not be asked for it.
 pub const GOOGLE_CALENDAR_SCOPE: &str = "https://www.googleapis.com/auth/calendar";
 
-/// Incremental-consent scope (Microsoft Graph) for creating Teams meetings.
-/// Kept out of the default MICROSOFT scopes: those all target
-/// `outlook.office.com`, and Microsoft issues a single-resource access token,
-/// so mixing a `graph.microsoft.com` scope into the mail token would break the
-/// IMAP/SMTP audience. It is consented separately and redeemed for its own
-/// Graph-audience token (see `TokenProvider::access_token_for_scope`).
-pub const MS_ONLINE_MEETINGS_SCOPE: &str = "https://graph.microsoft.com/OnlineMeetings.ReadWrite";
-
 /// Incremental-consent scope (Microsoft Graph) for writing events into the
 /// user's Outlook / Microsoft 365 calendar, so events created in the app show
-/// up in Outlook and Teams. Same single-resource caveat as the meetings scope.
+/// up in Outlook and Teams, and for making them Teams meetings. Kept out of the
+/// default MICROSOFT scopes: those all target `outlook.office.com`, and
+/// Microsoft issues a single-resource access token, so mixing a
+/// `graph.microsoft.com` scope into the mail token would break the IMAP/SMTP
+/// audience. It is consented separately and redeemed for its own
+/// Graph-audience token (see `TokenProvider::access_token_for_scope`).
 pub const MS_CALENDARS_SCOPE: &str = "https://graph.microsoft.com/Calendars.ReadWrite";
 
 /// Incremental-consent scope (Microsoft Graph) for colleagues' photos from the
@@ -23,7 +21,7 @@ pub const MS_CALENDARS_SCOPE: &str = "https://graph.microsoft.com/Calendars.Read
 /// themselves; an organization may also have granted it for everyone.
 pub const MS_USER_READ_BASIC_SCOPE: &str = "https://graph.microsoft.com/User.ReadBasic.All";
 use std::collections::HashMap;
-use std::sync::{OnceLock, RwLock};
+use std::sync::{Arc, RwLock};
 
 pub struct OAuthProviderConfig {
     pub auth_url: &'static str,
@@ -87,45 +85,65 @@ pub fn for_provider(p: Provider) -> Option<&'static OAuthProviderConfig> {
     }
 }
 
-/// Client credentials the user entered in Settings. Refreshed on startup and
-/// whenever settings change; env vars still take precedence at resolve time.
-fn configured() -> &'static RwLock<HashMap<Provider, (String, Option<String>)>> {
-    static MAP: OnceLock<RwLock<HashMap<Provider, (String, Option<String>)>>> = OnceLock::new();
-    MAP.get_or_init(Default::default)
+type AppRegistrations = HashMap<Provider, (String, Option<String>)>;
+
+/// One Core's OAuth setup: the app registrations its user entered in Settings,
+/// and how the browser's redirect gets back to it.
+#[derive(Clone)]
+pub struct OAuthClient {
+    /// Refreshed on startup and whenever settings change; env vars still take
+    /// precedence at resolve time.
+    configured: Arc<RwLock<AppRegistrations>>,
+    pub(crate) redirects: Arc<dyn RedirectListener>,
 }
 
-pub fn set_configured(provider: Provider, client_id: &str, client_secret: &str) {
-    let mut map = configured().write().unwrap();
-    let id = client_id.trim();
-    if id.is_empty() {
-        map.remove(&provider);
-    } else {
-        let secret = Some(client_secret.trim())
-            .filter(|s| !s.is_empty())
-            .map(str::to_string);
-        map.insert(provider, (id.to_string(), secret));
+impl Default for OAuthClient {
+    fn default() -> Self {
+        Self::new(Arc::new(Loopback))
     }
 }
 
-/// (client_id, client_secret) for an OAuth provider: env vars first,
-/// then the values configured in Settings.
-pub fn resolve_credentials(provider: Provider) -> Result<(String, Option<String>)> {
-    let cfg = for_provider(provider)
-        .ok_or_else(|| CoreError::Auth("provider does not use oauth".into()))?;
-    if let Ok(id) = std::env::var(cfg.client_id_env) {
-        return Ok((id, std::env::var(cfg.client_secret_env).ok()));
+impl OAuthClient {
+    pub fn new(redirects: Arc<dyn RedirectListener>) -> Self {
+        Self {
+            configured: Arc::default(),
+            redirects,
+        }
     }
-    if let Some(entry) = configured().read().unwrap().get(&provider) {
-        return Ok(entry.clone());
+
+    pub fn set_configured(&self, provider: Provider, client_id: &str, client_secret: &str) {
+        let mut map = self.configured.write().unwrap();
+        let id = client_id.trim();
+        if id.is_empty() {
+            map.remove(&provider);
+        } else {
+            let secret = Some(client_secret.trim())
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            map.insert(provider, (id.to_string(), secret));
+        }
     }
-    if let Some(id) = cfg.default_client_id {
-        return Ok((id.to_string(), None));
+
+    /// (client_id, client_secret) for an OAuth provider: env vars first,
+    /// then the values configured in Settings.
+    pub fn resolve_credentials(&self, provider: Provider) -> Result<(String, Option<String>)> {
+        let cfg = for_provider(provider)
+            .ok_or_else(|| CoreError::Auth("provider does not use oauth".into()))?;
+        if let Ok(id) = std::env::var(cfg.client_id_env) {
+            return Ok((id, std::env::var(cfg.client_secret_env).ok()));
+        }
+        if let Some(entry) = self.configured.read().unwrap().get(&provider) {
+            return Ok(entry.clone());
+        }
+        if let Some(id) = cfg.default_client_id {
+            return Ok((id.to_string(), None));
+        }
+        Err(CoreError::Auth(format!(
+            "no OAuth app configured for {}: add a client ID in Settings → Accounts, or set {}",
+            provider.as_str(),
+            cfg.client_id_env
+        )))
     }
-    Err(CoreError::Auth(format!(
-        "no OAuth app configured for {}: add a client ID in Settings → Accounts, or set {}",
-        provider.as_str(),
-        cfg.client_id_env
-    )))
 }
 
 #[cfg(test)]
@@ -134,30 +152,33 @@ mod tests {
 
     #[test]
     fn resolve_uses_configured_values_and_clears() {
+        let apps = OAuthClient::default();
         // Microsoft: no env vars set in the test environment.
-        set_configured(Provider::Microsoft, "  ms-id  ", "");
-        let (id, secret) = resolve_credentials(Provider::Microsoft).unwrap();
+        apps.set_configured(Provider::Microsoft, "  ms-id  ", "");
+        let (id, secret) = apps.resolve_credentials(Provider::Microsoft).unwrap();
         assert_eq!(id, "ms-id");
         assert_eq!(secret, None);
 
-        set_configured(Provider::Microsoft, "ms-id", "  s3cret ");
-        let (_, secret) = resolve_credentials(Provider::Microsoft).unwrap();
+        apps.set_configured(Provider::Microsoft, "ms-id", "  s3cret ");
+        let (_, secret) = apps.resolve_credentials(Provider::Microsoft).unwrap();
         assert_eq!(secret.as_deref(), Some("s3cret"));
 
         // Empty id clears the registration entirely.
-        set_configured(Provider::Microsoft, "", "whatever");
-        assert!(resolve_credentials(Provider::Microsoft).is_err());
+        apps.set_configured(Provider::Microsoft, "", "whatever");
+        assert!(apps.resolve_credentials(Provider::Microsoft).is_err());
     }
 
     #[test]
     fn emayler_uses_the_built_in_public_client() {
-        let (id, secret) = resolve_credentials(Provider::Emayler).unwrap();
+        let apps = OAuthClient::default();
+        let (id, secret) = apps.resolve_credentials(Provider::Emayler).unwrap();
         assert_eq!(Some(id.as_str()), EMAYLER.default_client_id);
         assert_eq!(secret, None);
     }
 
     #[test]
     fn resolve_rejects_non_oauth_provider() {
-        assert!(resolve_credentials(Provider::Imap).is_err());
+        let apps = OAuthClient::default();
+        assert!(apps.resolve_credentials(Provider::Imap).is_err());
     }
 }

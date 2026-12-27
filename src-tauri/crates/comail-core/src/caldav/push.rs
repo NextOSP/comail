@@ -3,9 +3,7 @@
 //! the server wins - its copy replaces the local row and the user's edit is
 //! preserved as a detached local-only duplicate (nobody is emailed).
 
-use std::path::Path;
-
-use crate::calendar::{escape, fmt_utc, fold, push_prop, scheduling};
+use crate::calendar::{escape, fmt_utc, fold, outside, push_prop, scheduling, stuck};
 use crate::db::Db;
 use crate::db::repo;
 use crate::db::repo::calendar::SyncRow;
@@ -22,7 +20,7 @@ pub async fn push_dirty(
     bus: &EventBus,
     t: &dyn Transport,
     account_id: i64,
-    staging: &Path,
+    staging: &crate::files::Staging,
 ) -> Result<bool> {
     let (rows, notice_events) = db
         .read(move |conn| {
@@ -47,11 +45,16 @@ pub async fn push_dirty(
     }
     for row in rows {
         match push_row(db, bus, t, account_id, &row, staging).await {
-            Ok(()) => any = true,
+            Ok(()) => {
+                outside::answered(db, row.event.id).await?;
+                stuck::push_worked(db, bus, &row).await?;
+                any = true;
+            }
             Err(CoreError::NeedsReauth) => return Err(CoreError::NeedsReauth),
             Err(CoreError::Offline) => return Err(CoreError::Offline),
             Err(e) => {
                 tracing::warn!("caldav push of event {} failed: {e}", row.event.id);
+                stuck::push_failed(db, bus, &row, &e).await?;
                 first_error.get_or_insert(e);
             }
         }
@@ -68,39 +71,13 @@ async fn push_row(
     t: &dyn Transport,
     account_id: i64,
     row: &SyncRow,
-    staging: &Path,
+    staging: &crate::files::Staging,
 ) -> Result<()> {
     if row.deleted {
         return push_delete(db, bus, t, row).await;
     }
 
-    // Where does the resource live? Existing href, else a new <uid>.ics
-    // resource in the event's chosen calendar (falling back to the account's
-    // default when none was chosen or it has since vanished/been disabled).
-    let (calendar_id, href_path) = match (&row.event.calendar_id, &row.caldav_href) {
-        (Some(cal), Some(href)) => (*cal, href.clone()),
-        (chosen, _) => {
-            let mut target = None;
-            if let Some(cal_id) = *chosen {
-                target = db
-                    .read(move |conn| repo::caldav::get_calendar(conn, cal_id))
-                    .await?
-                    .filter(|c| c.enabled && !c.read_only);
-            }
-            let target = match target {
-                Some(c) => c,
-                None => db
-                    .read(move |conn| repo::caldav::default_calendar(conn, account_id))
-                    .await?
-                    .ok_or_else(|| super::err("no calendar collection to write to"))?,
-            };
-            let path = match url::Url::parse(&target.url) {
-                Ok(u) => format!("{}{}.ics", u.path(), sanitize_uid(&row.ical_uid)),
-                Err(_) => format!("{}{}.ics", target.url, sanitize_uid(&row.ical_uid)),
-            };
-            (target.id, path)
-        }
-    };
+    let (calendar_id, href_path) = place(db, account_id, row).await?;
 
     let cal_url = db
         .read(move |conn| repo::caldav::get_calendar(conn, calendar_id))
@@ -115,6 +92,7 @@ async fn push_row(
         .map(|a| a.email);
     let body = build_put_body(row, self_email.as_deref())?;
 
+    let repeated = outside::before_change(db, row.event.id, row.sequence).await?;
     let (etag, accepted_body) = match conditional_put(t, &abs_url, row, &body).await? {
         PutResult::Accepted(etag) => (etag, body),
         PutResult::Conflict(server) => {
@@ -133,7 +111,14 @@ async fn push_row(
             } else {
                 false
             };
-            if !verified {
+            // The earlier request arrived, and its answer didn't.
+            let ours = repeated && server.status == 200;
+            if !verified && ours && !same_event(&server.body, row) && row.caldav_href.is_none() {
+                // Edited since. The next push changes what is there.
+                adopt(db, calendar_id, &href_path, row, server).await?;
+                return Err(super::err("the event was there already; its edit follows"));
+            }
+            if !verified && !(ours && same_event(&server.body, row)) {
                 return resolve_conflict(db, bus, calendar_id, &href_path, row, server).await;
             }
             (server.etag, server.body)
@@ -159,14 +144,44 @@ async fn push_row(
     Ok(())
 }
 
+async fn place(db: &Db, account_id: i64, row: &SyncRow) -> Result<(i64, String)> {
+    // Where does the resource live? Existing href, else a new <uid>.ics
+    // resource in the event's chosen calendar (falling back to the account's
+    // default when none was chosen or it has since vanished/been disabled).
+    Ok(match (&row.event.calendar_id, &row.caldav_href) {
+        (Some(cal), Some(href)) => (*cal, href.clone()),
+        (chosen, _) => {
+            let mut target = None;
+            if let Some(cal_id) = *chosen {
+                target = db
+                    .read(move |conn| repo::caldav::get_calendar(conn, cal_id))
+                    .await?
+                    .filter(|c| c.enabled && !c.read_only);
+            }
+            let target = match target {
+                Some(c) => c,
+                None => db
+                    .read(move |conn| repo::caldav::default_calendar(conn, account_id))
+                    .await?
+                    .ok_or_else(|| super::err("no calendar collection to write to"))?,
+            };
+            let path = match url::Url::parse(&target.url) {
+                Ok(u) => format!("{}{}.ics", u.path(), sanitize_uid(&row.ical_uid)),
+                Err(_) => format!("{}{}.ics", target.url, sanitize_uid(&row.ical_uid)),
+            };
+            (target.id, path)
+        }
+    })
+}
+
 async fn release_guest_notices(
     db: &Db,
     bus: &EventBus,
-    staging: &Path,
+    staging: &crate::files::Staging,
     account_id: i64,
     event_id: i64,
 ) -> Result<bool> {
-    let staging = staging.to_path_buf();
+    let staging = staging.clone();
     let notices = db
         .write(move |conn| {
             let tx = conn.transaction()?;
@@ -253,7 +268,92 @@ fn strong_etag(tag: &str) -> bool {
         })
 }
 
+/// Whether the provider's event says what ours says, as far as guests see it.
+/// Providers rewrite the rest.
+fn same_event(ics: &str, row: &SyncRow) -> bool {
+    let Ok(Some(there)) = super::sync::parse_resource(ics) else {
+        return false;
+    };
+    let here = &row.event;
+    let text = |s: &Option<String>| s.as_deref().unwrap_or_default().trim().to_owned();
+    let mut guests: Vec<_> = there
+        .attendees
+        .iter()
+        .map(|a| a.email.to_lowercase())
+        .collect();
+    let mut wanted: Vec<_> = here
+        .attendees
+        .iter()
+        .map(|a| a.email.to_lowercase())
+        .collect();
+    // Some add the organizer.
+    if let Some(organizer) = here.organizer.as_deref().map(str::to_lowercase) {
+        guests.retain(|g| *g != organizer);
+        wanted.retain(|g| *g != organizer);
+    }
+    guests.sort();
+    wanted.sort();
+    there.uid == row.ical_uid
+        && text(&there.summary) == text(&here.summary)
+        && text(&there.location) == text(&here.location)
+        && there.starts_at_ms == here.starts_at
+        && there.ends_at_ms == here.ends_at
+        && guests == wanted
+}
+
+async fn adopt(
+    db: &Db,
+    calendar_id: i64,
+    href: &str,
+    row: &SyncRow,
+    server: DavResponse,
+) -> Result<()> {
+    let (id, uid, href) = (row.event.id, row.ical_uid.clone(), href.to_owned());
+    db.write(move |conn| {
+        conn.execute(
+            "UPDATE calendar_events SET calendar_id = ?3, caldav_href = ?4, etag = ?5,
+                    ical_raw = ?6, push_asked = 0, push_safe = NULL
+             WHERE id = ?1 AND ical_uid = ?2 AND caldav_href IS NULL",
+            rusqlite::params![id, uid, calendar_id, href, server.etag, server.body],
+        )?;
+        Ok(())
+    })
+    .await
+}
+
+/// An event that was deleted here before the provider answered its creation.
+async fn delete_unanswered(db: &Db, t: &dyn Transport, row: &SyncRow) -> Result<()> {
+    let (calendar_id, href) = place(db, row.event.account_id, row).await?;
+    let calendar = db
+        .read(move |conn| repo::caldav::get_calendar(conn, calendar_id))
+        .await?
+        .ok_or_else(|| super::err("calendar collection missing"))?;
+    let url = super::discovery::resolve(&calendar.url, &href)?;
+    let there = t.request("GET", &url, None, &[], None).await?;
+    let ours = match there.status {
+        404 | 410 => return Ok(()),
+        200 => super::sync::parse_resource(&there.body)?.is_some_and(|e| e.uid == row.ical_uid),
+        status => return Err(super::err(format!("GET {url}: HTTP {status}"))),
+    };
+    let Some(etag) = there.etag.filter(|_| ours) else {
+        return Err(super::err(
+            "an event deleted here may still be on the server",
+        ));
+    };
+    outside::before_change(db, row.event.id, row.sequence).await?;
+    let done = t
+        .request("DELETE", &url, None, &[("If-Match", &etag)], None)
+        .await?;
+    match done.status {
+        200 | 204 | 404 | 410 => Ok(()),
+        status => Err(super::err(format!("DELETE {url}: HTTP {status}"))),
+    }
+}
+
 async fn push_delete(db: &Db, bus: &EventBus, t: &dyn Transport, row: &SyncRow) -> Result<()> {
+    if row.caldav_href.is_none() && outside::unanswered(db, row.event.id).await? {
+        delete_unanswered(db, t, row).await?;
+    }
     if let (Some(calendar_id), Some(href)) = (row.event.calendar_id, &row.caldav_href) {
         let cal = db
             .read(move |conn| repo::caldav::get_calendar(conn, calendar_id))
@@ -262,6 +362,7 @@ async fn push_delete(db: &Db, bus: &EventBus, t: &dyn Transport, row: &SyncRow) 
         let url = super::discovery::resolve(&cal.url, href)?;
         let conflict = match write_etag(t, &url, row).await? {
             WriteVersion::Unchanged(etag) => {
+                outside::before_change(db, row.event.id, row.sequence).await?;
                 let resp = t
                     .request("DELETE", &url, None, &[("If-Match", &etag)], None)
                     .await?;
@@ -561,6 +662,7 @@ mod tests {
 
     fn edit(db_id: i64) -> UpdateEventArgs {
         UpdateEventArgs {
+            online_meeting: None,
             expected: None,
             event_id: db_id,
             summary: "Edited".into(),
@@ -620,6 +722,96 @@ mod tests {
         })
         .await
         .unwrap();
+    }
+
+    /// Push on a server whose earlier request for the event has no answer.
+    async fn push_again(db: &Db, dir: &std::path::Path, t: &MockTransport) -> Result<bool> {
+        let staging = crate::files::Staging::plain(dir);
+        let bus = EventBus::new();
+        let guard = outside::Guard { fence: None };
+        outside::guarded(Some(guard), push_dirty(db, &bus, t, 1, &staging)).await
+    }
+
+    fn answer(status: u16, body: &str) -> DavResponse {
+        DavResponse {
+            status,
+            etag: Some("\"there\"".into()),
+            body: body.into(),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn an_invitation_that_arrived_without_its_answer_is_not_repeated() {
+        let (db, dir) = seed_db().await;
+        let id = db
+            .write(|c| {
+                let guest = crate::models::EventAttendee {
+                    email: "guest@sample.invalid".into(),
+                    name: None,
+                    partstat: None,
+                };
+                let id = repo::calendar::insert_local(
+                    c,
+                    1,
+                    None,
+                    "op-1@comail",
+                    "Planning",
+                    None,
+                    None,
+                    None,
+                    "me@test.dev",
+                    &[guest],
+                    1_000_000,
+                    2_000_000,
+                    false,
+                )?;
+                repo::calendar::mark_dirty(c, id)?;
+                Ok(id)
+            })
+            .await
+            .unwrap();
+        // The first answer is lost.
+        assert!(
+            push_again(&db, dir.path(), &MockTransport::new(vec![]))
+                .await
+                .is_err()
+        );
+        // The provider kept the event in its own words.
+        let there = "BEGIN:VCALENDAR\r\nPRODID:-//Provider\r\nBEGIN:VEVENT\r\nUID:op-1@comail\r\nSUMMARY:Planning\r\nDTSTART:19700101T001640Z\r\nDTEND:19700101T003320Z\r\nORGANIZER:mailto:me@test.dev\r\nATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:guest@sample.invalid\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let t = MockTransport::new(vec![answer(412, ""), answer(200, there)]);
+        push_again(&db, dir.path(), &t).await.unwrap();
+        let methods: Vec<_> = t.seen.lock().unwrap().iter().map(|r| r.0.clone()).collect();
+        assert_eq!(methods, ["PUT", "GET"]);
+        assert_eq!(t.headers_seen.lock().unwrap()[0]["If-None-Match"], "*");
+        let (dirty, events) = db
+            .read(move |c| {
+                let events: i64 =
+                    c.query_row("SELECT COUNT(*) FROM calendar_events", [], |r| r.get(0))?;
+                let row = repo::calendar::sync_row_for(c, id)?.unwrap();
+                assert!(row.caldav_href.is_some());
+                Ok((repo::calendar::dirty_rows(c, 1)?.len(), events))
+            })
+            .await
+            .unwrap();
+        // Ours, so no conflict copy either.
+        assert_eq!((dirty, events), (0, 1));
+
+        // Deleted here while the answer to its creation is missing.
+        db.write(move |c| {
+            c.execute(
+                "UPDATE calendar_events SET caldav_href = NULL, etag = NULL",
+                [],
+            )?;
+            repo::calendar::mark_deleted(c, id)?;
+            outside::doubt_all(c)
+        })
+        .await
+        .unwrap();
+        let t = MockTransport::new(vec![answer(200, there), answer(204, "")]);
+        push_again(&db, dir.path(), &t).await.unwrap();
+        assert_eq!(t.seen.lock().unwrap()[1].0, "DELETE");
+        assert_eq!(t.headers_seen.lock().unwrap()[1]["If-Match"], "\"there\"");
     }
 
     #[tokio::test]
@@ -690,9 +882,15 @@ mod tests {
                 server,
             ]);
             assert!(
-                push_dirty(&db, &EventBus::new(), &t, 1, _dir.path())
-                    .await
-                    .is_err()
+                push_dirty(
+                    &db,
+                    &EventBus::new(),
+                    &t,
+                    1,
+                    &crate::files::Staging::plain(_dir.path())
+                )
+                .await
+                .is_err()
             );
             let dirty = db.read(|c| repo::calendar::dirty_rows(c, 1)).await.unwrap();
             assert_eq!(dirty.len(), 1);
@@ -716,7 +914,11 @@ mod tests {
             body: String::new(),
         };
         let t = MockTransport::new(vec![ok]);
-        assert!(push_dirty(&db, &bus, &t, 1, _dir.path()).await.unwrap());
+        assert!(
+            push_dirty(&db, &bus, &t, 1, &crate::files::Staging::plain(_dir.path()))
+                .await
+                .unwrap()
+        );
 
         {
             let seen = t.seen.lock().unwrap();
@@ -788,7 +990,11 @@ mod tests {
             body: String::new(),
         };
         let t = MockTransport::new(vec![ok]);
-        assert!(push_dirty(&db, &bus, &t, 1, _dir.path()).await.unwrap());
+        assert!(
+            push_dirty(&db, &bus, &t, 1, &crate::files::Staging::plain(_dir.path()))
+                .await
+                .unwrap()
+        );
         {
             let headers = t.headers_seen.lock().unwrap();
             assert_eq!(
@@ -832,7 +1038,9 @@ mod tests {
             body: "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:p1@server\r\nSUMMARY:Server truth\r\nDTSTART:20260801T090000Z\r\nDTEND:20260801T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR".into(),
         };
         let t = MockTransport::new(vec![precondition, server_copy]);
-        push_dirty(&db, &bus, &t, 1, _dir.path()).await.unwrap();
+        push_dirty(&db, &bus, &t, 1, &crate::files::Staging::plain(_dir.path()))
+            .await
+            .unwrap();
 
         let events = db
             .read(|c| repo::calendar::list_range(c, 0, i64::MAX / 2))
@@ -886,11 +1094,17 @@ mod tests {
             },
         ]);
         assert!(
-            push_dirty(&db, &EventBus::new(), &t, 1, _dir.path())
-                .await
-                .unwrap_err()
-                .to_string()
-                .contains("was kept")
+            push_dirty(
+                &db,
+                &EventBus::new(),
+                &t,
+                1,
+                &crate::files::Staging::plain(_dir.path())
+            )
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("was kept")
         );
         let row = db
             .read(move |c| repo::calendar::sync_row_for(c, id))
@@ -918,7 +1132,9 @@ mod tests {
             body: String::new(),
         };
         let t = MockTransport::new(vec![ok]);
-        push_dirty(&db, &bus, &t, 1, _dir.path()).await.unwrap();
+        push_dirty(&db, &bus, &t, 1, &crate::files::Staging::plain(_dir.path()))
+            .await
+            .unwrap();
         assert_eq!(t.seen.lock().unwrap()[0].0, "DELETE");
         assert!(
             db.read(move |c| repo::calendar::sync_row_for(c, id))
@@ -976,7 +1192,9 @@ mod tests {
             body: String::new(),
         };
         let t = MockTransport::new(vec![ok]);
-        push_dirty(&db, &bus, &t, 1, _dir.path()).await.unwrap();
+        push_dirty(&db, &bus, &t, 1, &crate::files::Staging::plain(_dir.path()))
+            .await
+            .unwrap();
         let seen = t.seen.lock().unwrap();
         let body = seen[0].2.as_ref().unwrap();
         assert!(

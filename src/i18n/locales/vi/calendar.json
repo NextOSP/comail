@@ -70,11 +70,6 @@
     "attendeesPlaceholder": "email cách nhau bằng dấu phẩy - mỗi người nhận một lời mời",
     "location": "Địa điểm",
     "joinUrl": "Liên kết cuộc họp",
-    "teamsMeeting": "Cuộc họp Teams",
-    "teamsTip": "Tạo cuộc họp Microsoft Teams và điền liên kết",
-    "teamsAdded": "Đã thêm liên kết cuộc họp Teams",
-    "teamsError": "Không thể tạo cuộc họp Teams: {{error}}",
-    "teamsNeedsMs": "Thêm tài khoản Microsoft để tự động tạo cuộc họp Teams",
     "description": "Mô tả",
     "save": "Lưu",
     "saveInvite": "Lưu và gửi lời mời",
@@ -221,5 +216,24 @@
     "answered_maybe": "Bạn có thể tham dự {{title}}",
     "answered_no": "Bạn đã từ chối {{title}}",
     "instructions": "Kéo trên khoảng thời gian trống để tạo sự kiện. Đặt tên rồi nhấn Enter để lưu. Kéo sự kiện để di chuyển hoặc kéo cạnh dưới để thay đổi thời lượng. Phím mũi tên chuyển ngày, T về hôm nay, N thêm sự kiện, Delete xóa sự kiện đã chọn và Esc đóng cửa sổ. Khi sự kiện có tiêu điểm, nhấn Alt và phím mũi tên để dời một ngày hoặc 15 phút. Alt+Shift+mũi tên lên hoặc xuống thay đổi thời lượng."
+  },
+  "stuck": {
+    "zoom_update": "Cuộc họp Zoom của “{{title}}” vẫn còn thông tin cũ. Slim Email sẽ tiếp tục thử: {{error}}",
+    "zoom_delete": "Đã xóa “{{title}}” nhưng cuộc họp Zoom vẫn còn. Slim Email sẽ tiếp tục thử: {{error}}",
+    "calendar_update": "Nhà cung cấp lịch chưa nhận thay đổi của “{{title}}”. Slim Email sẽ tiếp tục thử: {{error}}",
+    "calendar_delete": "Đã xóa “{{title}}” ở đây nhưng sự kiện vẫn còn trên lịch của nhà cung cấp. Slim Email sẽ tiếp tục thử: {{error}}"
+  },
+  "meeting": {
+    "label": "Họp trực tuyến",
+    "none": "Không họp trực tuyến",
+    "teams": "Microsoft Teams",
+    "zoom": "Zoom",
+    "onSave": "Cuộc họp và liên kết được tạo khi bạn lưu.",
+    "pending": "Liên kết sẽ có khi cuộc họp được tạo xong.",
+    "pendingToast": "Đã lưu sự kiện. Liên kết sẽ có khi cuộc họp được tạo xong.",
+    "syncError": "Sự kiện đã lưu ở đây, nhưng chưa hoàn tất mọi thứ: {{error}}",
+    "deleteError": "Đã xóa sự kiện, nhưng cuộc họp Zoom vẫn còn: {{error}}",
+    "needsMicrosoft": "Chọn lịch của tài khoản Microsoft để tạo cuộc họp Teams",
+    "needsZoom": "Kết nối Zoom trong Cài đặt, mục Ứng dụng OAuth, để tạo cuộc họp Zoom"
   }
 }

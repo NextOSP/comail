@@ -2,15 +2,21 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { forwardRef, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Settings } from "../../ipc/types";
+import { errorMessage } from "../../ipc/errors";
+import { call } from "../../ipc/commands";
+import { queryClient } from "../../queries/client";
+import { useZoomStatus } from "../../queries/meetings";
 import { updateSettings } from "../../queries/settings";
+import { useUi } from "../../stores/ui";
+import { ZoomMark } from "../kit/blocks/week-calendar/calendar-parts";
 import { GoogleLogo, MicrosoftLogo } from "../onboarding/connect";
 import { Icon } from "../ui/Icon";
 import { FxInput } from "./betaKit";
 import { Button, inputCls, SettingsGroup } from "./panelKit";
 
-export type OAuthAppId = "google" | "ms";
+export type OAuthAppId = "google" | "ms" | "zoom";
 
-type Field = "googleClientId" | "googleClientSecret" | "msClientId" | "msClientSecret";
+type Field = "googleClientId" | "googleClientSecret" | "msClientId" | "msClientSecret" | "zoomClientId";
 
 /** Full setup guide on GitHub; packaged builds ship no docs folder. */
 const OAUTH_DOCS_URL = "https://github.com/NextOSP/comail/blob/master/docs/oauth-setup.md";
@@ -22,7 +28,8 @@ const open = (url: string) => {
 /** Whether sign-in with this provider can start: its client ID is filled in. */
 export function oauthReady(settings: Settings | undefined, id: OAuthAppId): boolean {
   if (!settings) return false;
-  return Boolean((id === "google" ? settings.googleClientId : settings.msClientId).trim());
+  const clientId = { google: settings.googleClientId, ms: settings.msClientId, zoom: settings.zoomClientId }[id];
+  return Boolean(clientId.trim());
 }
 
 /** One text field bound to a Settings key, saved on blur or Enter. Full width
@@ -94,6 +101,7 @@ function ProviderPanel({
   title,
   subtitle,
   ready,
+  readyLabel,
   expanded,
   onToggle,
   children,
@@ -102,6 +110,7 @@ function ProviderPanel({
   title: string;
   subtitle: string;
   ready: boolean;
+  readyLabel?: string;
   expanded: boolean;
   onToggle: () => void;
   children: ReactNode;
@@ -128,7 +137,7 @@ function ProviderPanel({
           }`}
         >
           <span className="size-1.5 rounded-full" style={{ background: ready ? "var(--ok)" : "var(--text-faint)" }} />
-          {ready ? t("settings:oauth.ready") : t("settings:oauth.notSetUp")}
+          {ready ? (readyLabel ?? t("settings:oauth.ready")) : t("settings:oauth.notSetUp")}
         </span>
         <Icon
           name="chevronDown"
@@ -181,7 +190,104 @@ function SetupSteps({
   );
 }
 
-/** The Google and Microsoft app registrations sign-in needs, one panel each
+/** Zoom isn't a mail account: its app is connected here, once, for meetings. */
+function ZoomPanel({ settings, expanded, onToggle }: { settings: Settings; expanded: boolean; onToggle: () => void }) {
+  const { t } = useTranslation();
+  const pushToast = useUi((s) => s.pushToast);
+  const { data: status } = useZoomStatus();
+  const [busy, setBusy] = useState(false);
+  // Another client ID is another app, which needs its own connection.
+  useEffect(() => {
+    void queryClient.invalidateQueries({ queryKey: ["zoomStatus"] });
+  }, [settings.zoomClientId]);
+  const run = async (command: "connect_zoom" | "disconnect_zoom") => {
+    setBusy(true);
+    try {
+      queryClient.setQueryData(["zoomStatus"], await call(command, {}));
+    } catch (e) {
+      pushToast({ kind: "error", message: errorMessage(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      pushToast({ kind: "info", message: t("settings:oauth.zoom.copied"), durationMs: 2000 });
+    } catch (e) {
+      pushToast({ kind: "error", message: errorMessage(e) });
+    }
+  };
+  const connected = !!status?.connected;
+  const connection = (
+    <div className="flex gap-2">
+      {connected ? (
+        <Button size="md" disabled={busy} onClick={() => void run("disconnect_zoom")}>
+          {t("settings:oauth.zoom.disconnect")}
+        </Button>
+      ) : busy ? (
+        <Button size="md" onClick={() => void call("cancel_oauth", {}).catch(() => {})}>
+          {t("settings:oauth.zoom.cancel")}
+        </Button>
+      ) : (
+        <Button size="md" variant="primary" onClick={() => void run("connect_zoom")}>
+          {t("settings:oauth.zoom.connect")}
+        </Button>
+      )}
+    </div>
+  );
+  return (
+    <ProviderPanel
+      logo={<ZoomMark size={16} />}
+      title={t("settings:oauth.zoom.title")}
+      subtitle={t("settings:oauth.zoom.subtitle")}
+      ready={connected}
+      readyLabel={t("settings:oauth.zoom.connected")}
+      expanded={expanded}
+      onToggle={onToggle}
+    >
+      {/* The one-click button exists only when some app can answer it. */}
+      {status?.configured && connection}
+      <div className="flex flex-col gap-4">
+        <div>
+          <div className="text-sm font-medium text-ink">{t("settings:oauth.zoom.ownApp")}</div>
+          <div className="text-xs text-ink-faint">
+            {t(status?.builtIn ? "settings:oauth.zoom.ownAppHint" : "settings:oauth.zoom.ownAppNeeded")}
+          </div>
+        </div>
+        <OAuthField
+          settings={settings}
+          field="zoomClientId"
+          label={t("settings:oauth.zoom.clientId")}
+          hint={t("settings:oauth.zoom.clientIdHint")}
+          placeholder={t("settings:oauth.zoom.clientId")}
+        />
+        {status && (
+          <div className="flex flex-col gap-1.5">
+            <div className="text-sm font-medium text-ink">{t("settings:oauth.zoom.redirect")}</div>
+            <div className="flex items-center gap-2">
+              <code className="min-w-0 flex-1 truncate rounded-control bg-bg2 px-2.5 py-1.5 text-sm text-ink select-text">
+                {status.redirectUri}
+              </code>
+              <Button size="md" variant="ghost" onClick={() => void copy(status.redirectUri)}>
+                {t("settings:oauth.zoom.copy")}
+              </Button>
+            </div>
+            <div className="text-xs text-ink-faint">{t("settings:oauth.zoom.redirectHint")}</div>
+          </div>
+        )}
+        <SetupSteps
+          steps={["z1", "z2", "z3", "z4"]}
+          linkLabel={t("settings:oauth.guide.openZoom")}
+          url="https://marketplace.zoom.us/develop/create"
+          note={t("settings:oauth.guide.zoomNote")}
+        />
+      </div>
+    </ProviderPanel>
+  );
+}
+
+/** The Google, Microsoft and Zoom app registrations sign-in needs, one panel each
  *  with its own status, fields and steps. */
 export const OAuthApps = forwardRef<
   HTMLDivElement,
@@ -260,6 +366,7 @@ export const OAuthApps = forwardRef<
               note={t("settings:oauth.guide.msNote")}
             />
           </ProviderPanel>
+          <ZoomPanel settings={settings} expanded={expanded === "zoom"} onToggle={() => toggle("zoom")} />
         </div>
       </SettingsGroup>
     </div>

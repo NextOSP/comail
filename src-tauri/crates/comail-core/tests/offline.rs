@@ -10,7 +10,7 @@
 mod support;
 
 use comail_core::Core;
-use comail_core::accounts::credentials::{self, Slot};
+use comail_core::accounts::credentials::{Credentials, Slot};
 use comail_core::config::Paths;
 use comail_core::db::{Db, repo};
 use comail_core::models::*;
@@ -138,7 +138,8 @@ async fn offline_actions_queue_locally_and_survive_restart() {
 
     let db = Db::open(&paths.db_file()).unwrap();
     let (account_id, thread_id) = seed(&db, port).await;
-    credentials::store_async(account_id, Slot::Password, "pass".into())
+    Credentials::default()
+        .store_async(account_id, Slot::Password, "pass".into())
         .await
         .unwrap();
 

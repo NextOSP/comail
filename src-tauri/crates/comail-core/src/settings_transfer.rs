@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::num::NonZeroU32;
 
-use crate::accounts::credentials::{self, Slot};
+use crate::accounts::credentials::{Credentials, Slot};
 use crate::db::repo;
 use crate::error::{CoreError, Result};
 use crate::models::{
@@ -85,7 +85,7 @@ impl Kind {
 }
 
 /// Settings keys (camelCase, as serialized) that never leave this machine.
-const NEVER_EXPORT: &[&str] = &[
+pub(crate) const NEVER_EXPORT: &[&str] = &[
     "signatures",
     "signatureList",
     "signatureDefaults",
@@ -102,7 +102,7 @@ const RULES_KEY: &str = "aiAutomationRules";
 /// OAuth app credentials: exported only when the user includes secrets.
 const SECRET_SETTINGS: &[&str] = &["googleClientSecret", "msClientSecret"];
 
-fn in_ai_section(key: &str) -> bool {
+pub(crate) fn in_ai_section(key: &str) -> bool {
     key.starts_with("ai")
         || key.starts_with("decision")
         || key.starts_with("embedding")
@@ -304,12 +304,15 @@ fn set_or_clear(map: &mut HashMap<String, String>, key: &str, value: &Option<Str
 }
 
 /// What [`apply_extras`] changed.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ExtrasApplied {
     pub snippets: usize,
     pub labels: usize,
     pub splits: usize,
     pub accounts: usize,
+    /// The file's ids and the ids here.
+    pub label_map: HashMap<i64, i64>,
+    pub split_map: HashMap<i64, i64>,
 }
 
 impl ExtrasApplied {
@@ -635,6 +638,8 @@ pub fn apply_extras(
             applied.snippets += 1;
         }
     }
+    applied.label_map = label_map.unwrap_or_default();
+    applied.split_map = split_map.unwrap_or_default();
     Ok(applied)
 }
 
@@ -734,6 +739,7 @@ fn aad(kind: &str, exported_at: i64) -> Vec<u8> {
 /// Build the export file text for `kind` from the current settings and,
 /// when `include_secrets`, the AI keys in the keyring.
 pub async fn export(
+    credentials: &Credentials,
     settings: &Settings,
     kind: Kind,
     include_secrets: bool,
@@ -759,7 +765,7 @@ pub async fn export(
     }
     if include_secrets {
         for (name, slot) in secret_slots() {
-            if let Ok(secret) = credentials::load_async(0, slot()).await
+            if let Ok(secret) = credentials.load_async(0, slot()).await
                 && !secret.trim().is_empty()
             {
                 payload
@@ -1063,9 +1069,17 @@ mod tests {
         obj.insert("fontFamily".into(), serde_json::json!("Inter"));
         obj.insert("accentColor".into(), serde_json::json!("#ff8800"));
         let source: Settings = serde_json::from_value(source).unwrap();
-        let text = export(&source, Kind::All, false, None, 1, Extras::default())
-            .await
-            .unwrap();
+        let text = export(
+            &Credentials::default(),
+            &source,
+            Kind::All,
+            false,
+            None,
+            1,
+            Extras::default(),
+        )
+        .await
+        .unwrap();
         let merged = merge(&Settings::default(), &text, None, false)
             .unwrap()
             .settings;
@@ -1088,9 +1102,17 @@ mod tests {
 
     #[tokio::test]
     async fn ai_kind_only_carries_ai_keys_and_skips_personal() {
-        let text = export(&sample(), Kind::Ai, false, None, 1, Extras::default())
-            .await
-            .unwrap();
+        let text = export(
+            &Credentials::default(),
+            &sample(),
+            Kind::Ai,
+            false,
+            None,
+            1,
+            Extras::default(),
+        )
+        .await
+        .unwrap();
         let doc = parse_doc(&text).unwrap();
         let p: Payload = serde_json::from_value(doc.payload).unwrap();
         assert!(p.settings.contains_key("aiModel"));
@@ -1104,9 +1126,17 @@ mod tests {
 
     #[tokio::test]
     async fn all_kind_hides_oauth_secret_unless_included() {
-        let text = export(&sample(), Kind::All, false, None, 1, Extras::default())
-            .await
-            .unwrap();
+        let text = export(
+            &Credentials::default(),
+            &sample(),
+            Kind::All,
+            false,
+            None,
+            1,
+            Extras::default(),
+        )
+        .await
+        .unwrap();
         assert!(!text.contains("gsecret"));
         assert!(text.contains("\"theme\""));
     }
@@ -1114,6 +1144,7 @@ mod tests {
     #[tokio::test]
     async fn encrypted_round_trip_and_wrong_password() {
         let text = export(
+            &Credentials::default(),
             &sample(),
             Kind::All,
             true,
@@ -1161,9 +1192,17 @@ mod tests {
         .unwrap();
 
         // Leaving: the file carries the plain rule only.
-        let text = export(&mine, Kind::Ai, false, None, 1, Extras::default())
-            .await
-            .unwrap();
+        let text = export(
+            &Credentials::default(),
+            &mine,
+            Kind::Ai,
+            false,
+            None,
+            1,
+            Extras::default(),
+        )
+        .await
+        .unwrap();
         assert!(text.contains("\"plain\""));
         assert!(!text.contains("hooks.example"));
 
@@ -1195,9 +1234,17 @@ mod tests {
 
     #[tokio::test]
     async fn relabelled_kind_fails_to_decrypt() {
-        let text = export(&sample(), Kind::Ai, false, Some("pw"), 7, Extras::default())
-            .await
-            .unwrap();
+        let text = export(
+            &Credentials::default(),
+            &sample(),
+            Kind::Ai,
+            false,
+            Some("pw"),
+            7,
+            Extras::default(),
+        )
+        .await
+        .unwrap();
         let tampered = text.replace("\"kind\": \"ai\"", "\"kind\": \"all\"");
         assert!(
             matches!(merge(&sample(), &tampered, Some("pw"), false), Err(CoreError::Other(m)) if m == "wrong_password")
@@ -1206,9 +1253,17 @@ mod tests {
 
     #[tokio::test]
     async fn ai_file_does_not_touch_other_settings() {
-        let text = export(&sample(), Kind::Ai, false, None, 1, Extras::default())
-            .await
-            .unwrap();
+        let text = export(
+            &Credentials::default(),
+            &sample(),
+            Kind::Ai,
+            false,
+            None,
+            1,
+            Extras::default(),
+        )
+        .await
+        .unwrap();
         let mut mine = sample();
         mine.theme = "dark".into();
         mine.ai_model = "mine".into();
@@ -1262,9 +1317,17 @@ mod tests {
         local.insert("comail:betaUi".into(), Value::String("1".into()));
         local.insert("other".into(), Value::String("x".into()));
         let extras = collect_extras(&src, &mine, local).unwrap();
-        let text = export(&mine, Kind::All, false, None, 1, extras)
-            .await
-            .unwrap();
+        let text = export(
+            &Credentials::default(),
+            &mine,
+            Kind::All,
+            false,
+            None,
+            1,
+            extras,
+        )
+        .await
+        .unwrap();
 
         // The importing machine has other labels first, so ids differ, and
         // the same account under id 2.
@@ -1409,9 +1472,17 @@ mod tests {
         extras
             .local
             .insert("comail:autostart".into(), Value::String("1".into()));
-        let text = export(&sample(), Kind::All, false, None, 1, extras)
-            .await
-            .unwrap();
+        let text = export(
+            &Credentials::default(),
+            &sample(),
+            Kind::All,
+            false,
+            None,
+            1,
+            extras,
+        )
+        .await
+        .unwrap();
         assert!(text.len() as u64 > 8 * 1024 * 1024);
 
         let file = TempFile::new("large-all");

@@ -1,5 +1,5 @@
-//! Minimal Microsoft Graph client: mint a Teams online meeting, write events
-//! into the user's Outlook / Microsoft 365 calendar, and pull calendars +
+//! Minimal Microsoft Graph client: write events (Teams meetings included) into
+//! the user's Outlook / Microsoft 365 calendar, and pull calendars +
 //! events back (calendarView delta) for two-way sync - Microsoft has no
 //! CalDAV endpoint, so Graph is the only calendar API for these accounts.
 //!
@@ -10,9 +10,48 @@ use crate::error::{CoreError, Result};
 
 pub const GRAPH_BASE: &str = "https://graph.microsoft.com/v1.0";
 
-/// A created Teams online meeting (only the fields we surface today).
-pub struct OnlineMeeting {
-    pub join_url: String,
+/// The meeting service work and school calendars use for Teams.
+const TEAMS_PROVIDER: &str = "teamsForBusiness";
+
+/// The API root. Tests point it at a local fake server; the address check in
+/// `graph_url` applies to whichever root is in use.
+#[cfg(not(test))]
+fn base() -> String {
+    GRAPH_BASE.to_owned()
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static TEST_BASE: std::cell::RefCell<Option<String>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn base() -> String {
+    TEST_BASE
+        .with(|b| b.borrow().clone())
+        .unwrap_or_else(|| GRAPH_BASE.to_owned())
+}
+
+/// What Graph says about an event it just stored.
+#[derive(Debug, Clone, Default)]
+pub struct StoredEvent {
+    pub id: String,
+    /// The event is an online meeting, whether or not its link is ready.
+    pub online: bool,
+    pub join_url: Option<String>,
+}
+
+fn stored_event(v: &serde_json::Value) -> StoredEvent {
+    let join_url = v["onlineMeeting"]["joinUrl"]
+        .as_str()
+        .filter(|u| !u.is_empty())
+        .map(str::to_owned);
+    StoredEvent {
+        id: v["id"].as_str().unwrap_or_default().to_owned(),
+        online: v["isOnlineMeeting"].as_bool() == Some(true) || join_url.is_some(),
+        join_url,
+    }
 }
 
 /// One attendee for a Graph calendar event.
@@ -43,6 +82,8 @@ pub struct GraphEvent<'a> {
     pub end_ms: i64,
     pub all_day: bool,
     pub attendees: Vec<GraphAttendee>,
+    /// Ask Outlook to make this event a Teams meeting.
+    pub teams: bool,
 }
 
 /// Send a JSON request to Graph. `path_or_url` is either a v1.0 path
@@ -94,9 +135,18 @@ async fn request_raw(
     if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
         return Err(CoreError::NeedsReauth);
     }
-    // Errors can echo event contents or a URL containing a private sync token.
+    // Errors can echo event contents or a URL containing a private sync token,
+    // so only the short machine code leaves this function.
     if !status.is_success() {
-        return Ok((status.as_u16(), String::new()));
+        let code = resp
+            .text()
+            .await
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .and_then(|v| v["error"]["code"].as_str().map(str::to_owned))
+            .filter(|c| c.len() <= 64 && c.chars().all(|c| c.is_ascii_alphanumeric()))
+            .unwrap_or_default();
+        return Ok((status.as_u16(), code));
     }
     let text = resp
         .text()
@@ -107,9 +157,10 @@ async fn request_raw(
 
 /// Graph returns absolute continuation addresses, including ones stored across restarts.
 fn graph_url(path_or_url: &str) -> Result<reqwest::Url> {
-    let base = reqwest::Url::parse(GRAPH_BASE).expect("valid Graph endpoint");
+    let root = base();
+    let base = reqwest::Url::parse(&root).expect("valid Graph endpoint");
     let url = if path_or_url.starts_with('/') && !path_or_url.starts_with("//") {
-        reqwest::Url::parse(&format!("{GRAPH_BASE}{path_or_url}"))
+        reqwest::Url::parse(&format!("{root}{path_or_url}"))
     } else {
         reqwest::Url::parse(path_or_url)
     }
@@ -137,7 +188,19 @@ async fn request_json(
     let m = method.clone();
     let (status, text) = request_raw(method, access_token, path_or_url, body, None).await?;
     if !(200..300).contains(&status) {
-        return Err(CoreError::Network(format!("graph {m} failed ({status})")));
+        // 4xx is Microsoft's answer about this request; the rest may pass.
+        return Err(
+            if (400..500).contains(&status) && ![408, 429].contains(&status) {
+                let code = if text.is_empty() {
+                    text
+                } else {
+                    format!(", {text}")
+                };
+                CoreError::CalDav(format!("Microsoft refused the request ({status}{code})"))
+            } else {
+                CoreError::Network(format!("graph {m} failed ({status})"))
+            },
+        );
     }
     serde_json::from_str(&text).map_err(|e| CoreError::Other(format!("graph response parse: {e}")))
 }
@@ -148,34 +211,6 @@ async fn post(
     body: &serde_json::Value,
 ) -> Result<serde_json::Value> {
     request_json(reqwest::Method::POST, access_token, path, Some(body)).await
-}
-
-/// Create an ad-hoc Teams meeting via `POST /me/onlineMeetings`.
-///
-/// `start_ms`/`end_ms` are epoch milliseconds; Graph wants RFC 3339. The window
-/// is advisory for an online meeting (the join URL stays valid regardless), but
-/// a sensible start/end keeps it tidy in the organizer's Teams calendar.
-pub async fn create_online_meeting(
-    access_token: &str,
-    subject: &str,
-    start_ms: i64,
-    end_ms: i64,
-) -> Result<OnlineMeeting> {
-    let payload = serde_json::json!({
-        "subject": subject,
-        "startDateTime": rfc3339(start_ms)?,
-        "endDateTime": rfc3339(end_ms)?,
-    });
-    let parsed = post(access_token, "/me/onlineMeetings", &payload).await?;
-    // v1.0 returns `joinWebUrl`; older payloads used `joinUrl`. Accept either.
-    let join_url = parsed
-        .get("joinWebUrl")
-        .or_else(|| parsed.get("joinUrl"))
-        .and_then(|v| v.as_str())
-        .filter(|u| !u.is_empty())
-        .ok_or_else(|| CoreError::Other("graph meeting had no join URL".into()))?
-        .to_string();
-    Ok(OnlineMeeting { join_url })
 }
 
 pub(crate) fn event_payload(
@@ -206,6 +241,10 @@ pub(crate) fn event_payload(
     if let Some(loc) = ev.location {
         payload["location"] = serde_json::json!({ "displayName": loc });
     }
+    if ev.teams {
+        payload["isOnlineMeeting"] = serde_json::json!(true);
+        payload["onlineMeetingProvider"] = serde_json::json!(TEAMS_PROVIDER);
+    }
     if let Some(id) = transaction_id {
         payload["transactionId"] = serde_json::json!(id);
     }
@@ -214,25 +253,209 @@ pub(crate) fn event_payload(
 
 /// Create an event in a Microsoft 365 calendar (the default one when
 /// `calendar_id` is None). Times are sent in UTC (`timeZone: "UTC"`);
-/// Outlook/Teams render them in the viewer's own timezone. Returns the Graph
-/// event id so sync can track the resource.
+/// Outlook/Teams render them in the viewer's own timezone. Microsoft emails
+/// the attendees. A repeat with the same `transaction_id` creates nothing new.
 pub async fn create_calendar_event(
     access_token: &str,
     calendar_id: Option<&str>,
     ev: &GraphEvent<'_>,
     transaction_id: Option<&str>,
-) -> Result<String> {
+) -> Result<StoredEvent> {
     let path = match calendar_id {
         Some(id) => format!("/me/calendars/{id}/events"),
         None => "/me/events".to_string(),
     };
     let payload = event_payload(ev, transaction_id)?;
     let created = post(access_token, &path, &payload).await?;
-    Ok(created
-        .get("id")
-        .and_then(|v| v.as_str())
-        .unwrap_or_default()
-        .to_string())
+    Ok(stored_event(&created))
+}
+
+/// The event an earlier [`create_calendar_event`] with this `transaction_id`
+/// made, if it arrived. It is looked for around its start.
+pub async fn find_created(
+    access_token: &str,
+    calendar_id: &str,
+    transaction_id: &str,
+    start_ms: i64,
+) -> Result<Option<StoredEvent>> {
+    const DAY: i64 = 86_400_000;
+    let (from, to) = (
+        graph_datetime(start_ms - DAY, false)?,
+        graph_datetime(start_ms + DAY, false)?,
+    );
+    let mut next = Some(format!(
+        "/me/calendars/{calendar_id}/events?$select=id,transactionId,isOnlineMeeting,onlineMeeting\
+         &$filter=start/dateTime ge '{from}' and start/dateTime le '{to}'&$top=100"
+    ));
+    while let Some(url) = next {
+        let page = request_json(reqwest::Method::GET, access_token, &url, None).await?;
+        let events = page["value"]
+            .as_array()
+            .ok_or_else(|| CoreError::CalDav("incomplete Graph calendar response".into()))?;
+        if let Some(found) = events
+            .iter()
+            .find(|e| e["transactionId"].as_str() == Some(transaction_id))
+        {
+            return Ok(Some(stored_event(found)));
+        }
+        next = page["@odata.nextLink"].as_str().map(str::to_owned);
+    }
+    Ok(None)
+}
+
+/// Whether a calendar (the default one when `calendar_id` is None) can hold
+/// Teams meetings. Personal Microsoft accounts usually can't. An answer
+/// without the list says nothing either way, so it doesn't block.
+pub async fn allows_teams(access_token: &str, calendar_id: Option<&str>) -> Result<bool> {
+    let path = match calendar_id {
+        Some(id) => format!("/me/calendars/{id}"),
+        None => "/me/calendar".to_string(),
+    };
+    let calendar = request_json(
+        reqwest::Method::GET,
+        access_token,
+        &format!("{path}?$select=allowedOnlineMeetingProviders"),
+        None,
+    )
+    .await?;
+    Ok(calendar["allowedOnlineMeetingProviders"]
+        .as_array()
+        .is_none_or(|list| list.iter().any(|p| p.as_str() == Some(TEAMS_PROVIDER))))
+}
+
+/// The stored meeting state and the untouched HTML body of one event.
+pub async fn event_body(access_token: &str, event_id: &str) -> Result<(StoredEvent, String)> {
+    let value = request_json(
+        reqwest::Method::GET,
+        access_token,
+        &format!("/me/events/{event_id}?$select=id,body,isOnlineMeeting,onlineMeeting"),
+        None,
+    )
+    .await?;
+    let html = value["body"]["content"].as_str().unwrap_or_default();
+    Ok((stored_event(&value), html.to_owned()))
+}
+
+/// Locate the join details Teams adds under the notes: `(start of the
+/// visible content, start of that block)`. None when it isn't recognisable.
+fn meeting_block(html: &str) -> Option<(usize, usize)> {
+    const RULE: &str = "________________";
+    let lower = html.to_ascii_lowercase();
+    let content = lower
+        .find("<body")
+        .and_then(|b| lower[b..].find('>').map(|e| b + e + 1))
+        .unwrap_or(0);
+    // Newer blocks carry `me-email-*` classes; older ones are a ruled-off
+    // section naming Microsoft Teams above the link.
+    let classed = lower[content..].find("me-email-").map(|i| content + i);
+    let link = ["https://teams.microsoft.com/", "https://teams.live.com/"]
+        .iter()
+        .filter_map(|host| lower[content..].find(host))
+        .min()
+        .map(|i| content + i);
+    let first = classed.into_iter().chain(link).min()?;
+    let rule = lower[content..first]
+        .rfind(RULE)
+        .map(|i| content + i)
+        .filter(|at| {
+            let between = mail_parser::decoders::html::html_to_text(&lower[*at..first]);
+            between
+                .trim_matches(|c: char| c == '_' || c.is_whitespace())
+                .len()
+                <= 200
+        });
+    let mut start = match (rule, classed) {
+        (Some(at), _) => {
+            at - lower[content..at].len() + lower[content..at].trim_end_matches('_').len()
+        }
+        (None, Some(at)) => content + lower[content..at].rfind('<')?,
+        (None, None) => return None,
+    };
+    // Take along the tags opened just for the block.
+    loop {
+        let before = lower[content..start].trim_end();
+        if !before.ends_with('>') {
+            break;
+        }
+        let Some(open) = before.rfind('<') else { break };
+        let tag = &before[open + 1..];
+        if tag.starts_with(['/', '!']) || is_void(tag) {
+            break;
+        }
+        start = content + open;
+    }
+    Some((content, start))
+}
+
+fn is_void(tag: &str) -> bool {
+    let name: String = tag
+        .chars()
+        .take_while(char::is_ascii_alphanumeric)
+        .collect();
+    tag.ends_with("/>")
+        || ["br", "hr", "img", "meta", "link", "input", "wbr"].contains(&name.as_str())
+}
+
+/// Swap the notes above the Teams join details, keeping those details byte
+/// for byte: Outlook turns the meeting off when they go missing.
+pub(crate) fn replace_meeting_notes(html: &str, notes: Option<&str>) -> Option<String> {
+    let (content, start) = meeting_block(html)?;
+    // Containers opened above the block are closed below it.
+    let mut open: Vec<(String, &str)> = Vec::new();
+    let above = &html[content..start];
+    let mut at = 0;
+    while let Some(lt) = above[at..].find('<').map(|i| at + i) {
+        let Some(gt) = above[lt..].find('>').map(|i| lt + i + 1) else {
+            break;
+        };
+        let tag = &above[lt..gt];
+        at = gt;
+        let inner = tag[1..].trim_start_matches('/');
+        if inner.starts_with('!') || is_void(&inner.to_ascii_lowercase()) {
+            continue;
+        }
+        let name: String = inner
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect::<String>()
+            .to_ascii_lowercase();
+        if !tag.starts_with("</") {
+            open.push((name, tag));
+        } else if let Some(i) = open.iter().rposition(|(n, _)| *n == name) {
+            open.truncate(i);
+        }
+    }
+    let mut out = html[..content].to_owned();
+    out.push_str(&event_body_html(notes, None).unwrap_or_default());
+    out.extend(open.iter().map(|(_, tag)| *tag));
+    out.push_str(&html[start..]);
+    Some(out)
+}
+
+/// The notes a person wrote, without the join details: the Teams block, or
+/// the "Join the meeting" line `event_body_html` adds (whose link is returned).
+fn own_notes(html: &str, online: bool) -> (String, Option<String>) {
+    static JOIN_LINE: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+        regex::Regex::new(
+            r#"(?is)<p[^>]*>\s*<a\s[^>]*?href="([^"]+)"[^>]*>\s*Join the meeting\s*</a>\s*</p>"#,
+        )
+        .expect("valid pattern")
+    });
+    if online && let Some((_, start)) = meeting_block(html) {
+        return (html[..start].to_owned(), None);
+    }
+    match JOIN_LINE.captures(html) {
+        Some(found) => (
+            JOIN_LINE.replace(html, "").into_owned(),
+            // Links go out with their punctuation escaped.
+            Some(
+                mail_parser::decoders::html::html_to_text(&found[1])
+                    .trim()
+                    .to_owned(),
+            ),
+        ),
+        None => (html.to_owned(), None),
+    }
 }
 
 /// Read the editable fields before PATCHing a legacy row or an online meeting body.
@@ -256,7 +479,7 @@ pub async fn update_calendar_event(
     access_token: &str,
     event_id: &str,
     patch: &serde_json::Value,
-) -> Result<()> {
+) -> Result<StoredEvent> {
     request_json(
         reqwest::Method::PATCH,
         access_token,
@@ -264,7 +487,7 @@ pub async fn update_calendar_event(
         Some(patch),
     )
     .await
-    .map(|_| ())
+    .map(|v| stored_event(&v))
 }
 
 /// Delete an event via `DELETE /me/events/{id}`. A 404 counts as success
@@ -367,6 +590,8 @@ pub struct DeltaEvent {
     pub description: Option<String>,
     pub body_preview: Option<String>,
     pub online_meeting: bool,
+    /// That online meeting is a Teams one.
+    pub teams: bool,
     pub location: Option<String>,
     pub organizer_email: Option<String>,
     pub attendees: Vec<(String, Option<String>, Option<String>)>, // (email, name, partstat)
@@ -393,7 +618,8 @@ pub fn delta_url(calendar_id: &str, start_ms: i64, end_ms: i64) -> Result<String
             .ok_or_else(|| CoreError::Other("invalid timestamp".into()))
     };
     Ok(format!(
-        "{GRAPH_BASE}/me/calendars/{calendar_id}/calendarView/delta?startDateTime={}&endDateTime={}",
+        "{}/me/calendars/{calendar_id}/calendarView/delta?startDateTime={}&endDateTime={}",
+        base(),
         utc_z(start_ms)?,
         utc_z(end_ms)?
     ))
@@ -527,6 +753,7 @@ fn parse_delta_event(v: &serde_json::Value) -> Option<DeltaEvent> {
             description: None,
             body_preview: None,
             online_meeting: false,
+            teams: false,
             location: None,
             organizer_email: None,
             attendees: Vec::new(),
@@ -548,13 +775,20 @@ fn parse_delta_event(v: &serde_json::Value) -> Option<DeltaEvent> {
     };
     let body = v.get("body")?;
     let content = body.get("content")?.as_str()?;
+    let online_meeting =
+        v["isOnlineMeeting"].as_bool() == Some(true) || v["onlineMeeting"].is_object();
+    let mut own_link = None;
     let description = match body
         .get("contentType")?
         .as_str()?
         .to_ascii_lowercase()
         .as_str()
     {
-        "html" => mail_parser::decoders::html::html_to_text(content),
+        "html" => {
+            let (notes, link) = own_notes(content, online_meeting);
+            own_link = link;
+            mail_parser::decoders::html::html_to_text(&notes)
+        }
         "text" => content.to_owned(),
         _ => return None,
     };
@@ -597,12 +831,14 @@ fn parse_delta_event(v: &serde_json::Value) -> Option<DeltaEvent> {
         subject: s(&["subject"]),
         description: Some(description.trim().to_owned()).filter(|s| !s.is_empty()),
         body_preview: s(&["bodyPreview"]),
-        online_meeting: v["isOnlineMeeting"].as_bool() == Some(true)
-            || v["onlineMeeting"].is_object(),
+        online_meeting,
+        teams: online_meeting && v["onlineMeetingProvider"].as_str() == Some(TEAMS_PROVIDER),
         location: s(&["location", "displayName"]),
         organizer_email: s(&["organizer", "emailAddress", "address"]),
         attendees,
-        join_url: s(&["onlineMeeting", "joinUrl"]).or_else(|| s(&["onlineMeetingUrl"])),
+        join_url: s(&["onlineMeeting", "joinUrl"])
+            .or_else(|| s(&["onlineMeetingUrl"]))
+            .or(own_link),
         start_ms: event_time(v, "start", "originalStartTimeZone", all_day)?,
         end_ms: Some(event_time(v, "end", "originalEndTimeZone", all_day)?),
         all_day,
@@ -663,12 +899,6 @@ fn graph_wall_time(v: &serde_json::Value) -> Option<chrono::NaiveDateTime> {
         "%Y-%m-%dT%H:%M:%S"
     };
     chrono::NaiveDateTime::parse_from_str(dt, fmt).ok()
-}
-
-fn rfc3339(ms: i64) -> Result<String> {
-    chrono::DateTime::from_timestamp_millis(ms)
-        .map(|dt| dt.to_rfc3339())
-        .ok_or_else(|| CoreError::Other("invalid timestamp".into()))
 }
 
 /// Graph's `dateTime` field is a local-style ISO string paired with `timeZone`.
@@ -827,6 +1057,7 @@ mod tests {
             end_ms: 11_000_000,
             all_day: false,
             attendees: vec![],
+            teams: false,
         };
         let stable_uid = "meeting-42@comail";
         let first = event_payload(&event, Some(stable_uid)).unwrap();

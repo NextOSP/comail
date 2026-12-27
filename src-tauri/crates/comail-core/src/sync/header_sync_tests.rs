@@ -24,6 +24,7 @@ async fn fixture() -> (tempfile::TempDir, SyncCtx, AccountConfig, Folder) {
             bus: EventBus::new(),
             paths: Arc::new(paths),
             tokens: TokenProvider::new(),
+            send_fence: None,
         },
         config,
         folder,
@@ -663,6 +664,7 @@ async fn old_sent_snapshot_remains_private_when_an_indistinguishable_header_retu
             bus: EventBus::new(),
             paths: Arc::new(paths),
             tokens: TokenProvider::new(),
+            send_fence: None,
         };
         let (config, folder) = ctx
             .db

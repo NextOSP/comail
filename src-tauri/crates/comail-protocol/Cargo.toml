@@ -1,0 +1,10 @@
+[package]
+name = "comail-protocol"
+version = "0.2.71"
+edition = "2024"
+license = "AGPL-3.0-only"
+description = "What Slim Email's apps and server say to each other"
+
+[dependencies]
+serde.workspace = true
+serde_json = { workspace = true, features = ["float_roundtrip"] }

@@ -376,7 +376,13 @@
       "m6": "Solo buzones de trabajo o escuela: si el inicio de sesión termina con \"Se necesita aprobación del administrador\", un administrador del inquilino debe dar su consentimiento una vez con Conceder consentimiento de administrador en la página de permisos de API. Las cuentas personales de Outlook.com nunca lo necesitan.",
       "msNote": "¿Cuenta personal de Outlook.com / Hotmail / Live? Aun así registras la app aquí. Inicia sesión en el portal con tu cuenta personal (es gratis, no necesitas suscripción de Azure) y elige la opción multiinquilino + personal en el paso 2. La cuenta con la que te registras y el buzón que conectas pueden ser distintos.",
       "docsHint": "¿Prefieres la guía completa con capturas de pantalla y solución de problemas?",
-      "viewDocs": "Ver la guía completa en GitHub"
+      "viewDocs": "Ver la guía completa en GitHub",
+      "z1": "En Zoom App Marketplace, elige Develop, Build App y luego General App, gestionada por el usuario.",
+      "z2": "En App credentials, activa “Use public client OAuth”. Copia la dirección de redirección de arriba en PKCE OAuth Redirect URL. OAuth Redirect URL y la lista de permitidos necesitan una dirección https tuya; Slim Email no la usa.",
+      "z3": "En Scopes, añade los permisos para crear, actualizar y eliminar tus propias reuniones.",
+      "z4": "Copia aquí el Public client ID, no el Client ID que aparece encima. Luego elige Conectar Zoom.",
+      "openZoom": "Abrir Zoom App Marketplace",
+      "zoomNote": "Una app sin publicar solo funciona con la cuenta de Zoom que la creó."
     },
     "shortDescription": "El inicio de sesión con Google y Microsoft usa tu propio registro de app gratuito. Configura solo los proveedores que uses.",
     "googleSubtitle": "Necesario para Iniciar sesión con Google",
@@ -385,7 +391,24 @@
     "notSetUp": "Sin configurar",
     "howTo": "Cómo obtenerlos",
     "show": "Mostrar",
-    "hide": "Ocultar"
+    "hide": "Ocultar",
+    "zoom": {
+      "title": "Zoom",
+      "subtitle": "Crea reuniones de Zoom desde el correo y el calendario",
+      "connected": "Conectado",
+      "clientId": "ID de cliente público",
+      "clientIdHint": "De tu propia app de Zoom, con “Use public client OAuth” activado. Zoom no necesita una cuenta de correo.",
+      "redirect": "Dirección de redirección",
+      "redirectHint": "Añade exactamente esta dirección a tu app de Zoom.",
+      "copy": "Copiar",
+      "copied": "Dirección copiada",
+      "connect": "Conectar Zoom",
+      "disconnect": "Desconectar",
+      "cancel": "Cancelar",
+      "ownApp": "Usar tu propia app de Zoom",
+      "ownAppHint": "Opcional. Si la rellenas, se usa en lugar de la app de Slim Email y necesita su propia conexión.",
+      "ownAppNeeded": "Slim Email aún no tiene su propia app de Zoom; rellena la tuya para conectar."
+    }
   },
   "accounts": {
     "signedOut": "Sesión cerrada. La sincronización de correo está en pausa hasta que inicies sesión de nuevo.",

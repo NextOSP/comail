@@ -53,6 +53,10 @@ export interface CalendarBoardProps {
   onCreate?: (event: CalendarEvent) => void;
   onUpdate?: (event: CalendarEvent, previous: CalendarEvent) => void;
   onEditSeries?: (event: CalendarEvent) => void;
+  /** Adds an Edit button that opens the full editor. */
+  onEdit?: (event: CalendarEvent) => void;
+  /** Adds a Join button beside a meeting link. */
+  onJoin?: (url: string) => void;
   /** When supplied, the caller owns deletion and its undo window. */
   onDelete?: (event: CalendarEvent) => void;
   /** Calendars that color events and can be toggled. Events whose calendarId matches none render in neutral. */
@@ -157,7 +161,7 @@ type Toast = { id: number; message: string; undo?: () => void };
  * swipes, long press to drag, and an agenda list.
  */
 export function CalendarBoard({
-  events: controlled, defaultEvents, onEventsChange, onCreate, onUpdate, onDelete, onEditSeries, calendars: calendarsProp, defaultDate, anchorDay, onAnchorChange, defaultView = "week", onViewChange,
+  events: controlled, defaultEvents, onEventsChange, onCreate, onUpdate, onDelete, onEditSeries, onEdit, onJoin, calendars: calendarsProp, defaultDate, anchorDay, onAnchorChange, defaultView = "week", onViewChange,
   weekStartsOn = 1, startHour = 0, endHour = 24, timeZone, locale: formatLocale, className,
   chrome = "standalone", hidden: hiddenProp, onHiddenChange, controllerRef, onChromeChange, fill, rangeStatus,
 }: CalendarBoardProps) {
@@ -935,6 +939,7 @@ export function CalendarBoard({
           onTime={(start, end) => updateWithUndo(detailItem.id, timePatch(start, end), t("board.rescheduled", { title: detailItem.event.title, when: `${fmt.shortDate(dayOf(start))}, ${fmt.range(start, end)}` }))}
           onCalendar={calendarId => update(detailItem.id, { calendarId }, t("board.changedCalendar", { name: calendarById.get(calendarId)?.name ?? t("create.calendar") }))}
           onRsvp={rsvp => update(detailItem.id, { rsvp }, t(`board.answered_${rsvp}`, { title: detailItem.event.title }))}
+          onJoin={onJoin} onEdit={onEdit && (() => { closePopover(); onEdit(detailItem.event); })}
           onEditSeries={() => { closePopover(); onEditSeries?.(detailItem.event); }}
           onDelete={() => remove(detailItem.id, true)} onClose={closePopover} />
       </CalendarPopover>}

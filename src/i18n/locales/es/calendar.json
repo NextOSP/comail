@@ -70,11 +70,6 @@
     "attendeesPlaceholder": "correos separados por comas - cada uno recibe una invitación",
     "location": "Ubicación",
     "joinUrl": "Enlace de la reunión",
-    "teamsMeeting": "Reunión de Teams",
-    "teamsTip": "Crea una reunión de Microsoft Teams y rellena el enlace",
-    "teamsAdded": "Enlace de la reunión de Teams añadido",
-    "teamsError": "No se pudo crear la reunión de Teams: {{error}}",
-    "teamsNeedsMs": "Añade una cuenta de Microsoft para crear reuniones de Teams automáticamente",
     "description": "Descripción",
     "save": "Guardar",
     "saveInvite": "Guardar y enviar invitaciones",
@@ -221,5 +216,24 @@
     "answered_maybe": "Quizás asistas a {{title}}",
     "answered_no": "Rechazaste {{title}}",
     "instructions": "Arrastra sobre un horario libre para crear un evento. Escribe el título y pulsa Intro para guardarlo. Arrastra el evento para moverlo o su borde inferior para cambiar su duración. Las flechas cambian de día, T va a hoy, N crea un evento, Supr elimina el evento seleccionado y Esc cierra. Con un evento enfocado, Alt y una flecha lo mueven un día o 15 minutos. Alt+Mayús+Arriba o Abajo cambia su duración."
+  },
+  "stuck": {
+    "zoom_update": "La reunión de Zoom de «{{title}}» sigue con los datos anteriores. Slim Email lo seguirá intentando: {{error}}",
+    "zoom_delete": "«{{title}}» se eliminó, pero su reunión de Zoom sigue ahí. Slim Email lo seguirá intentando: {{error}}",
+    "calendar_update": "Tu proveedor de calendario no ha aceptado el cambio de «{{title}}». Slim Email lo seguirá intentando: {{error}}",
+    "calendar_delete": "«{{title}}» se eliminó aquí, pero sigue en el calendario de tu proveedor. Slim Email lo seguirá intentando: {{error}}"
+  },
+  "meeting": {
+    "label": "Reunión en línea",
+    "none": "Sin reunión en línea",
+    "teams": "Microsoft Teams",
+    "zoom": "Zoom",
+    "onSave": "La reunión y su enlace se crean al guardar.",
+    "pending": "El enlace llegará cuando se cree la reunión.",
+    "pendingToast": "Evento guardado. El enlace llegará cuando se cree la reunión.",
+    "syncError": "El evento está guardado aquí, pero no todo se completó: {{error}}",
+    "deleteError": "El evento se eliminó, pero su reunión de Zoom sigue ahí: {{error}}",
+    "needsMicrosoft": "Elige un calendario de una cuenta de Microsoft para crear reuniones de Teams",
+    "needsZoom": "Conecta Zoom en Ajustes, en Apps OAuth, para crear reuniones de Zoom"
   }
 }

@@ -70,11 +70,6 @@
     "attendeesPlaceholder": "emails, comma-separated - each gets an invite",
     "location": "Location",
     "joinUrl": "Meeting link",
-    "teamsMeeting": "Teams meeting",
-    "teamsTip": "Create a Microsoft Teams meeting and fill in the link",
-    "teamsAdded": "Teams meeting link added",
-    "teamsError": "Couldn't create Teams meeting: {{error}}",
-    "teamsNeedsMs": "Add a Microsoft account to auto-create Teams meetings",
     "description": "Description",
     "save": "Save",
     "saveInvite": "Save & send invites",
@@ -221,5 +216,24 @@
     "answered_maybe": "Might attend {{title}}",
     "answered_no": "Declined {{title}}",
     "instructions": "Drag on empty time to add an event. Name it and press Enter to save. Drag an event to move it or drag its bottom edge to resize it. Arrow keys change days, T goes to today, N adds an event, Delete removes the selected event, and Escape closes. When an event has focus, hold Alt and press an arrow to move it by a day or 15 minutes. Alt+Shift+Up or Down changes its duration."
+  },
+  "stuck": {
+    "zoom_update": "The Zoom meeting for “{{title}}” still has its old details. Slim Email keeps trying: {{error}}",
+    "zoom_delete": "“{{title}}” is deleted, but its Zoom meeting is still there. Slim Email keeps trying: {{error}}",
+    "calendar_update": "Your calendar provider hasn’t taken the change to “{{title}}”. Slim Email keeps trying: {{error}}",
+    "calendar_delete": "“{{title}}” is deleted here, but still in your provider’s calendar. Slim Email keeps trying: {{error}}"
+  },
+  "meeting": {
+    "label": "Online meeting",
+    "none": "No online meeting",
+    "teams": "Microsoft Teams",
+    "zoom": "Zoom",
+    "onSave": "The meeting and its link are created when you save.",
+    "pending": "The link arrives once the meeting is created.",
+    "pendingToast": "Event saved. The link follows once the meeting is created.",
+    "syncError": "The event is saved here, but not everything went through: {{error}}",
+    "deleteError": "The event is deleted, but its Zoom meeting is still there: {{error}}",
+    "needsMicrosoft": "Pick a calendar on a Microsoft account to create Teams meetings",
+    "needsZoom": "Connect Zoom in Settings, under OAuth apps, to create Zoom meetings"
   }
 }

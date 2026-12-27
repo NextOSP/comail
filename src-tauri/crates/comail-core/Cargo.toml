@@ -4,7 +4,23 @@ version = "0.2.71"
 edition = "2024"
 license = "AGPL-3.0-only"
 
+[features]
+default = ["local-embeddings"]
+# Lets a host encrypt everything on disk: `DbOptions::key`. SQLite is then
+# built as SQLCipher, for the whole program. The desktop app does without.
+encryption = ["rusqlite/bundled-sqlcipher-vendored-openssl"]
+# On-device semantic search. Phones and servers build without it: the model is
+# large, and candle does not compile for Android.
+local-embeddings = [
+    "dep:candle-core",
+    "dep:candle-nn",
+    "dep:candle-transformers",
+    "dep:tokenizers",
+    "dep:hf-hub",
+]
+
 [dependencies]
+comail-protocol = { path = "../comail-protocol" }
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -36,16 +52,16 @@ futures = "0.3"
 
 # storage
 tempfile = "3"
-rusqlite = { version = "0.41", features = ["bundled", "backup", "functions"] }
+rusqlite = { version = "0.43", features = ["bundled", "backup", "functions"] }
 dirs = "6"
 
 # local embeddings (pure Rust, CPU backend only - no MKL/CUDA/Accelerate,
 # no oniguruma C lib, rustls for downloads - keeps comail a clean static binary)
-candle-core = "0.11"
-candle-nn = "0.11"
-candle-transformers = "0.11"
-tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }
-hf-hub = { version = "1", default-features = false, features = ["rustls-tls"] }
+candle-core = { version = "0.11", optional = true }
+candle-nn = { version = "0.11", optional = true }
+candle-transformers = { version = "0.11", optional = true }
+tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"], optional = true }
+hf-hub = { version = "1", default-features = false, features = ["rustls-tls"], optional = true }
 
 # auth
 keyring = { version = "3", features = ["sync-secret-service", "apple-native", "windows-native"] }
@@ -80,6 +96,10 @@ toml_edit = "0.25"
 # Gatekeeper quarantine attribute on attachment files written to disk.
 [target.'cfg(target_os = "macos")'.dependencies]
 xattr = "1"
+
+# Android has no system OpenSSL for native-tls to link against.
+[target.'cfg(target_os = "android")'.dependencies]
+openssl = { version = "0.10", features = ["vendored"] }
 
 [dev-dependencies]
 rcgen = { version = "0.14.10", default-features = false, features = ["pem", "aws_lc_rs"] }

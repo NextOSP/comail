@@ -6,10 +6,10 @@
 //! Windows Credential Manager blob limit (~2560 bytes), which failed the whole
 //! store with a "secure storage error" and left the account uncredentialed.
 
-use crate::accounts::credentials::{self, Slot};
+use crate::accounts::credentials::{Credentials, Slot};
 use crate::error::{CoreError, Result};
 use crate::models::Provider;
-use crate::oauth::providers::for_provider;
+use crate::oauth::providers::{OAuthClient, for_provider};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -27,6 +27,8 @@ pub struct TokenProvider {
     /// scope. Held while one is minted, so a burst of callers (a list of
     /// avatars) waits for one grant instead of each running its own.
     scoped: Arc<Mutex<HashMap<(i64, String), CachedToken>>>,
+    credentials: Credentials,
+    oauth: OAuthClient,
 }
 
 #[derive(serde::Deserialize)]
@@ -39,8 +41,26 @@ struct TokenResponse {
 }
 
 impl TokenProvider {
+    /// Tokens kept in the OS keyring, with no app registrations of its own.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn with(credentials: Credentials, oauth: OAuthClient) -> Self {
+        Self {
+            credentials,
+            oauth,
+            ..Self::default()
+        }
+    }
+
+    /// The secrets of the Core these tokens belong to.
+    pub fn credentials(&self) -> &Credentials {
+        &self.credentials
+    }
+
+    pub fn oauth(&self) -> &OAuthClient {
+        &self.oauth
     }
 
     /// Store initial tokens after the auth-code exchange.
@@ -52,7 +72,9 @@ impl TokenProvider {
         refresh_token: Option<String>,
     ) -> Result<()> {
         if let Some(rt) = refresh_token {
-            credentials::store_async(account_id, Slot::RefreshToken, rt).await?;
+            self.credentials
+                .store_async(account_id, Slot::RefreshToken, rt)
+                .await?;
         }
         let expires_at_ms =
             crate::models::now_ms() + expires_in.unwrap_or(3600).saturating_sub(60) * 1000;
@@ -105,8 +127,11 @@ impl TokenProvider {
         }
         let cfg =
             for_provider(provider).ok_or_else(|| CoreError::Auth("not an oauth account".into()))?;
-        let (client_id, client_secret) = crate::oauth::providers::resolve_credentials(provider)?;
-        let refresh_token = credentials::load_async(account_id, Slot::RefreshToken).await?;
+        let (client_id, client_secret) = self.oauth.resolve_credentials(provider)?;
+        let refresh_token = self
+            .credentials
+            .load_async(account_id, Slot::RefreshToken)
+            .await?;
 
         let mut form = vec![
             ("grant_type".to_string(), "refresh_token".to_string()),
@@ -132,7 +157,9 @@ impl TokenProvider {
         // Do NOT overwrite Slot::AccessToken (that is the mail token, a
         // different audience). Only persist the rotated refresh token.
         if let Some(rt) = tok.refresh_token {
-            credentials::store_async(account_id, Slot::RefreshToken, rt).await?;
+            self.credentials
+                .store_async(account_id, Slot::RefreshToken, rt)
+                .await?;
         }
         scoped.insert(
             key,
@@ -145,11 +172,26 @@ impl TokenProvider {
         Ok(tok.access_token)
     }
 
+    /// Pretend the scope was granted, so tests never reach the keyring.
+    #[cfg(test)]
+    pub(crate) async fn grant_scope_for_tests(&self, account_id: i64, scope: &str) {
+        self.scoped.lock().await.insert(
+            (account_id, scope.to_owned()),
+            CachedToken {
+                access_token: "fixture".into(),
+                expires_at_ms: i64::MAX,
+            },
+        );
+    }
+
     async fn refresh(&self, account_id: i64, provider: Provider) -> Result<CachedToken> {
         let cfg =
             for_provider(provider).ok_or_else(|| CoreError::Auth("not an oauth account".into()))?;
-        let (client_id, client_secret) = crate::oauth::providers::resolve_credentials(provider)?;
-        let refresh_token = credentials::load_async(account_id, Slot::RefreshToken).await?;
+        let (client_id, client_secret) = self.oauth.resolve_credentials(provider)?;
+        let refresh_token = self
+            .credentials
+            .load_async(account_id, Slot::RefreshToken)
+            .await?;
 
         let mut form = vec![
             ("grant_type".to_string(), "refresh_token".to_string()),
@@ -173,7 +215,9 @@ impl TokenProvider {
         })?;
 
         if let Some(rt) = tok.refresh_token {
-            credentials::store_async(account_id, Slot::RefreshToken, rt).await?;
+            self.credentials
+                .store_async(account_id, Slot::RefreshToken, rt)
+                .await?;
         }
         Ok(CachedToken {
             access_token: tok.access_token,

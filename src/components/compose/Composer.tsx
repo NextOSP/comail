@@ -12,7 +12,7 @@ import { MOCK_MODE } from "../../ipc/mock";
 import { fillSnippet, type SnippetPeople } from "../../lib/snippetFill";
 import { subscribeEvent } from "../../ipc/events";
 import type {
-  Account, Address, AiDraftAction, DraftAttachment, MessageDetail, QueuedSend, QueueSendResult, Settings, Snippet,
+  Account, Address, AiDraftAction, CalendarEvent, DraftAttachment, MessageDetail, QueuedSend, QueueSendResult, Settings, Snippet,
 } from "../../ipc/types";
 import { RecipientField } from "./RecipientField";
 import { useRecipientDrag } from "./useRecipientDrag";
@@ -40,6 +40,8 @@ import { deleteDrafts, performThreadAction } from "../../queries/actions";
 import { queryClient } from "../../queries/client";
 import { useAccounts, useSenderAvatar, useSettings, useSnippets } from "../../queries/hooks";
 import { savedComposer, useUi, workspaceScreen, type ComposerState, type Undoable } from "../../stores/ui";
+import { sendLaterSide } from "../../lib/server";
+import { useServerStatus } from "../../queries/server";
 import { TimePopover } from "../common/TimePopover";
 import { AvailabilityPicker } from "../calendar/AvailabilityPicker";
 import { Button, IconButton } from "../ui/Button";
@@ -47,6 +49,9 @@ import { AiBadge, AiSparkle, AiSurface } from "../ui/Ai";
 import { Icon } from "../ui/Icon";
 import { AiReplyDraft } from "./AiReplyDraft";
 import { ToneTuner } from "./ToneTuner";
+import { MeetingDialog } from "./MeetingDialog";
+import { meetingBlock } from "../../lib/meeting";
+import { reportEventSync, useMeetingProviders } from "../../queries/meetings";
 import { MenuDivider, MenuItem, Popover } from "../ui/Menu";
 import { Spinner } from "../ui/Spinner";
 import { useBetaUi } from "../../lib/betaUi";
@@ -151,7 +156,8 @@ export function afterQueued({ result, draftId, replyTo, sendAt, instant, markDon
   } else if (sendAt) {
     ui.pushToast({
       kind: "info",
-      message: i18n.t("compose:scheduled", {
+      message: i18n.t(result.sendFrom === "waiting" ? "server:waitingToast"
+        : result.sendFrom === "server" ? "server:scheduledToast" : "compose:scheduled", {
         date: new Date(result.dispatchAt).toLocaleString(dateLocale(), {
           weekday: "short",
           hour: "numeric",
@@ -491,6 +497,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
   const finishing = useRef(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [sendLaterOpen, setSendLaterOpen] = useState(false);
+  const laterSide = sendLaterSide(useServerStatus().data);
+  const sendLaterNote = t(laterSide === "device" ? "compose:sendLaterNote" : `server:sendLater.${laterSide}`);
   // "Remind me if no reply" (#188): sent along with the mail, so the thread
   // comes back to the inbox if nobody answers by then.
   const [followUpAt, setFollowUpAt] = useState<number | null>(null);
@@ -547,7 +555,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
   const [aiActions, setAiActions] = useState<AiDraftAction[]>([]);
   const [signatureMenu, setSignatureMenu] = useState<{ x: number; y: number } | null>(null);
   const [proofPending, setProofPending] = useState(false);
-  const [teamsPending, setTeamsPending] = useState(false);
+  const [meetingOpen, setMeetingOpen] = useState(false);
   const aiInputRef = useRef<HTMLTextAreaElement>(null);
 
   // Reply with AI: with a model set up, replies get the drafter panel (its
@@ -1171,41 +1179,49 @@ function ComposerSession({ state, inline }: ComposerProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [proofPending, pushToast, t]);
 
-  // Teams meetings are a Microsoft-Graph feature: only offer the button on
-  // Microsoft accounts.
-  const isMicrosoftAccount =
-    accounts?.find((acc) => acc.id === accountId)?.provider === "microsoft";
+  const meetingProviders = useMeetingProviders()(accountId);
+  const meetingLabel =
+    meetingProviders.length === 1
+      ? t(meetingProviders[0] === "teams" ? "compose:meeting.teams" : "compose:meeting.zoom")
+      : t("compose:meeting.button");
 
-  // "Teams meeting": mint an online meeting via Graph and drop the join link
-  // into the body. First use may open the browser for one-time consent.
-  const createTeamsMeeting = useCallback(async () => {
-    if (teamsPending) return;
-    setTeamsPending(true);
-    try {
-      const f = fieldsRef.current;
-      const start = Date.now();
-      const { joinUrl } = await call("create_teams_meeting", {
-        accountId: f.accountId,
-        subject: f.subject || t("compose:teamsMeetingTitle"),
-        startMs: start,
-        endMs: start + 30 * 60 * 1000,
-      });
-      const block =
-        `<p><strong>${escapeHtml(t("compose:teamsMeetingTitle"))}</strong></p>` +
-        `<p><a href="${escapeHtml(joinUrl)}">${escapeHtml(t("compose:teamsMeetingJoin"))}</a></p>`;
-      markDirty();
-      requestAnimationFrame(() => bodyRef.current?.insertHtml(block));
-      pushToast({ kind: "info", message: t("compose:teamsMeetingAdded"), durationMs: 2500 });
-    } catch (err) {
-      pushToast({
-        kind: "error",
-        message: t("compose:teamsMeetingError", { error: errorMessage(err) }),
-      });
-    } finally {
-      setTeamsPending(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [teamsPending, pushToast, t]);
+  const meetingGuests = () => {
+    const own = accounts?.find((acc) => acc.id === accountId)?.email.toLowerCase();
+    const seen = new Set([own]);
+    return [...to, ...cc].filter((a) => {
+      const email = a.email.toLowerCase();
+      return !seen.has(email) && seen.add(email);
+    });
+  };
+
+  // The event exists now; put its link where the cursor was.
+  const onMeetingCreated = (event: CalendarEvent) => {
+    setMeetingOpen(false);
+    reportEventSync(event);
+    if (!event.joinUrl) return;
+    const block = meetingBlock(
+      {
+        title: event.summary ?? "",
+        startsAt: event.startsAt,
+        endsAt: event.endsAt ?? event.startsAt,
+        joinUrl: event.joinUrl,
+      },
+      t("compose:meeting.join"),
+    );
+    markDirty();
+    requestAnimationFrame(() => bodyRef.current?.insertHtml(block));
+    if (!event.syncError) pushToast({ kind: "info", message: t("compose:meeting.created"), durationMs: 2500 });
+  };
+  const meetingDialog = meetingOpen && accountId != null && meetingProviders.length > 0 && (
+    <MeetingDialog
+      accountId={accountId}
+      providers={meetingProviders}
+      subject={subject}
+      guests={meetingGuests()}
+      onCreated={onMeetingCreated}
+      onClose={() => setMeetingOpen(false)}
+    />
+  );
 
   const restorePreviousBody = () => {
     if (aiPrevBody == null) return;
@@ -1972,15 +1988,14 @@ function ComposerSession({ state, inline }: ComposerProps) {
             >
               {t("compose:tone.open")}
             </Button>
-            {isMicrosoftAccount && (
+            {meetingProviders.length > 0 && (
               <Button
                 variant="ghost"
                 icon="video"
-                onClick={() => void createTeamsMeeting()}
-                busy={teamsPending}
-                title={t("compose:teamsMeetingTip")}
+                onClick={() => setMeetingOpen(true)}
+                title={t("compose:meeting.tip")}
               >
-                {t("compose:teamsMeeting")}
+                {meetingLabel}
               </Button>
             )}
             {sendHints && (
@@ -2071,11 +2086,12 @@ function ComposerSession({ state, inline }: ComposerProps) {
             </div>
           )}
 
+          {meetingDialog}
           {sendLaterOpen && (
             <TimePopover
               title={t("compose:sendLater")}
               verb={t("compose:send")}
-              note={t("compose:sendLaterNote")}
+              note={sendLaterNote}
               onClose={() => setSendLaterOpen(false)}
               extra={laterOptions}
               onPick={pickSendLater}
@@ -2541,15 +2557,14 @@ function ComposerSession({ state, inline }: ComposerProps) {
           >
             {t("compose:proofread")}
           </Button>
-          {isMicrosoftAccount && (
+          {meetingProviders.length > 0 && (
             <Button
               variant="ghost"
               icon="video"
-              onClick={() => void createTeamsMeeting()}
-              busy={teamsPending}
-              title={t("compose:teamsMeetingTip")}
+              onClick={() => setMeetingOpen(true)}
+              title={t("compose:meeting.tip")}
             >
-              {t("compose:teamsMeeting")}
+              {meetingLabel}
             </Button>
           )}
           {sendHints && (
@@ -2657,11 +2672,12 @@ function ComposerSession({ state, inline }: ComposerProps) {
           </div>
         )}
 
+      {meetingDialog}
       {sendLaterOpen && (
         <TimePopover
           title={t("compose:sendLater")}
           verb={t("compose:send")}
-          note={t("compose:sendLaterNote")}
+          note={sendLaterNote}
           onClose={() => setSendLaterOpen(false)}
           extra={laterOptions}
           onPick={pickSendLater}

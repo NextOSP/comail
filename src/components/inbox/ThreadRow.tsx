@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { Label, ThreadSummary } from "../../ipc/types";
 import { useShortcutHint, withShortcut } from "../../keyboard/registry";
 import { participantSummary, primaryCorrespondent, relativeTime } from "../../lib/format";
+import { rowSendBadge } from "../../lib/server";
 import { IconButton } from "../ui/Button";
 import { Icon, type IconName } from "../ui/Icon";
 import { Avatar } from "./Avatar";
@@ -213,6 +214,7 @@ function ThreadRowImpl({
           </div>
           <div className="flex min-w-0 items-center gap-1.5 text-sm">
             {thread.followUpDue && <NoReplyChip />}
+            <SendStateChip thread={thread} />
             <LabelChips labels={thread.labels} labelMap={labelMap} />
             <span className={`min-w-0 truncate ${unread ? "font-medium text-ink" : "text-ink-muted"}`}>
               {displaySubject(thread.subject) || t("inbox:pane.noSubject")}
@@ -242,6 +244,7 @@ function ThreadRowImpl({
           <span className="flex min-w-0 flex-1 items-center gap-1.5 text-base">
             {thread.isStarred && <StarIcon />}
             {thread.followUpDue && <NoReplyChip />}
+            <SendStateChip thread={thread} />
             <LabelChips labels={thread.labels} labelMap={labelMap} />
             <span className="shrink-0 truncate text-ink" style={{ maxWidth: "60%" }}>
               {displaySubject(thread.subject)}
@@ -273,6 +276,7 @@ function ThreadRowImpl({
 
           <span className="flex min-w-0 flex-1 items-center gap-1.5 text-base">
             {thread.followUpDue && <NoReplyChip />}
+            <SendStateChip thread={thread} />
             <LabelChips labels={thread.labels} labelMap={labelMap} />
             <span className="min-w-0 truncate">
               <span className="text-ink">{displaySubject(thread.subject)}</span>
@@ -382,6 +386,20 @@ function PaperclipIcon() {
   return (
     <span className="shrink-0 text-ink-faint" title={t("common:threadRow.hasAttachments")} aria-label={t("common:threadRow.attachment")}>
       <Icon name="paperclip" size={13} />
+    </span>
+  );
+}
+
+/** Which side sends the message queued in this thread, once a server does, and
+ *  what became of it after leaving that server. */
+function SendStateChip({ thread }: { thread: ThreadSummary }) {
+  const { t } = useTranslation();
+  const badge = rowSendBadge(thread);
+  if (!badge) return null;
+  const tone = { danger: "bg-danger/15 text-danger", warning: "bg-star/15 text-star", neutral: "bg-bg2 text-ink-muted" };
+  return (
+    <span className={`shrink-0 rounded-[4px] px-1.5 text-2xs leading-[17px] font-medium ${tone[badge.tone]}`}>
+      {t(badge.key)}
     </span>
   );
 }

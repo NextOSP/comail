@@ -47,6 +47,7 @@ fn calendar_row(row: &Row) -> rusqlite::Result<Calendar> {
 }
 
 pub fn upsert_config(conn: &Connection, cfg: &CaldavConfig) -> Result<()> {
+    set_disconnected(conn, cfg.account_id, false)?;
     conn.execute(
         "INSERT INTO caldav_config
             (account_id, kind, base_url, username, principal_url, home_set_url, enabled, last_error)
@@ -97,6 +98,29 @@ pub fn set_config_error(conn: &Connection, account_id: i64, error: Option<&str>)
 
 /// Drop the config and detach its events (they stay local; sync bookkeeping
 /// is cleared so a later reconnect re-adopts them by UID).
+/// People who disconnect a calendar shouldn't find it connected again after
+/// the next sign-in.
+pub fn set_disconnected(conn: &Connection, account_id: i64, on: bool) -> Result<()> {
+    let key = format!("calendar_disconnected:{account_id}");
+    if on {
+        conn.execute(
+            "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?1, '1')",
+            [key],
+        )?;
+    } else {
+        conn.execute("DELETE FROM app_settings WHERE key = ?1", [key])?;
+    }
+    Ok(())
+}
+
+pub fn was_disconnected(conn: &Connection, account_id: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM app_settings WHERE key = ?1)",
+        [format!("calendar_disconnected:{account_id}")],
+        |r| r.get(0),
+    )?)
+}
+
 pub fn delete_config(conn: &Connection, account_id: i64) -> Result<()> {
     super::actions::discard_held_guest_notices(conn, account_id, None)?;
     conn.execute(

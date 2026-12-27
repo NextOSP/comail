@@ -7,8 +7,10 @@
 
 use crate::error::{CoreError, Result};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+#[cfg(feature = "local-embeddings")]
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 
 pub mod store;
 pub mod worker;
@@ -164,6 +166,7 @@ pub trait Embedder: Send + Sync {
     }
 }
 
+#[cfg(feature = "local-embeddings")]
 /// A candle BERT encoder loaded from a local directory of
 /// `{config.json, tokenizer.json, model.safetensors}`.
 pub struct LocalCandle {
@@ -171,12 +174,14 @@ pub struct LocalCandle {
     spec: &'static ModelSpec,
 }
 
+#[cfg(feature = "local-embeddings")]
 struct Inner {
     model: candle_transformers::models::bert::BertModel,
     tokenizer: tokenizers::Tokenizer,
     device: candle_core::Device,
 }
 
+#[cfg(feature = "local-embeddings")]
 impl LocalCandle {
     /// Load a model from `dir`. `dir` must contain config.json, tokenizer.json
     /// and model.safetensors (see [`ensure_model`]).
@@ -224,6 +229,7 @@ impl LocalCandle {
     }
 }
 
+#[cfg(feature = "local-embeddings")]
 impl Embedder for LocalCandle {
     fn dim(&self) -> usize {
         self.spec.dim
@@ -293,6 +299,35 @@ impl Embedder for LocalCandle {
         normalized
             .to_vec2::<f32>()
             .map_err(|e| CoreError::Other(format!("embed collect: {e}")))
+    }
+}
+
+/// Stand-in for builds without on-device embeddings; it never loads.
+#[cfg(not(feature = "local-embeddings"))]
+pub enum LocalCandle {}
+
+#[cfg(not(feature = "local-embeddings"))]
+fn not_in_this_build() -> CoreError {
+    CoreError::Other("local embeddings are not in this build".into())
+}
+
+#[cfg(not(feature = "local-embeddings"))]
+impl LocalCandle {
+    pub fn load(_dir: &Path, _spec: &'static ModelSpec) -> Result<Self> {
+        Err(not_in_this_build())
+    }
+}
+
+#[cfg(not(feature = "local-embeddings"))]
+impl Embedder for LocalCandle {
+    fn dim(&self) -> usize {
+        match *self {}
+    }
+    fn model_id(&self) -> &str {
+        match *self {}
+    }
+    fn embed(&self, _texts: &[String]) -> Result<Vec<Vec<f32>>> {
+        match *self {}
     }
 }
 
@@ -411,7 +446,26 @@ pub async fn ensure_model_with_progress(
     if model_present(models_dir, spec.key) {
         return Ok(dir);
     }
-    std::fs::create_dir_all(&dir).map_err(|e| CoreError::Other(format!("model dir: {e}")))?;
+    download_model(&dir, spec, progress).await?;
+    Ok(dir)
+}
+
+#[cfg(not(feature = "local-embeddings"))]
+async fn download_model(
+    _dir: &Path,
+    _spec: &ModelSpec,
+    _progress: Option<&Arc<DownloadProgress>>,
+) -> Result<()> {
+    Err(not_in_this_build())
+}
+
+#[cfg(feature = "local-embeddings")]
+async fn download_model(
+    dir: &Path,
+    spec: &ModelSpec,
+    progress: Option<&Arc<DownloadProgress>>,
+) -> Result<()> {
+    std::fs::create_dir_all(dir).map_err(|e| CoreError::Other(format!("model dir: {e}")))?;
 
     let _running = progress.map(|p| p.begin());
     let (owner, name) = hf_hub::split_id(spec.hf_repo);
@@ -426,13 +480,13 @@ pub async fn ensure_model_with_progress(
         let sink = progress.map(|p| hf_hub::progress::Progress::new(FileSink::new(p.clone())));
         repo.download_file()
             .filename(file)
-            .local_dir(dir.clone())
+            .local_dir(dir.to_path_buf())
             .maybe_progress(sink)
             .send()
             .await
             .map_err(|e| CoreError::Other(format!("download {file}: {e}")))?;
     }
-    Ok(dir)
+    Ok(())
 }
 
 /// Bytes received by a model download in flight, polled by the status
@@ -459,6 +513,7 @@ impl DownloadProgress {
     }
 
     /// Mark a download as running until the returned guard drops.
+    #[cfg(feature = "local-embeddings")]
     fn begin(self: &Arc<Self>) -> DownloadRunning {
         self.done.store(0, Ordering::Relaxed);
         self.current.store(0, Ordering::Relaxed);
@@ -468,20 +523,24 @@ impl DownloadProgress {
     }
 }
 
+#[cfg(feature = "local-embeddings")]
 struct DownloadRunning(Arc<DownloadProgress>);
 
+#[cfg(feature = "local-embeddings")]
 impl Drop for DownloadRunning {
     fn drop(&mut self) {
         self.0.running.store(false, Ordering::Relaxed);
     }
 }
 
+#[cfg(feature = "local-embeddings")]
 /// Feeds one file's hf-hub download events into the shared [`DownloadProgress`].
 struct FileSink {
     shared: Arc<DownloadProgress>,
     size: AtomicU64,
 }
 
+#[cfg(feature = "local-embeddings")]
 impl FileSink {
     fn new(shared: Arc<DownloadProgress>) -> Self {
         FileSink {
@@ -491,6 +550,7 @@ impl FileSink {
     }
 }
 
+#[cfg(feature = "local-embeddings")]
 impl hf_hub::progress::ProgressHandler for FileSink {
     fn on_progress(&self, event: &hf_hub::progress::ProgressEvent) {
         use hf_hub::progress::{DownloadEvent, ProgressEvent};
@@ -537,6 +597,7 @@ mod tests {
         assert!(!c.contains("My Signature"));
     }
 
+    #[cfg(feature = "local-embeddings")]
     #[test]
     fn download_progress_sums_files() {
         use hf_hub::progress::{
@@ -594,6 +655,7 @@ mod tests {
 
     // Requires network + ~130MB download; run with `cargo test -p comail-core
     // -- --ignored embed_smoke`.
+    #[cfg(feature = "local-embeddings")]
     #[tokio::test]
     #[ignore]
     async fn embed_smoke() {

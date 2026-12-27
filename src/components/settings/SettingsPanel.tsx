@@ -56,6 +56,7 @@ import { ThemeColorEditor } from "./ThemeColorEditor";
 import { ThemeModePicker, ZoomSteps } from "./ThemeControls";
 import { TransferSettings } from "./TransferSettings";
 import { CLIENT_LOGOS } from "./mcpLogos";
+import { ServerSettings } from "./server/ServerSettings";
 import { DataLocationSettings } from "./DataLocationSettings";
 import {
   setBetaFullWidth,
@@ -159,6 +160,7 @@ const DEFAULT_SETTINGS: Settings = {
   aiTierVoice: "cheap",
   googleClientId: "",
   googleClientSecret: "",
+  zoomClientId: "",
   msClientId: "",
   msClientSecret: "",
   embeddingBackend: "local",
@@ -860,6 +862,12 @@ export function SettingsPanel() {
       label: t("settings:sync.background"),
       keywords:
         "background cache caching history headers content indexing failed retry",
+    },
+    {
+      tab: "sync",
+      label: t("server:title"),
+      keywords:
+        "server self host connect move phone reconnect reinstall link docker pair qr device sign out always on send later raspberry nas recovery key",
     },
     {
       tab: "storage",
@@ -1651,7 +1659,12 @@ export function SettingsPanel() {
 
         {tab === "accounts" && <AccountsSection />}
 
-        {tab === "sync" && <SyncSection />}
+        {tab === "sync" && (
+          <>
+            <ServerSettings />
+            <SyncSection />
+          </>
+        )}
       </div>
     </>
   );
@@ -3596,7 +3609,7 @@ function SyncSection() {
     (accounts ?? []).length === 0 ? (
       <EmptyState icon="repeat" title={t("settings:sync.noAccounts")} />
     ) : (
-    <SettingsGroup>
+    <SettingsGroup title={t("settings:section.accounts")}>
       {(accounts ?? []).map((account) => {
         const status: SyncStatus = syncStatuses[account.id] ?? {
           accountId: account.id,

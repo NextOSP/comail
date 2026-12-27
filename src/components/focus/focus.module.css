@@ -650,6 +650,25 @@ button.sync:hover {
   white-space: nowrap;
 }
 
+/* Which side sends the message queued in this thread. */
+.sendFrom {
+  flex: none;
+  border-radius: var(--radius-pill);
+  padding: 1px 8px;
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.sendFrom[data-tone="warning"] {
+  background: color-mix(in oklab, var(--warning) 14%, transparent);
+  color: var(--warning);
+}
+.sendFrom[data-tone="danger"] {
+  background: color-mix(in oklab, var(--danger) 14%, transparent);
+  color: var(--danger);
+}
+
 .accountTag {
   display: inline-flex;
   flex: none;

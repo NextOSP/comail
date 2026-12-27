@@ -2372,6 +2372,7 @@ mod tests {
             send_state: None,
             send_error: None,
             send_at: None,
+            send_from: None,
             verification_code: None,
         }
     }

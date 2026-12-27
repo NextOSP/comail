@@ -813,6 +813,7 @@ async fn cleanup_cache(ctx: &SyncCtx, account_id: i64, path: String) {
     }
     // Never remove arbitrary user attachment paths or follow links out of an
     // app-managed cache root. A cleanup failure must not undo remote success.
+    ctx.db.files().forget(&path);
     if let Ok(canonical) = tokio::fs::canonicalize(&path).await {
         for root in [
             ctx.paths.mail_dir(account_id),

@@ -78,7 +78,7 @@ async fn handle(app: &AppHandle, request: &str) -> Value {
             "Slim Email is still starting up. Try again in a moment.",
         );
     };
-    let core = state.core.clone();
+    let core = state.session.core();
     match req["action"].as_str().unwrap_or("") {
         "verificationCode" => match core.latest_verification_code(CODE_MAX_AGE_MINUTES).await {
             Ok(Some(found)) => {

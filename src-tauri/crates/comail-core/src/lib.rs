@@ -16,13 +16,17 @@ pub mod db;
 pub mod embed;
 pub mod error;
 pub mod events;
+pub mod files;
 pub mod graph;
 pub mod graphcal;
 pub mod imap;
 mod mail_tls;
 pub mod mcp;
+#[cfg(test)]
+mod meeting_tests;
 pub mod mime;
 pub mod models;
+pub mod moving;
 pub mod notice;
 pub mod oauth;
 pub mod otp;
@@ -30,27 +34,34 @@ pub mod preview;
 pub mod provider;
 pub mod quarantine;
 pub mod queue;
+pub use queue::SendFence;
+pub mod replication;
 pub mod route;
 pub mod scheduler;
 pub mod search;
 pub mod settings_transfer;
 pub mod smtp;
 pub mod sync;
+mod tasks;
 pub mod trash;
 pub mod unsubscribe;
 pub mod webhook;
+pub mod zoom;
+mod zoom_changes;
 
-use crate::accounts::credentials::{self, Slot};
+use crate::accounts::credentials::{Credentials, Slot};
 use crate::calendar::scheduling::NoticeKind;
 use crate::config::Paths;
-use crate::db::Db;
 use crate::db::repo;
+use crate::db::{Db, DbOptions};
 use crate::embed::Embedder;
 use crate::error::{CoreError, Result};
 use crate::events::{CoreEvent, EventBus};
 use crate::models::*;
+use crate::oauth::providers::OAuthClient;
 use crate::oauth::tokens::TokenProvider;
 use crate::sync::engine::{AccountHandle, SyncCmd, SyncCtx, spawn_account};
+use comail_protocol::blob::BlobId;
 use rusqlite::OptionalExtension;
 use std::collections::{HashMap, HashSet};
 
@@ -258,12 +269,74 @@ fn resolve_ai_model(settings: &Settings, scenario: Scenario) -> String {
     }
 }
 
+/// What a host decides about a [`Core`]. The default is the desktop app.
+///
+/// A process running several Cores (one per user) must give each its own
+/// `credentials`: account ids repeat across databases.
+pub struct CoreOptions {
+    pub credentials: Credentials,
+    pub oauth: OAuthClient,
+    pub db: DbOptions,
+    /// Run the local embedding model. Off: no model is copied, downloaded or
+    /// loaded, whatever the settings say, and search is by keyword.
+    pub local_embeddings: bool,
+    /// Let the settings turn on the MCP server, which listens on localhost.
+    pub mcp_server: bool,
+    /// The database comes from a backup and starts for the first time since.
+    /// Every message it lists as unsent is held for review, because it may have
+    /// gone out after the backup was made. Set it until a start succeeds;
+    /// repeating it is harmless as long as nothing new was queued.
+    pub restored: bool,
+    /// A server's database that isn't in its very last state, such as a backup
+    /// taken before the final changes: its devices pull everything once and
+    /// hand over again what it may have lost. `restored` implies this.
+    pub new_epoch: bool,
+    pub role: SyncRole,
+    pub send_fence: Option<Arc<dyn SendFence>>,
+    pub missing_file: Option<Arc<dyn files::MissingFile>>,
+}
+
+/// Whose mailbox a database holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SyncRole {
+    /// This device's own; nothing is shared.
+    #[default]
+    Standalone,
+    /// A server's, copied by the person's devices.
+    Server,
+    /// A copy of a server's. The server does all mail, calendar and AI work, so
+    /// this Core connects to no one and never sends.
+    Replica,
+}
+
+impl Default for CoreOptions {
+    fn default() -> Self {
+        CoreOptions {
+            credentials: Credentials::default(),
+            oauth: OAuthClient::default(),
+            db: DbOptions::default(),
+            local_embeddings: cfg!(feature = "local-embeddings"),
+            mcp_server: true,
+            restored: false,
+            new_epoch: false,
+            role: SyncRole::Standalone,
+            send_fence: None,
+            missing_file: None,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Core {
     pub db: Db,
     pub bus: EventBus,
     paths: Arc<Paths>,
+    /// Also holds this Core's credentials and OAuth app registrations.
     tokens: TokenProvider,
+    local_embeddings: bool,
+    mcp_server: bool,
+    role: SyncRole,
+    send_fence: Option<Arc<dyn SendFence>>,
     handles: Arc<RwLock<HashMap<i64, AccountHandle>>>,
     cal_handles: Arc<RwLock<HashMap<i64, caldav::task::CalTaskHandle>>>,
     /// Read-only CardDAV contact sync tasks, one per connected account.
@@ -281,6 +354,8 @@ pub struct Core {
     /// touching OAuth tokens, so the OS keyring prompt never lands on top of
     /// the intro. A timeout fallback keeps tray-only/headless syncing alive.
     ui_ready: Arc<tokio::sync::Notify>,
+    /// Held while uploaded files are added or cleared away.
+    blobs: Arc<tokio::sync::Mutex<()>>,
     /// Serializes AI routing passes so the background router and an inline
     /// re-sort never classify the same 'pending' threads twice.
     ai_router_lock: Arc<tokio::sync::Mutex<()>>,
@@ -297,12 +372,21 @@ pub struct Core {
     mcp: Arc<mcp::McpManager>,
     /// The built-in assistant's running turns and pending approvals.
     assistant: Arc<assistant::AssistantState>,
+    tasks: tasks::Tasks,
+    zoom: zoom::Zoom,
 }
 
 impl Core {
     pub async fn start(paths: Paths) -> Result<Core> {
+        Self::start_with(paths, CoreOptions::default()).await
+    }
+
+    pub async fn start_with(paths: Paths, options: CoreOptions) -> Result<Core> {
         paths.ensure()?;
-        let db = Db::open(&paths.db_file())?;
+        // Interrupted while a copy of a server took this data's place.
+        data_location::finish_swap(&paths.data_dir)?;
+        let mut db = Db::open_with(&paths.db_file(), options.db)?;
+        db.set_missing_file(options.missing_file);
         // Cached-file paths in the DB are absolute: point them at this folder
         // if the data was moved since they were written.
         let data_dir = paths.data_dir.clone();
@@ -315,8 +399,59 @@ impl Core {
                 "pointed cached file paths at the moved data folder"
             );
         }
+        let (role, restored) = (options.role, options.restored || options.new_epoch);
+        let blobs = paths
+            .draft_attachments_dir()
+            .join("blobs")
+            .to_string_lossy()
+            .into_owned();
+        db.write(move |conn| {
+            use replication::schema;
+            let found = schema::role(conn)?;
+            let tx = conn.transaction()?;
+            match (role, found) {
+                (SyncRole::Server, _) => {
+                    schema::install_server(&tx, restored)?;
+                    if restored {
+                        calendar::outside::doubt_all(&tx)?;
+                    }
+                }
+                (SyncRole::Replica, _) => {
+                    schema::install_replica(&tx)?;
+                    tx.execute(
+                        "INSERT INTO app_settings (key, value) VALUES ('sync_blob_dir', ?1)
+                         ON CONFLICT DO UPDATE SET value = excluded.value",
+                        [&blobs],
+                    )?;
+                }
+                (SyncRole::Standalone, None) => {}
+                // Its mail would go out here and at the server.
+                (SyncRole::Standalone, Some(_)) => {
+                    return Err(CoreError::Other(
+                        "this database belongs to a server or is a copy of one".into(),
+                    )
+                    .localized("database_role"));
+                }
+            }
+            tx.commit()?;
+            Ok(())
+        })
+        .await?;
+        let replica = role == SyncRole::Replica;
+        if options.restored && !replica {
+            let held = db.write(|conn| repo::actions::hold_unsent(conn)).await?;
+            tracing::warn!(held, "restored from a backup: held its unsent messages");
+            // An upload in the backup may have been taken over since, and its
+            // messages sent. Not knowing it keeps the computer from sending
+            // them, and a commit from sending them here.
+            db.write(|conn| Ok(conn.execute("DELETE FROM moves WHERE state = 'open'", [])?))
+                .await?;
+        }
         // Consume migration/discovery repair evidence before actors can GC action history.
-        let repaired = db.write(trash::repair_legacy_trash_intent).await?;
+        let repaired = match replica {
+            true => 0,
+            false => db.write(trash::repair_legacy_trash_intent).await?,
+        };
         if repaired > 0 {
             tracing::info!(
                 messages = repaired,
@@ -325,10 +460,22 @@ impl Core {
         }
         let bus = EventBus::new();
         let core = Core {
+            zoom: zoom::Zoom::new(
+                db.clone(),
+                options.credentials.clone(),
+                options.oauth.redirects.clone(),
+            ),
             db,
             bus,
             paths: Arc::new(paths),
-            tokens: TokenProvider::new(),
+            tokens: TokenProvider::with(options.credentials, options.oauth),
+            local_embeddings: options.local_embeddings
+                && !replica
+                && cfg!(feature = "local-embeddings"),
+            // Its tools change mail without going through the outbox.
+            mcp_server: options.mcp_server && !replica,
+            role,
+            send_fence: options.send_fence,
             handles: Arc::new(RwLock::new(HashMap::new())),
             cal_handles: Arc::new(RwLock::new(HashMap::new())),
             contacts_handles: Arc::new(RwLock::new(HashMap::new())),
@@ -336,17 +483,28 @@ impl Core {
             embed: Arc::new(embed::EmbedState::new()),
             oauth_cancel: Arc::new(tokio::sync::Notify::new()),
             ui_ready: Arc::new(tokio::sync::Notify::new()),
+            blobs: Arc::new(tokio::sync::Mutex::new(())),
             ai_router_lock: Arc::new(tokio::sync::Mutex::new(())),
             check_body_waits: Arc::new(std::sync::Mutex::new(HashMap::new())),
             org_photo_blocked: Arc::new(std::sync::Mutex::new(HashMap::new())),
             mcp: Arc::new(mcp::McpManager::default()),
             assistant: Arc::new(assistant::AssistantState::default()),
+            tasks: tasks::Tasks::default(),
         };
 
         // Make saved OAuth app registrations available before any actor
         // needs a token refresh.
         let settings = core.db.read(|conn| repo::settings::get(conn)).await?;
-        apply_oauth_settings(&settings);
+        core.apply_oauth_settings(&settings);
+
+        // Everything below repairs or moves mail, which is the server's work.
+        if replica {
+            core.db.write(replication::copy::recover).await?;
+            return Ok(core);
+        }
+
+        // Before an account starts: its password may still have to be put in place.
+        core.finish_moves(false).await?;
 
         // Recover any actions orphaned mid-flight by a previous crash/kill, so a
         // send that was executing when the app died retries instead of sticking
@@ -409,8 +567,9 @@ impl Core {
         // fallback keeps sync alive if no frontend ever reports in (tray-only
         // or a hung webview).
         {
+            let tasks = core.tasks.clone();
             let core = core.clone();
-            tokio::spawn(async move {
+            tasks.spawn(async move {
                 tokio::select! {
                     _ = core.ui_ready.notified() => {}
                     _ = tokio::time::sleep(std::time::Duration::from_secs(60)) => {}
@@ -448,6 +607,7 @@ impl Core {
         }
 
         scheduler::spawn(
+            &core.tasks,
             core.db.clone(),
             core.bus.clone(),
             core.handles.clone(),
@@ -456,15 +616,22 @@ impl Core {
 
         // Make the bundled default model available for offline first run, then
         // start the background embedding worker.
-        core.provision_bundled_model().await;
-        embed::worker::spawn(core.db.clone(), core.embed.clone(), core.paths.clone());
+        if core.local_embeddings {
+            core.provision_bundled_model().await;
+            embed::worker::spawn(
+                &core.tasks,
+                core.db.clone(),
+                core.embed.clone(),
+                core.paths.clone(),
+            );
+        }
 
         // One-shot routing backfill: on a fresh 007 install or an upgrade to the
         // 014 routing column, resolve every existing thread's tab once. Guarded
         // by a marker row so it never repeats (preserved across reroute_all).
         {
             let c = core.clone();
-            tokio::spawn(async move {
+            core.tasks.spawn(async move {
                 let (marker, threads, auto) =
                     c.db.read(|conn| {
                         let s = repo::settings::get(conn)?;
@@ -506,7 +673,11 @@ impl Core {
         // the sync loop.
         {
             let c = core.clone();
-            tokio::spawn(async move { c.ai_router_loop().await });
+            core.tasks.spawn(async move { c.ai_router_loop().await });
+        }
+        if core.role != SyncRole::Replica {
+            let c = core.clone();
+            core.tasks.spawn(async move { c.zoom_change_loop().await });
         }
 
         // MCP server for AI clients, when the user turned it on.
@@ -515,6 +686,26 @@ impl Core {
         }
 
         Ok(core)
+    }
+
+    /// Stop every background task: mail, calendar and contact sync, timers, the
+    /// MCP server. A message being handed to a mail server gets up to `grace`
+    /// to finish; if that runs out, it is held for review at the next start
+    /// like after a crash, not sent twice. Returns whether everything ended in
+    /// time.
+    ///
+    /// The Core can't be started again. Its database closes when the last
+    /// clone is dropped, and only then may another Core open the same folder.
+    pub async fn shutdown(&self, grace: std::time::Duration) -> bool {
+        self.oauth_cancel.notify_waiters();
+        for (_, handle) in self.handles.write().await.drain() {
+            handle.send(SyncCmd::Shutdown);
+        }
+        // These tasks end when their handle is gone.
+        self.cal_handles.write().await.clear();
+        self.contacts_handles.write().await.clear();
+        self.mcp.stop().await;
+        self.tasks.stop(grace).await
     }
 
     /// Long-lived loop: on every mail change, drain the AI routing queue in
@@ -573,9 +764,29 @@ impl Core {
         }
     }
 
+    fn credentials(&self) -> &Credentials {
+        self.tokens.credentials()
+    }
+
+    /// Push user-entered OAuth app registrations into the resolver.
+    fn apply_oauth_settings(&self, settings: &Settings) {
+        let oauth = self.tokens.oauth();
+        oauth.set_configured(
+            Provider::Gmail,
+            &settings.google_client_id,
+            &settings.google_client_secret,
+        );
+        oauth.set_configured(
+            Provider::Microsoft,
+            &settings.ms_client_id,
+            &settings.ms_client_secret,
+        );
+    }
+
     fn sync_ctx(&self) -> SyncCtx {
         SyncCtx {
             db: self.db.clone(),
+            send_fence: self.send_fence.clone(),
             bus: self.bus.clone(),
             paths: self.paths.clone(),
             tokens: self.tokens.clone(),
@@ -583,8 +794,32 @@ impl Core {
     }
 
     async fn spawn_actor(&self, cfg: AccountConfig) {
-        let handle = spawn_account(self.sync_ctx(), cfg);
+        let handle = spawn_account(&self.tasks, self.sync_ctx(), cfg);
         self.handles.write().await.insert(handle.account_id, handle);
+    }
+
+    /// Start the work of accounts that were added all at once.
+    pub(crate) async fn start_accounts(&self, ids: &[i64]) -> Result<()> {
+        let (configs, calendars, contacts) = self
+            .db
+            .read(|conn| {
+                Ok((
+                    repo::accounts::list_configs(conn)?,
+                    repo::caldav::all_configs(conn)?,
+                    repo::carddav::all_configs(conn)?,
+                ))
+            })
+            .await?;
+        for config in configs.into_iter().filter(|c| ids.contains(&c.id)) {
+            self.spawn_actor(config).await;
+        }
+        for config in calendars.iter().filter(|c| ids.contains(&c.account_id)) {
+            self.spawn_cal_task(config.account_id).await;
+        }
+        for config in contacts.iter().filter(|c| ids.contains(&c.account_id)) {
+            self.spawn_contacts_task(config.account_id).await;
+        }
+        Ok(())
     }
 
     async fn spawn_cal_task(&self, account_id: i64) {
@@ -594,17 +829,31 @@ impl Core {
             .entry(account_id)
             .or_insert_with(|| {
                 caldav::task::spawn(
+                    &self.tasks,
                     self.db.clone(),
                     self.bus.clone(),
                     self.tokens.clone(),
                     account_id,
-                    self.paths.draft_attachments_dir(),
+                    self.staging(),
+                    self.outside_guard(),
                 )
             });
     }
 
+    fn outside_guard(&self) -> Option<calendar::outside::Guard> {
+        (self.role == SyncRole::Server).then(|| calendar::outside::Guard {
+            fence: self.send_fence.clone(),
+        })
+    }
+
     async fn spawn_contacts_task(&self, account_id: i64) {
-        let handle = carddav::task::spawn(self.db.clone(), self.bus.clone(), account_id);
+        let handle = carddav::task::spawn(
+            &self.tasks,
+            self.db.clone(),
+            self.bus.clone(),
+            self.credentials().clone(),
+            account_id,
+        );
         self.contacts_handles
             .write()
             .await
@@ -725,7 +974,9 @@ impl Core {
             })
             .await?;
 
-        credentials::store_async(id, Slot::Password, args.password.clone()).await?;
+        self.credentials()
+            .store_async(id, Slot::Password, args.password.clone())
+            .await?;
 
         let cfg = self
             .db
@@ -761,20 +1012,17 @@ impl Core {
         signup: bool,
         open_url: impl FnOnce(String) + Send,
     ) -> Result<Account> {
-        // Microsoft: fold the Teams (Graph) scope into the sign-in consent so
-        // no second browser prompt is needed the first time a user creates a
-        // meeting. The code is still redeemed for the mail resource only (see
+        // Microsoft: fold the calendar (Graph) scope into the sign-in consent
+        // so no second browser prompt is needed for the calendar and its Teams
+        // meetings. The code is still redeemed for the mail resource only (see
         // `flow::authorize_with`); the multi-resource refresh token covers
         // Graph, redeemed on demand by `access_token_for_scope`.
         let consent_extra: &[&str] = match provider {
-            Provider::Microsoft => &[
-                oauth::providers::MS_ONLINE_MEETINGS_SCOPE,
-                oauth::providers::MS_CALENDARS_SCOPE,
-            ],
+            Provider::Microsoft => &[oauth::providers::MS_CALENDARS_SCOPE],
             _ => &[],
         };
         let outcome = tokio::select! {
-            r = oauth::flow::authorize_full(provider, consent_extra, None, signup, open_url) => r?,
+            r = oauth::flow::authorize_full(self.tokens.oauth(), provider, consent_extra, None, signup, open_url) => r?,
             _ = self.oauth_cancel.notified() => {
                 return Err(CoreError::Auth("sign-in cancelled".into()));
             }
@@ -825,6 +1073,9 @@ impl Core {
             .await?
             .ok_or_else(|| CoreError::NotFound("account".into()))?;
         self.spawn_actor(cfg).await;
+        if provider == Provider::Microsoft {
+            self.connect_microsoft_calendar_quietly(id);
+        }
 
         self.db
             .read(move |conn| repo::accounts::get(conn, id))
@@ -849,7 +1100,7 @@ impl Core {
         // Only OAuth mailboxes reauth through the browser; password/IMAP
         // accounts recover by re-entering credentials in the account editor.
         let consent_extra: &[&str] = match account.provider {
-            Provider::Microsoft => &[oauth::providers::MS_ONLINE_MEETINGS_SCOPE],
+            Provider::Microsoft => &[oauth::providers::MS_CALENDARS_SCOPE],
             Provider::Gmail | Provider::Emayler => &[],
             Provider::Imap => return Err(CoreError::Auth("not an oauth provider".into())),
         };
@@ -857,7 +1108,7 @@ impl Core {
             // Hint the provider at the account being repaired so the browser
             // preselects it instead of silently reusing whatever session is
             // active (which then fails the email match below).
-            r = oauth::flow::authorize_with(account.provider, consent_extra, Some(&account.email), open_url) => r?,
+            r = oauth::flow::authorize_with(self.tokens.oauth(), account.provider, consent_extra, Some(&account.email), open_url) => r?,
             _ = self.oauth_cancel.notified() => {
                 return Err(CoreError::Auth("sign-in cancelled".into()));
             }
@@ -890,6 +1141,42 @@ impl Core {
                 .await?;
         }
 
+        self.resume_account(account_id).await
+    }
+
+    /// Change the password of a password account, for when it was changed at
+    /// the mail provider. The new one is tried first and only stored when the
+    /// server takes it. Mail, drafts and everything queued stay.
+    pub async fn set_account_password(&self, account_id: i64, password: String) -> Result<Account> {
+        let config = self
+            .db
+            .read(move |conn| repo::accounts::get_config(conn, account_id))
+            .await?
+            .ok_or_else(|| CoreError::NotFound("account".into()))?;
+        if config.auth_kind != AuthKind::Password {
+            return Err(CoreError::Auth("this account has no password".into()));
+        }
+        let session = imap::connect_with_security(
+            &config.imap_host,
+            config.imap_port,
+            imap::ImapCredentials::Password {
+                user: config.username.clone(),
+                password: password.clone(),
+            },
+            config.imap_security,
+            config.trusted_certificate.as_deref(),
+        )
+        .await?;
+        imap::logout(session).await;
+        self.credentials()
+            .store_async(account_id, Slot::Password, password)
+            .await?;
+        self.resume_account(account_id).await
+    }
+
+    /// After an account's credentials changed: clear needs_reauth and wake its
+    /// actor.
+    async fn resume_account(&self, account_id: i64) -> Result<Account> {
         // Clear needs_reauth and wake the actor. The reauth pause loop retries
         // its connect on the next SyncNow; if no actor is live (e.g. reauth
         // right after launch), spawn one so the fresh tokens take effect.
@@ -948,7 +1235,7 @@ impl Core {
         }
         self.cal_handles.write().await.remove(&account_id);
         self.contacts_handles.write().await.remove(&account_id);
-        credentials::delete_all(account_id);
+        self.credentials().delete_all(account_id);
         self.db
             .write(move |conn| {
                 // Unwind address-book names before the cascade drops the cards.
@@ -956,8 +1243,9 @@ impl Core {
                 repo::accounts::delete(conn, account_id)
             })
             .await?;
-        let _ = tokio::fs::remove_dir_all(self.paths.mail_dir(account_id)).await;
-        let _ = tokio::fs::remove_dir_all(self.paths.attachments_dir(account_id)).await;
+        let files = self.db.files();
+        files.remove(self.paths.mail_dir(account_id)).await;
+        files.remove(self.paths.attachments_dir(account_id)).await;
         Ok(())
     }
 
@@ -973,6 +1261,81 @@ impl Core {
             }
         };
         await_sync_passes(receivers, SYNC_NOW_TIMEOUT, "Inbox sync timed out").await
+    }
+
+    /// The earliest moment something timed has to happen: a message or retry, a
+    /// snoozed conversation, a follow-up, a meeting reminder. It may have
+    /// passed. For hosts that stop in between.
+    pub async fn next_due(&self) -> Result<Option<i64>> {
+        self.db
+            .read(|conn| {
+                let mut due: Vec<i64> = repo::actions::next_due_at(conn)?.into_iter().collect();
+                let timed: Option<i64> = conn.query_row(
+                    "SELECT MIN(at) FROM (
+                         SELECT MIN(wake_at) AS at FROM snoozes
+                         UNION ALL SELECT MIN(remind_at) FROM follow_ups WHERE fired_at IS NULL)",
+                    [],
+                    |r| r.get(0),
+                )?;
+                due.extend(timed);
+                due.extend(scheduler::next_reminder(conn, now_ms())?);
+                Ok(due.into_iter().min())
+            })
+            .await
+    }
+
+    /// Check every account once and do all that is due, for hosts that run only
+    /// now and then. True: every account finished its pass and nothing is left
+    /// to do now. False: the time ran out first.
+    pub async fn check_now(&self, timeout: std::time::Duration) -> Result<bool> {
+        let work = async {
+            self.notify_ui_ready();
+            let accounts = self
+                .db
+                .read(|c| repo::accounts::list_configs(c))
+                .await?
+                .len();
+            let pause = std::time::Duration::from_millis(200);
+            // The accounts' tasks start in the background.
+            while self.handles.read().await.len() < accounts {
+                tokio::time::sleep(pause).await;
+            }
+            scheduler::tick(
+                &self.db,
+                &self.bus,
+                &self.handles,
+                &self.cal_handles,
+                &mut 0,
+            )
+            .await;
+            // One unreachable mail server must not keep the others waiting.
+            let (mail, calendars) = tokio::join!(self.sync_now(None), self.calendar_sync_now(None));
+            for error in [mail.err(), calendars.err()].into_iter().flatten() {
+                tracing::warn!("a check was incomplete: {error}");
+            }
+            loop {
+                let busy: bool = self
+                    .db
+                    .read(|conn| {
+                        Ok(conn.query_row(
+                            "SELECT EXISTS (SELECT 1 FROM pending_actions
+                             WHERE state = 'inflight'
+                                OR (state = 'pending' AND COALESCE(not_before, 0) <= ?1))",
+                            [now_ms()],
+                            |r| r.get(0),
+                        )?)
+                    })
+                    .await?;
+                if !busy {
+                    return Ok(());
+                }
+                tokio::time::sleep(pause).await;
+            }
+        };
+        match tokio::time::timeout(timeout, work).await {
+            Ok(result) => result.map(|()| true),
+            Err(_) => Ok(false),
+        }
     }
 
     pub async fn get_sync_status(&self) -> Result<Vec<SyncStatus>> {
@@ -1112,7 +1475,7 @@ impl Core {
                 .read(move |conn| repo::messages::get_row(conn, message_id))
                 .await?;
             if let Some(path) = row.and_then(|r| r.raw_path)
-                && let Ok(raw) = tokio::fs::read(&path).await
+                && let Ok(raw) = self.db.files().read(&path).await
                 && let Ok(headers) = crate::mime::parse_header_block(&raw)
             {
                 self.db
@@ -1206,7 +1569,7 @@ impl Core {
             .read(move |conn| repo::messages::thread_unsubscribe_candidates(conn, thread_id))
             .await?;
         for (id, raw_path) in candidates {
-            let Ok(raw) = tokio::fs::read(&raw_path).await else {
+            let Ok(raw) = self.db.files().read(&raw_path).await else {
                 continue;
             };
             let Ok(headers) = crate::mime::parse_header_block(&raw) else {
@@ -1363,7 +1726,9 @@ impl Core {
         let (_msg_id, raw) = crate::mime::build_message(&out)?;
         let auth = match cfg.auth_kind {
             AuthKind::Password => crate::smtp::SmtpAuth::Password(
-                credentials::load_async(cfg.id, Slot::Password).await?,
+                self.credentials()
+                    .load_async(cfg.id, Slot::Password)
+                    .await?,
             ),
             AuthKind::Oauth2 => crate::smtp::SmtpAuth::XOAuth2(
                 self.tokens.access_token(cfg.id, cfg.provider).await?,
@@ -1407,7 +1772,7 @@ impl Core {
         let mut fetched = Vec::new();
         for (attachment_id, content_id, mime) in atts {
             if let Ok(path) = self.get_attachment(attachment_id).await
-                && let Ok(bytes) = tokio::fs::read(path).await
+                && let Ok(bytes) = self.db.files().read(path).await
             {
                 fetched.push((content_id, mime, bytes));
             }
@@ -1499,7 +1864,7 @@ impl Core {
         for (message_id, attachment_id, content_id, mime, file_path, section, plan) in atts {
             let bytes = match file_path {
                 Some(path) => {
-                    let bytes = tokio::fs::read(&path).await.ok();
+                    let bytes = self.db.files().read(&path).await.ok();
                     bytes.and_then(|bytes| {
                         let Some(part) =
                             legacy_attachment_plan(&path, section.as_deref(), plan.as_deref())
@@ -1518,7 +1883,7 @@ impl Core {
         }
         if !missing.is_empty() {
             let core = self.clone();
-            tokio::spawn(async move {
+            self.tasks.spawn(async move {
                 let mut any = false;
                 for id in missing {
                     any |= core.get_attachment(id).await.is_ok();
@@ -1665,12 +2030,35 @@ impl Core {
             .read(move |conn| repo::actions::last_undoable(conn, cutoff))
             .await?;
         let Some(last) = last else { return Ok(false) };
+        let ids = self
+            .db
+            .read(move |conn| repo::actions::gesture_ids(conn, &last))
+            .await?;
+        self.undo_actions(ids).await?;
+        Ok(true)
+    }
 
-        // Undo the whole gesture, newest action first.
+    /// What [`Core::undo_last`] would undo now, newest first.
+    pub async fn undoable(&self) -> Result<Vec<i64>> {
+        self.db
+            .read(
+                |conn| match repo::actions::last_undoable(conn, now_ms() - 30_000)? {
+                    Some(last) => repo::actions::gesture_ids(conn, &last),
+                    None => Ok(Vec::new()),
+                },
+            )
+            .await
+    }
+
+    /// Undo these actions in the order given, newest first. False: there was
+    /// nothing to undo.
+    pub async fn undo_actions(&self, ids: Vec<i64>) -> Result<bool> {
+        if ids.is_empty() {
+            return Ok(false);
+        }
         let undone_threads = self
             .db
             .write(move |conn| {
-                let ids = repo::actions::gesture_ids(conn, &last)?;
                 let mut threads = Vec::new();
                 for id in ids {
                     if let Some(action) = repo::actions::get(conn, id)?
@@ -1718,18 +2106,221 @@ impl Core {
 
     // ---------- compose ----------
 
+    fn staging(&self) -> files::Staging {
+        files::Staging {
+            dir: self.paths.draft_attachments_dir(),
+            files: self.db.files().clone(),
+        }
+    }
+
+    pub fn role(&self) -> SyncRole {
+        self.role
+    }
+
+    /// Where an uploaded file is kept, under its content's name. Drafts refer
+    /// to it by this path.
+    pub fn blob_path(&self, id: &BlobId) -> std::path::PathBuf {
+        self.paths
+            .draft_attachments_dir()
+            .join("blobs")
+            .join(self.db.files().blob_name(id))
+    }
+
+    /// How many bytes a kept file has. `None`: it isn't here.
+    pub async fn blob_size(&self, id: &BlobId) -> Option<u64> {
+        let path = self.blob_path(id);
+        if !self.db.files().is_here(&path).await {
+            return None;
+        }
+        let stored = tokio::fs::metadata(&path).await.ok()?;
+        Some(self.db.files().plain_len(stored.len()))
+    }
+
+    pub async fn has_blob(&self, id: &BlobId) -> bool {
+        self.db.files().is_here(self.blob_path(id)).await
+    }
+
+    /// Files of drafts that this copy doesn't have yet.
+    pub async fn missing_draft_files(&self) -> Result<Vec<BlobId>> {
+        let paths: Vec<String> = self
+            .db
+            .read(|c| {
+                let mut stmt = c.prepare("SELECT DISTINCT file_path FROM draft_attachments")?;
+                let rows = stmt.query_map([], |r| r.get::<_, Option<String>>(0))?;
+                Ok(rows.flatten().flatten().collect())
+            })
+            .await?;
+        let mut missing = Vec::new();
+        for path in paths {
+            let path = std::path::PathBuf::from(path);
+            if tokio::fs::try_exists(&path).await.unwrap_or(false) {
+                continue;
+            }
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            missing.extend(self.db.files().blob_named(&name));
+        }
+        Ok(missing)
+    }
+
+    pub async fn blob_bytes(&self, id: &BlobId) -> Result<Vec<u8>> {
+        Ok(self.db.files().read(self.blob_path(id)).await?)
+    }
+
+    /// Keep a file picked for a draft by its content, and return its name. A
+    /// kept file, downloaded or not, is recognised by its path.
+    pub async fn keep_as_blob(&self, path: &str) -> Result<BlobId> {
+        use sha2::Digest;
+        if let Some(id) = blob_at(&self.staging(), path) {
+            return Ok(id);
+        }
+        let staged = stage_draft_attachment(&self.staging(), path, "attachment").await?;
+        let bytes = self.db.files().read(&staged).await?;
+        let id = BlobId::from_digest(&sha2::Sha256::digest(&bytes).into());
+        self.store_blob(&id, &bytes).await?;
+        Ok(id)
+    }
+
+    /// Whether an attachment can be opened without asking the server.
+    pub async fn attachment_is_here(&self, attachment_id: i64) -> Result<bool> {
+        let path: Option<String> = self
+            .db
+            .read(move |conn| {
+                Ok(conn
+                    .query_row(
+                        "SELECT file_path FROM attachments WHERE id = ?1",
+                        [attachment_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .flatten())
+            })
+            .await?;
+        Ok(match path {
+            Some(path) => self.db.files().is_here(path).await,
+            None => false,
+        })
+    }
+
+    /// Keep an attachment downloaded from the server.
+    pub async fn store_attachment(&self, attachment_id: i64, bytes: &[u8]) -> Result<()> {
+        let (account_id, filename): (i64, Option<String>) = self
+            .db
+            .read(move |conn| {
+                Ok(conn.query_row(
+                    "SELECT m.account_id, a.filename FROM attachments a
+                     JOIN messages m ON m.id = a.message_id WHERE a.id = ?1",
+                    [attachment_id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?)
+            })
+            .await?;
+        let dir = self
+            .paths
+            .attachments_dir(account_id)
+            .join(attachment_id.to_string());
+        tokio::fs::create_dir_all(&dir).await?;
+        let path = dir.join(safe_filename(filename.as_deref().unwrap_or("attachment")));
+        self.db.files().write(&path, bytes).await?;
+        let path = path.to_string_lossy().into_owned();
+        self.db
+            .write(move |conn| {
+                conn.execute(
+                    "UPDATE attachments SET file_path = ?2 WHERE id = ?1",
+                    rusqlite::params![attachment_id, path],
+                )?;
+                Ok(())
+            })
+            .await
+    }
+
+    /// Keep an uploaded file. False: `bytes` are not what `id` names.
+    pub async fn store_blob(&self, id: &BlobId, bytes: &[u8]) -> Result<bool> {
+        use sha2::Digest;
+        if BlobId::from_digest(&sha2::Sha256::digest(bytes).into()) != *id {
+            return Ok(false);
+        }
+        let _guard = self.blobs.lock().await;
+        let path = self.blob_path(id);
+        // Noted before the file is written, so that none is ever forgotten.
+        let (key, name) = (path.to_string_lossy().into_owned(), id.clone());
+        self.db
+            .write(move |conn| {
+                conn.execute(
+                    "INSERT INTO sync_blobs (path, blob, kept_at) VALUES (?1, ?2, ?3)
+                     ON CONFLICT DO UPDATE SET kept_at = excluded.kept_at",
+                    rusqlite::params![key, name.as_str(), now_ms()],
+                )?;
+                Ok(())
+            })
+            .await?;
+        if self.has_blob(id).await {
+            return Ok(true);
+        }
+        let dir = self.paths.draft_attachments_dir().join("blobs");
+        tokio::fs::create_dir_all(&dir).await?;
+        // Whole or not at all: a half-written file would count as uploaded.
+        let part = dir.join(format!("{}.part", crate::mime::rand_token()));
+        self.db.files().write(&part, bytes).await?;
+        tokio::fs::rename(&part, &path).await?;
+        Ok(true)
+    }
+
+    /// [`Core::store_blob`] for a host that received the bytes into a file. The
+    /// caller removes that file.
+    pub async fn store_blob_file(&self, id: &BlobId, from: &std::path::Path) -> Result<bool> {
+        self.store_blob(id, &tokio::fs::read(from).await?).await
+    }
+
+    /// Remove uploaded files that no draft has used since `before` (ms). A
+    /// file may be uploaded a while before the change that uses it, so leave a
+    /// day or more. Returns how many.
+    pub async fn prune_blobs(&self, before: i64) -> Result<usize> {
+        let _guard = self.blobs.lock().await;
+        let unused: Vec<String> = self
+            .db
+            .write(move |conn| {
+                Ok(conn
+                    .prepare(
+                        "DELETE FROM sync_blobs WHERE kept_at < ?1
+                           AND NOT EXISTS (SELECT 1 FROM draft_attachments d
+                                           WHERE d.file_path = sync_blobs.path)
+                         RETURNING path",
+                    )?
+                    .query_map([before], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?)
+            })
+            .await?;
+        for path in &unused {
+            self.db.files().remove(path).await;
+        }
+        Ok(unused.len())
+    }
+
+    /// Keep a file for a draft and return the entry [`Core::save_draft`]
+    /// takes. For hosts that receive files as bytes.
+    pub async fn stage_file(&self, filename: &str, bytes: &[u8]) -> Result<DraftAttachmentIn> {
+        let staging = self.staging();
+        tokio::fs::create_dir_all(&staging.dir).await?;
+        let root = tokio::fs::canonicalize(&staging.dir).await?;
+        let path = new_staged_path(&root, filename).await?;
+        staging.files.write(&path, bytes).await?;
+        Ok(DraftAttachmentIn {
+            file_path: path.to_string_lossy().into_owned(),
+            filename: filename.to_owned(),
+        })
+    }
+
     pub async fn save_draft(&self, args: SaveDraftArgs) -> Result<i64> {
         // Stage every attachment into an app-managed dir up front, so the paths
         // persisted to `draft_attachments` (and later read at dispatch) are
         // always files the app itself copied - never an arbitrary path handed
         // in by the frontend. Snapshotting here also fixes the sent bytes at
         // compose time rather than whatever the source file becomes later.
-        let staging_root = self.paths.draft_attachments_dir();
+        let staging = self.staging();
         let mut staged: Vec<crate::models::DraftAttachmentIn> =
             Vec::with_capacity(args.attachments.len());
         for att in &args.attachments {
-            let file_path =
-                stage_draft_attachment(&staging_root, &att.file_path, &att.filename).await?;
+            let file_path = stage_draft_attachment(&staging, &att.file_path, &att.filename).await?;
             staged.push(crate::models::DraftAttachmentIn {
                 file_path,
                 filename: att.filename.clone(),
@@ -1940,6 +2531,10 @@ impl Core {
         Ok(QueueSendResult {
             action_id,
             dispatch_at,
+            send_from: match self.role {
+                SyncRole::Replica => SendFrom::Waiting,
+                _ => SendFrom::Device,
+            },
         })
     }
 
@@ -1953,14 +2548,15 @@ impl Core {
         let delay_ms = (dispatch_at - now_ms()).max(0);
         if delay_ms <= 15 * 60 * 1000 {
             let core = self.clone();
-            tokio::spawn(async move {
+            self.tasks.spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_millis(delay_ms as u64)).await;
                 core.nudge(Some(account_id), || SyncCmd::RunActions).await;
             });
         }
     }
 
-    /// Return a stable cached attachment path. Legacy messages extract from
+    /// Return a stable cached attachment path; what is there is encrypted when
+    /// the database is ([`Core::attachment_bytes`] reads it). Legacy messages extract from
     /// their raw MIME; selectively-cached messages download only the requested
     /// IMAP section through the priority reader.
     pub async fn get_attachment(&self, attachment_id: i64) -> Result<String> {
@@ -2010,13 +2606,14 @@ impl Core {
             .await?;
 
         if let Some(path) = file_path
+            && self.db.files().is_here(&path).await
             && let Ok(meta) = tokio::fs::metadata(&path).await
         {
             let old_part =
                 legacy_attachment_plan(&path, source.section.as_deref(), plan.as_deref())
-                    .filter(|part| part.may_have_wire_bytes(meta.len()));
+                    .filter(|part| part.may_have_wire_bytes(self.db.files().plain_len(meta.len())));
             let repaired = match old_part {
-                Some(part) => part.recover_cached_bytes(&tokio::fs::read(&path).await?),
+                Some(part) => part.recover_cached_bytes(&self.db.files().read(&path).await?),
                 None => Ok(None),
             };
             match repaired {
@@ -2050,19 +2647,20 @@ impl Core {
         // Materialize a separate, normal attachment cache file. Opening it in
         // an editor must never hand out the original snapshot used by drafts.
         let staged = if let Some(path) = staged_path
+            && self.db.files().is_here(&path).await
             && let (Ok(path), Ok(root)) = (
                 tokio::fs::canonicalize(path).await,
                 tokio::fs::canonicalize(self.paths.draft_attachments_dir()).await,
             )
             && path.starts_with(root)
         {
-            tokio::fs::read(path).await.ok()
+            self.db.files().read(path).await.ok()
         } else {
             None
         };
         let local = match (staged, row.raw_path.as_ref(), source.part.as_deref()) {
             (Some(bytes), _, _) => Some((bytes, None)),
-            (None, Some(raw_path), Some(part_id)) => match tokio::fs::read(raw_path).await {
+            (None, Some(raw_path), Some(part_id)) => match self.db.files().read(raw_path).await {
                 Ok(raw) => match crate::mime::extract_attachment(&raw, part_id) {
                     Ok(value) => Some(value),
                     Err(error) if source.section.is_none() => return Err(error),
@@ -2127,9 +2725,16 @@ impl Core {
     /// filename handling stay in one place.
     pub async fn save_attachment(&self, attachment_id: i64, dest: String) -> Result<()> {
         let src = self.get_attachment(attachment_id).await?;
-        tokio::fs::copy(&src, &dest).await?;
+        self.db.files().export(&src, &dest).await?;
         quarantine::mark(std::path::Path::new(&dest))?;
         Ok(())
+    }
+
+    /// An attachment's contents, for hosts whose stored files are encrypted or
+    /// out of the interface's reach.
+    pub async fn attachment_bytes(&self, attachment_id: i64) -> Result<Vec<u8>> {
+        let path = self.get_attachment(attachment_id).await?;
+        Ok(self.db.files().read(path).await?)
     }
 
     /// Extract an attachment in memory and convert it to a safe, inert
@@ -2160,8 +2765,7 @@ impl Core {
                 reason: "too_large".into(),
             });
         }
-        let path = self.get_attachment(attachment_id).await?;
-        let bytes = tokio::fs::read(path).await?;
+        let bytes = self.attachment_bytes(attachment_id).await?;
         // Parsing untrusted office/spreadsheet formats is CPU-bound; keep it
         // off the async runtime threads.
         let preview = tokio::task::spawn_blocking(move || {
@@ -2277,6 +2881,16 @@ impl Core {
     /// drafted and queued through the normal send pipeline (undo window,
     /// offline queueing, sent-folder append all apply).
     pub async fn create_event(&self, args: CreateEventArgs) -> Result<CalendarEvent> {
+        self.create_event_with(args, None).await
+    }
+
+    /// `create_event` for callers that can show a browser page: the first
+    /// Teams meeting may need the Outlook calendar connected.
+    pub async fn create_event_with(
+        &self,
+        mut args: CreateEventArgs,
+        open_url: Option<OpenUrl>,
+    ) -> Result<CalendarEvent> {
         if args.summary.trim().is_empty() {
             return Err(CoreError::Other("event needs a title".into()));
         }
@@ -2309,7 +2923,16 @@ impl Core {
             }
         }
 
-        let uid = format!("{}-{}@comail", now_ms(), crate::mime::rand_token());
+        let meeting = MeetingKind::parse(args.online_meeting.as_deref())?;
+        if meeting == Some(MeetingKind::Teams) {
+            args.join_url = None;
+            self.prepare_teams(&account, args.calendar_id, open_url)
+                .await?;
+        }
+
+        let uid = calendar::outside::new_uid();
+        let made_uid = uid.clone();
+        let made_title = args.summary.trim().to_owned();
         let attendees: Vec<EventAttendee> = args
             .attendees
             .iter()
@@ -2331,10 +2954,28 @@ impl Core {
             )
             .await?
             .sends();
+        // The invitation carries the link, so the Zoom meeting comes first.
+        let mut zoom_id = None;
+        if meeting == Some(MeetingKind::Zoom) && self.role == SyncRole::Replica {
+            // The server makes the meeting when the change arrives.
+            args.join_url = None;
+        } else if meeting == Some(MeetingKind::Zoom) {
+            let made = self
+                .make_zoom_meeting(&zoom::MeetingDetails {
+                    topic: args.summary.trim(),
+                    agenda: args.description.as_deref(),
+                    start_ms: args.starts_at,
+                    end_ms: args.ends_at,
+                })
+                .await?;
+            args.join_url = Some(made.join_url);
+            zoom_id = Some(made.id);
+        }
         let ev = args.clone();
-        let staging = self.paths.draft_attachments_dir();
+        let staging = self.staging();
         let organizer = account.email;
-        let (saved, managed, notice) = self
+        let meeting_ref = zoom_id.clone();
+        let written = self
             .db
             .write(move |conn| {
                 let tx = conn.transaction()?;
@@ -2353,6 +2994,15 @@ impl Core {
                     ev.ends_at,
                     ev.all_day,
                 )?;
+                if let Some(kind) = meeting {
+                    repo::calendar::set_meeting(
+                        &tx,
+                        id,
+                        Some(kind.name()),
+                        ev.join_url.as_deref(),
+                    )?;
+                    repo::calendar::set_meeting_ref(&tx, id, meeting_ref.as_deref())?;
+                }
                 let saved = repo::calendar::sync_row_for(&tx, id)?
                     .ok_or(CoreError::CalendarEventChanged)?;
                 let notice = if send_notice {
@@ -2369,22 +3019,259 @@ impl Core {
                 let notice = calendar::scheduling::commit(tx, notice)?;
                 Ok((saved.event, managed, notice))
             })
-            .await?;
+            .await;
+        let (mut saved, managed, notice) = match written {
+            Ok(done) => done,
+            Err(e) => {
+                if let Some(id) = &zoom_id {
+                    self.discard_zoom_meeting(id, &made_title).await;
+                }
+                return Err(e);
+            }
+        };
+        if meeting == Some(MeetingKind::Teams) && !self.link_comes_later() {
+            return self.await_teams_link(account_id, saved.id).await;
+        }
         self.wake_calendar_change(account_id, notice).await;
         // An unconnected Outlook calendar has no remote identity recorded for
         // later changes. Posting an emailed guest meeting would invite everyone twice.
-        if account.provider == Provider::Microsoft
+        if self.role != SyncRole::Replica
+            && account.provider == Provider::Microsoft
             && !managed
             && args.attendees.is_empty()
-            && let Err(e) = self.push_event_to_graph(account_id, &args).await
+            && !self
+                .db
+                .read(move |conn| repo::caldav::was_disconnected(conn, account_id))
+                .await?
+            && let Err(e) = self.push_event_to_graph(account_id, &args, &made_uid).await
         {
             tracing::warn!(error = %e,"graph: could not sync event to Outlook calendar");
+            saved.sync_error = Some(match e {
+                CoreError::NeedsReauth => {
+                    "Connect the Outlook calendar in Settings to add events there.".into()
+                }
+                e => e.to_string(),
+            });
         }
         Ok(saved)
     }
 
+    /// Make sure a Teams meeting can be created before anything is saved:
+    /// a Microsoft account, a connected Outlook calendar, and a calendar that
+    /// offers Teams. Offline this can't be asked, so the push asks later.
+    async fn prepare_teams(
+        &self,
+        account: &Account,
+        calendar_id: Option<i64>,
+        open_url: Option<OpenUrl>,
+    ) -> Result<()> {
+        if account.provider != Provider::Microsoft {
+            return Err(CoreError::Other(
+                "Teams meetings need a Microsoft account.".into(),
+            ));
+        }
+        let account_id = account.id;
+        let cfg = self
+            .db
+            .read(move |conn| repo::caldav::get_config(conn, account_id))
+            .await?;
+        let replica = self.role == SyncRole::Replica;
+        if cfg.as_ref().map_or(replica, |c| c.kind != "microsoft") {
+            return Err(CoreError::Other(
+                "Teams meetings need this account's Outlook calendar. Connect it in Settings."
+                    .into(),
+            ));
+        }
+        if replica {
+            // The server asks Outlook when the change arrives.
+            return Ok(());
+        }
+        let scope = oauth::providers::MS_CALENDARS_SCOPE;
+        // Nobody sits at the browser while a device's change is carried out.
+        let open_url = open_url.filter(|_| replication::current_op().is_none());
+        let token = match open_url {
+            Some(open) => self.graph_token_with_consent(account_id, scope, open).await,
+            None => {
+                self.tokens
+                    .access_token_for_scope(account_id, Provider::Microsoft, scope)
+                    .await
+            }
+        };
+        let token = match token {
+            Ok(token) => token,
+            Err(e) if cfg.is_some() && is_offline(&e) => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        if cfg.is_none() {
+            self.adopt_microsoft_calendars(account_id, &token).await?;
+        }
+        let calendar = self
+            .db
+            .read(move |conn| match calendar_id {
+                Some(id) => repo::caldav::get_calendar(conn, id),
+                None => repo::caldav::default_calendar(conn, account_id),
+            })
+            .await?;
+        match graph::allows_teams(&token, calendar.as_ref().map(|c| c.url.as_str())).await {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(CoreError::Other(graphcal::NO_TEAMS.into())),
+            Err(e) if is_offline(&e) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Push the event now and return it with its Teams link. Offline or slow,
+    /// it comes back with the link still pending and stays queued.
+    async fn await_teams_link(&self, account_id: i64, event_id: i64) -> Result<CalendarEvent> {
+        let mut pass = self
+            .cal_handles
+            .read()
+            .await
+            .get(&account_id)
+            .map(caldav::task::CalTaskHandle::sync_now);
+        let deadline = tokio::time::Instant::now() + TEAMS_LINK_TIMEOUT;
+        loop {
+            let finished = match &mut pass {
+                None => Some(Ok(())),
+                Some(rx) => tokio::select! {
+                    done = rx => Some(done.unwrap_or(Ok(()))),
+                    _ = tokio::time::sleep(std::time::Duration::from_millis(250)) => None,
+                },
+            };
+            let mut event = self
+                .db
+                .read(move |conn| repo::calendar::get(conn, event_id))
+                .await?
+                .ok_or_else(|| CoreError::NotFound("event".into()))?;
+            if event.meeting_provider.is_none() {
+                event.sync_error = Some("Outlook saved the event without a Teams meeting.".into());
+                return Ok(event);
+            }
+            if !event.meeting_pending {
+                return Ok(event);
+            }
+            match finished {
+                Some(outcome) => {
+                    event.sync_error = outcome.err().filter(|e| {
+                        !["network error", "io error", "tls error", "offline"]
+                            .iter()
+                            .any(|kind| e.starts_with(kind))
+                    });
+                    return Ok(event);
+                }
+                None if tokio::time::Instant::now() >= deadline => return Ok(event),
+                None => {}
+            }
+        }
+    }
+
+    /// The link reaches the devices as a change of its own.
+    fn link_comes_later(&self) -> bool {
+        self.role == SyncRole::Replica || self.device_op().is_some()
+    }
+
+    /// The device's change a server is carrying out.
+    fn device_op(&self) -> Option<String> {
+        replication::current_op().filter(|_| self.role == SyncRole::Server)
+    }
+
+    /// Make a Zoom meeting; for a device's change only once, however often it
+    /// is carried out. Zoom can't recognise a repeated request, so one without
+    /// an answer is for the person to look into, before anything is saved or
+    /// guests hear of it.
+    async fn make_zoom_meeting(&self, details: &zoom::MeetingDetails<'_>) -> Result<zoom::Meeting> {
+        use replication::feed::{self, ZoomAsked};
+        let Some(op) = self.device_op() else {
+            return self.zoom.create_meeting(details).await;
+        };
+        let unsure = || {
+            CoreError::Other(
+                "Zoom didn't confirm the meeting. Look for it in Zoom before you try again. Nothing was saved or sent to guests."
+                    .into(),
+            )
+            .localized("zoom_unsure")
+        };
+        let id = op.clone();
+        match self.db.write(move |c| feed::ask_zoom(c, &id)).await? {
+            ZoomAsked::First => {}
+            ZoomAsked::Unanswered => return Err(unsure()),
+            ZoomAsked::Made { id, join_url } => return Ok(zoom::Meeting { id, join_url }),
+        }
+        let fenced = match &self.send_fence {
+            Some(fence) => fence.before_outside_change().await,
+            None => Ok(()),
+        };
+        let made = match fenced {
+            Ok(()) => self.zoom.create_meeting_once(details).await,
+            Err(e) => Err(zoom::NoMeeting::NotMade(e)),
+        };
+        match made {
+            Ok(made) => {
+                let meeting = made.clone();
+                self.db
+                    .write(move |c| feed::set_zoom(c, &op, Some((&made.id, &made.join_url))))
+                    .await?;
+                Ok(meeting)
+            }
+            Err(zoom::NoMeeting::NotMade(e)) => {
+                self.db.write(move |c| feed::set_zoom(c, &op, None)).await?;
+                Err(e)
+            }
+            Err(zoom::NoMeeting::Unknown(e)) => {
+                tracing::warn!("zoom: no answer to a new meeting: {e}");
+                Err(unsure())
+            }
+        }
+    }
+
+    /// Undo a Zoom meeting whose event couldn't be saved.
+    async fn discard_zoom_meeting(&self, id: &str, title: &str) {
+        let (op, meeting, title) = (self.device_op(), id.to_owned(), title.to_owned());
+        let noted = self
+            .db
+            .write(move |c| {
+                let tx = c.transaction()?;
+                zoom_changes::note(&tx, &meeting, Some(&title), None)?;
+                if let Some(op) = op {
+                    replication::feed::set_zoom(&tx, &op, None)?;
+                }
+                Ok(tx.commit()?)
+            })
+            .await;
+        match noted {
+            Ok(()) => drop(self.zoom_change_noted(id).await),
+            Err(e) => tracing::warn!("zoom: a meeting without an event was left behind: {e}"),
+        }
+    }
+
+    pub async fn zoom_status(&self) -> Result<ZoomStatus> {
+        self.zoom.status().await
+    }
+
+    pub async fn connect_zoom(&self, open_url: impl FnOnce(String) + Send) -> Result<ZoomStatus> {
+        tokio::select! {
+            r = self.zoom.connect(open_url) => r?,
+            _ = self.oauth_cancel.notified() => {
+                return Err(CoreError::Auth("sign-in cancelled".into()));
+            }
+        }
+        self.db.write(|c| zoom_changes::hurry(c)).await?;
+        self.zoom.wake.notify_one();
+        self.zoom.status().await
+    }
+
+    pub async fn disconnect_zoom(&self) -> Result<ZoomStatus> {
+        self.zoom.disconnect().await?;
+        self.zoom.status().await
+    }
+
     /// Write a just-created event into the Microsoft 365 calendar via Graph.
-    async fn push_event_to_graph(&self, account_id: i64, args: &CreateEventArgs) -> Result<()> {
+    async fn push_event_to_graph(
+        &self,
+        account_id: i64,
+        args: &CreateEventArgs,
+        uid: &str,
+    ) -> Result<()> {
         let token = self
             .tokens
             .access_token_for_scope(
@@ -2393,6 +3280,9 @@ impl Core {
                 oauth::providers::MS_CALENDARS_SCOPE,
             )
             .await?;
+        if let Some(fence) = &self.send_fence {
+            fence.before_outside_change().await?;
+        }
         // Fold the join link into the body so it rides along in Outlook/Teams.
         let body_html =
             graph::event_body_html(args.description.as_deref(), args.join_url.as_deref());
@@ -2415,8 +3305,10 @@ impl Core {
                 end_ms: args.ends_at,
                 all_day: args.all_day,
                 attendees,
+                teams: false,
             },
-            None,
+            // Outlook ignores a repeat.
+            Some(uid),
         )
         .await
         .map(|_| ())
@@ -2507,7 +3399,17 @@ impl Core {
     /// Edit an event we organize. The change is applied locally at once,
     /// attendees get an updated REQUEST ICS (bumped SEQUENCE) when `notify`,
     /// and CalDAV-backed events are flagged for the next push.
-    pub async fn update_event(&self, mut args: UpdateEventArgs) -> Result<CalendarEvent> {
+    pub async fn update_event(&self, args: UpdateEventArgs) -> Result<CalendarEvent> {
+        self.update_event_with(args, None).await
+    }
+
+    /// `update_event` for callers that can show a browser page (see
+    /// `create_event_with`).
+    pub async fn update_event_with(
+        &self,
+        mut args: UpdateEventArgs,
+        open_url: Option<OpenUrl>,
+    ) -> Result<CalendarEvent> {
         use calendar::scheduling::ClientNotices;
 
         if args.summary.trim().is_empty() {
@@ -2577,8 +3479,73 @@ impl Core {
         } else {
             ClientNotices::None
         };
-        let staging = self.paths.draft_attachments_dir();
-        let (saved, notice) = self
+        let had = MeetingKind::parse(existing.meeting_provider.as_deref())?;
+        let removing = args.online_meeting.as_deref() == Some("none") && had.is_some();
+        let wanted = MeetingKind::parse(args.online_meeting.as_deref())?;
+        let adding_meeting = wanted.filter(|_| had.is_none());
+        if had == Some(MeetingKind::Teams) && (removing || wanted == Some(MeetingKind::Zoom)) {
+            return Err(CoreError::Other(
+                "Outlook can't take a Teams meeting off an event. Delete the event instead.".into(),
+            ));
+        }
+        if had == Some(MeetingKind::Zoom) && wanted == Some(MeetingKind::Teams) {
+            return Err(CoreError::Other(
+                "Remove the Zoom meeting before adding a Teams meeting.".into(),
+            ));
+        }
+        if adding_meeting == Some(MeetingKind::Teams) {
+            // Outlook would invite guests again to an event it doesn't have.
+            if has_guests && stored.caldav_href.is_none() && !stored.dirty {
+                return Err(CoreError::Other(
+                    "This event isn't in Outlook. Create a new event for a Teams meeting.".into(),
+                ));
+            }
+            let account = self
+                .db
+                .read(move |conn| repo::accounts::get(conn, account_id))
+                .await?
+                .ok_or_else(|| CoreError::NotFound("account".into()))?;
+            self.prepare_teams(&account, existing.calendar_id, open_url)
+                .await?;
+        }
+        // The link of a hosted meeting belongs to its service, not the form.
+        if removing || adding_meeting == Some(MeetingKind::Teams) {
+            args.join_url = None;
+        } else if had.is_some() {
+            args.join_url = existing.join_url.clone();
+        }
+        let topic = args.summary.trim().to_owned();
+        let agenda = args.description.clone();
+        let zoom_details = zoom::MeetingDetails {
+            topic: &topic,
+            agenda: agenda.as_deref(),
+            start_ms: args.starts_at,
+            end_ms: args.ends_at,
+        };
+        let mut new_zoom = None;
+        if adding_meeting == Some(MeetingKind::Zoom) && self.role == SyncRole::Replica {
+            args.join_url = None;
+        } else if adding_meeting == Some(MeetingKind::Zoom) {
+            let made = self.make_zoom_meeting(&zoom_details).await?;
+            args.join_url = Some(made.join_url);
+            new_zoom = Some(made.id);
+        }
+        let zoom_changed = had == Some(MeetingKind::Zoom)
+            && !removing
+            && (existing.summary.as_deref() != Some(args.summary.as_str())
+                || existing.description != args.description
+                || existing.starts_at != args.starts_at
+                || existing.ends_at != Some(args.ends_at));
+        let old_ref = self
+            .db
+            .read(move |conn| repo::calendar::meeting_ref(conn, event_id))
+            .await?;
+        let change_zoom =
+            old_ref.filter(|_| self.role != SyncRole::Replica && (removing || zoom_changed));
+        let zoom_noted = change_zoom.clone();
+        let new_ref = new_zoom.clone();
+        let staging = self.staging();
+        let written = self
             .db
             .write(move |conn| {
                 let tx = conn.transaction()?;
@@ -2602,6 +3569,25 @@ impl Core {
                     .collect();
 
                 repo::calendar::update_local_fields_in(&tx, &args, &attendees)?;
+                if removing || adding_meeting.is_some() {
+                    repo::calendar::set_meeting(
+                        &tx,
+                        event_id,
+                        adding_meeting.map(MeetingKind::name),
+                        args.join_url.as_deref(),
+                    )?;
+                    repo::calendar::set_meeting_ref(&tx, event_id, new_ref.as_deref())?;
+                }
+                if let Some(meeting) = &change_zoom {
+                    let details = zoom::MeetingDetails {
+                        topic: args.summary.trim(),
+                        agenda: args.description.as_deref(),
+                        start_ms: args.starts_at,
+                        end_ms: args.ends_at,
+                    };
+                    let details = (!removing).then_some(&details);
+                    zoom_changes::note(&tx, meeting, Some(args.summary.trim()), details)?;
+                }
                 let saved = repo::calendar::sync_row_for(&tx, event_id)?
                     .ok_or(CoreError::CalendarEventChanged)?;
                 let notices =
@@ -2609,15 +3595,31 @@ impl Core {
                 let notice = calendar::scheduling::commit(tx, notices)?;
                 Ok((saved.event, notice))
             })
-            .await?;
+            .await;
+        let (mut saved, notice) = match written {
+            Ok(done) => done,
+            Err(e) => {
+                if let Some(id) = &new_zoom {
+                    self.discard_zoom_meeting(id, &topic).await;
+                }
+                return Err(e);
+            }
+        };
         self.wake_calendar_change(account_id, notice).await;
+        if adding_meeting == Some(MeetingKind::Teams) && !self.link_comes_later() {
+            return self.await_teams_link(account_id, event_id).await;
+        }
+        if let Some(id) = zoom_noted {
+            saved.sync_error = self.zoom_change_noted(&id).await;
+        }
         Ok(saved)
     }
 
     /// Delete an event. Organized events with attendees email a METHOD:CANCEL
     /// when `notify`; CalDAV-backed rows become tombstones deleted at the next
-    /// push, purely local rows disappear immediately.
-    pub async fn delete_event(&self, event_id: i64, notify: bool) -> Result<()> {
+    /// push, purely local rows disappear immediately. Its Zoom meeting goes
+    /// too; the returned text says why when that didn't work.
+    pub async fn delete_event(&self, event_id: i64, notify: bool) -> Result<Option<String>> {
         use calendar::scheduling::ClientNotices;
 
         let (stored, has_held_notices) = self
@@ -2651,7 +3653,16 @@ impl Core {
         } else {
             ClientNotices::None
         };
-        let staging = self.paths.draft_attachments_dir();
+        let zoom_id = if ev.is_local && self.role != SyncRole::Replica {
+            self.db
+                .read(move |conn| repo::calendar::meeting_ref(conn, event_id))
+                .await?
+        } else {
+            None
+        };
+        let zoom_noted = zoom_id.clone();
+        let title = ev.summary.clone();
+        let staging = self.staging();
         // A create in the default calendar can already be on its way to the
         // provider before it has a remote ID. Keep its tombstone so the
         // acknowledgement can attach that ID for the follow-up deletion.
@@ -2663,6 +3674,9 @@ impl Core {
                 let current = calendar::scheduling::check_snapshot(&tx, &stored)?;
                 let notices =
                     calendar::scheduling::delete_notices(&tx, &staging, current, delivery)?;
+                if let Some(meeting) = &zoom_id {
+                    zoom_changes::note(&tx, meeting, title.as_deref(), None)?;
+                }
                 let (needs_push, mail_backed): (bool, bool) = tx.query_row(
                     "SELECT calendar_id IS NOT NULL OR
                         (dirty = 1 AND EXISTS(SELECT 1 FROM caldav_config WHERE account_id = ?2)),
@@ -2692,7 +3706,10 @@ impl Core {
             })
             .await?;
         self.wake_calendar_change(account_id, notice).await;
-        Ok(())
+        Ok(match zoom_noted {
+            Some(id) => self.zoom_change_noted(&id).await,
+            None => None,
+        })
     }
 
     async fn wake_calendar_change(&self, account_id: i64, notice: Option<(Vec<i64>, i64)>) {
@@ -2756,7 +3773,9 @@ impl Core {
         if kind == "generic"
             && let Some(pass) = args.password.clone()
         {
-            credentials::store_async(account_id, Slot::CaldavPassword, pass).await?;
+            self.credentials()
+                .store_async(account_id, Slot::CaldavPassword, pass)
+                .await?;
         }
         let cfg = repo::caldav::CaldavConfig {
             account_id,
@@ -2829,6 +3848,7 @@ impl Core {
 
         let outcome = tokio::select! {
             r = oauth::flow::authorize_with(
+                self.tokens.oauth(),
                 Provider::Gmail,
                 &[oauth::providers::GOOGLE_CALENDAR_SCOPE],
                 Some(&account.email),
@@ -2893,6 +3913,7 @@ impl Core {
             Err(CoreError::NeedsReauth) => {
                 let outcome = tokio::select! {
                     r = oauth::flow::authorize_with(
+                        self.tokens.oauth(),
                         Provider::Microsoft,
                         &extra_scopes,
                         Some(&account.email),
@@ -2924,29 +3945,6 @@ impl Core {
         }
     }
 
-    /// Create a Microsoft Teams online meeting for a Microsoft account and
-    /// return its join URL (for insertion into a compose draft).
-    ///
-    /// Needs a Graph-scoped token; the first attempt may trigger an
-    /// incremental re-consent in the browser.
-    pub async fn create_teams_meeting(
-        &self,
-        account_id: i64,
-        subject: &str,
-        start_ms: i64,
-        end_ms: i64,
-        open_url: impl FnOnce(String) + Send,
-    ) -> Result<graph::OnlineMeeting> {
-        let token = self
-            .graph_token_with_consent(
-                account_id,
-                oauth::providers::MS_ONLINE_MEETINGS_SCOPE,
-                open_url,
-            )
-            .await?;
-        graph::create_online_meeting(&token, subject, start_ms, end_ms).await
-    }
-
     /// Microsoft calendar connection: Outlook / Microsoft 365 has no CalDAV
     /// endpoint, so the calendar syncs via Graph. Widens consent to
     /// `Calendars.ReadWrite` when needed, lists the account's calendars and
@@ -2960,7 +3958,50 @@ impl Core {
         let token = self
             .graph_token_with_consent(account_id, oauth::providers::MS_CALENDARS_SCOPE, open_url)
             .await?;
-        let discovered = graph::list_calendars(&token).await?;
+        self.adopt_microsoft_calendars(account_id, &token).await
+    }
+
+    /// Connect the calendar right after a Microsoft sign-in, whose consent
+    /// already covers it. Never asks anything: an organisation may have turned
+    /// the permission down, and then the calendar stays unconnected.
+    fn connect_microsoft_calendar_quietly(&self, account_id: i64) {
+        let core = self.clone();
+        self.tasks.spawn(async move {
+            let connected = async {
+                let skip = core
+                    .db
+                    .read(move |conn| {
+                        Ok(repo::caldav::get_config(conn, account_id)?.is_some()
+                            || repo::caldav::was_disconnected(conn, account_id)?)
+                    })
+                    .await?;
+                if skip {
+                    return Ok(());
+                }
+                let token = core
+                    .tokens
+                    .access_token_for_scope(
+                        account_id,
+                        Provider::Microsoft,
+                        oauth::providers::MS_CALENDARS_SCOPE,
+                    )
+                    .await?;
+                core.adopt_microsoft_calendars(account_id, &token).await?;
+                core.bus.emit(CoreEvent::CalendarUpdated { account_id });
+                Ok::<_, CoreError>(())
+            };
+            if let Err(e) = connected.await {
+                tracing::info!("outlook calendar not connected at sign-in: {e}");
+            }
+        });
+    }
+
+    async fn adopt_microsoft_calendars(
+        &self,
+        account_id: i64,
+        token: &str,
+    ) -> Result<Vec<Calendar>> {
+        let discovered = graph::list_calendars(token).await?;
         if discovered.is_empty() {
             return Err(CoreError::CalDav("no calendars found".into()));
         }
@@ -3027,14 +4068,15 @@ impl Core {
             .write(move |conn| {
                 let tx = conn.transaction()?;
                 repo::caldav::delete_config(&tx, account_id)?;
+                repo::caldav::set_disconnected(&tx, account_id, true)?;
                 tx.commit()?;
                 Ok(())
             })
             .await?;
-        let _ = tokio::task::spawn_blocking(move || {
-            let _ = credentials::store(account_id, Slot::CaldavPassword, "");
-        })
-        .await;
+        let _ = self
+            .credentials()
+            .store_async(account_id, Slot::CaldavPassword, String::new())
+            .await;
         self.bus.emit(CoreEvent::CalendarUpdated { account_id });
         Ok(())
     }
@@ -3155,7 +4197,10 @@ impl Core {
                         "the calendar sign-in belongs to a different server than {origin}"
                     )));
                 }
-                let pass = credentials::load_async(cal_account, Slot::CaldavPassword).await?;
+                let pass = self
+                    .credentials()
+                    .load_async(cal_account, Slot::CaldavPassword)
+                    .await?;
                 (login.username, pass)
             }
             None => {
@@ -3192,7 +4237,9 @@ impl Core {
         }
 
         // Persist: keyring first, then config + address books.
-        credentials::store_async(account_id, Slot::CarddavPassword, password).await?;
+        self.credentials()
+            .store_async(account_id, Slot::CarddavPassword, password)
+            .await?;
         let cfg = repo::carddav::CarddavConfig {
             account_id,
             base_url,
@@ -3250,7 +4297,10 @@ impl Core {
                 Ok(())
             })
             .await?;
-        let _ = credentials::delete_async(account_id, Slot::CarddavPassword).await;
+        let _ = self
+            .credentials()
+            .delete_async(account_id, Slot::CarddavPassword)
+            .await;
         self.bus.emit(CoreEvent::ContactsUpdated {
             account_id,
             changed: true,
@@ -3353,11 +4403,7 @@ impl Core {
         body_text: String,
         ics: &str,
     ) -> Result<()> {
-        let tmp_dir = self.paths.data_dir.join("tmp");
-        tokio::fs::create_dir_all(&tmp_dir).await?;
-        let tmp_path = tmp_dir.join(format!("invite-{}.ics", crate::mime::rand_token()));
-        tokio::fs::write(&tmp_path, ics.as_bytes()).await?;
-
+        let ics = self.stage_file("invite.ics", ics.as_bytes()).await?;
         let draft_id = self
             .save_draft(SaveDraftArgs {
                 draft_id: None,
@@ -3370,16 +4416,11 @@ impl Core {
                 body_html: None,
                 mode: "new".into(),
                 in_reply_to_message_id: None,
-                attachments: vec![DraftAttachmentIn {
-                    file_path: tmp_path.to_string_lossy().into_owned(),
-                    filename: "invite.ics".into(),
-                }],
+                attachments: vec![ics],
                 planned_send_at: None,
                 planned_done: false,
             })
             .await?;
-        // The draft staged its own copy; the temp file can go.
-        let _ = tokio::fs::remove_file(&tmp_path).await;
         self.queue_send(QueueSendArgs {
             draft_id,
             send_at: None,
@@ -3405,7 +4446,7 @@ impl Core {
         scenario: Scenario,
     ) -> Result<ai::AiConfig> {
         let on_device = ai::apple::is_apple(&settings.ai_base_url);
-        let api_key = match credentials::load_async(0, Slot::AiApiKey).await {
+        let api_key = match self.credentials().load_async(0, Slot::AiApiKey).await {
             // Never put the key on the wire in plain text to another machine.
             Ok(_) if !on_device && !key_may_travel_to(&settings.ai_base_url) => String::new(),
             Ok(k) if !on_device => k,
@@ -3517,10 +4558,10 @@ impl Core {
             "custom" => same_origin(&url, &settings.ai_base_url),
             _ => true,
         };
-        let api_key = match credentials::load_async(0, slot).await {
+        let api_key = match self.credentials().load_async(0, slot).await {
             _ if !key_may_travel_to(&url) => String::new(),
             Ok(k) => k,
-            Err(_) => match credentials::load_async(0, Slot::AiApiKey).await {
+            Err(_) => match self.credentials().load_async(0, Slot::AiApiKey).await {
                 Ok(k) if share_ai_key => k,
                 // Local custom endpoints may need no key.
                 _ if url.starts_with("http://") => String::new(),
@@ -3625,9 +4666,11 @@ impl Core {
 
     pub async fn set_ai_key(&self, api_key: String) -> Result<()> {
         if api_key.trim().is_empty() {
-            return credentials::delete_async(0, Slot::AiApiKey).await;
+            return self.credentials().delete_async(0, Slot::AiApiKey).await;
         }
-        credentials::store_async(0, Slot::AiApiKey, api_key.trim().to_string()).await
+        self.credentials()
+            .store_async(0, Slot::AiApiKey, api_key.trim().to_string())
+            .await
     }
 
     /// Store (or, when empty, forget) the decision API key for one provider
@@ -3640,9 +4683,9 @@ impl Core {
         };
         let key = api_key.trim().to_string();
         if key.is_empty() {
-            return credentials::delete_async(0, slot()).await;
+            return self.credentials().delete_async(0, slot()).await;
         }
-        credentials::store_async(0, slot(), key).await
+        self.credentials().store_async(0, slot(), key).await
     }
 
     pub async fn ai_status(&self) -> Result<AiStatus> {
@@ -3656,7 +4699,10 @@ impl Core {
             )
         } else {
             (
-                credentials::load_async(0, Slot::AiApiKey).await.is_ok()
+                self.credentials()
+                    .load_async(0, Slot::AiApiKey)
+                    .await
+                    .is_ok()
                     || settings.ai_base_url.starts_with("http://"),
                 settings.ai_model,
             )
@@ -3675,7 +4721,9 @@ impl Core {
     /// so this is available before an API key is saved.
     pub async fn ai_list_models(&self) -> Result<Vec<String>> {
         let settings = self.db.read(|conn| repo::settings::get(conn)).await?;
-        let api_key = credentials::load_async(0, Slot::AiApiKey)
+        let api_key = self
+            .credentials()
+            .load_async(0, Slot::AiApiKey)
             .await
             .unwrap_or_default();
         ai::list_models(&settings.ai_base_url, &api_key).await
@@ -4168,7 +5216,7 @@ impl Core {
 
     pub async fn embedding_status(&self) -> Result<EmbeddingStatus> {
         let settings = self.db.read(|conn| repo::settings::get(conn)).await?;
-        let enabled = settings.embedding_backend == "local";
+        let enabled = self.local_embeddings && settings.embedding_backend == "local";
         let model = settings.embedding_model.clone();
         let model_id = embed::spec_or_default(&model).key.to_string();
         let m = model_id.clone();
@@ -5339,7 +6387,7 @@ impl Core {
     /// logged (rule id and status only) and dropped.
     fn send_webhooks(&self, hooks: Vec<PendingWebhook>) {
         let core = self.clone();
-        tokio::spawn(async move {
+        self.tasks.spawn(async move {
             let mut tokens: HashMap<String, Option<String>> = HashMap::new();
             for hook in hooks.into_iter().rev() {
                 let rule = hook.rule_id.clone();
@@ -5391,7 +6439,7 @@ impl Core {
             _ if !webhook::token_goes_to(&rules, &hook.rule_id, &hook.url) => None,
             Some(token) => token.clone(),
             None => {
-                let token = Self::rule_webhook_token(&hook.rule_id).await;
+                let token = self.rule_webhook_token(&hook.rule_id).await;
                 tokens.insert(hook.rule_id.clone(), token.clone());
                 token
             }
@@ -5563,7 +6611,7 @@ impl Core {
     /// would stay unautomated until some unrelated mail change came along.
     fn run_automations_after(&self, wait: std::time::Duration) {
         let core = self.clone();
-        tokio::spawn(async move {
+        self.tasks.spawn(async move {
             tokio::time::sleep(wait).await;
             if let Err(e) = core.run_automations(50).await {
                 tracing::warn!("automations after the body wait: {e}");
@@ -5582,17 +6630,19 @@ impl Core {
         }
         let token = token.trim().to_string();
         if token.is_empty() {
-            let forget = move || credentials::delete(0, Slot::WebhookToken(rule_id));
-            return tokio::task::spawn_blocking(forget)
-                .await
-                .map_err(|e| CoreError::Other(e.to_string()))?;
+            return self
+                .credentials()
+                .delete_async(0, Slot::WebhookToken(rule_id))
+                .await;
         }
         if !webhook::valid_token(&token) {
             return Err(CoreError::Other(
                 "a webhook token cannot contain spaces or non-ASCII characters".into(),
             ));
         }
-        credentials::store_async(0, Slot::WebhookToken(rule_id), token).await
+        self.credentials()
+            .store_async(0, Slot::WebhookToken(rule_id), token)
+            .await
     }
 
     /// Send one made-up message ([`webhook::sample_message`]) to a webhook from
@@ -5630,7 +6680,7 @@ impl Core {
                 .await?
                 .ai_automation_rules;
             if webhook::token_goes_to(&rules, &rule_id, &url) {
-                Self::rule_webhook_token(&rule_id).await
+                self.rule_webhook_token(&rule_id).await
             } else {
                 None
             }
@@ -5655,16 +6705,16 @@ impl Core {
     /// Whether a rule's webhook has a stored bearer token. The token itself
     /// never travels back to the UI.
     pub async fn has_rule_webhook_token(&self, rule_id: String) -> Result<bool> {
-        Ok(Self::rule_webhook_token(&rule_id).await.is_some())
+        Ok(self.rule_webhook_token(&rule_id).await.is_some())
     }
 
     /// The bearer token stored for a rule's webhook, if any.
-    async fn rule_webhook_token(rule_id: &str) -> Option<String> {
+    async fn rule_webhook_token(&self, rule_id: &str) -> Option<String> {
         if !webhook::valid_token_owner(rule_id) {
             return None;
         }
         let slot = Slot::WebhookToken(rule_id.to_string());
-        credentials::load_async(0, slot).await.ok()
+        self.credentials().load_async(0, slot).await.ok()
     }
 
     /// Send one tiny question to every configured decision provider, in chain
@@ -5841,7 +6891,7 @@ impl Core {
         if let Some(photo) = self.org_photo(email).await {
             return Some(photo);
         }
-        avatars::resolve(&self.paths.data_dir, email).await
+        avatars::resolve(self.db.files(), &self.paths.data_dir, email).await
     }
 
     /// The directory photo of someone at the same domain as one of the
@@ -5851,7 +6901,8 @@ impl Core {
     async fn org_photo(&self, email: &str) -> Option<String> {
         let email = email.trim().to_ascii_lowercase();
         let domain = email.rsplit_once('@')?.1.to_string();
-        if let Some(hit) = avatars::cached_org_photo(&self.paths.data_dir, &email) {
+        if let Some(hit) = avatars::cached_org_photo(self.db.files(), &self.paths.data_dir, &email)
+        {
             return hit;
         }
         let accounts = self.db.read(|conn| repo::accounts::list(conn)).await.ok()?;
@@ -5866,7 +6917,7 @@ impl Core {
                 Some(token) => token,
                 None => continue,
             };
-            return avatars::org_photo(&self.paths.data_dir, &email, &token).await;
+            return avatars::org_photo(self.db.files(), &self.paths.data_dir, &email, &token).await;
         }
         None
     }
@@ -5985,7 +7036,7 @@ impl Core {
     pub(crate) async fn store_settings(&self, mut settings: Settings) -> Result<()> {
         // A negative delay would send at once; keep it in the range the UI offers.
         settings.undo_send_seconds = settings.undo_send_seconds.clamp(0, 300);
-        apply_oauth_settings(&settings);
+        self.apply_oauth_settings(&settings);
         let orphaned = self
             .db
             .write(move |conn| {
@@ -6005,10 +7056,11 @@ impl Core {
             .await?;
         // A deleted rule, or one that no longer posts anywhere, keeps no token.
         if !orphaned.is_empty() {
+            let credentials = self.credentials().clone();
             let forget = move || {
                 for rule_id in orphaned {
                     if webhook::valid_token_owner(&rule_id)
-                        && let Err(e) = credentials::delete(0, Slot::WebhookToken(rule_id))
+                        && let Err(e) = credentials.delete(0, Slot::WebhookToken(rule_id))
                     {
                         tracing::warn!("webhooks: forgetting an unused token failed: {e}");
                     }
@@ -6045,6 +7097,7 @@ impl Core {
             settings_transfer::Extras::default()
         };
         let text = settings_transfer::export(
+            self.credentials(),
             &settings,
             kind,
             include_secrets,
@@ -6143,13 +7196,11 @@ impl Core {
         let forget = settings_transfer::keys_to_forget(&current_copy, &merged, &secrets);
         self.set_settings(merged).await?;
         for slot in forget {
-            tokio::task::spawn_blocking(move || credentials::delete(0, slot))
-                .await
-                .map_err(|e| CoreError::Other(e.to_string()))??;
+            self.credentials().delete_async(0, slot).await?;
         }
         let secrets_applied = secrets.len();
         for (slot, secret) in secrets {
-            credentials::store_async(0, slot, secret).await?;
+            self.credentials().store_async(0, slot, secret).await?;
         }
         Ok(settings_transfer::ImportSummary {
             kind: match kind {
@@ -6358,7 +7409,7 @@ impl AttachmentSource {
             .parent()
             .ok_or_else(|| CoreError::Other("invalid attachment path".into()))?;
         let partial = tempfile::NamedTempFile::new_in(parent)?.into_temp_path();
-        tokio::fs::write(&partial, bytes).await?;
+        db.files().write(&partial, bytes).await?;
         quarantine::mark(&partial)?;
         db.write(move |conn| {
             let tx = conn.transaction()?;
@@ -6803,8 +7854,14 @@ fn persist_draft(
     )?;
     for att in staged {
         tx.execute(
-            "INSERT INTO draft_attachments (draft_id, file_path, filename) VALUES (?1,?2,?3)",
-            rusqlite::params![draft_id, att.file_path, att.filename],
+            "INSERT INTO draft_attachments (draft_id, file_path, filename, id)
+             VALUES (?1,?2,?3,?4)",
+            rusqlite::params![
+                draft_id,
+                att.file_path,
+                att.filename,
+                replication::schema::local_id(tx)?
+            ],
         )?;
     }
     tx.execute(
@@ -6818,6 +7875,15 @@ fn persist_draft(
         thread_ids.push(old);
     }
     Ok((draft_id, thread_ids, moved_account))
+}
+
+/// Whether a draft can still be changed: it exists and isn't being sent.
+pub fn is_editable_draft(conn: &rusqlite::Connection, id: i64) -> Result<bool> {
+    match editable_draft(conn, id) {
+        Ok(_) => Ok(true),
+        Err(e) if matches!(e.code(), "db" | "io") => Err(e),
+        Err(_) => Ok(false),
+    }
 }
 
 fn editable_draft(conn: &rusqlite::Connection, id: i64) -> Result<repo::messages::MessageRow> {
@@ -6851,12 +7917,19 @@ fn editable_draft(conn: &rusqlite::Connection, id: i64) -> Result<repo::messages
 /// wrote, closing an arbitrary local-file read/exfiltration path through the
 /// `save_draft` IPC command.
 async fn stage_draft_attachment(
-    root: &std::path::Path,
+    staging: &files::Staging,
     src: &str,
     filename: &str,
 ) -> Result<String> {
-    tokio::fs::create_dir_all(root).await?;
-    let root = tokio::fs::canonicalize(root).await?;
+    if blob_at(staging, src).is_some() {
+        // On a copy the file itself may still be at the server.
+        return Ok(src.to_owned());
+    }
+    tokio::fs::create_dir_all(&staging.dir).await?;
+    let root = tokio::fs::canonicalize(&staging.dir).await?;
+    if std::path::Path::new(src).starts_with(&staging.dir) {
+        staging.files.is_here(src).await;
+    }
     let canon_src = tokio::fs::canonicalize(src)
         .await
         .map_err(|e| CoreError::Other(format!("attachment {filename}: {e}")))?;
@@ -6864,11 +7937,25 @@ async fn stage_draft_attachment(
         // Already staged (e.g. re-saving a draft reloaded from the DB).
         return Ok(canon_src.to_string_lossy().into_owned());
     }
+    let dst = new_staged_path(&root, filename).await?;
+    staging.files.import(&canon_src, &dst).await?;
+    Ok(dst.to_string_lossy().into_owned())
+}
+
+/// The blob a path names, if it is one of [`Core::blob_path`]'s.
+fn blob_at(staging: &files::Staging, path: &str) -> Option<BlobId> {
+    let name = std::path::Path::new(path)
+        .strip_prefix(staging.dir.join("blobs"))
+        .ok()?;
+    staging.files.blob_named(name.to_str()?)
+}
+
+/// A free place in the staging area, in a folder of its own so the file keeps
+/// its name.
+async fn new_staged_path(root: &std::path::Path, filename: &str) -> Result<std::path::PathBuf> {
     let sub = root.join(crate::mime::rand_token());
     tokio::fs::create_dir_all(&sub).await?;
-    let dst = sub.join(safe_filename(filename));
-    tokio::fs::copy(&canon_src, &dst).await?;
-    Ok(dst.to_string_lossy().into_owned())
+    Ok(sub.join(safe_filename(filename)))
 }
 
 /// Plain-text body for an outgoing invite email (the ICS carries the real
@@ -6910,18 +7997,41 @@ fn invite_body_text(args: &CreateEventArgs) -> String {
     out
 }
 
-/// Push user-entered OAuth app registrations into the resolver.
-fn apply_oauth_settings(settings: &Settings) {
-    oauth::providers::set_configured(
-        Provider::Gmail,
-        &settings.google_client_id,
-        &settings.google_client_secret,
-    );
-    oauth::providers::set_configured(
-        Provider::Microsoft,
-        &settings.ms_client_id,
-        &settings.ms_client_secret,
-    );
+/// Opens a sign-in or consent page in the browser.
+pub type OpenUrl = Box<dyn FnOnce(String) + Send>;
+
+/// How long creating a Teams meeting waits for Outlook's link.
+const TEAMS_LINK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MeetingKind {
+    Teams,
+    Zoom,
+}
+
+impl MeetingKind {
+    fn parse(name: Option<&str>) -> Result<Option<Self>> {
+        match name {
+            None | Some("none") => Ok(None),
+            Some("teams") => Ok(Some(Self::Teams)),
+            Some("zoom") => Ok(Some(Self::Zoom)),
+            Some(_) => Err(CoreError::Other("unknown meeting service".into())),
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Teams => "teams",
+            Self::Zoom => "zoom",
+        }
+    }
+}
+
+fn is_offline(e: &CoreError) -> bool {
+    matches!(
+        e,
+        CoreError::Network(_) | CoreError::Io(_) | CoreError::Tls(_) | CoreError::Offline
+    )
 }
 
 /// Which mail an automation pass looks at.

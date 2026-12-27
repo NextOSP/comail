@@ -2,16 +2,13 @@
 //! (a slow calendar server must never stall mail sync). Wakes every POLL_SECS
 //! or when nudged (local mutation queued, "sync now", scheduler due-check).
 
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::time::Duration;
 
 use rusqlite::OptionalExtension;
 
 use tokio::sync::{mpsc, oneshot};
 
-use crate::accounts::credentials::{self, Slot};
+use crate::accounts::credentials::Slot;
 use crate::db::Db;
 use crate::db::repo;
 use crate::error::{CoreError, Result};
@@ -43,16 +40,18 @@ impl CalTaskHandle {
     }
 }
 
-pub fn spawn(
+pub(crate) fn spawn(
+    tasks: &crate::tasks::Tasks,
     db: Db,
     bus: EventBus,
     tokens: TokenProvider,
     account_id: i64,
-    staging: PathBuf,
+    staging: crate::files::Staging,
+    guard: Option<crate::calendar::outside::Guard>,
 ) -> CalTaskHandle {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let handle = CalTaskHandle { account_id, tx };
-    tokio::spawn(async move {
+    tasks.spawn_finishing(async move {
         loop {
             let first = tokio::select! {
                 request = rx.recv() => match request {
@@ -65,7 +64,8 @@ pub fn spawn(
             while let Ok(request) = rx.try_recv() {
                 waiters.extend(request);
             }
-            let outcome = run_cycle(&db, &bus, &tokens, account_id, &staging).await;
+            let cycle = run_cycle(&db, &bus, &tokens, account_id, &staging);
+            let outcome = crate::calendar::outside::guarded(guard.clone(), cycle).await;
             if let Err(error) = &outcome {
                 tracing::warn!("calendar sync for account {account_id} failed: {error}");
                 let detail = match error {
@@ -108,7 +108,10 @@ pub async fn transport_for(
         }
         _ => {
             let user = cfg.username.clone().unwrap_or_default();
-            let pass = credentials::load_async(account_id, Slot::CaldavPassword).await?;
+            let pass = tokens
+                .credentials()
+                .load_async(account_id, Slot::CaldavPassword)
+                .await?;
             DavAuth::Basic(user, pass)
         }
     };
@@ -120,7 +123,7 @@ async fn run_cycle(
     bus: &EventBus,
     tokens: &TokenProvider,
     account_id: i64,
-    staging: &Path,
+    staging: &crate::files::Staging,
 ) -> Result<()> {
     let cfg = db
         .read(move |conn| repo::caldav::get_config(conn, account_id))
@@ -238,11 +241,13 @@ mod tests {
             .await
             .unwrap();
         let handle = spawn(
+            &crate::tasks::Tasks::default(),
             db.clone(),
             EventBus::new(),
             tokens,
             1,
-            dir.path().to_path_buf(),
+            crate::files::Staging::plain(dir.path()),
+            None,
         );
         let outcome = handle.sync_now().await.unwrap().unwrap_err();
         assert!(outcome.contains("invalid DAV server URL"));

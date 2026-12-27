@@ -70,11 +70,6 @@
     "attendeesPlaceholder": "e-mails séparés par des virgules - chacun reçoit une invitation",
     "location": "Lieu",
     "joinUrl": "Lien de réunion",
-    "teamsMeeting": "Réunion Teams",
-    "teamsTip": "Créer une réunion Microsoft Teams et renseigner le lien",
-    "teamsAdded": "Lien de la réunion Teams ajouté",
-    "teamsError": "Impossible de créer la réunion Teams : {{error}}",
-    "teamsNeedsMs": "Ajoutez un compte Microsoft pour créer automatiquement des réunions Teams",
     "description": "Description",
     "save": "Enregistrer",
     "saveInvite": "Enregistrer et envoyer les invitations",
@@ -221,5 +216,24 @@
     "answered_maybe": "Vous participerez peut-être à {{title}}",
     "answered_no": "Vous avez décliné {{title}}",
     "instructions": "Faites glisser sur un créneau libre pour créer un événement. Saisissez son titre et appuyez sur Entrée. Faites glisser l’événement pour le déplacer ou son bord inférieur pour modifier sa durée. Les flèches changent de jour, T revient à aujourd’hui, N crée un événement, Suppr supprime l’événement sélectionné et Échap ferme la fenêtre. Sur un événement, Alt et une flèche le déplacent d’un jour ou de 15 minutes. Alt+Maj+Haut ou Bas modifie sa durée."
+  },
+  "stuck": {
+    "zoom_update": "La réunion Zoom de « {{title}} » a encore ses anciennes informations. Slim Email continue d’essayer : {{error}}",
+    "zoom_delete": "« {{title}} » est supprimé, mais sa réunion Zoom existe encore. Slim Email continue d’essayer : {{error}}",
+    "calendar_update": "Votre fournisseur de calendrier n’a pas accepté la modification de « {{title}} ». Slim Email continue d’essayer : {{error}}",
+    "calendar_delete": "« {{title}} » est supprimé ici, mais figure encore dans le calendrier de votre fournisseur. Slim Email continue d’essayer : {{error}}"
+  },
+  "meeting": {
+    "label": "Réunion en ligne",
+    "none": "Pas de réunion en ligne",
+    "teams": "Microsoft Teams",
+    "zoom": "Zoom",
+    "onSave": "La réunion et son lien sont créés à l’enregistrement.",
+    "pending": "Le lien arrivera dès que la réunion sera créée.",
+    "pendingToast": "Événement enregistré. Le lien arrivera dès que la réunion sera créée.",
+    "syncError": "L’événement est enregistré ici, mais tout n’a pas abouti : {{error}}",
+    "deleteError": "L’événement est supprimé, mais sa réunion Zoom existe toujours : {{error}}",
+    "needsMicrosoft": "Choisissez un calendrier d’un compte Microsoft pour créer des réunions Teams",
+    "needsZoom": "Connectez Zoom dans les Réglages, sous Applications OAuth, pour créer des réunions Zoom"
   }
 }

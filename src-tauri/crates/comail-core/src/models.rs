@@ -151,6 +151,10 @@ pub struct ThreadSummary {
     pub follow_up_at: Option<i64>,
     /// That reminder came due with no reply: the thread is back in the inbox.
     pub follow_up_due: bool,
+    /// Which side sends the message queued in this thread.
+    pub send_from: Option<SendFrom>,
+    /// That message's delivery state, as [`MessageDetail::send_state`].
+    pub send_state: Option<String>,
     /// Ids of labels present on any message in the thread.
     pub labels: Vec<i64>,
 }
@@ -214,14 +218,21 @@ pub struct MessageDetail {
     /// Email address or bare domain; the UI shows it as "via <domain>".
     pub via: Option<String>,
     /// A queued draft's delivery state, or "filing" while an accepted message
-    /// awaits its private Sent copy on the server.
+    /// awaits its private Sent copy on the server. "not_sent": it waited for a
+    /// server this computer has left, which never got it; nothing sends it.
+    /// "may_still_send": a server was told to send it, but its answer was lost
+    /// before this computer stopped relying on it. It may also be sent already.
     pub send_state: Option<String>,
-    /// The last delivery error when `send_state` is `"failed"`.
+    /// The last delivery error when `send_state` is `"failed"`. For
+    /// logs and support otherwise: what a state means is in the state.
     pub send_error: Option<String>,
     /// When a queued draft is due to go out (ms epoch), so a scheduled send
     /// can show its time. `None` for anything not waiting to send.
     #[serde(default)]
     pub send_at: Option<i64>,
+    /// Which side sends a queued draft.
+    #[serde(default)]
+    pub send_from: Option<SendFrom>,
     /// One-time verification code found in received mail (see [`crate::otp`]).
     pub verification_code: Option<String>,
 }
@@ -415,6 +426,30 @@ pub struct QueueSendArgs {
 pub struct QueueSendResult {
     pub action_id: i64,
     pub dispatch_at: i64,
+    pub send_from: SendFrom,
+}
+
+/// Which side sends a queued message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SendFrom {
+    /// This engine.
+    Device,
+    /// The server, once it hears of it. Until then nobody does.
+    Waiting,
+    /// The server.
+    Server,
+}
+
+impl rusqlite::types::FromSql for SendFrom {
+    fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
+        match value.as_str()? {
+            "device" => Ok(SendFrom::Device),
+            "waiting" => Ok(SendFrom::Waiting),
+            "server" => Ok(SendFrom::Server),
+            _ => Err(rusqlite::types::FromSqlError::InvalidType),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1245,6 +1280,9 @@ pub struct Settings {
     /// leave this empty or Microsoft rejects the token request.
     #[serde(default)]
     pub ms_client_secret: String,
+    /// The person's own Zoom app, used to create Zoom meetings.
+    #[serde(default)]
+    pub zoom_client_id: String,
     /// Semantic-search embedding backend: "local" | "off". Local runs a small
     /// model on-device; off disables vector indexing (keyword search only).
     #[serde(default = "default_embedding_backend")]
@@ -1707,6 +1745,7 @@ impl Default for Settings {
             google_client_secret: String::new(),
             ms_client_id: String::new(),
             ms_client_secret: String::new(),
+            zoom_client_id: String::new(),
             embedding_backend: default_embedding_backend(),
             embedding_model: default_embedding_model(),
             ai_quick_replies: true,
@@ -1897,6 +1936,17 @@ pub struct CalendarEvent {
     pub all_day: bool,
     pub status: Option<String>,
     pub method: Option<String>,
+    /// Service that hosts the meeting: "teams" | "zoom". None for no online
+    /// meeting, or a link that was only typed or pasted.
+    #[serde(default)]
+    pub meeting_provider: Option<String>,
+    /// The meeting's link is still to come, from Outlook or the server.
+    #[serde(default)]
+    pub meeting_pending: bool,
+    /// Why the change is saved here but not (fully) in the calendar or meeting
+    /// service. Only on the result of a change, never stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync_error: Option<String>,
 }
 
 /// A discovered CalDAV calendar collection.
@@ -1944,6 +1994,23 @@ pub struct CreateEventArgs {
     /// Invites are emailed (ICS METHOD:REQUEST) to every attendee.
     #[serde(default)]
     pub attendees: Vec<Address>,
+    /// Create a real meeting with the event: "teams" (needs a Microsoft
+    /// account) or "zoom". Replaces `join_url`.
+    #[serde(default)]
+    pub online_meeting: Option<String>,
+}
+
+/// Whether Zoom meetings can be created.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ZoomStatus {
+    /// The official app is available for a one-click connection.
+    pub built_in: bool,
+    /// Some Zoom app is set up: the person's own, or the official one.
+    pub configured: bool,
+    pub connected: bool,
+    /// The redirect address to enter in the Zoom app.
+    pub redirect_uri: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -2013,6 +2080,10 @@ pub struct UpdateEventArgs {
     /// Email an updated REQUEST ICS to attendees (organizer only).
     #[serde(default = "default_true")]
     pub notify: bool,
+    /// "teams" | "zoom" adds that meeting, "none" takes a Zoom meeting away,
+    /// None leaves whatever the event has.
+    #[serde(default)]
+    pub online_meeting: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

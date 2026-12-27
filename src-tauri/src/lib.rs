@@ -8,11 +8,14 @@ mod main_window;
 mod notifications;
 mod tray_badge;
 
+use comail_api::session::{Host, Session};
 use comail_core::config::Paths;
-use comail_core::Core;
+use comail_core::{Core, CoreOptions};
+use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager};
+use tauri_plugin_opener::OpenerExt;
 
 pub(crate) use main_window::show_main;
 
@@ -73,6 +76,45 @@ pub(crate) fn forward_mailto(app: &tauri::AppHandle, url: &str) {
 }
 
 /// Resolve a persisted language setting ("system" | a code) to a concrete code.
+/// Commands that only need the core are answered by `comail-api`, as on every
+/// other host; the rest (windows, tray, data folder...) by `desktop`.
+fn shared_or(
+    desktop: impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        if comail_api::policy(invoke.message.command()).is_none() {
+            return desktop(invoke);
+        }
+        let tauri::ipc::Invoke {
+            message, resolver, ..
+        } = invoke;
+        resolver.respond_async(async move {
+            let app = message.webview().app_handle().clone();
+            let Some(state) = app.try_state::<AppState>() else {
+                return Err("the mail engine is not running".into());
+            };
+            let args = match message.payload() {
+                tauri::ipc::InvokeBody::Json(args) => args,
+                tauri::ipc::InvokeBody::Raw(_) => &serde_json::Value::Null,
+            };
+            let opener = app.clone();
+            let open_url = Box::new(move |url: String| {
+                let _ = opener.opener().open_url(url, None::<String>);
+            });
+            let command = message.command();
+            let reply = state.session.dispatch(command, args, open_url).await;
+            // Signing in happens in the browser, which steals the foreground.
+            // Whatever the outcome, come back in front so the user isn't left
+            // there wondering where the app went.
+            if matches!(command, "start_oauth" | "reauth_account" | "connect_zoom") {
+                show_main(&app);
+            }
+            reply.map(tauri::ipc::Response::new).map_err(Into::into)
+        });
+        true
+    }
+}
+
 /// Tauri menus have no built-in i18n, so the tray labels are localized here.
 fn resolve_lang(setting: &str) -> String {
     if setting.is_empty() || setting == "system" {
@@ -99,7 +141,62 @@ fn tray_labels(lang: &str) -> (String, String) {
 }
 
 pub struct AppState {
-    pub core: Core,
+    pub session: Arc<Session>,
+}
+
+/// Follows a mail engine until another one takes its place.
+struct Attached([tauri::async_runtime::JoinHandle<()>; 2]);
+
+impl Drop for Attached {
+    fn drop(&mut self) {
+        for task in &self.0 {
+            task.abort();
+        }
+    }
+}
+
+/// What the desktop app gives the engine and its connection to a server.
+fn host(app: &tauri::AppHandle) -> Host {
+    let (events, attach) = (app.clone(), app.clone());
+    Host {
+        start: Box::new(|paths, role| {
+            let options = CoreOptions {
+                role,
+                ..Default::default()
+            };
+            Box::pin(Core::start_with(paths, options))
+        }),
+        db: Default::default(),
+        credentials: Default::default(),
+        redirects: Arc::new(comail_core::oauth::loopback::Loopback),
+        device_name: device_name(),
+        attach: Box::new(move |core| {
+            Box::new(Attached([
+                events::spawn_forwarder(attach.clone(), core.bus.subscribe()),
+                notifications::spawn_dispatcher(attach.clone(), core.clone()),
+            ]))
+        }),
+        emit: Box::new(move |name, payload| {
+            let _ = events.emit(name, payload);
+        }),
+    }
+}
+
+/// The name the person gave this computer, for the server's list of devices.
+fn device_name() -> String {
+    #[cfg(target_os = "macos")]
+    let name = std::process::Command::new("/usr/sbin/scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        .ok()
+        .and_then(|out| String::from_utf8(out.stdout).ok());
+    #[cfg(target_os = "windows")]
+    let name = std::env::var("COMPUTERNAME").ok();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let name = std::fs::read_to_string("/etc/hostname").ok();
+    name.map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "Computer".into())
 }
 
 /// Detect the GPU/session and choose a WebKitGTK renderer that actually works,
@@ -360,15 +457,13 @@ pub fn run() {
                 std::env::set_var("COMAIL_RESOURCE_DIR", res);
             }
             let (lang, start_minimized) = tauri::async_runtime::block_on(async move {
-                let core = Core::start(data_paths)
+                let session = Session::start(data_paths.data_dir, host(&handle))
                     .await
                     .expect("failed to start comail core");
-                events::spawn_forwarder(handle.clone(), core.bus.subscribe());
-                let settings = core.get_settings().await.unwrap_or_default();
+                let settings = session.core().get_settings().await.unwrap_or_default();
                 let lang = resolve_lang(&settings.language);
-                handle.manage(AppState { core: core.clone() });
+                handle.manage(AppState { session });
                 apple_intents::install(&handle);
-                notifications::spawn_dispatcher(handle.clone(), core);
                 (lang, settings.start_minimized)
             });
 
@@ -447,32 +542,12 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![
-            commands::ui_ready,
+        .invoke_handler(shared_or(tauri::generate_handler![
             commands::cinema_close,
             compose_window::open_compose_window,
             compose_window::take_compose_payload,
-            commands::list_accounts,
-            commands::add_account_password,
-            commands::test_connection,
-            commands::set_account_display_name,
-            commands::remove_account,
-            commands::start_oauth,
-            commands::reauth_account,
-            commands::cancel_oauth,
-            commands::list_threads,
-            commands::get_thread,
-            commands::get_body,
-            commands::prepare_compose_source,
-            commands::thread_unsubscribe_message,
-            commands::unsubscribe_message,
-            commands::sender_inbox_threads,
-            commands::list_subscriptions,
-            commands::get_attachment,
             commands::open_attachment,
-            commands::save_attachment,
             commands::open_logs_dir,
-            commands::fetch_notice,
             commands::data_location_status,
             commands::data_location_usage,
             commands::data_location_check,
@@ -486,122 +561,9 @@ pub fn run() {
             commands::set_autostart,
             commands::set_tray_unread,
             take_pending_mailtos,
-            commands::preview_attachment,
-            commands::list_folders,
-            commands::create_archive_folder,
-            commands::perform_action,
-            commands::undo_last,
-            commands::cancel_send,
-            commands::send_now,
-            commands::save_draft,
-            commands::get_draft,
-            commands::reopen_draft,
-            commands::delete_draft,
-            commands::queue_send,
-            commands::list_contacts,
-            commands::suggest_contacts,
-            commands::last_sending_account,
-            commands::cancel_follow_up,
-            commands::org_photos_status,
-            commands::allow_org_photos,
-            commands::search,
-            commands::warm_search_embedding,
-            commands::explain_search,
-            commands::record_search_open,
-            commands::clear_search_history,
-            commands::list_snippets,
-            commands::save_snippet,
-            commands::delete_snippet,
-            commands::use_snippet,
-            commands::list_splits,
-            commands::save_split,
-            commands::set_split_color,
-            commands::delete_split,
-            commands::preview_rule_change,
-            commands::find_matching_split,
-            commands::explain_route,
-            commands::move_to_tab,
-            commands::preview_split_condition,
-            commands::reorder_tabs,
-            commands::list_labels,
-            commands::save_label,
-            commands::delete_label,
-            commands::restore_auto_labels,
-            commands::sync_now,
-            commands::get_sync_status,
-            commands::unread_counts,
-            commands::tab_totals,
-            commands::relabel_auto,
-            commands::reroute_all,
-            commands::get_settings,
-            commands::sender_avatar,
-            commands::set_settings,
-            commands::export_settings,
-            commands::inspect_settings_file,
-            commands::import_settings,
             commands::print_page,
-            commands::mcp_status,
-            commands::mcp_get_token,
-            commands::mcp_regenerate_token,
-            commands::mcp_activity,
-            commands::mcp_list_clients,
-            commands::mcp_client_snippet,
             commands::mcp_install_client,
-            commands::list_events,
-            commands::events_for_message,
-            commands::create_event,
-            commands::rsvp_event,
-            commands::update_event,
-            commands::delete_event,
-            commands::connect_calendar,
-            commands::create_teams_meeting,
-            commands::disconnect_calendar,
-            commands::list_calendars,
-            commands::set_calendar_enabled,
-            commands::set_calendar_color,
-            commands::set_default_calendar,
-            commands::calendar_sync_now,
-            commands::connect_contacts,
-            commands::disconnect_contacts,
-            commands::list_contact_servers,
-            commands::set_address_book_enabled,
-            commands::contacts_sync_now,
-            commands::get_contact_card,
-            commands::list_calendar_logins,
-            commands::ai_status,
-            commands::latest_verification_code,
-            commands::ai_list_models,
-            commands::ai_usage_stats,
-            commands::email_stats,
-            commands::ai_plan_automation,
-            commands::set_rule_webhook_token,
-            commands::has_rule_webhook_token,
-            commands::test_rule_webhook,
-            commands::set_ai_key,
-            commands::set_decision_key,
-            commands::test_decision_provider,
-            commands::create_category,
-            commands::ai_command,
-            commands::ai_search_filter,
-            commands::ai_summarize,
-            commands::ai_quick_replies,
-            commands::ai_draft,
-            commands::ai_draft_actions,
-            commands::ai_translate,
-            commands::detect_language,
-            commands::ai_proofread,
-            commands::ai_signature,
-            commands::ai_learn_voice,
-            commands::assistant_send,
-            commands::assistant_stop,
-            commands::assistant_decide,
-            commands::assistant_list,
-            commands::assistant_get,
-            commands::assistant_rename,
-            commands::assistant_delete,
-            commands::embedding_status,
-            commands::semantic_reindex,
-        ])
+        ]))
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app, _event| {

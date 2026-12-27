@@ -20,6 +20,8 @@ fn summary_from_row(row: &Row) -> rusqlite::Result<ThreadSummary> {
         snoozed_until: row.get("snoozed_until")?,
         follow_up_at: row.get("follow_up_at")?,
         follow_up_due: row.get::<_, Option<i64>>("follow_up_fired")?.is_some(),
+        send_from: row.get("send_from")?,
+        send_state: row.get("send_state")?,
         labels: parse_id_list(
             &row.get::<_, Option<String>>("label_ids")?
                 .unwrap_or_default(),
@@ -45,6 +47,11 @@ const SUMMARY_SELECT: &str = "
               WHERE fm.thread_id = t.id ORDER BY f.remind_at LIMIT 1) AS follow_up_at,
            (SELECT MAX(f.fired_at) FROM follow_ups f JOIN messages fm ON fm.id = f.message_id
               WHERE fm.thread_id = t.id) AS follow_up_fired,
+           (SELECT q.send_from FROM messages qm JOIN queued_sends q ON q.message_id = qm.id
+              WHERE qm.thread_id = t.id AND qm.is_draft = 1 ORDER BY q.id DESC LIMIT 1) AS send_from,
+           (SELECT q.send_state FROM messages qm JOIN send_states q ON q.message_id = qm.id
+              WHERE qm.thread_id = t.id AND qm.is_draft = 1 AND q.kind = 'send'
+              ORDER BY q.active DESC, q.id DESC LIMIT 1) AS send_state,
            (SELECT group_concat(DISTINCT ml.label_id) FROM message_labels ml
               JOIN visible_messages ml_m ON ml_m.id = ml.message_id
               WHERE ml_m.thread_id = t.id) AS label_ids
@@ -59,8 +66,13 @@ pub fn create(
     subject_norm: &str,
 ) -> Result<i64> {
     conn.execute(
-        "INSERT INTO threads (account_id, gm_thrid, subject_norm) VALUES (?1,?2,?3)",
-        params![account_id, gm_thrid, subject_norm],
+        "INSERT INTO threads (account_id, gm_thrid, subject_norm, id) VALUES (?1,?2,?3,?4)",
+        params![
+            account_id,
+            gm_thrid,
+            subject_norm,
+            crate::replication::schema::local_id(conn)?
+        ],
     )?;
     Ok(conn.last_insert_rowid())
 }

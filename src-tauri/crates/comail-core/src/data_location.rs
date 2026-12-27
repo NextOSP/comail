@@ -619,6 +619,109 @@ pub fn copy_data(source: &Path, target: &Path) -> Result<CopyStats> {
 }
 
 // ---------------------------------------------------------------------------
+// Swapping the data for a copy of a server's
+// ---------------------------------------------------------------------------
+
+const SWAP_FILE: &str = "server-switch.json";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Swap {
+    staging: PathBuf,
+    backup: PathBuf,
+    /// The old data is out of the way; what is in the folder now is new.
+    cleared: bool,
+}
+
+/// What a swap exchanges. Downloaded models stay: any mailbox can use them.
+fn swapped() -> impl Iterator<Item = &'static str> {
+    DATA_ENTRIES
+        .iter()
+        .copied()
+        .filter(|name| *name != "models")
+}
+
+/// Put the data in `staging` in the place of the data in `data_dir`, which
+/// goes to the new folder `backup`. Both databases must be closed, and all
+/// three on one disk. Once this has begun, [`finish_swap`] completes it.
+pub fn swap(data_dir: &Path, staging: &Path, backup: &Path) -> Result<()> {
+    if backup.exists() {
+        return Err(CoreError::Other("the backup folder exists already".into()));
+    }
+    if !staging.join(DB_FILE).is_file() {
+        return Err(CoreError::Other("there is no new data to use".into()));
+    }
+    checkpoint(&staging.join(DB_FILE))?;
+    checkpoint(&data_dir.join(DB_FILE))?;
+    fs::create_dir_all(backup)?;
+    write_swap(
+        data_dir,
+        &Swap {
+            staging: staging.to_owned(),
+            backup: backup.to_owned(),
+            cleared: false,
+        },
+    )?;
+    finish_swap(data_dir)
+}
+
+/// Delete the data in a folder, the database first: what a crash leaves behind
+/// belongs to no database. Downloaded models, logs and backups stay. The
+/// database must be closed.
+pub fn erase(data_dir: &Path) -> Result<()> {
+    let first = [DB_FILE, DB_SHM];
+    for name in first.into_iter().chain(swapped()) {
+        let path = data_dir.join(name);
+        let gone = match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_dir() => fs::remove_dir_all(&path),
+            Ok(_) => fs::remove_file(&path),
+            Err(e) => Err(e),
+        };
+        match gone {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn write_swap(data_dir: &Path, swap: &Swap) -> Result<()> {
+    let temp = data_dir.join(format!("{SWAP_FILE}.tmp"));
+    let mut file = fs::File::create(&temp)?;
+    io::Write::write_all(&mut file, &serde_json::to_vec(swap)?)?;
+    file.sync_all()?;
+    fs::rename(&temp, data_dir.join(SWAP_FILE))?;
+    Ok(())
+}
+
+/// Complete a [`swap`] that was interrupted. Does nothing when none was.
+pub fn finish_swap(data_dir: &Path) -> Result<()> {
+    let mut swap: Swap = match fs::read(data_dir.join(SWAP_FILE)) {
+        Ok(bytes) => serde_json::from_slice(&bytes)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    let shift = |from: &Path, to: &Path| -> io::Result<()> {
+        // An index of the closed database; it must not meet another one.
+        let _ = fs::remove_file(from.join(DB_SHM));
+        for name in swapped() {
+            if fs::symlink_metadata(from.join(name)).is_ok() {
+                fs::rename(from.join(name), to.join(name))?;
+            }
+        }
+        Ok(())
+    };
+    if !swap.cleared {
+        shift(data_dir, &swap.backup)?;
+        swap.cleared = true;
+        write_swap(data_dir, &swap)?;
+    }
+    shift(&swap.staging, data_dir)?;
+    let _ = fs::remove_dir_all(&swap.staging);
+    fs::remove_file(data_dir.join(SWAP_FILE))?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
 // Startup
 // ---------------------------------------------------------------------------
 
@@ -719,6 +822,12 @@ fn resolve_locked(default_dir: &Path) -> LocationReport {
         if let Err(error) = write_pointer(default_dir, &pointer) {
             tracing::warn!(%error, "could not clear the pending data move");
         }
+        return report;
+    }
+    // Its folders are named by their full paths, so it can't wait until after.
+    if let Err(error) = finish_swap(&report.data_dir) {
+        tracing::error!(%error, "changing over to a server is unfinished; moving the data later");
+        report.pending_move = Some(pending);
         return report;
     }
     let (data_dir, notice) = run_move(default_dir, &report.data_dir, &pending, &mut pointer);

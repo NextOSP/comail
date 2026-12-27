@@ -4,7 +4,9 @@
 //! calendar-level METHOD, and building REQUEST (new invite) / REPLY (RSVP)
 //! calendars for outbound mail.
 
+pub(crate) mod outside;
 pub(crate) mod scheduling;
+pub mod stuck;
 
 use crate::models::Address;
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, Offset, TimeZone, Utc, Weekday};

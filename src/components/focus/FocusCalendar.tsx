@@ -1,3 +1,6 @@
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { isTeamsLink } from "../../lib/meeting";
+import { reportEventSync } from "../../queries/meetings";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
@@ -28,6 +31,7 @@ import {
 import { DAY, dayOf, fromWall, toWall } from "../kit/blocks/week-calendar/calendar-time";
 import { normalizeHex } from "../calendar/calendarColor";
 import { CalendarEventsStatus } from "../calendar/CalendarEventsStatus";
+import { StuckChanges } from "../calendar/StuckChanges";
 import { eventEditorState, eventEnd, isCancelled, rsvpKind, withoutShadowedCancels } from "../calendar/eventUtils";
 import s from "./focus.module.css";
 
@@ -44,11 +48,12 @@ const RSVP_IN: Record<string, CalendarResponse> = {
 const RSVP_OUT = { yes: "accepted", maybe: "tentative", no: "declined" } as const;
 const PARTSTAT: Record<string, CalendarResponse> = { ACCEPTED: "yes", TENTATIVE: "maybe", DECLINED: "no" };
 
-/** "https://zoom.us/j/1" -> a Zoom or Meet conference; any other link stays a location. */
-function conferenceOf(url: string | null) {
-  if (!url) return undefined;
+/** "https://zoom.us/j/1" -> a Teams, Zoom or Meet conference; any other link stays a location. */
+function conferenceOf(url: string | null, pending?: boolean) {
+  if (!url) return pending ? { provider: "teams" as const, url: "" } : undefined;
   const bare = url.replace(/^https?:\/\//i, "");
   if (/(^|\.)zoom\.us\//i.test(bare)) return { provider: "zoom" as const, url: bare };
+  if (isTeamsLink(url)) return { provider: "teams" as const, url: bare };
   if (/^meet\.google\.com\//i.test(bare)) return { provider: "meet" as const, url: bare };
   return undefined;
 }
@@ -65,7 +70,7 @@ const originalEvents = new WeakMap<CalendarEvent, RawEvent>();
 
 function toBoard(ev: RawEvent, untitled: string): CalendarEvent {
   const rsvp = rsvpKind(ev);
-  const conference = conferenceOf(ev.joinUrl);
+  const conference = conferenceOf(ev.joinUrl, ev.meetingPending);
   const event: CalendarEvent = {
     id: boardId(ev),
     title: ev.summary?.trim() || untitled,
@@ -186,7 +191,7 @@ export function FocusCalendar() {
         endsAt: ev.end.getTime(),
         allDay: !!ev.allDay,
       },
-      { onError: failed },
+      { onSuccess: reportEventSync, onError: failed },
     );
   };
 
@@ -220,6 +225,9 @@ export function FocusCalendar() {
     const submitted = { ...ev, summary: args.summary, startsAt: args.startsAt, endsAt: args.endsAt };
     originalEvents.set(next, submitted);
     (timeOnly ? move : update).mutate(args, {
+      onSuccess: (saved) => {
+        if (!timeOnly) reportEventSync(saved); // useMoveEvent already reports it.
+      },
       onError: (error) => {
         if (timeOnly) setOverlay(null); // useMoveEvent already shows the error.
         else failed(error);
@@ -260,6 +268,7 @@ export function FocusCalendar() {
 
   return (
     <div className={s.calendar} onClickCapture={onClickCapture} onKeyDownCapture={onKeyDownCapture}>
+      <StuckChanges />
       <CalendarBoard
         fill
         rangeStatus={!eventQuery.isSuccess && <CalendarEventsStatus query={eventQuery} />}
@@ -271,6 +280,10 @@ export function FocusCalendar() {
         onCreate={onCreate}
         onUpdate={onUpdate}
         onDelete={onDelete}
+        onEdit={(item) => {
+          const ev = rawById.get(item.id);
+          if (ev?.isLocal) set({ eventCreate: eventEditorState(ev) });
+        }}
         onEditSeries={(item) => {
           const series = rawById.get(item.id);
           if (series?.isLocal) set({ eventCreate: eventEditorState(series) });
@@ -278,6 +291,7 @@ export function FocusCalendar() {
         calendars={calendars}
         hidden={hidden}
         onHiddenChange={(next) => set({ calendarHidden: [...next].map(Number) })}
+        onJoin={(url) => void openUrl(url)}
         controllerRef={registerControls}
         anchorDay={focusDay == null ? null : anchor}
         onAnchorChange={(day) => set({ calendarFocusDay: fromWall(day * DAY).getTime() })}

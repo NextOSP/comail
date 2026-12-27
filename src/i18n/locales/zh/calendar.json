@@ -70,11 +70,6 @@
     "attendeesPlaceholder": "邮箱，用逗号分隔 - 每人都会收到邀请",
     "location": "地点",
     "joinUrl": "会议链接",
-    "teamsMeeting": "Teams 会议",
-    "teamsTip": "创建 Microsoft Teams 会议并填入链接",
-    "teamsAdded": "已添加 Teams 会议链接",
-    "teamsError": "无法创建 Teams 会议：{{error}}",
-    "teamsNeedsMs": "添加 Microsoft 账户即可自动创建 Teams 会议",
     "description": "描述",
     "save": "保存",
     "saveInvite": "保存并发送邀请",
@@ -221,5 +216,24 @@
     "answered_maybe": "你可能参加 {{title}}",
     "answered_no": "你已拒绝 {{title}}",
     "instructions": "在空白时段拖动即可添加日程。输入名称后按 Enter 保存。拖动日程可移动它，拖动底边可调整时长。方向键切换日期，T 返回今天，N 添加日程，Delete 删除选中的日程，Esc 关闭窗口。日程获得焦点后，按住 Alt 并按方向键可移动一天或 15 分钟。按 Alt+Shift+向上或向下键可调整时长。"
+  },
+  "stuck": {
+    "zoom_update": "“{{title}}”的 Zoom 会议仍是旧信息。Slim Email 会继续尝试：{{error}}",
+    "zoom_delete": "“{{title}}”已删除，但其 Zoom 会议仍然存在。Slim Email 会继续尝试：{{error}}",
+    "calendar_update": "日历服务商尚未接受对“{{title}}”的更改。Slim Email 会继续尝试：{{error}}",
+    "calendar_delete": "“{{title}}”已在此处删除，但仍在服务商的日历中。Slim Email 会继续尝试：{{error}}"
+  },
+  "meeting": {
+    "label": "在线会议",
+    "none": "无在线会议",
+    "teams": "Microsoft Teams",
+    "zoom": "Zoom",
+    "onSave": "保存时会创建会议及其链接。",
+    "pending": "会议创建完成后即会获得链接。",
+    "pendingToast": "活动已保存。会议创建完成后即会获得链接。",
+    "syncError": "活动已保存在本地，但未全部完成：{{error}}",
+    "deleteError": "活动已删除，但其 Zoom 会议仍然存在：{{error}}",
+    "needsMicrosoft": "请选择 Microsoft 账户的日历来创建 Teams 会议",
+    "needsZoom": "请在“设置”的“OAuth 应用”中连接 Zoom，以创建 Zoom 会议"
   }
 }

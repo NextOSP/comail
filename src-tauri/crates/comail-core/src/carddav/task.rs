@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::accounts::credentials::{self, Slot};
+use crate::accounts::credentials::{Credentials, Slot};
 use crate::caldav::{DavAuth, HttpTransport};
 use crate::db::Db;
 use crate::db::repo;
@@ -30,10 +30,16 @@ impl ContactsTaskHandle {
     }
 }
 
-pub fn spawn(db: Db, bus: EventBus, account_id: i64) -> ContactsTaskHandle {
+pub(crate) fn spawn(
+    tasks: &crate::tasks::Tasks,
+    db: Db,
+    bus: EventBus,
+    credentials: Credentials,
+    account_id: i64,
+) -> ContactsTaskHandle {
     let (tx, mut rx) = mpsc::unbounded_channel::<()>();
     let handle = ContactsTaskHandle { account_id, tx };
-    tokio::spawn(async move {
+    tasks.spawn_finishing(async move {
         loop {
             let woke = tokio::select! {
                 m = rx.recv() => m.is_some(),
@@ -44,7 +50,7 @@ pub fn spawn(db: Db, bus: EventBus, account_id: i64) -> ContactsTaskHandle {
             }
             // Drain coalesced nudges.
             while rx.try_recv().is_ok() {}
-            run_cycle(&db, &bus, account_id).await;
+            run_cycle(&db, &bus, &credentials, account_id).await;
         }
         tracing::debug!("carddav task for account {account_id} stopped");
     });
@@ -52,7 +58,11 @@ pub fn spawn(db: Db, bus: EventBus, account_id: i64) -> ContactsTaskHandle {
 }
 
 /// Basic-auth transport from the stored config and keyring password.
-async fn transport_for(db: &Db, account_id: i64) -> Result<Option<HttpTransport>> {
+async fn transport_for(
+    db: &Db,
+    credentials: &Credentials,
+    account_id: i64,
+) -> Result<Option<HttpTransport>> {
     let cfg = db
         .read(move |conn| repo::carddav::get_config(conn, account_id))
         .await?;
@@ -60,15 +70,17 @@ async fn transport_for(db: &Db, account_id: i64) -> Result<Option<HttpTransport>
         return Ok(None);
     };
     let user = cfg.username.unwrap_or_default();
-    let pass = credentials::load_async(account_id, Slot::CarddavPassword).await?;
+    let pass = credentials
+        .load_async(account_id, Slot::CarddavPassword)
+        .await?;
     Ok(Some(
         HttpTransport::new(DavAuth::Basic(user, pass), &cfg.base_url).map_err(super::as_carddav)?,
     ))
 }
 
 /// One pull; records its outcome on the config row and tells the UI.
-async fn run_cycle(db: &Db, bus: &EventBus, account_id: i64) {
-    let transport = match transport_for(db, account_id).await {
+async fn run_cycle(db: &Db, bus: &EventBus, credentials: &Credentials, account_id: i64) {
+    let transport = match transport_for(db, credentials, account_id).await {
         Ok(Some(t)) => t,
         Ok(None) => return,
         Err(e) => {

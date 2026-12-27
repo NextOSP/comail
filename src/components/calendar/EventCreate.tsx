@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type R
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18n";
 import { errorMessage } from "../../ipc/errors";
-import type { Address } from "../../ipc/types";
+import type { Address, CalendarEvent, MeetingProvider } from "../../ipc/types";
 import { call } from "../../ipc/commands";
 import {
   changeAllDay, changeEventEndTime, dateInput, eventTimeFields, eventTimeRange, moveEventDate, moveEventStartTime,
@@ -10,8 +10,10 @@ import {
 import { useBetaUi } from "../../lib/betaUi";
 import { calendarDurationFormatter } from "../../lib/calendarGrid";
 import { overlayExit } from "../../lib/exitAnimation";
+import { isTeamsLink, meetingAsked } from "../../lib/meeting";
 import { parseQuickAdd } from "../../lib/quickadd";
 import { useAccounts, useCalendars, useCreateEvent, useUpdateEvent } from "../../queries/hooks";
+import { reportEventSync, useMeetingProviders } from "../../queries/meetings";
 import { useUi } from "../../stores/ui";
 import { AiSparkle, AiSurface } from "../ui/Ai";
 import { Button, IconButton } from "../ui/Button";
@@ -32,6 +34,8 @@ import bs from "./calendar-beta.module.css";
 import { dateLocale, uses12HourClock } from "../../lib/dateLocale";
 
 const H_MS = 3_600_000;
+
+type MeetingChoice = MeetingProvider | "none";
 
 function trapTabFocus(e: KeyboardEvent<HTMLElement>) {
   if (e.key !== "Tab") return;
@@ -57,16 +61,6 @@ function Row({ icon, label, children }: { icon: IconName; label: string; childre
       <div className="min-w-0 flex-1">{children}</div>
     </div>
   );
-}
-
-/** Does this natural-language text ask for an online / Teams meeting? */
-function wantsOnlineMeeting(text: string): boolean {
-  const s = text.toLowerCase();
-  if (/\b(teams|zoom|webex|google meet|video call|virtual meeting|online meeting)\b/.test(s))
-    return true;
-  if (/\bteam meeting\b/.test(s)) return true;
-  if (s.includes("online") && (s.includes("meeting") || s.includes("call"))) return true;
-  return false;
 }
 
 function splitAttendees(raw: string): string[] {
@@ -103,6 +97,7 @@ export function EventCreate() {
   const { data: accounts } = useAccounts();
   const { data: calendars } = useCalendars();
   const create = useCreateEvent();
+  const providersFor = useMeetingProviders();
   const update = useUpdateEvent();
   const quickRef = useRef<HTMLInputElement>(null);
   const closeRequestRef = useRef<() => void>(() => {});
@@ -130,6 +125,7 @@ export function EventCreate() {
       location: p?.location ?? "",
       joinUrl: p?.joinUrl ?? "",
       description: p?.description ?? "",
+      meeting: (p?.meetingProvider ?? "none") as MeetingChoice,
     };
   }, [open]);
 
@@ -145,10 +141,10 @@ export function EventCreate() {
   const openerRef = useRef<HTMLElement | null>(null);
   const resumeRef = useRef<HTMLElement | null>(null);
   const [quickAiPending, setQuickAiPending] = useState(false);
-  const [teamsPending, setTeamsPending] = useState(false);
   // "cal:<id>" targets a calendar collection, "acct:<id>" an account with no
   // writable calendar (local-only event); null = not yet touched (use default).
   const [calSelection, setCalSelection] = useState<string | null>(null);
+  const [meetingPick, setMeetingPick] = useState<MeetingChoice>("none");
 
   // Seed from prefill (create-from-email) each time the modal opens.
   useEffect(() => {
@@ -163,6 +159,7 @@ export function EventCreate() {
     setDescription(initial.description);
     setQuick("");
     setCalSelection(null);
+    setMeetingPick(initial.meeting);
     quickRef.current?.focus();
   }, [open, initial]);
 
@@ -199,8 +196,8 @@ export function EventCreate() {
     0,
   );
 
-  const isMicrosoftAccount =
-    accounts?.find((a) => a.id === accountId)?.provider === "microsoft";
+  const providers = providersFor(accountId);
+  const saving = create.isPending || update.isPending;
 
   const editCalendar =
     editingId != null && open.prefill?.calendarId != null
@@ -209,44 +206,39 @@ export function EventCreate() {
 
   const original = editingId != null ? open.prefill : undefined;
   const range = eventTimeRange(when, original);
-  // Mint a real Teams meeting via Graph and drop its join URL into the field.
-  // Microsoft accounts only; first use may open the browser once for consent.
-  const fillTeamsMeeting = async (startMs: number, endMs: number, subject: string) => {
-    if (accountId == null || teamsPending) return;
-    setTeamsPending(true);
-    try {
-      const { joinUrl: url } = await call("create_teams_meeting", {
-        accountId,
-        subject: subject.trim() || t("calendar:create.teamsMeeting"),
-        startMs,
-        endMs,
-      });
-      setJoinUrl(url);
-      pushToast({ kind: "info", message: t("calendar:create.teamsAdded"), durationMs: 2500 });
-    } catch (e) {
+  // The meeting is created with the event when it is saved. A Teams meeting
+  // can't be taken off its event again; a Zoom one can.
+  const hosted = original?.meetingProvider ?? null;
+  const meetingChoices: MeetingChoice[] =
+    hosted === "teams"
+      ? ["teams"]
+      : hosted === "zoom"
+        ? ["none", "zoom"]
+        : isTeamsLink(original?.joinUrl)
+          ? ["none"]
+          : ["none", ...providers];
+  const meeting = meetingChoices.includes(meetingPick) ? meetingPick : "none";
+  const meetingOptions = meetingChoices.map((value) => ({ value, label: t(`calendar:meeting.${value}`) }));
+  const meetingNote =
+    meeting === "none"
+      ? null
+      : hosted === meeting
+        ? joinUrl || t("calendar:meeting.pending")
+        : t("calendar:meeting.onSave");
+
+  // Quick-add asked for an online meeting ("create team meeting 2pm tmr").
+  const maybeAddMeeting = (text: string) => {
+    const asked = meetingAsked(text);
+    if (!asked || hosted) return;
+    const pick = asked === "any" ? providers[0] : providers.find((p) => p === asked);
+    if (pick) setMeetingPick(pick);
+    else {
       pushToast({
-        kind: "error",
-        message: t("calendar:create.teamsError", { error: errorMessage(e) }),
+        kind: "info",
+        message: t(asked === "zoom" ? "calendar:meeting.needsZoom" : "calendar:meeting.needsMicrosoft"),
+        durationMs: 4000,
       });
-    } finally {
-      setTeamsPending(false);
     }
-  };
-
-  // Button in the WHERE section: build a meeting from the current form values.
-  const createTeamsMeeting = () => {
-    if (range) return fillTeamsMeeting(range.startsAt, range.endsAt, summary);
-  };
-
-  // Quick-add asked for an online meeting ("create team meeting 2pm tmr"):
-  // auto-create it with the parsed time. Needs a Microsoft account.
-  const maybeAddMeeting = (text: string, subject: string, startsAt: number, endsAt: number) => {
-    if (!wantsOnlineMeeting(text)) return;
-    if (!isMicrosoftAccount) {
-      pushToast({ kind: "info", message: t("calendar:create.teamsNeedsMs"), durationMs: 4000 });
-      return;
-    }
-    void fillTeamsMeeting(startsAt, endsAt, subject);
   };
 
   // Natural-language fallback: anything the deterministic parser can't read
@@ -263,8 +255,7 @@ export function EventCreate() {
         setWhen(fields);
         if (intent.location) setLocation(intent.location);
         setQuick("");
-        const times = eventTimeRange(fields);
-        if (times) maybeAddMeeting(q, intent.summary ?? q, times.startsAt, times.endsAt);
+        maybeAddMeeting(q);
       } else {
         pushToast({ kind: "info", message: t("calendar:create.quickAiMiss"), durationMs: 3500 });
       }
@@ -282,7 +273,7 @@ export function EventCreate() {
     setSummary(s);
     setWhen(eventTimeFields(startsAt, endsAt, ad));
     setQuick("");
-    maybeAddMeeting(text, s, startsAt, endsAt);
+    maybeAddMeeting(text);
   };
 
   const finishClose = () => {
@@ -295,9 +286,11 @@ export function EventCreate() {
     });
   };
   const close = () => {
+    // Saving may be waiting for a sign-in page in the browser.
+    if (saving) void call("cancel_oauth", {}).catch(() => {});
     const pendingAttendee = document.getElementById(attendeesId);
     const pending = pendingAttendee instanceof HTMLInputElement ? pendingAttendee.value : "";
-    const current = { summary, when, attendees: attendeesRaw, location, joinUrl, description };
+    const current = { summary, when, attendees: attendeesRaw, location, joinUrl, description, meeting: meetingPick };
     const calendarChanged = calSelection != null && calSelection !== defaultSelectionFor(fallbackAccountId);
     if (!quick && !calendarChanged && !pending.trim() && JSON.stringify(current) === JSON.stringify(initial)) {
       finishClose();
@@ -323,8 +316,6 @@ export function EventCreate() {
     </Modal>
   );
 
-  const saving = create.isPending || update.isPending;
-
   // `pendingAttendee`: BETA attendee text typed but not yet a tag when
   // ⌘/Ctrl+Enter fires (the tag lands in state only after this render).
   const save = (pendingAttendee = "") => {
@@ -344,14 +335,19 @@ export function EventCreate() {
       summary: summary === original?.summary ? summary : summary.trim(),
       description: description === original?.description ? description : description.trim() || null,
       location: location === original?.location ? location : location.trim() || null,
-      joinUrl: joinUrl === original?.joinUrl ? joinUrl : joinUrl.trim() || null,
+      joinUrl: meeting !== "none" && meeting !== hosted
+        ? null
+        : joinUrl === original?.joinUrl ? joinUrl : joinUrl.trim() || null,
       startsAt,
       endsAt,
       allDay,
       attendees,
+      // Left out when it stays as it was.
+      onlineMeeting: meeting === (hosted ?? "none") ? undefined : meeting,
     };
-    const done = (createdKey: "created" | "updated") => {
+    const done = (createdKey: "created" | "updated", saved: CalendarEvent) => {
       finishClose();
+      if (reportEventSync(saved)) return;
       pushToast({
         kind: "info",
         message:
@@ -364,10 +360,10 @@ export function EventCreate() {
     if (editingId != null) {
       update.mutate(
         { ...args, eventId: editingId, expected: open.expected, notify: true },
-        { onSuccess: () => done("updated"), onError },
+        { onSuccess: (saved) => done("updated", saved), onError },
       );
     } else {
-      create.mutate(args, { onSuccess: () => done("created"), onError });
+      create.mutate(args, { onSuccess: (saved) => done("created", saved), onError });
     }
   };
 
@@ -452,7 +448,7 @@ export function EventCreate() {
                   <Icon name="sparkle" size={15} />
                 </span>
                 <span className={bs.quickEnd}>
-                  {quickAiPending || teamsPending ? (
+                  {quickAiPending ? (
                     <Spinner />
                   ) : (
                     quick && (
@@ -587,24 +583,27 @@ export function EventCreate() {
               onChange={(e) => setLocation(e.target.value)}
             />
 
-            <div className={bs.linkRow}>
+            {meetingChoices.length > 1 && (
+              <KitSelect
+                label={t("calendar:meeting.label")}
+                options={meetingOptions}
+                value={meeting}
+                onValueChange={(v) => setMeetingPick(v as MeetingChoice)}
+              />
+            )}
+            {meetingNote ? (
+              <div className={bs.staticField}>
+                {meetingChoices.length === 1 && <span className={bs.staticLabel}>{t(`calendar:meeting.${meeting}`)}</span>}
+                <span className={`${bs.muted} ${bs.meetingNote}`}>{meetingNote}</span>
+              </div>
+            ) : (
               <Input
                 label={t("calendar:create.joinUrl")}
                 placeholder="https://"
                 value={joinUrl}
                 onChange={(e) => setJoinUrl(e.target.value)}
               />
-              {isMicrosoftAccount && (
-                <Button
-                  icon="video"
-                  busy={teamsPending}
-                  title={t("calendar:create.teamsTip")}
-                  onClick={() => void createTeamsMeeting()}
-                >
-                  {t("calendar:create.teamsMeeting")}
-                </Button>
-              )}
-            </div>
+            )}
 
             <Textarea
               label={t("calendar:create.description")}
@@ -693,7 +692,7 @@ export function EventCreate() {
               }
             }}
           />
-          {quickAiPending || teamsPending ? (
+          {quickAiPending ? (
             <Spinner className="co-ai-icon absolute top-1/2 right-2.5 -translate-y-1/2" />
           ) : (
             quick && (
@@ -857,24 +856,30 @@ export function EventCreate() {
           </Row>
 
           <Row icon="video" label={t("calendar:create.joinUrl")}>
-            <div className="flex items-center gap-2">
-              <input
-                aria-label={t("calendar:create.joinUrl")}
-                className={`${inputCls} w-full`}
-                placeholder={t("calendar:create.joinUrl")}
-                value={joinUrl}
-                onChange={(e) => setJoinUrl(e.target.value)}
-              />
-              {isMicrosoftAccount && (
-                <Button
-                  size="sm"
-                  icon="video"
-                  busy={teamsPending}
-                  title={t("calendar:create.teamsTip")}
-                  onClick={() => void createTeamsMeeting()}
+            <div className="flex flex-col gap-2">
+              {meetingChoices.length > 1 && (
+                <select
+                  aria-label={t("calendar:meeting.label")}
+                  className={`${inputCls} w-full cursor-pointer`}
+                  value={meeting}
+                  onChange={(e) => setMeetingPick(e.target.value as MeetingChoice)}
                 >
-                  {t("calendar:create.teamsMeeting")}
-                </Button>
+                  {meetingOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              )}
+              {meetingNote ? (
+                <span className="py-1 text-[12.5px] break-all text-ink-muted">
+                  {meetingChoices.length === 1 && `${t(`calendar:meeting.${meeting}`)} · `}
+                  {meetingNote}
+                </span>
+              ) : (
+                <input
+                  aria-label={t("calendar:create.joinUrl")}
+                  className={`${inputCls} w-full`}
+                  placeholder={t("calendar:create.joinUrl")}
+                  value={joinUrl}
+                  onChange={(e) => setJoinUrl(e.target.value)}
+                />
               )}
             </div>
           </Row>

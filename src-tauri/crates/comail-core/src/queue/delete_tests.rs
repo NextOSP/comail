@@ -219,6 +219,7 @@ async fn delete_errors_release_visibility_and_thread_lock_at_attempt_or_age_limi
                 .await
                 .unwrap();
             let ctx = SyncCtx {
+                send_fence: None,
                 db,
                 bus: crate::events::EventBus::new(),
                 paths: std::sync::Arc::new(paths),

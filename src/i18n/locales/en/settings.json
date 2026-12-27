@@ -377,7 +377,13 @@
       "m6": "Work or school mailboxes only: if sign-in ends with \"Need admin approval\", a tenant admin must consent once via Grant admin consent on the API permissions page. Personal Outlook.com accounts never need this.",
       "msNote": "Personal Outlook.com / Hotmail / Live account? You still register the app here. Sign into the portal with your personal account (it is free, no Azure subscription needed) and pick the multitenant + personal option in step 2. The account you register with and the mailbox you connect can be different.",
       "docsHint": "Prefer the full walkthrough with screenshots and troubleshooting?",
-      "viewDocs": "View full guide on GitHub"
+      "viewDocs": "View full guide on GitHub",
+      "z1": "In the Zoom App Marketplace, choose Develop, Build App, then General App, managed by the user.",
+      "z2": "Under App credentials, turn on “Use public client OAuth”. Copy the redirect address above into PKCE OAuth Redirect URL. The plain OAuth Redirect URL and the allow list need an https address of your own; Slim Email doesn’t use it.",
+      "z3": "Under Scopes, add the permissions to create, update and delete your own meetings.",
+      "z4": "Copy the public client ID here, not the client ID above it. Then choose Connect Zoom.",
+      "openZoom": "Open Zoom App Marketplace",
+      "zoomNote": "An app you haven’t published only works with the Zoom account that created it."
     },
     "shortDescription": "Google and Microsoft sign-in uses your own free app registration. Set up only the providers you use.",
     "googleSubtitle": "Needed for Sign in with Google",
@@ -386,7 +392,24 @@
     "notSetUp": "Not set up",
     "howTo": "How to get these",
     "show": "Show",
-    "hide": "Hide"
+    "hide": "Hide",
+    "zoom": {
+      "title": "Zoom",
+      "subtitle": "Create Zoom meetings from email and calendar",
+      "connected": "Connected",
+      "clientId": "Public client ID",
+      "clientIdHint": "From your own Zoom app, with public client OAuth turned on. Zoom doesn’t need a mail account.",
+      "redirect": "Redirect address",
+      "redirectHint": "Add exactly this address to your Zoom app.",
+      "copy": "Copy",
+      "copied": "Address copied",
+      "connect": "Connect Zoom",
+      "disconnect": "Disconnect",
+      "cancel": "Cancel",
+      "ownApp": "Use your own Zoom app",
+      "ownAppHint": "Optional. When filled in, it is used instead of the Slim Email app and needs its own connection.",
+      "ownAppNeeded": "Slim Email doesn’t have a Zoom app of its own yet, so fill in yours to connect."
+    }
   },
   "accounts": {
     "signedOut": "Signed out. Mail sync is paused until you sign in again.",

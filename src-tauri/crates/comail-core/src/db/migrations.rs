@@ -73,6 +73,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/066_follow_ups.sql"),
     include_str!("migrations/067_draft_send_time.sql"),
     include_str!("migrations/068_emayler_provider.sql"),
+    include_str!("migrations/069_online_meetings.sql"),
+    include_str!("migrations/070_replication.sql"),
 ];
 
 pub fn run(conn: &mut Connection) -> Result<()> {
@@ -160,6 +162,46 @@ pub(crate) fn run_through(conn: &mut Connection, version: usize) {
 mod tests {
     use super::*;
     use rusqlite::params;
+
+    /// The last released version's database, with mail in it.
+    #[test]
+    fn migration_070_changes_nothing_for_a_computer_without_a_server() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        run_through(&mut conn, 68);
+        crate::db::testutil::seed_account(&conn);
+        crate::db::testutil::seed_message(&conn, "a@b.test", "Kept", true);
+        let rows = |conn: &Connection| -> Vec<(String, String)> {
+            conn.prepare("SELECT subject, from_addr FROM messages")
+                .unwrap()
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap()
+        };
+        let before = rows(&conn);
+        run(&mut conn).unwrap();
+        assert_eq!(rows(&conn), before);
+        assert_eq!(crate::replication::schema::role(&conn).unwrap(), None);
+        let triggers: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_schema
+                 WHERE type = 'trigger' AND name LIKE 'sync!_%' ESCAPE '!'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            triggers, 0,
+            "changes are only recorded on a server or a copy"
+        );
+        conn.execute("UPDATE messages SET is_read = 1", []).unwrap();
+        conn.execute("DELETE FROM accounts", []).unwrap();
+        let ok: String = conn
+            .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(ok, "ok");
+    }
 
     #[test]
     fn migration_068_accepts_emayler_accounts_and_keeps_existing_mail() {

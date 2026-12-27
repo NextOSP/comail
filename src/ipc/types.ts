@@ -58,6 +58,11 @@ export interface ThreadSummary {
   followUpAt?: number | null;
   /** That reminder came due with no reply: the thread is back in the inbox. */
   followUpDue?: boolean;
+  /** Which side will send the message queued in this thread; null or absent
+   *  when none is queued. */
+  sendFrom?: SendFrom | null;
+  /** That message's delivery state, as in `MessageDetail`. */
+  sendState?: SendState | null;
   /** ids of labels present on any message in the thread */
   labels: number[];
 }
@@ -101,6 +106,16 @@ export type AttachmentPreview =
   | { kind: "text"; text: string; truncated: boolean }
   | { kind: "unsupported"; reason: string };
 
+/** Delivery state of a queued draft, or "filing" while an accepted message
+ *  waits for its private copy to reach the server's Sent mailbox.
+ *  "not_sent": it waited for the server and never got there before this
+ *  computer disconnected; nothing sends or retries it.
+ *  "may_still_send": the server was told to send it, but its answer was lost
+ *  before this computer disconnected or stopped waiting for a move. The server
+ *  may send it later or have sent it already. */
+export type SendState =
+  | "queued" | "sending" | "failed" | "unconfirmed" | "accepted" | "filing" | "not_sent" | "may_still_send";
+
 export interface MessageDetail {
   /** null for legacy mail until its original headers are recovered. */
   replyTo: Address[] | null;
@@ -130,13 +145,16 @@ export interface MessageDetail {
   listUnsubscribePost: string | null;
   /** Email from the Sender: header; shown as "via <domain>" when it differs from `from`. */
   via: string | null;
-  /** Delivery state of a queued draft, or "filing" while an accepted message
-   *  waits for its private copy to reach the server's Sent mailbox. */
-  sendState?: "queued" | "sending" | "failed" | "unconfirmed" | "accepted" | "filing" | null;
+  sendState?: SendState | null;
   /** The last delivery error when `sendState` is "failed". */
   sendError?: string | null;
   /** When a queued draft is due to go out (ms epoch); scheduled sends show it. */
   sendAt?: number | null;
+  /** Which side will send a queued draft; null or absent when nothing is queued.
+   *  Stays "server" on a draft the server had accepted before this computer
+   *  disconnected (`sendState` is then "unconfirmed"): the server still sends
+   *  it, so sending it from here too would deliver it twice. */
+  sendFrom?: SendFrom | null;
   /** One-time verification code found in received mail, if any. */
   verificationCode?: string | null;
 }
@@ -281,7 +299,18 @@ export interface QueueSendResult {
   actionId: number;
   /** when the message will actually leave, ms epoch */
   dispatchAt: number;
+  /** Absent means "device". */
+  sendFrom?: SendFrom;
 }
+
+/**
+ * Which side will send a queued message.
+ * - "device": this computer, so it must be on and awake.
+ * - "waiting": meant for the server, which hasn't confirmed it has it yet.
+ *   Nobody sends it until the server has it.
+ * - "server": the server has it and sends it, even with this computer off.
+ */
+export type SendFrom = "device" | "waiting" | "server";
 
 export interface Snippet {
   id: number;
@@ -608,6 +637,7 @@ export interface Settings {
   /** OAuth app registrations; env vars (COMAIL_GOOGLE_CLIENT_ID…) override. */
   googleClientId: string;
   googleClientSecret: string;
+  zoomClientId: string;
   msClientId: string;
   /** Only for Web-type Entra registrations; leave empty for desktop apps. */
   msClientSecret: string;
@@ -833,6 +863,36 @@ export interface CalendarEvent {
   allDay: boolean;
   status: string | null;
   method: string | null;
+  /** The service hosting its online meeting, when we know it. */
+  meetingProvider?: MeetingProvider | null;
+  /** Its link hasn't arrived yet, from Outlook or this computer's server. */
+  meetingPending?: boolean;
+  /** Set on a just-saved event that Outlook or Zoom didn't fully take. */
+  syncError?: string | null;
+}
+
+export type MeetingProvider = "teams" | "zoom";
+
+/** A change to an event or its meeting that the provider keeps refusing. It is
+ *  tried again by itself until the provider takes it. */
+export interface StuckChange {
+  id: string;
+  service: "zoom" | "calendar";
+  change: "update" | "delete";
+  title: string | null;
+  error: string;
+  /** ms epoch */
+  since: number;
+}
+
+export interface ZoomStatus {
+  /** The official app is available for a one-click connection. */
+  builtIn: boolean;
+  /** Some Zoom app is set up: the person's own, or the official one. */
+  configured: boolean;
+  connected: boolean;
+  /** The one address the Zoom app must allow. */
+  redirectUri: string;
 }
 
 /** A discovered CalDAV calendar collection. */
@@ -924,6 +984,9 @@ export interface CreateEventArgs {
   allDay?: boolean;
   /** Invites are emailed (ICS METHOD:REQUEST) to every attendee. */
   attendees?: Address[];
+  /** Create an online meeting with the event. On an update, "none" removes a
+   *  Zoom meeting and leaving it out keeps what the event has. */
+  onlineMeeting?: MeetingProvider | "none" | null;
 }
 
 export type RsvpResponse = "accepted" | "tentative" | "declined";
@@ -1339,6 +1402,8 @@ export interface EventMap {
   "calendar:new": CalendarNewEvent;
   "calendar:reminder": CalendarReminderEvent;
   "calendar:conflict": CalendarConflictEvent;
+  /** A change got stuck, or (null) one that was stuck got through. */
+  "calendar:stuck": { change: StuckChange | null };
   "contacts:updated": ContactsUpdatedEvent;
   /** Wake the composer to retrieve queued OS mail links. */
   "deeplink:mailto": null;
@@ -1349,6 +1414,11 @@ export interface EventMap {
   /** A pop-out compose window finished (sent, saved or discarded); sent to
    *  the main window so it can refresh and offer Undo Send. */
   "compose:window": ComposeWindowEvent;
+  /** The connection to the person's own server changed in any way: the whole
+   *  new status, not a difference. */
+  "server:status": ServerStatus;
+  /** A move to the server advanced, finished, failed or was cancelled. */
+  "server:move:progress": ServerMoveProgress;
 }
 
 /** A send queued from a composer: what the window that shows the result
@@ -1366,6 +1436,208 @@ export type ComposeWindowEvent =
   | { kind: "sent"; send: QueuedSend }
   | { kind: "saved" }
   | { kind: "discarded" };
+
+// ---------- The person's own server ----------
+//
+// All `server_*` commands run on this device (policy DeviceOnly). They reject
+// with the usual `{ code, message }`. Codes the interface has words for:
+//   insecure_address     plain http to anything but this computer
+//   bad_address          not an address or a link we understand
+//   unreachable          no answer, or not a Slim Email server
+//   untrusted_certificate a certificate no authority vouches for, and no
+//                        fingerprint to compare it with
+//   certificate_changed  not the certificate that was pinned
+//   wrong_login, bad_login, bad_password, too_many_attempts, wrong_code,
+//   already_set_up, device_limit, storage_full, protocol_unsupported, busy,
+//   internal, signed_out, host_failed
+//   other_server         not the server this computer is connected to (another
+//                        server id): use a link from the right one, or
+//                        disconnect first
+//   server_unproven      the known server id with a new certificate, and no
+//                        valid proof that it is the same server; nothing was
+//                        sent or changed
+// Tokens, setup codes and passwords never appear in a reply or an event.
+
+/**
+ * - "off": not connected to a server.
+ * - "connecting": connected before, trying to reach it now.
+ * - "online": reachable and signed in.
+ * - "offline": can't be reached; changes wait here and go up later.
+ * - "signed_out": the server no longer accepts this device (revoked, or the
+ *   password was changed elsewhere).
+ * - "certificate_changed": the server showed another certificate than the
+ *   pinned one. Nothing is sent to it, and there is no way to accept it: only
+ *   disconnecting, or connecting again with a new link.
+ * - "other_server": a different server (another server id) answers at the
+ *   saved address. Syncing has stopped, nothing was sent, and unsent changes
+ *   are kept here. Left by a new link from the right server, or by
+ *   disconnecting. The same id and certificate at a new address is no error:
+ *   the address is updated and everything stays.
+ */
+export type ServerConnectionState =
+  | "off"
+  | "connecting"
+  | "online"
+  | "offline"
+  | "signed_out"
+  | "certificate_changed"
+  | "other_server";
+
+export interface ServerStatus {
+  state: ServerConnectionState;
+  /** Origin only, e.g. "https://mail.example.org:8787"; null when "off". */
+  url: string | null;
+  login: string | null;
+  /** SHA-256 of the pinned certificate, lowercase hex without separators;
+   *  null when an authority vouches for it or the server is on this computer. */
+  fingerprint: string | null;
+  /** The certificate seen instead, only with "certificate_changed". */
+  seenFingerprint: string | null;
+  /** This computer runs that server itself (`server_host_start`). */
+  hostedHere: boolean;
+  /** This computer's data is on the server, which now does the sending. False
+   *  between connecting and a finished move: this computer still sends.
+   *  Connecting a computer without mail accounts (a new install) needs no
+   *  move: this is true at once. */
+  moved: boolean;
+  /** Last full exchange with the server (ms epoch). */
+  lastSyncAt: number | null;
+  /** Changes made here that the server hasn't confirmed yet. */
+  waitingChanges: number;
+  /** The recovery key exists and nobody confirmed keeping it yet. */
+  recoveryKeyPending: boolean;
+  /** Folder with the data from before the move, while it is still there. */
+  backupPath: string | null;
+}
+
+/** What `server_check` found at an address or in a link. No account needed. */
+export interface ServerCheck {
+  /** Cleaned-up origin to pass on to the next command. */
+  url: string;
+  /** Fingerprint from the link, already compared with the certificate the
+   *  server showed; null for a plain address. */
+  fingerprint: string | null;
+  /** The server has no owner yet: `server_set_up` comes next. */
+  needsSetup: boolean;
+  /** What the link holds: a one-time sign-in ("pair", use
+   *  `server_connect_link`), a setup code ("setup"), or nothing: an address. */
+  link: "pair" | "setup" | null;
+  /** The setup code from a "setup" link, to fill in the form. */
+  setupCode: string | null;
+}
+
+export interface ServerDevice {
+  id: string;
+  name: string;
+  createdAt: number;
+  lastSeen: number;
+  /** The device this runs on; it disconnects instead of being revoked. */
+  current: boolean;
+}
+
+/** A one-time sign-in for a phone. */
+export interface ServerPairingCode {
+  /** `slimmail://pair?server=<url>&code=<code>&fp=<fingerprint>`, drawn as a QR
+   *  code and also usable as pasted text. `fp` is left out only when an
+   *  authority vouches for the certificate. */
+  link: string;
+  /** ms epoch */
+  expiresAt: number;
+}
+
+/** The server program this computer runs itself. */
+export interface ServerHostStatus {
+  /** False where this build carries no server program. */
+  supported: boolean;
+  state: "stopped" | "starting" | "running" | "failed";
+  /** Why it isn't running, with "failed". */
+  error: { code: string; message: string } | null;
+  /** Address other devices on the same network use, while running. */
+  url: string | null;
+  startAtSignIn: boolean;
+  /** A server with an owner is already on this computer, running or not, e.g.
+   *  from before the app was reinstalled. `server_host_start` then starts and
+   *  signs in to that one, and never creates another. */
+  existing: boolean;
+  /** Commands that install a server on another machine (Linux, NAS, Raspberry
+   *  Pi) and print its link. Only tested, published ones; empty until then. */
+  installCommands: { method: "docker" | "direct"; command: string }[];
+}
+
+/** A scheduled send the move touches. */
+export interface ServerMoveSend {
+  draftId: number;
+  subject: string;
+  /** ms epoch */
+  sendAt: number;
+}
+
+export type ServerMoveKind =
+  | "accounts"
+  | "settings"
+  | "labels"
+  | "tabs"
+  | "snippets"
+  | "rules"
+  | "drafts"
+  | "scheduled"
+  | "snoozed"
+  | "followUps";
+
+export interface ServerMovePreview {
+  /** Everything that will be moved, including kinds with a count of 0. */
+  counts: { kind: ServerMoveKind; count: number }[];
+  /** Accounts whose sign-in only works on this computer. They are moved, but
+   *  get no new mail until the person signs in again. */
+  signInAgain: { accountId: number; email: string; provider: Provider }[];
+  /** Scheduled sends due within the next 10 minutes, soonest first. They wait
+   *  while the move runs. */
+  dueSoon: ServerMoveSend[];
+  /** Folder the backup of today's data will be kept in, and its size. */
+  backupPath: string;
+  backupBytes: number;
+}
+
+/**
+ * In order: "pausing" (local sending stops), "uploading", "confirming" (the
+ * server checks it has everything), "switching" (this computer starts using
+ * the server). Then exactly one of:
+ * - "done": the server does the sending.
+ * - "failed" / "cancelled": nothing changed here or on the server, and local
+ *   sending has already resumed when the event arrives. The exception is
+ *   "failed" with error "gave_up": the held messages are now plain drafts,
+ *   and the server may have sent them.
+ */
+export type ServerMovePhase =
+  | "idle"
+  | "pausing"
+  | "uploading"
+  | "confirming"
+  | "switching"
+  | "done"
+  | "failed"
+  | "cancelled";
+
+export interface ServerMoveProgress {
+  phase: ServerMovePhase;
+  /** Items in "uploading"; 0/0 when a phase has no measure. */
+  done: number;
+  total: number;
+  /** False once switching has begun: `server_move_cancel` is refused then. */
+  canCancel: boolean;
+  /**
+   * With "failed": why. "gave_up" means the person used `server_move_give_up`.
+   * "unreachable" while still "switching" means the answer to the final
+   * confirmation was lost: nobody knows yet which side owns the scheduled
+   * sends in `held`, so neither sends them. It ends by itself when the server
+   * answers, and survives a restart.
+   */
+  error: { code: string; message: string } | null;
+  /** Sends on hold in that one case, soonest first; empty otherwise. */
+  held: ServerMoveSend[];
+  /** With "done": where the old data is kept. */
+  backupPath: string | null;
+}
 
 // ---------- MCP (AI clients) ----------
 
@@ -1469,6 +1741,9 @@ export interface Commands {
   test_connection(args: {
     args: AddPasswordAccountArgs;
   }): Promise<ConnectionTestResult>;
+  /** Store a new password for a password account, once the mail server accepts
+   *  it. Nothing else about the account changes. */
+  set_account_password(args: { accountId: number; password: string }): Promise<Account>;
   set_account_display_name(args: { accountId: number; name: string }): Promise<Account>;
   remove_account(args: { accountId: number }): Promise<void>;
   /** `signup` opens the provider's create-account page (Emayler only). */
@@ -1689,7 +1964,8 @@ export interface Commands {
   /** Edit an event we organize; attendees get an updated ICS when notify. */
   update_event(args: { args: UpdateEventArgs }): Promise<CalendarEvent>;
   /** Delete an event; organized events email METHOD:CANCEL when notify. */
-  delete_event(args: { eventId: number; notify?: boolean }): Promise<void>;
+  /** Resolves to the reason when the event's Zoom meeting couldn't be deleted. */
+  delete_event(args: { eventId: number; notify?: boolean }): Promise<string | null>;
   /**
    * Connect a calendar: "google" runs OAuth re-consent then CalDAV,
    * "microsoft" runs Graph consent (Outlook has no CalDAV), "generic" is a
@@ -1705,16 +1981,11 @@ export interface Commands {
     };
   }): Promise<Calendar[]>;
   disconnect_calendar(args: { accountId: number }): Promise<void>;
-  /**
-   * Create a Teams online meeting (Microsoft accounts only) and return its
-   * join URL. May open the browser for one-time Graph consent on first use.
-   */
-  create_teams_meeting(args: {
-    accountId: number;
-    subject: string;
-    startMs: number;
-    endMs: number;
-  }): Promise<{ joinUrl: string }>;
+  list_stuck_changes(args: Record<string, never>): Promise<StuckChange[]>;
+  zoom_status(args: Record<string, never>): Promise<ZoomStatus>;
+  /** Sign in to Zoom in the browser; cancel_oauth stops waiting. */
+  connect_zoom(args: Record<string, never>): Promise<ZoomStatus>;
+  disconnect_zoom(args: Record<string, never>): Promise<ZoomStatus>;
   list_calendars(args: { accountId?: number | null }): Promise<Calendar[]>;
   set_calendar_enabled(args: {
     calendarId: number;
@@ -1867,4 +2138,85 @@ export interface Commands {
   embedding_status(args: Record<string, never>): Promise<EmbeddingStatus>;
   /** Requeue the whole mailbox for (re-)embedding; returns the number queued. */
   semantic_reindex(args: Record<string, never>): Promise<number>;
+
+  /** Cheap: answers from memory, also while the server can't be reached. */
+  server_status(args: Record<string, never>): Promise<ServerStatus>;
+  /** Look at an address or a `slimmail://` link before signing in. Sends no
+   *  code or password. */
+  server_check(args: { url: string }): Promise<ServerCheck>;
+  /**
+   * Sign in with a password. `fingerprint` is the one from `server_check`, or
+   * the pinned one from `server_status` to sign in again.
+   *
+   * This and `server_connect_link` also work while connected, signed out or
+   * stopped. The same server at a new address, with the pinned certificate,
+   * keeps the local copy and `waitingChanges`. Another server id is refused
+   * with "other_server". The known id with a new certificate connects when the
+   * server proves itself with its signing key, which is part of its backups;
+   * otherwise it is refused with "server_unproven", and there is no way to
+   * accept it anyway. The proof comes before any password, code or change is
+   * sent.
+   *
+   * On a computer without mail accounts they return once the server's accounts
+   * and settings are here (`moved` is true); the mail follows.
+   */
+  server_connect(args: {
+    url: string;
+    fingerprint: string | null;
+    login: string;
+    password: string;
+  }): Promise<ServerStatus>;
+  /** Sign in with a one-time "pair" link from another device. */
+  server_connect_link(args: { link: string }): Promise<ServerStatus>;
+  /** Create the owner of a new server and sign in. */
+  server_set_up(args: {
+    url: string;
+    fingerprint: string | null;
+    setupCode: string;
+    login: string;
+    password: string;
+  }): Promise<ServerStatus>;
+  /** The recovery key, only while `recoveryKeyPending`; null afterwards. */
+  server_recovery_key(args: Record<string, never>): Promise<string | null>;
+  /** Write the recovery key to a file the person chose. */
+  server_recovery_key_save(args: { path: string }): Promise<void>;
+  /** The person kept the key: forget it here. It can't be shown again. */
+  server_recovery_key_confirm(args: Record<string, never>): Promise<ServerStatus>;
+  /** A new one-time code; an earlier unused one stops working. */
+  server_pairing_code(args: Record<string, never>): Promise<ServerPairingCode>;
+  server_devices(args: Record<string, never>): Promise<ServerDevice[]>;
+  server_revoke_device(args: { id: string }): Promise<void>;
+  server_move_preview(args: Record<string, never>): Promise<ServerMovePreview>;
+  /** Returns once the move has begun; `server:move:progress` tells the rest. */
+  server_move_start(args: Record<string, never>): Promise<void>;
+  /** The current move, or the last one's result since the app started; phase
+   *  "idle" when there was none. For a dialog reopened during a move. */
+  server_move_progress(args: Record<string, never>): Promise<ServerMoveProgress>;
+  /** Stop and undo. The "cancelled" event says when it is finished. */
+  server_move_cancel(args: Record<string, never>): Promise<void>;
+  /** Only while sends are `held`: stop waiting for the server's answer. This
+   *  computer goes back to how it was, the held messages become drafts to
+   *  review and are never sent by themselves, and the server may already have
+   *  sent them. Ends in "failed" with error "gave_up". */
+  server_move_give_up(args: Record<string, never>): Promise<void>;
+  /**
+   * Stop using the server on this computer. The server keeps its data and
+   * still sends what it has accepted, so none of that may be queued here
+   * again. With `keepCopy` the mail stays readable here and this computer
+   * talks to the mail providers itself again (accounts may need a sign-in);
+   * without it the local copy is deleted. Changes in `waitingChanges` never
+   * reach the server either way. With `keepCopy` they stay here: this computer
+   * carries out waiting stars, archives and labels itself, and messages among
+   * them are marked as not sent. A scheduled message the server has accepted
+   * stays visible with `sendFrom: "server"`.
+   */
+  server_disconnect(args: { keepCopy: boolean }): Promise<void>;
+  server_host_status(args: Record<string, never>): Promise<ServerHostStatus>;
+  /** Start the server on this computer and connect to it. Creates its owner
+   *  only when there is none; with `existing` it signs in without a password,
+   *  since whoever can read the server's folder is its owner. Calling it while
+   *  running and connected only changes `startAtSignIn`. */
+  server_host_start(args: { startAtSignIn: boolean }): Promise<ServerHostStatus>;
+  /** Stop it and don't start it at sign-in. Its data is kept. */
+  server_host_stop(args: Record<string, never>): Promise<ServerHostStatus>;
 }

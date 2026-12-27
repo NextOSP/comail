@@ -9,6 +9,7 @@ import { isWebhookUrl, webhookOrigin } from "../lib/webhook";
 import { DEFAULT_ZOOM_PERCENT } from "../lib/zoom";
 import { exportMockSettings, importMockSettings, inspectMockSettings } from "./mockTransfer";
 import { emitMockEvent } from "./mockEvents";
+import { forgetMockSend, mockComputerIsEmpty, mockLeft, mockSendFrom, mockServer, setMockScheduleExample } from "./mockServer";
 import { createMockAssistant } from "./mockAssistant";
 import { mockAvatar, mockBanner, mockDocHtml, mockImage, mockSheet, mockText } from "./mockMedia";
 import { seedCorpus } from "./mockCorpus";
@@ -61,6 +62,7 @@ import type {
   SyncStatus,
   ThreadDetail,
   ThreadPage,
+  SendState,
   ThreadSummary,
   UnsubscribeRecord,
   VerificationCode,
@@ -151,11 +153,21 @@ const accounts: Account[] = [
     authKind: "oauth2",
     syncState: "idle",
   },
+  // Offers Teams meetings.
+  {
+    id: 3,
+    email: "bd@harborlabs.com",
+    displayName: "B.D. Chen",
+    provider: "microsoft",
+    authKind: "oauth2",
+    syncState: "idle",
+  },
 ];
 
 const SELF: Record<number, Address> = {
   1: { name: "B.D. Chen", email: "bd@northbeam.com" },
   2: { name: "B.D. Chen", email: "bd.chen.dev@gmail.com" },
+  3: { name: "B.D. Chen", email: "bd@harborlabs.com" },
 };
 
 // People
@@ -1998,6 +2010,7 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   aiTierVoice: "cheap",
   googleClientId: "",
   googleClientSecret: "",
+  zoomClientId: "mock-zoom-app",
   msClientId: "",
   msClientSecret: "",
   embeddingBackend: "local",
@@ -2313,6 +2326,24 @@ const calendarEvents: CalendarEvent[] = (
   ...e,
 }));
 
+// Zoom starts connected, so mock mode shows both meeting services.
+let zoomConnected = true;
+const mockZoomStatus = () => ({
+  // Like the app itself, which has no official Zoom app yet.
+  builtIn: false,
+  configured: !!settings.zoomClientId.trim(),
+  connected: zoomConnected && !!settings.zoomClientId.trim(),
+  redirectUri: "http://127.0.0.1:47823/",
+});
+const hostedMeeting = (asked: string | null | undefined) =>
+  asked === "teams" || asked === "zoom" ? asked : null;
+const mockMeetingLink = (asked: string | null | undefined) =>
+  asked === "teams"
+    ? `https://teams.microsoft.com/meet/mock${Date.now()}?p=demo`
+    : asked === "zoom"
+      ? `https://example.zoom.us/j/${Date.now()}`
+      : null;
+
 // Connected CalDAV calendars: two seeded so the calendar views show colors
 // and the sidebar's calendar list in dev; connect_calendar adds more.
 const mockCalendars: Calendar[] = [
@@ -2446,9 +2477,20 @@ function summarize(t: MockThread): ThreadSummary {
     snoozedUntil: t.snoozedUntil,
     followUpAt: t.followUpAt ?? null,
     followUpDue: followUpDue(t),
+    sendFrom: t.messages.filter((m) => m.isDraft).map(sendFromOf).find((from) => from != null) ?? null,
+    sendState: t.messages.filter((m) => m.isDraft).map(sendStateOf).find((state) => state != null) ?? null,
     labels: [...t.labels],
   };
 }
+
+const sendStateOf = (m: MockMessage): SendState | null => {
+  if (!pendingSends.has(m.id)) return null;
+  const left = mockLeft(m.id);
+  return left === "notSent" ? "not_sent" : left === "unsure" ? "may_still_send" : left ? "unconfirmed" : "queued";
+};
+
+const sendFromOf = (m: MockMessage) =>
+  pendingSends.has(m.id) && (mockLeft(m.id) ?? "server") === "server" ? mockSendFrom(m.id) : null;
 
 /** A follow-up reminder came due with no reply since it was set. */
 function followUpDue(t: MockThread): boolean {
@@ -2471,7 +2513,10 @@ function toDetail(m: MockMessage): MessageDetail {
     isRead: m.isRead,
     isStarred: m.isStarred,
     isDraft: m.isDraft,
-    sendState: pendingSends.has(m.id) ? "queued" : null,
+    sendState: sendStateOf(m),
+    sendError: null,
+    sendAt: pendingSends.get(m.id)?.dispatchAt ?? null,
+    sendFrom: sendFromOf(m),
     isOutgoing: m.isOutgoing,
     snippet: snippetOf(m.textBody),
     bodyState: "cached",
@@ -2798,6 +2843,19 @@ interface PendingSend {
   timer: ReturnType<typeof setTimeout>;
 }
 const pendingSends = new Map<number, PendingSend>();
+
+setMockScheduleExample((subject) => {
+  const body = "Hi Ana,\n\nHere it is. Tell me if I missed anything.";
+  const { draftId } = saveDraft({
+    draftId: null, mode: "new", accountId: accounts[0].id,
+    to: [{ name: "Ana Moreau", email: "ana@example.org" }], cc: [], bcc: [],
+    subject, bodyHtml: `<p>${body.replace(/\n\n/g, "</p><p>")}</p>`, bodyText: body,
+    inReplyToMessageId: null, attachments: [],
+  });
+  const dispatchAt = Date.now() + 26 * 3_600_000;
+  pendingSends.set(draftId, { actionId: id(), draftId, dispatchAt, timer: setTimeout(() => {}, 0) });
+  return draftId;
+});
 
 interface DraftLoc {
   threadId: number;
@@ -3584,7 +3642,7 @@ export async function mockInvoke(
   const a = (args ?? {}) as Record<string, unknown>;
   switch (cmd) {
     case "list_accounts":
-      return delay(accounts.map((x) => ({ ...x })));
+      return delay(mockComputerIsEmpty() ? [] : accounts.map((x) => ({ ...x })));
 
     case "test_connection": {
       const t = (a.args ?? {}) as AddPasswordAccountArgs;
@@ -3629,6 +3687,13 @@ export async function mockInvoke(
       acc.syncState = "idle";
       emitMockEvent("account:state", { accountId: acc.id, syncState: acc.syncState });
       return delay({ ...acc });
+    }
+
+    case "set_account_password": {
+      const acc = accounts.find((x) => x.id === a.accountId);
+      if (!acc) throw new Error("account not found");
+      acc.syncState = "idle";
+      return delay({ ...acc }, 400);
     }
 
     case "set_account_display_name": {
@@ -3871,9 +3936,13 @@ export async function mockInvoke(
       const draftId = a.draftId as number;
       const draft = getDraft(draftId);
       const pending = pendingSends.get(draftId);
+      if (mockLeft(draftId) === "server" || mockLeft(draftId) === "unsure") {
+        throw new Error(JSON.stringify({ code: "draft_delivery_review", message: "The server sends this message" }));
+      }
       if (pending) {
         clearTimeout(pending.timer);
         pendingSends.delete(draftId);
+        forgetMockSend(draftId);
       }
       return delay(draft);
     }
@@ -3886,7 +3955,9 @@ export async function mockInvoke(
       const q = a.args as QueueSendArgs;
       const existing = pendingSends.get(q.draftId);
       if (existing) {
-        return delay<QueueSendResult>({ actionId: existing.actionId, dispatchAt: existing.dispatchAt });
+        return delay<QueueSendResult>({
+          actionId: existing.actionId, dispatchAt: existing.dispatchAt, sendFrom: mockSendFrom(q.draftId),
+        });
       }
       getEditableDraft(q.draftId);
       if (q.followUpAt != null) {
@@ -3899,13 +3970,15 @@ export async function mockInvoke(
       const actionId = id();
       const timer = setTimeout(
         () => {
+          // After disconnecting, nothing goes out by itself from here.
+          if (mockLeft(q.draftId)) return;
           dispatchSend(q.draftId);
           pendingSends.delete(q.draftId);
         },
         Math.max(0, dispatchAt - Date.now()),
       );
       pendingSends.set(q.draftId, { actionId, draftId: q.draftId, dispatchAt, timer });
-      return delay<QueueSendResult>({ actionId, dispatchAt });
+      return delay<QueueSendResult>({ actionId, dispatchAt, sendFrom: mockSendFrom(q.draftId) });
     }
 
     case "list_contacts": {
@@ -4441,7 +4514,8 @@ export async function mockInvoke(
           name: at.name ?? null,
           partstat: "NEEDS-ACTION",
         })),
-        joinUrl: args.joinUrl ?? null,
+        joinUrl: mockMeetingLink(args.onlineMeeting) ?? args.joinUrl ?? null,
+        meetingProvider: hostedMeeting(args.onlineMeeting),
         rsvpStatus: null,
         isLocal: true,
         calendarId: args.calendarId ?? null,
@@ -4493,7 +4567,12 @@ export async function mockInvoke(
       ev.summary = args.summary;
       ev.description = args.description ?? null;
       ev.location = args.location ?? null;
-      ev.joinUrl = args.joinUrl ?? null;
+      if (args.onlineMeeting) {
+        ev.meetingProvider = hostedMeeting(args.onlineMeeting);
+        ev.joinUrl = mockMeetingLink(args.onlineMeeting);
+      } else if (!ev.meetingProvider) {
+        ev.joinUrl = args.joinUrl ?? null;
+      }
       ev.startsAt = args.startsAt;
       ev.endsAt = args.endsAt;
       ev.allDay = args.allDay ?? false;
@@ -4513,7 +4592,7 @@ export async function mockInvoke(
       const idx = calendarEvents.findIndex((e) => e.id === eventId);
       if (idx === -1) throw new Error("event not found");
       calendarEvents.splice(idx, 1);
-      return delay(undefined, 120);
+      return delay(null, 120);
     }
 
     case "connect_calendar": {
@@ -4551,13 +4630,16 @@ export async function mockInvoke(
       return delay(undefined, 100);
     }
 
-    case "create_teams_meeting": {
-      const id = Math.random().toString(36).slice(2, 14);
-      return delay(
-        { joinUrl: `https://teams.microsoft.com/l/meetup-join/mock/${id}` },
-        400,
-      );
-    }
+    case "list_stuck_changes":
+      return delay([], 20);
+    case "zoom_status":
+      return delay(mockZoomStatus(), 40);
+    case "connect_zoom":
+      zoomConnected = true;
+      return delay(mockZoomStatus(), 400);
+    case "disconnect_zoom":
+      zoomConnected = false;
+      return delay(mockZoomStatus(), 100);
 
     case "list_calendars": {
       const accountId = a.accountId as number | null | undefined;
@@ -5345,6 +5427,35 @@ export async function mockInvoke(
       };
       return delay(profile, 900);
     }
+
+    case "server_status":
+    case "server_check":
+    case "server_connect":
+    case "server_connect_link":
+    case "server_set_up":
+    case "server_recovery_key":
+    case "server_recovery_key_save":
+    case "server_recovery_key_confirm":
+    case "server_pairing_code":
+    case "server_devices":
+    case "server_revoke_device":
+    case "server_move_preview":
+    case "server_move_start":
+    case "server_move_progress":
+    case "server_move_cancel":
+    case "server_move_give_up":
+    case "server_disconnect":
+    case "server_host_status":
+    case "server_host_start":
+    case "server_host_stop":
+      return mockServer(cmd, a, {
+        accounts: mockComputerIsEmpty() ? [] : accounts,
+        drafts: threads.flatMap((t) => t.messages).filter((m) => m.isDraft && !pendingSends.has(m.id)).length,
+        scheduled: [...pendingSends.values()].map((p) => ({
+          draftId: p.draftId, subject: getDraft(p.draftId).subject, sendAt: p.dispatchAt,
+        })),
+        snoozed: threads.filter((t) => t.snoozedUntil != null).length,
+      });
 
     default:
       throw new Error(`mockInvoke: unimplemented command "${cmd satisfies never}"`);

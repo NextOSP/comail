@@ -1008,6 +1008,7 @@ mod tests {
             send_state: None,
             send_error: None,
             send_at: None,
+            send_from: None,
             verification_code: None,
         };
         let d = reply_draft(&original, "Sounds good", true, &["me@example.com".into()]);

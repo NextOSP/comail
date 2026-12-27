@@ -1,9 +1,14 @@
 //! Secrets live in the OS keyring (Secret Service on Linux), never in SQLite.
 //! Keyring entries are keyed "comail:<account_id>:<slot>".
+//!
+//! Each [`crate::Core`] holds its own [`Credentials`], because account ids are
+//! only unique inside one database: a host running several Cores must give
+//! each a store of its own. The default is [`SystemStore`].
 
 use crate::error::{CoreError, Result};
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 
 const SERVICE: &str = "comail";
 
@@ -28,6 +33,10 @@ pub enum Slot {
     DecisionCustomKey,
     /// Bearer token one rule's webhook sends, by rule id (account id 0).
     WebhookToken(String),
+    /// Refresh token of the connected Zoom account (account id 0).
+    ZoomRefreshToken,
+    /// This device's login at the person's own server (account id 0).
+    ServerToken,
 }
 
 impl Slot {
@@ -43,18 +52,111 @@ impl Slot {
             Slot::DecisionApiKey => "decision_api_key",
             Slot::DecisionOpenAiKey => "decision_api_key_openai",
             Slot::DecisionCustomKey => "decision_api_key_custom",
+            Slot::ZoomRefreshToken => "zoom_refresh_token",
+            Slot::ServerToken => "server_token",
             Slot::WebhookToken(rule_id) => return format!("webhook_token:{rule_id}").into(),
         };
         fixed.into()
     }
 }
 
+/// Where a Core keeps its secrets. Keys are `<account_id>:<slot>`. Calls may
+/// block; [`Credentials`] runs them off the async threads.
+pub trait CredentialStore: Send + Sync {
+    fn store(&self, key: &str, secret: &str) -> Result<()>;
+    /// `None` when nothing is stored under `key`.
+    fn load(&self, key: &str) -> Result<Option<String>>;
+    /// Removing a missing entry is fine.
+    fn delete(&self, key: &str) -> Result<()>;
+}
+
+/// A handle to one Core's secrets.
+#[derive(Clone)]
+pub struct Credentials(Arc<dyn CredentialStore>);
+
+impl Default for Credentials {
+    fn default() -> Self {
+        Self::new(SystemStore)
+    }
+}
+
+impl Credentials {
+    pub fn new(store: impl CredentialStore + 'static) -> Self {
+        Self(Arc::new(store))
+    }
+
+    /// Blocking (D-Bus on Linux); use the `_async` twin in async code.
+    pub fn store(&self, account_id: i64, slot: Slot, secret: &str) -> Result<()> {
+        self.0.store(&slot_key(account_id, &slot), secret)
+    }
+
+    pub fn load(&self, account_id: i64, slot: Slot) -> Result<String> {
+        self.0
+            .load(&slot_key(account_id, &slot))?
+            .ok_or_else(|| CoreError::Auth("no stored credential".into()))
+    }
+
+    /// Remove one stored secret; missing entries are fine.
+    pub fn delete(&self, account_id: i64, slot: Slot) -> Result<()> {
+        self.0.delete(&slot_key(account_id, &slot))
+    }
+
+    /// By full name, for secrets on their way between computers.
+    pub(crate) fn load_key(&self, key: &str) -> Result<Option<String>> {
+        self.0.load(key)
+    }
+
+    pub(crate) fn store_key(&self, key: &str, secret: &str) -> Result<()> {
+        self.0.store(key, secret)
+    }
+
+    pub(crate) fn delete_key(&self, key: &str) -> Result<()> {
+        self.0.delete(key)
+    }
+
+    /// Forget everything stored for one account.
+    pub fn delete_all(&self, account_id: i64) {
+        for slot in [
+            Slot::Password,
+            Slot::RefreshToken,
+            Slot::AccessToken,
+            Slot::CaldavPassword,
+            Slot::CarddavPassword,
+        ] {
+            let _ = self.delete(account_id, slot);
+        }
+    }
+
+    pub async fn store_async(&self, account_id: i64, slot: Slot, secret: String) -> Result<()> {
+        let this = self.clone();
+        blocking(move || this.store(account_id, slot, &secret)).await
+    }
+
+    pub async fn load_async(&self, account_id: i64, slot: Slot) -> Result<String> {
+        let this = self.clone();
+        blocking(move || this.load(account_id, slot)).await
+    }
+
+    pub async fn delete_async(&self, account_id: i64, slot: Slot) -> Result<()> {
+        let this = self.clone();
+        blocking(move || this.delete(account_id, slot)).await
+    }
+}
+
+async fn blocking<T: Send + 'static>(
+    call: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tokio::task::spawn_blocking(call)
+        .await
+        .map_err(|err| CoreError::Other(err.to_string()))?
+}
+
 #[cfg(any(windows, test))]
 mod chunks;
 
-#[cfg(not(windows))]
-fn entry(account_id: i64, slot: &Slot) -> Result<keyring::Entry> {
-    keyring::Entry::new(SERVICE, &slot_key(account_id, slot)).map_err(Into::into)
+#[cfg(not(any(windows, target_os = "android")))]
+fn entry(key: &str) -> Result<keyring::Entry> {
+    keyring::Entry::new(SERVICE, key).map_err(Into::into)
 }
 
 #[cfg(windows)]
@@ -65,11 +167,7 @@ impl WindowsSlot {
     // The native keyring only commits one entry at a time. Every Comail
     // process must finish reading or replacing a chunked value before the
     // other bank can be reused. The lock file contains no credential data.
-    fn locked<T>(
-        account_id: i64,
-        slot: &Slot,
-        action: impl FnOnce(&Self) -> Result<T>,
-    ) -> Result<T> {
+    fn locked<T>(key: &str, action: impl FnOnce(&Self) -> Result<T>) -> Result<T> {
         let dir = crate::config::Paths::default_dirs().data_dir;
         std::fs::create_dir_all(&dir)?;
         let lock = std::fs::File::options()
@@ -78,7 +176,7 @@ impl WindowsSlot {
             .write(true)
             .open(dir.join("keyring.lock"))?;
         lock.lock()?;
-        action(&Self(slot_key(account_id, slot)))
+        action(&Self(key.to_string()))
     }
 
     fn entry(&self, suffix: &str) -> Result<keyring::Entry> {
@@ -147,99 +245,80 @@ fn update_file(path: &Path, edit: impl FnOnce(&mut HashMap<String, String>) -> b
     Ok(())
 }
 
-fn slot_key(account_id: i64, slot: &Slot) -> String {
+pub(crate) fn slot_key(account_id: i64, slot: &Slot) -> String {
     format!("{account_id}:{}", slot.name())
 }
 
-/// Keyring calls are blocking (D-Bus on Linux); call from spawn_blocking in async paths.
-pub fn store(account_id: i64, slot: Slot, secret: &str) -> Result<()> {
-    if let Some(path) = insecure_file() {
-        return update_file(&path, |map| {
-            map.insert(slot_key(account_id, &slot), secret.to_string());
-            true
-        });
-    }
-    #[cfg(windows)]
-    return WindowsSlot::locked(account_id, &slot, |entries| chunks::store(entries, secret));
-    #[cfg(not(windows))]
-    entry(account_id, &slot)?
-        .set_password(secret)
-        .map_err(Into::into)
+/// The OS keyring, or the plaintext file named by
+/// `COMAIL_CREDENTIALS_INSECURE_FILE`. Shared by the whole process.
+///
+/// Android has no backend here: `keyring` would fall back to an in-memory mock
+/// that accepts a password and then loses it, so every call fails instead and
+/// the app has to supply its own [`CredentialStore`].
+pub struct SystemStore;
+
+#[cfg(target_os = "android")]
+fn unsupported<T>() -> Result<T> {
+    Err(CoreError::Keyring(
+        "no credential store was set up for this device".into(),
+    ))
 }
 
-pub fn load(account_id: i64, slot: Slot) -> Result<String> {
-    if let Some(path) = insecure_file() {
-        return file_map(&path)?
-            .remove(&slot_key(account_id, &slot))
-            .ok_or_else(|| CoreError::Auth("no stored credential".into()));
+impl CredentialStore for SystemStore {
+    fn store(&self, key: &str, secret: &str) -> Result<()> {
+        if let Some(path) = insecure_file() {
+            return update_file(&path, |map| {
+                map.insert(key.to_string(), secret.to_string());
+                true
+            });
+        }
+        #[cfg(target_os = "android")]
+        return unsupported();
+        #[cfg(windows)]
+        return WindowsSlot::locked(key, |entries| chunks::store(entries, secret));
+        #[cfg(not(any(windows, target_os = "android")))]
+        entry(key)?.set_password(secret).map_err(Into::into)
     }
-    #[cfg(windows)]
-    return WindowsSlot::locked(account_id, &slot, chunks::load);
-    #[cfg(not(windows))]
-    match entry(account_id, &slot)?.get_password() {
-        Ok(secret) => Ok(secret),
-        Err(keyring::Error::NoEntry) => Err(CoreError::Auth("no stored credential".into())),
-        Err(error) => Err(error.into()),
+
+    fn load(&self, key: &str) -> Result<Option<String>> {
+        if let Some(path) = insecure_file() {
+            return Ok(file_map(&path)?.remove(key));
+        }
+        #[cfg(target_os = "android")]
+        return unsupported();
+        #[cfg(windows)]
+        return match WindowsSlot::locked(key, chunks::load) {
+            Ok(secret) => Ok(Some(secret)),
+            Err(CoreError::Auth(_)) => Ok(None),
+            Err(error) => Err(error),
+        };
+        #[cfg(not(any(windows, target_os = "android")))]
+        match entry(key)?.get_password() {
+            Ok(secret) => Ok(Some(secret)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn delete(&self, key: &str) -> Result<()> {
+        if let Some(path) = insecure_file() {
+            return update_file(&path, |map| map.remove(key).is_some());
+        }
+        #[cfg(target_os = "android")]
+        return unsupported();
+        #[cfg(windows)]
+        return WindowsSlot::locked(key, chunks::delete);
+        #[cfg(not(any(windows, target_os = "android")))]
+        delete_if_present(&entry(key)?)
     }
 }
 
-pub fn delete_all(account_id: i64) {
-    if let Some(path) = insecure_file() {
-        let _ = update_file(&path, |map| {
-            let before = map.len();
-            let prefix = format!("{account_id}:");
-            map.retain(|key, _| !key.starts_with(&prefix));
-            map.len() != before
-        });
-        return;
-    }
-    for slot in [
-        Slot::Password,
-        Slot::RefreshToken,
-        Slot::AccessToken,
-        Slot::CaldavPassword,
-        Slot::CarddavPassword,
-    ] {
-        let _ = delete(account_id, slot);
-    }
-}
-
+#[cfg(not(target_os = "android"))]
 fn delete_if_present(entry: &keyring::Entry) -> Result<()> {
     match entry.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(err) => Err(err.into()),
     }
-}
-
-/// Remove one stored secret; missing entries are fine.
-pub fn delete(account_id: i64, slot: Slot) -> Result<()> {
-    if let Some(path) = insecure_file() {
-        return update_file(&path, |map| {
-            map.remove(&slot_key(account_id, &slot)).is_some()
-        });
-    }
-    #[cfg(windows)]
-    return WindowsSlot::locked(account_id, &slot, chunks::delete);
-    #[cfg(not(windows))]
-    delete_if_present(&entry(account_id, &slot)?)
-}
-
-pub async fn delete_async(account_id: i64, slot: Slot) -> Result<()> {
-    tokio::task::spawn_blocking(move || delete(account_id, slot))
-        .await
-        .map_err(|err| CoreError::Other(err.to_string()))?
-}
-
-pub async fn store_async(account_id: i64, slot: Slot, secret: String) -> Result<()> {
-    tokio::task::spawn_blocking(move || store(account_id, slot, &secret))
-        .await
-        .map_err(|e| CoreError::Other(e.to_string()))?
-}
-
-pub async fn load_async(account_id: i64, slot: Slot) -> Result<String> {
-    tokio::task::spawn_blocking(move || load(account_id, slot))
-        .await
-        .map_err(|e| CoreError::Other(e.to_string()))?
 }
 
 #[cfg(test)]

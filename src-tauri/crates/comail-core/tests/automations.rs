@@ -6,7 +6,7 @@
 mod support;
 
 use comail_core::Core;
-use comail_core::accounts::credentials::{self, Slot};
+use comail_core::accounts::credentials::{Credentials, Slot};
 use comail_core::config::Paths;
 use comail_core::db::{Db, repo};
 use comail_core::models::*;
@@ -916,7 +916,9 @@ async fn webhook_announces_new_mail_once_with_the_rule_token() {
     .await
     .unwrap();
     // Stored before the core starts, so the background pass sends it too.
-    credentials::store(0, Slot::WebhookToken(id.into()), "s3cret-key").unwrap();
+    Credentials::default()
+        .store(0, Slot::WebhookToken(id.into()), "s3cret-key")
+        .unwrap();
 
     let core = Core::start(Paths::for_tests(tmp.path())).await.unwrap();
     // The background router may race us; either pass announces it once.
@@ -981,7 +983,9 @@ async fn webhook_announces_new_mail_once_with_the_rule_token() {
     core.set_settings(settings).await.unwrap();
     assert!(!core.has_rule_webhook_token(id.into()).await.unwrap());
 
-    credentials::store(0, Slot::WebhookToken(id.into()), "s3cret-key").unwrap();
+    Credentials::default()
+        .store(0, Slot::WebhookToken(id.into()), "s3cret-key")
+        .unwrap();
     let mut settings = core.get_settings().await.unwrap();
     settings.ai_automation_rules[0]
         .actions
@@ -1263,7 +1267,9 @@ async fn webhook_test_sends_a_sample_and_keeps_the_token_to_its_origin() {
     // No mail, so only the tests reach the endpoints.
     seed_mail(&db, settings, vec![]).await;
     skip_backfill(&db).await;
-    credentials::store(0, Slot::WebhookToken(id.into()), "s3cret-key").unwrap();
+    Credentials::default()
+        .store(0, Slot::WebhookToken(id.into()), "s3cret-key")
+        .unwrap();
     let core = Core::start(Paths::for_tests(tmp.path())).await.unwrap();
     let test = |url: String, token: &str, saved: bool| {
         core.test_rule_webhook(id.into(), "Vendor mail".into(), url, token.into(), saved)

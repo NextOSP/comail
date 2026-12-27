@@ -1,0 +1,10 @@
+.form { display: grid; gap: 16px; }
+.when { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.15fr) minmax(0, 0.95fr); gap: 8px; }
+.label { display: grid; gap: 4px; min-width: 0; color: var(--text-muted); font-size: 12px; }
+.guests { display: grid; gap: 6px; font-size: 13px; }
+.toggle { display: inline-flex; align-items: center; gap: 8px; }
+.people { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.note { color: var(--text-muted); font-size: 12px; line-height: 1.45; }
+.error {  margin: 0; color: var(--danger); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.footer { display: flex; justify-content: flex-end; gap: 8px; }
+@media (max-width: 440px) { .when { grid-template-columns: 1fr 1fr; } .when > :first-child { grid-column: 1 / -1; } }

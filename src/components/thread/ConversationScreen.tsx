@@ -570,9 +570,9 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
                 expanded={isExpanded(m.id, m.isRead)}
                 onEditDraft={
                   m.isDraft && m.sendState !== "accepted"
-                    ? () => openConversationDraft({
+                    ? (copy) => openConversationDraft({
                       draftId: m.id,
-                      copy: m.sendState === "unconfirmed",
+                      copy: copy || m.sendState === "unconfirmed" || m.sendState === "may_still_send",
                       messages: data.messages,
                     })
                     : undefined

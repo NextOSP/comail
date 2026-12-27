@@ -42,8 +42,8 @@ pub fn enqueue(
     not_before: Option<i64>,
 ) -> Result<i64> {
     conn.execute(
-        "INSERT INTO pending_actions (account_id, kind, message_id, thread_id, payload, not_before, created_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7)",
+        "INSERT INTO pending_actions (account_id, kind, message_id, thread_id, payload, not_before, created_at, id)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
         params![
             account_id,
             kind,
@@ -51,7 +51,8 @@ pub fn enqueue(
             thread_id,
             serde_json::to_string(payload)?,
             not_before,
-            now_ms()
+            now_ms(),
+            crate::replication::schema::local_id(conn)?
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -197,6 +198,11 @@ pub(crate) fn due_mail_actions(
            AND kind NOT LIKE 'cal!_%' ESCAPE '!'
            AND (NOT ?4 OR kind = 'send')
            AND NOT EXISTS (
+               SELECT 1 FROM app_settings p, json_each(p.value) j
+               WHERE p.key = 'sending_paused' AND pending_actions.kind = 'send'
+                 AND j.value IN ('all', pending_actions.message_id)
+           )
+           AND NOT EXISTS (
                SELECT 1 FROM pending_actions predecessor
                WHERE predecessor.account_id = pending_actions.account_id
                  AND predecessor.message_id = pending_actions.message_id
@@ -280,6 +286,9 @@ pub fn set_state(conn: &Connection, id: i64, state: &str, error: Option<&str>) -
     Ok(())
 }
 
+// `sending_paused` holds messages back while a server may be taking them over
+// (see `moving::local`). One the server may already have can't be cancelled.
+
 /// Atomically claim a pending action for execution. Returns false if it was
 /// cancelled (or otherwise transitioned) since being read - the executor must
 /// skip it in that case.
@@ -287,6 +296,11 @@ pub fn try_claim(conn: &Connection, id: i64) -> Result<bool> {
     let n = conn.execute(
         "UPDATE pending_actions SET state = 'inflight'
          WHERE id = ?1 AND state = 'pending'
+           AND NOT EXISTS (
+               SELECT 1 FROM app_settings p, json_each(p.value) j
+               WHERE p.key = 'sending_paused' AND pending_actions.kind = 'send'
+                 AND j.value IN ('all', pending_actions.message_id)
+           )
            AND NOT EXISTS (
                SELECT 1 FROM pending_actions predecessor
                WHERE predecessor.account_id = pending_actions.account_id
@@ -316,6 +330,26 @@ pub fn recover_inflight(conn: &Connection) -> Result<usize> {
         params![now_ms()],
     )?;
     Ok(n)
+}
+
+/// After a backup was restored: hold every message it still lists as unsent,
+/// since it may have gone out after the backup was made. Held messages show up
+/// for review like an interrupted send and never go out by themselves.
+/// Invitations waiting for a calendar change are dropped for the same reason.
+/// Returns how many messages were held.
+pub fn hold_unsent(conn: &Connection) -> Result<usize> {
+    conn.execute(
+        "UPDATE pending_actions SET payload = json_remove(payload, '$.guestNotices')
+         WHERE kind = 'cal_put' AND state IN ('pending','inflight') AND json_valid(payload)",
+        [],
+    )?;
+    Ok(conn.execute(
+        "UPDATE pending_actions SET state = 'failed', finished_at = ?1,
+                send_phase = COALESCE(send_phase, 'dispatching'),
+                last_error = 'Delivery could not be confirmed.'
+         WHERE kind = 'send' AND state IN ('pending','inflight')",
+        params![now_ms()],
+    )?)
 }
 
 /// Recover this account's abandoned mail mutations after a completed slice or
@@ -359,6 +393,10 @@ pub fn try_cancel(conn: &Connection, id: i64) -> Result<bool> {
     let n = conn.execute(
         "UPDATE pending_actions SET state = 'cancelled', finished_at = ?2
          WHERE id = ?1 AND kind != 'file_sent'
+           AND NOT EXISTS (
+               SELECT 1 FROM app_settings p, json_each(p.value) j
+               WHERE p.key = 'sending_paused' AND kind = 'send' AND j.value = message_id
+           )
            AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.movePhase') IS NULL ELSE 0 END
            AND (state = 'pending'
              OR (kind = 'send' AND state = 'inflight' AND send_phase IS NULL))",

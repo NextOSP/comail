@@ -1,11 +1,11 @@
-//! Authorization-code + PKCE flow over the localhost loopback redirect.
+//! Authorization-code + PKCE flow. The redirect comes back through the
+//! client's `RedirectListener` (localhost on desktop).
 //! The browser is opened by the caller (Tauri layer) via the `open_url`
 //! callback so this crate stays UI-free.
 
 use crate::error::{CoreError, Result};
 use crate::models::Provider;
-use crate::oauth::loopback::LoopbackServer;
-use crate::oauth::providers::for_provider;
+use crate::oauth::providers::{OAuthClient, for_provider};
 use crate::oauth::tokens::post_form;
 use base64::Engine;
 use sha2::Digest;
@@ -20,7 +20,7 @@ pub struct OAuthOutcome {
     pub refresh_token: Option<String>,
 }
 
-fn random_string(len: usize) -> String {
+pub(crate) fn random_string(len: usize) -> String {
     use rand::Rng;
     let mut rng = rand::rng();
     const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
@@ -57,26 +57,29 @@ fn claim(claims: &serde_json::Value, key: &str) -> Option<String> {
 }
 
 pub async fn authorize(
+    client: &OAuthClient,
     provider: Provider,
     open_url: impl FnOnce(String) + Send,
 ) -> Result<OAuthOutcome> {
-    authorize_with(provider, &[], None, open_url).await
+    authorize_with(client, provider, &[], None, open_url).await
 }
 
 /// Like `authorize` but with additional scopes (incremental consent, e.g.
 /// Google Calendar) and a login hint so re-consent lands on the right account.
 pub async fn authorize_with(
+    client: &OAuthClient,
     provider: Provider,
     extra_scopes: &[&str],
     login_hint: Option<&str>,
     open_url: impl FnOnce(String) + Send,
 ) -> Result<OAuthOutcome> {
-    authorize_full(provider, extra_scopes, login_hint, false, open_url).await
+    authorize_full(client, provider, extra_scopes, login_hint, false, open_url).await
 }
 
 /// Like `authorize_with`, and `signup` opens the provider's create-account
 /// page instead of sign-in (`screen_hint=signup`; only Emayler honours it).
 pub async fn authorize_full(
+    client: &OAuthClient,
     provider: Provider,
     extra_scopes: &[&str],
     login_hint: Option<&str>,
@@ -85,21 +88,21 @@ pub async fn authorize_full(
 ) -> Result<OAuthOutcome> {
     let cfg = for_provider(provider)
         .ok_or_else(|| CoreError::Auth("provider does not use oauth".into()))?;
-    let (client_id, client_secret) = crate::oauth::providers::resolve_credentials(provider)?;
+    let (client_id, client_secret) = client.resolve_credentials(provider)?;
 
     let verifier = random_string(64);
     let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .encode(sha2::Sha256::digest(verifier.as_bytes()));
     let state = random_string(32);
 
-    let server = LoopbackServer::bind().await?;
-    // All providers use the same `http://localhost:{port}/` redirect. Using the
+    let redirect = client.redirects.listen(&state).await?;
+    // On desktop all providers use the same `http://localhost:{port}/` redirect. Using the
     // `localhost` hostname (not the 127.0.0.1 literal) matches the redirect URI
     // registered for desktop OAuth clients and lets Microsoft ignore the random
     // port (a 127.0.0.1 redirect must match the registered URI exactly, port
     // included, so it fails with AADSTS50011). The loopback server listens on
     // both IPv4 and IPv6 loopback so `localhost` reaches it either way.
-    let redirect_uri = server.redirect_uri();
+    let redirect_uri = redirect.redirect_uri();
 
     let mut scopes = cfg.scopes.join(" ");
     for extra in extra_scopes {
@@ -140,7 +143,7 @@ pub async fn authorize_full(
     );
     open_url(auth_url);
 
-    let code = server
+    let code = redirect
         .wait_for_code(std::time::Duration::from_secs(300))
         .await
         .inspect_err(|e| tracing::warn!(?provider, error = %e, "oauth: no usable callback"))?;

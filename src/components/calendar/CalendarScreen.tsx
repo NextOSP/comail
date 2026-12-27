@@ -11,6 +11,7 @@ import { useUi, type CalendarView } from "../../stores/ui";
 import { CalendarSidebar } from "./CalendarSidebar";
 import { CalIcon } from "./icons";
 import { MonthView } from "./MonthView";
+import { StuckChanges } from "./StuckChanges";
 import { TimeGrid } from "./TimeGrid";
 import { dateLocale } from "../../lib/dateLocale";
 
@@ -170,6 +171,7 @@ export function CalendarScreen() {
           </button>
         )}
       </header>
+      <StuckChanges />
 
       <div className="flex min-h-0 flex-1">
         {sidebar && <CalendarSidebar />}

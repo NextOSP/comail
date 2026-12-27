@@ -66,6 +66,7 @@ import { inlineThreadOrder } from "./lib/listItems";
 import { useBundles } from "./lib/useBundles";
 import { useDockBadge } from "./queries/dockBadge";
 import { useBackendEvents } from "./queries/events";
+import { suggestOldCopies } from "./queries/server";
 import { flattenThreads, useAccounts, useGmailLabelFolders, useLabels, useSearch, useSettings, useThreads } from "./queries/hooks";
 import { PREVIEW_ONBOARDING, useUi, workspaceScreen } from "./stores/ui";
 
@@ -155,7 +156,10 @@ export default function App() {
           <span className="co-spinner size-5 rounded-full border-2 border-hairline-strong border-t-accent" />
         </div>
       ) : screen === "onboarding" ? (
-        <OnboardingFlow onDone={() => useUi.getState().set({ onboardingOpen: false })} />
+        <OnboardingFlow onDone={() => {
+          useUi.getState().set({ onboardingOpen: false });
+          void suggestOldCopies();
+        }} />
       ) : beta ? (
         // BETA: the Focus shell (kit) replaces the top bar, sidebar, and
         // screens; the shared overlays below still serve it.
