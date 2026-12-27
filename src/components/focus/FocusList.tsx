@@ -682,6 +682,11 @@ const FocusRow = memo(function FocusRow({
             {t("common:followUp.noReply")}
           </span>
         )}
+        {(thread.sendFrom === "waiting" || thread.sendFrom === "server") && (
+          <span className={s.sendFrom} data-waiting={thread.sendFrom === "waiting" || undefined}>
+            {t(thread.sendFrom === "waiting" ? "server:badge.rowWaiting" : "server:badge.rowServer")}
+          </span>
+        )}
         {thread.labels.slice(0, 2).map((id) => {
           const l = labelMap.get(id);
           if (!l) return null;

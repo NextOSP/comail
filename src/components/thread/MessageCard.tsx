@@ -19,6 +19,7 @@ import {
   trimTrailingEmptyHtml,
 } from "../../lib/quotes";
 import { emailFrameHeight, FRAME_MAX_PX, pinViewportUnits } from "../../lib/emailFrame";
+import { scheduledBadge } from "../../lib/server";
 import { InviteCard } from "../calendar/InviteCard";
 import { MessageTranslate } from "./MessageTranslate";
 import {
@@ -103,19 +104,18 @@ export function MessageCard({
     (message.sendState === "sending" ||
       (lastUndo?.type === "send" && lastUndo.reopen.draftId === message.id));
   // A send scheduled past the undo window shows when it goes out (#178).
-  const scheduledAt =
-    message.isDraft && message.sendState === "queued" && message.sendAt != null && message.sendAt > Date.now() + 60_000
-      ? message.sendAt
-      : null;
+  const scheduled = message.isDraft && message.sendState === "queued"
+    ? scheduledBadge(message.sendFrom, message.sendAt, Date.now())
+    : null;
   const draftBadge = sendUnconfirmed || sendAccepted
     ? sendTitle
     : showSendNotice
       ? t("thread:sendFailedBadge")
       : isSendPending
         ? t("thread:sendingBadge")
-        : scheduledAt != null
-          ? t("thread:scheduledBadge", {
-              when: new Date(scheduledAt).toLocaleString(dateLocale(), {
+        : scheduled != null
+          ? t(scheduled === "scheduled" ? "thread:scheduledBadge" : `server:badge.${scheduled}`, {
+              when: new Date(message.sendAt ?? 0).toLocaleString(dateLocale(), {
                 weekday: "short",
                 month: "short",
                 day: "numeric",
@@ -259,9 +259,10 @@ export function MessageCard({
                 <Badge
                   size="sm"
                   tone={draftTone}
-                  title={sendError ?? undefined}
+                  title={sendError ?? draftBadge}
+                  className="min-w-0 max-w-full"
                 >
-                  {draftBadge}
+                  <span className="truncate leading-normal">{draftBadge}</span>
                 </Badge>
               )}
             </div>
@@ -434,7 +435,7 @@ export function MessageCard({
                       ? "bg-bg2 text-accent"
                       : "bg-bg2 text-ink-faint"
                 }`}
-                title={sendError ?? undefined}
+                title={sendError ?? draftBadge}
               >
                 {draftBadge}
               </span>

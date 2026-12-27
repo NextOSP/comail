@@ -213,6 +213,7 @@ function ThreadRowImpl({
           </div>
           <div className="flex min-w-0 items-center gap-1.5 text-sm">
             {thread.followUpDue && <NoReplyChip />}
+            <SendFromChip from={thread.sendFrom} />
             <LabelChips labels={thread.labels} labelMap={labelMap} />
             <span className={`min-w-0 truncate ${unread ? "font-medium text-ink" : "text-ink-muted"}`}>
               {displaySubject(thread.subject) || t("inbox:pane.noSubject")}
@@ -242,6 +243,7 @@ function ThreadRowImpl({
           <span className="flex min-w-0 flex-1 items-center gap-1.5 text-base">
             {thread.isStarred && <StarIcon />}
             {thread.followUpDue && <NoReplyChip />}
+            <SendFromChip from={thread.sendFrom} />
             <LabelChips labels={thread.labels} labelMap={labelMap} />
             <span className="shrink-0 truncate text-ink" style={{ maxWidth: "60%" }}>
               {displaySubject(thread.subject)}
@@ -273,6 +275,7 @@ function ThreadRowImpl({
 
           <span className="flex min-w-0 flex-1 items-center gap-1.5 text-base">
             {thread.followUpDue && <NoReplyChip />}
+            <SendFromChip from={thread.sendFrom} />
             <LabelChips labels={thread.labels} labelMap={labelMap} />
             <span className="min-w-0 truncate">
               <span className="text-ink">{displaySubject(thread.subject)}</span>
@@ -382,6 +385,21 @@ function PaperclipIcon() {
   return (
     <span className="shrink-0 text-ink-faint" title={t("common:threadRow.hasAttachments")} aria-label={t("common:threadRow.attachment")}>
       <Icon name="paperclip" size={13} />
+    </span>
+  );
+}
+
+/** Which side sends the message queued in this thread, once a server does. */
+function SendFromChip({ from }: { from: ThreadSummary["sendFrom"] }) {
+  const { t } = useTranslation();
+  if (from !== "waiting" && from !== "server") return null;
+  return (
+    <span
+      className={`shrink-0 rounded-[4px] px-1.5 text-2xs leading-[17px] font-medium ${
+        from === "waiting" ? "bg-star/15 text-star" : "bg-bg2 text-ink-muted"
+      }`}
+    >
+      {t(from === "waiting" ? "server:badge.rowWaiting" : "server:badge.rowServer")}
     </span>
   );
 }

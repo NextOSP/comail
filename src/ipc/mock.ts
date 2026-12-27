@@ -9,6 +9,7 @@ import { isWebhookUrl, webhookOrigin } from "../lib/webhook";
 import { DEFAULT_ZOOM_PERCENT } from "../lib/zoom";
 import { exportMockSettings, importMockSettings, inspectMockSettings } from "./mockTransfer";
 import { emitMockEvent } from "./mockEvents";
+import { forgetMockSend, mockSendFrom, mockServer } from "./mockServer";
 import { createMockAssistant } from "./mockAssistant";
 import { mockAvatar, mockBanner, mockDocHtml, mockImage, mockSheet, mockText } from "./mockMedia";
 import { seedCorpus } from "./mockCorpus";
@@ -2446,6 +2447,7 @@ function summarize(t: MockThread): ThreadSummary {
     snoozedUntil: t.snoozedUntil,
     followUpAt: t.followUpAt ?? null,
     followUpDue: followUpDue(t),
+    sendFrom: t.messages.filter((m) => m.isDraft && pendingSends.has(m.id)).map((m) => mockSendFrom(m.id))[0] ?? null,
     labels: [...t.labels],
   };
 }
@@ -2472,6 +2474,8 @@ function toDetail(m: MockMessage): MessageDetail {
     isStarred: m.isStarred,
     isDraft: m.isDraft,
     sendState: pendingSends.has(m.id) ? "queued" : null,
+    sendAt: pendingSends.get(m.id)?.dispatchAt ?? null,
+    sendFrom: pendingSends.has(m.id) ? mockSendFrom(m.id) : null,
     isOutgoing: m.isOutgoing,
     snippet: snippetOf(m.textBody),
     bodyState: "cached",
@@ -3874,6 +3878,7 @@ export async function mockInvoke(
       if (pending) {
         clearTimeout(pending.timer);
         pendingSends.delete(draftId);
+        forgetMockSend(draftId);
       }
       return delay(draft);
     }
@@ -3886,7 +3891,9 @@ export async function mockInvoke(
       const q = a.args as QueueSendArgs;
       const existing = pendingSends.get(q.draftId);
       if (existing) {
-        return delay<QueueSendResult>({ actionId: existing.actionId, dispatchAt: existing.dispatchAt });
+        return delay<QueueSendResult>({
+          actionId: existing.actionId, dispatchAt: existing.dispatchAt, sendFrom: mockSendFrom(q.draftId),
+        });
       }
       getEditableDraft(q.draftId);
       if (q.followUpAt != null) {
@@ -3905,7 +3912,7 @@ export async function mockInvoke(
         Math.max(0, dispatchAt - Date.now()),
       );
       pendingSends.set(q.draftId, { actionId, draftId: q.draftId, dispatchAt, timer });
-      return delay<QueueSendResult>({ actionId, dispatchAt });
+      return delay<QueueSendResult>({ actionId, dispatchAt, sendFrom: mockSendFrom(q.draftId) });
     }
 
     case "list_contacts": {
@@ -5345,6 +5352,35 @@ export async function mockInvoke(
       };
       return delay(profile, 900);
     }
+
+    case "server_status":
+    case "server_check":
+    case "server_connect":
+    case "server_connect_link":
+    case "server_set_up":
+    case "server_recovery_key":
+    case "server_recovery_key_save":
+    case "server_recovery_key_confirm":
+    case "server_pairing_code":
+    case "server_devices":
+    case "server_revoke_device":
+    case "server_move_preview":
+    case "server_move_start":
+    case "server_move_progress":
+    case "server_move_cancel":
+    case "server_move_give_up":
+    case "server_disconnect":
+    case "server_host_status":
+    case "server_host_start":
+    case "server_host_stop":
+      return mockServer(cmd, a, {
+        accounts,
+        drafts: threads.flatMap((t) => t.messages).filter((m) => m.isDraft && !pendingSends.has(m.id)).length,
+        scheduled: [...pendingSends.values()].map((p) => ({
+          draftId: p.draftId, subject: getDraft(p.draftId).subject, sendAt: p.dispatchAt,
+        })),
+        snoozed: threads.filter((t) => t.snoozedUntil != null).length,
+      });
 
     default:
       throw new Error(`mockInvoke: unimplemented command "${cmd satisfies never}"`);

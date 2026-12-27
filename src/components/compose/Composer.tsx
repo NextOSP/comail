@@ -40,6 +40,8 @@ import { deleteDrafts, performThreadAction } from "../../queries/actions";
 import { queryClient } from "../../queries/client";
 import { useAccounts, useSenderAvatar, useSettings, useSnippets } from "../../queries/hooks";
 import { savedComposer, useUi, workspaceScreen, type ComposerState, type Undoable } from "../../stores/ui";
+import { sendLaterSide } from "../../lib/server";
+import { useServerStatus } from "../../queries/server";
 import { TimePopover } from "../common/TimePopover";
 import { AvailabilityPicker } from "../calendar/AvailabilityPicker";
 import { Button, IconButton } from "../ui/Button";
@@ -151,7 +153,8 @@ export function afterQueued({ result, draftId, replyTo, sendAt, instant, markDon
   } else if (sendAt) {
     ui.pushToast({
       kind: "info",
-      message: i18n.t("compose:scheduled", {
+      message: i18n.t(result.sendFrom === "waiting" ? "server:waitingToast"
+        : result.sendFrom === "server" ? "server:scheduledToast" : "compose:scheduled", {
         date: new Date(result.dispatchAt).toLocaleString(dateLocale(), {
           weekday: "short",
           hour: "numeric",
@@ -491,6 +494,8 @@ function ComposerSession({ state, inline }: ComposerProps) {
   const finishing = useRef(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [sendLaterOpen, setSendLaterOpen] = useState(false);
+  const laterSide = sendLaterSide(useServerStatus().data);
+  const sendLaterNote = t(laterSide === "device" ? "compose:sendLaterNote" : `server:sendLater.${laterSide}`);
   // "Remind me if no reply" (#188): sent along with the mail, so the thread
   // comes back to the inbox if nobody answers by then.
   const [followUpAt, setFollowUpAt] = useState<number | null>(null);
@@ -2075,7 +2080,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
             <TimePopover
               title={t("compose:sendLater")}
               verb={t("compose:send")}
-              note={t("compose:sendLaterNote")}
+              note={sendLaterNote}
               onClose={() => setSendLaterOpen(false)}
               extra={laterOptions}
               onPick={pickSendLater}
@@ -2661,7 +2666,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
         <TimePopover
           title={t("compose:sendLater")}
           verb={t("compose:send")}
-          note={t("compose:sendLaterNote")}
+          note={sendLaterNote}
           onClose={() => setSendLaterOpen(false)}
           extra={laterOptions}
           onPick={pickSendLater}

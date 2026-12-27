@@ -19,6 +19,7 @@ import { describeSendFailure } from "../lib/sendError";
 import { useUi } from "../stores/ui";
 import { queryClient } from "./client";
 import { handlePermanentDeleteState } from "./permanentDelete";
+import { receiveServerMove, receiveServerStatus } from "./server";
 import { dateLocale } from "../lib/dateLocale";
 
 let notifyPermission: boolean | null = null;
@@ -351,6 +352,8 @@ export function useBackendEvents() {
         });
         void queryClient.invalidateQueries({ queryKey: ["events"] });
       }),
+      onEvent("server:status", receiveServerStatus),
+      onEvent("server:move:progress", receiveServerMove),
       onEvent("intent:search", (query) => {
         // Siri / Shortcuts "Search Mail": land on search results for the query.
         const ui = useUi.getState();
