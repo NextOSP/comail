@@ -1,0 +1,50 @@
+//! What Slim Email's apps and a Slim Email server say to each other.
+//!
+//! One server belongs to one person. The server holds the mailbox; every app
+//! keeps a *replica* (a local copy) and an *outbox* of changes it has not yet
+//! handed over.
+//!
+//! All bodies are JSON with camelCase keys. A reader ignores keys it doesn't
+//! know, so adding an optional field needs no new version. Anything that
+//! changes the meaning of an existing field raises [`PROTOCOL`].
+//!
+//! | Request | Body | Reply |
+//! |---|---|---|
+//! | `GET /v1/info` (no login) | | [`info::ServerInfo`] |
+//! | `POST /v1/setup` (no login) | [`connect::SetupRequest`] | [`connect::SetupReply`] |
+//! | `POST /v1/login` (no login) | [`connect::LoginRequest`] | [`connect::DeviceLogin`] |
+//! | `POST /v1/logout` | | 204 |
+//! | `GET /v1/devices` | | a list of [`connect::Device`] |
+//! | `DELETE /v1/devices/{id}` | | 204 |
+//! | `POST /v1/pairing` | | [`connect::PairingReply`] |
+//! | `POST /v1/pairing/claim` (no login) | [`connect::ClaimRequest`] | [`connect::DeviceLogin`] |
+//! | `GET /v1/sync?epoch=&cursor=&limit=` | | [`sync::SyncPage`] |
+//! | `POST /v1/ops` | [`ops::OpsRequest`] | [`ops::OpsReply`] |
+//! | `PUT /v1/blobs/{id}` | the bytes | 204 |
+//! | `GET /v1/blobs/{id}` | | the bytes |
+//! | `POST /v1/move` | [`moving::MoveBegin`] | [`moving::MoveStatus`] |
+//! | `PUT /v1/move/{id}/bundle` | [`moving::MoveBundle`] | [`moving::MoveStatus`] |
+//! | `PUT /v1/move/{id}/secrets` | [`moving::MoveSecrets`] | [`moving::MoveStatus`] |
+//! | `GET /v1/move/{id}` | | [`moving::MoveStatus`] |
+//! | `POST /v1/move/{id}/commit` | [`moving::MoveCommit`] | [`moving::MoveStatus`] |
+//! | `POST /v1/move/{id}/cancel` | | [`moving::MoveStatus`] |
+//!
+//! Every request except those marked carries `Authorization: Bearer <device
+//! token>`, and every request carries [`PROTOCOL_HEADER`]. A refused request
+//! has a 4xx or 5xx status and an [`error::ApiError`] body.
+
+pub mod blob;
+pub mod connect;
+pub mod error;
+pub mod info;
+pub mod moving;
+pub mod ops;
+pub mod secret;
+pub mod sync;
+
+/// The version this crate describes.
+pub const PROTOCOL: u32 = 1;
+
+/// Header naming the version a client speaks. The server answers
+/// [`error::ErrorCode::ProtocolUnsupported`] when it doesn't speak it.
+pub const PROTOCOL_HEADER: &str = "slim-protocol";

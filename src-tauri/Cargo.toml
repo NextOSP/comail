@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/comail-api", "crates/comail-core"]
+members = ["crates/comail-api", "crates/comail-core", "crates/comail-protocol"]
 
 [workspace.dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "fs"] }
