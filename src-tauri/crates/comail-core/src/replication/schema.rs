@@ -88,7 +88,7 @@ pub const TABLES: &[Table] = &[
     table(
         "calendar_events",
         &["id"],
-        &["notified_at", "push_asked", "push_safe"],
+        &["notified_at", "push_asked", "push_safe", "push_tries"],
     ),
     table(
         "calendar_invite_exceptions",
@@ -97,6 +97,7 @@ pub const TABLES: &[Table] = &[
     ),
     table("unsubscribes", &["account_id", "sender"], &[]),
     table("search_events", &["id"], &[]),
+    table("stuck_changes", &["id"], &[]),
 ];
 
 /// Settings that belong to a device: how its window looks and what runs on it.

@@ -598,7 +598,19 @@ impl Replica {
             let more = page.more;
             let backed_up = page.backed_up_seq;
             let calendars = page.changes.iter().any(|c| c.table == "calendar_events");
+            let stuck: Vec<_> = page
+                .changes
+                .iter()
+                .filter(|c| c.table == "stuck_changes")
+                .map(|c| {
+                    let row = c.row.clone().map(Value::Object);
+                    row.and_then(|row| serde_json::from_value(row).ok())
+                })
+                .collect();
             let thread_ids = self.core.db.write(move |c| copy::apply(c, &page)).await?;
+            for change in stuck {
+                self.core.bus.emit(CoreEvent::ChangeStuck(change));
+            }
             if backed_up.is_some() {
                 self.core
                     .db

@@ -217,6 +217,12 @@
     "answered_no": "你已拒绝 {{title}}",
     "instructions": "在空白时段拖动即可添加日程。输入名称后按 Enter 保存。拖动日程可移动它，拖动底边可调整时长。方向键切换日期，T 返回今天，N 添加日程，Delete 删除选中的日程，Esc 关闭窗口。日程获得焦点后，按住 Alt 并按方向键可移动一天或 15 分钟。按 Alt+Shift+向上或向下键可调整时长。"
   },
+  "stuck": {
+    "zoom_update": "“{{title}}”的 Zoom 会议仍是旧信息。Slim Email 会继续尝试：{{error}}",
+    "zoom_delete": "“{{title}}”已删除，但其 Zoom 会议仍然存在。Slim Email 会继续尝试：{{error}}",
+    "calendar_update": "日历服务商尚未接受对“{{title}}”的更改。Slim Email 会继续尝试：{{error}}",
+    "calendar_delete": "“{{title}}”已在此处删除，但仍在服务商的日历中。Slim Email 会继续尝试：{{error}}"
+  },
   "meeting": {
     "label": "在线会议",
     "none": "无在线会议",

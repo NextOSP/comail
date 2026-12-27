@@ -279,6 +279,11 @@ commands! { |core, open_url|
         core.allow_org_photos(account_id, open_url).await?
     }
 
+    /// Changes a calendar provider or Zoom keeps refusing.
+    LocalRead list_stuck_changes() => {
+        core.db.read(|c| comail_core::calendar::stuck::list(c)).await?
+    }
+
     Online zoom_status() => {
         core.zoom_status().await?
     }

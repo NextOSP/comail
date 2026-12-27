@@ -217,6 +217,12 @@
     "answered_no": "Rechazaste {{title}}",
     "instructions": "Arrastra sobre un horario libre para crear un evento. Escribe el título y pulsa Intro para guardarlo. Arrastra el evento para moverlo o su borde inferior para cambiar su duración. Las flechas cambian de día, T va a hoy, N crea un evento, Supr elimina el evento seleccionado y Esc cierra. Con un evento enfocado, Alt y una flecha lo mueven un día o 15 minutos. Alt+Mayús+Arriba o Abajo cambia su duración."
   },
+  "stuck": {
+    "zoom_update": "La reunión de Zoom de «{{title}}» sigue con los datos anteriores. Slim Email lo seguirá intentando: {{error}}",
+    "zoom_delete": "«{{title}}» se eliminó, pero su reunión de Zoom sigue ahí. Slim Email lo seguirá intentando: {{error}}",
+    "calendar_update": "Tu proveedor de calendario no ha aceptado el cambio de «{{title}}». Slim Email lo seguirá intentando: {{error}}",
+    "calendar_delete": "«{{title}}» se eliminó aquí, pero sigue en el calendario de tu proveedor. Slim Email lo seguirá intentando: {{error}}"
+  },
   "meeting": {
     "label": "Reunión en línea",
     "none": "Sin reunión en línea",

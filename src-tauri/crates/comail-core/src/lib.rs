@@ -47,6 +47,7 @@ pub mod trash;
 pub mod unsubscribe;
 pub mod webhook;
 pub mod zoom;
+mod zoom_changes;
 
 use crate::accounts::credentials::{Credentials, Slot};
 use crate::calendar::scheduling::NoticeKind;
@@ -673,6 +674,10 @@ impl Core {
         {
             let c = core.clone();
             core.tasks.spawn(async move { c.ai_router_loop().await });
+        }
+        if core.role != SyncRole::Replica {
+            let c = core.clone();
+            core.tasks.spawn(async move { c.zoom_change_loop().await });
         }
 
         // MCP server for AI clients, when the user turned it on.
@@ -2905,6 +2910,7 @@ impl Core {
 
         let uid = calendar::outside::new_uid();
         let made_uid = uid.clone();
+        let made_title = args.summary.trim().to_owned();
         let attendees: Vec<EventAttendee> = args
             .attendees
             .iter()
@@ -2996,7 +3002,7 @@ impl Core {
             Ok(done) => done,
             Err(e) => {
                 if let Some(id) = &zoom_id {
-                    self.discard_zoom_meeting(id).await;
+                    self.discard_zoom_meeting(id, &made_title).await;
                 }
                 return Err(e);
             }
@@ -3197,18 +3203,22 @@ impl Core {
     }
 
     /// Undo a Zoom meeting whose event couldn't be saved.
-    async fn discard_zoom_meeting(&self, id: &str) {
-        if let Err(e) = self.zoom.delete_meeting(id).await {
-            tracing::warn!("zoom: meeting without an event was left behind: {e}");
-            return;
-        }
-        if let Some(op) = self.device_op()
-            && let Err(e) = self
-                .db
-                .write(move |c| replication::feed::set_zoom(c, &op, None))
-                .await
-        {
-            tracing::warn!("zoom: a deleted meeting is still noted: {e}");
+    async fn discard_zoom_meeting(&self, id: &str, title: &str) {
+        let (op, meeting, title) = (self.device_op(), id.to_owned(), title.to_owned());
+        let noted = self
+            .db
+            .write(move |c| {
+                let tx = c.transaction()?;
+                zoom_changes::note(&tx, &meeting, Some(&title), None)?;
+                if let Some(op) = op {
+                    replication::feed::set_zoom(&tx, &op, None)?;
+                }
+                Ok(tx.commit()?)
+            })
+            .await;
+        match noted {
+            Ok(()) => drop(self.zoom_change_noted(id).await),
+            Err(e) => tracing::warn!("zoom: a meeting without an event was left behind: {e}"),
         }
     }
 
@@ -3223,6 +3233,8 @@ impl Core {
                 return Err(CoreError::Auth("sign-in cancelled".into()));
             }
         }
+        self.db.write(|c| zoom_changes::hurry(c)).await?;
+        self.zoom.wake.notify_one();
         self.zoom.status().await
     }
 
@@ -3506,6 +3518,9 @@ impl Core {
             .db
             .read(move |conn| repo::calendar::meeting_ref(conn, event_id))
             .await?;
+        let change_zoom =
+            old_ref.filter(|_| self.role != SyncRole::Replica && (removing || zoom_changed));
+        let zoom_noted = change_zoom.clone();
         let new_ref = new_zoom.clone();
         let staging = self.staging();
         let written = self
@@ -3541,6 +3556,16 @@ impl Core {
                     )?;
                     repo::calendar::set_meeting_ref(&tx, event_id, new_ref.as_deref())?;
                 }
+                if let Some(meeting) = &change_zoom {
+                    let details = zoom::MeetingDetails {
+                        topic: args.summary.trim(),
+                        agenda: args.description.as_deref(),
+                        start_ms: args.starts_at,
+                        end_ms: args.ends_at,
+                    };
+                    let details = (!removing).then_some(&details);
+                    zoom_changes::note(&tx, meeting, Some(args.summary.trim()), details)?;
+                }
                 let saved = repo::calendar::sync_row_for(&tx, event_id)?
                     .ok_or(CoreError::CalendarEventChanged)?;
                 let notices =
@@ -3553,7 +3578,7 @@ impl Core {
             Ok(done) => done,
             Err(e) => {
                 if let Some(id) = &new_zoom {
-                    self.discard_zoom_meeting(id).await;
+                    self.discard_zoom_meeting(id, &topic).await;
                 }
                 return Err(e);
             }
@@ -3562,15 +3587,8 @@ impl Core {
         if adding_meeting == Some(MeetingKind::Teams) && !self.link_comes_later() {
             return self.await_teams_link(account_id, event_id).await;
         }
-        if let Some(id) = old_ref.filter(|_| self.role != SyncRole::Replica) {
-            let outcome = if removing {
-                self.zoom.delete_meeting(&id).await
-            } else if zoom_changed {
-                self.zoom.update_meeting(&id, &zoom_details).await
-            } else {
-                Ok(())
-            };
-            saved.sync_error = outcome.err().map(|e| e.to_string());
+        if let Some(id) = zoom_noted {
+            saved.sync_error = self.zoom_change_noted(&id).await;
         }
         Ok(saved)
     }
@@ -3620,6 +3638,8 @@ impl Core {
         } else {
             None
         };
+        let zoom_noted = zoom_id.clone();
+        let title = ev.summary.clone();
         let staging = self.staging();
         // A create in the default calendar can already be on its way to the
         // provider before it has a remote ID. Keep its tombstone so the
@@ -3632,6 +3652,9 @@ impl Core {
                 let current = calendar::scheduling::check_snapshot(&tx, &stored)?;
                 let notices =
                     calendar::scheduling::delete_notices(&tx, &staging, current, delivery)?;
+                if let Some(meeting) = &zoom_id {
+                    zoom_changes::note(&tx, meeting, title.as_deref(), None)?;
+                }
                 let (needs_push, mail_backed): (bool, bool) = tx.query_row(
                     "SELECT calendar_id IS NOT NULL OR
                         (dirty = 1 AND EXISTS(SELECT 1 FROM caldav_config WHERE account_id = ?2)),
@@ -3661,13 +3684,8 @@ impl Core {
             })
             .await?;
         self.wake_calendar_change(account_id, notice).await;
-        Ok(match zoom_id {
-            Some(id) => self
-                .zoom
-                .delete_meeting(&id)
-                .await
-                .err()
-                .map(|e| e.to_string()),
+        Ok(match zoom_noted {
+            Some(id) => self.zoom_change_noted(&id).await,
             None => None,
         })
     }

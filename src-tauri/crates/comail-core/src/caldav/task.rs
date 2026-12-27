@@ -247,6 +247,7 @@ mod tests {
             tokens,
             1,
             crate::files::Staging::plain(dir.path()),
+            None,
         );
         let outcome = handle.sync_now().await.unwrap().unwrap_err();
         assert!(outcome.contains("invalid DAV server URL"));

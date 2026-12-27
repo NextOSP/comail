@@ -67,6 +67,7 @@ pub fn to_json(event: &CoreEvent) -> (&'static str, Value) {
             "calendar:conflict",
             json!({ "eventId": event_id, "summary": summary }),
         ),
+        CoreEvent::ChangeStuck(change) => ("calendar:stuck", json!({ "change": change })),
         CoreEvent::ContactsUpdated {
             account_id,
             changed,

@@ -10,7 +10,7 @@
 //! kept in the calendar's `sync_token` column; a `410 Gone` restarts from a
 //! fresh window.
 
-use crate::calendar::{IcsAttendee, IcsEvent, outside};
+use crate::calendar::{IcsAttendee, IcsEvent, outside, stuck};
 use crate::db::Db;
 use crate::db::repo;
 use crate::db::repo::calendar::SyncRow;
@@ -51,11 +51,13 @@ pub async fn sync_account(
         match push_row(db, &token, account_id, &row).await {
             Ok(()) => {
                 outside::answered(db, row.event.id).await?;
+                stuck::push_worked(db, bus, &row).await?;
                 changed_any = true;
             }
             Err(CoreError::NeedsReauth) => return Err(CoreError::NeedsReauth),
             Err(e) => {
                 tracing::warn!("graph push of event {} failed: {e}", row.event.id);
+                stuck::push_failed(db, bus, &row, &e).await?;
                 failure.get_or_insert(e);
             }
         }

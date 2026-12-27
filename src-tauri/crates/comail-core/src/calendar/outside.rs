@@ -110,6 +110,7 @@ pub(crate) async fn answered(db: &Db, event_id: i64) -> Result<()> {
 /// The database comes from a backup: the provider may have every change that
 /// still waits here.
 pub(crate) fn doubt_all(conn: &Connection) -> Result<usize> {
+    conn.execute("UPDATE zoom_changes SET fenced = 0, next_at = 0", [])?;
     Ok(conn.execute(
         "UPDATE calendar_events SET push_asked = 1, push_safe = NULL
          WHERE dirty = 1 OR deleted = 1",

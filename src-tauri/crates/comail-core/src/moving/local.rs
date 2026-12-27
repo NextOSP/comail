@@ -515,6 +515,12 @@ fn collect(tx: &rusqlite::Transaction<'_>) -> Result<(MoveBundle, DraftFiles)> {
             oauth_clients: BTreeMap::new(),
             settings: all,
             zoom_app: crate::zoom::signed_in_app(tx)?,
+            zoom_changes: rows(
+                tx,
+                "SELECT meeting, topic, agenda, start_ms, end_ms, deleted FROM zoom_changes
+                 ORDER BY meeting",
+                [],
+            )?,
             snippets: extras.snippets.iter().map(object).collect::<Result<_>>()?,
             labels: extras.labels.iter().map(object).collect::<Result<_>>()?,
             tabs: extras.splits.iter().map(object).collect::<Result<_>>()?,

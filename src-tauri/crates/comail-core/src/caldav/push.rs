@@ -3,7 +3,7 @@
 //! the server wins - its copy replaces the local row and the user's edit is
 //! preserved as a detached local-only duplicate (nobody is emailed).
 
-use crate::calendar::{escape, fmt_utc, fold, outside, push_prop, scheduling};
+use crate::calendar::{escape, fmt_utc, fold, outside, push_prop, scheduling, stuck};
 use crate::db::Db;
 use crate::db::repo;
 use crate::db::repo::calendar::SyncRow;
@@ -47,12 +47,14 @@ pub async fn push_dirty(
         match push_row(db, bus, t, account_id, &row, staging).await {
             Ok(()) => {
                 outside::answered(db, row.event.id).await?;
+                stuck::push_worked(db, bus, &row).await?;
                 any = true;
             }
             Err(CoreError::NeedsReauth) => return Err(CoreError::NeedsReauth),
             Err(CoreError::Offline) => return Err(CoreError::Offline),
             Err(e) => {
                 tracing::warn!("caldav push of event {} failed: {e}", row.event.id);
+                stuck::push_failed(db, bus, &row, &e).await?;
                 first_error.get_or_insert(e);
             }
         }
@@ -724,7 +726,7 @@ mod tests {
 
     /// Push on a server whose earlier request for the event has no answer.
     async fn push_again(db: &Db, dir: &std::path::Path, t: &MockTransport) -> Result<bool> {
-        let staging = crate::files::Staging::plain(dir.to_owned());
+        let staging = crate::files::Staging::plain(dir);
         let bus = EventBus::new();
         let guard = outside::Guard { fence: None };
         outside::guarded(Some(guard), push_dirty(db, &bus, t, 1, &staging)).await

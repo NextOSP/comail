@@ -631,6 +631,9 @@ fn take(tx: &Transaction<'_>, taking: Taking) -> Result<()> {
 
     let maps = take_settings(tx, &bundle, &setting_secrets, &secrets, &mut made)?;
 
+    for change in &bundle.zoom_changes {
+        insert(tx, "zoom_changes", change, &[])?;
+    }
     for draft in &bundle.drafts {
         let mut args = draft.args.clone();
         let account = args.get("accountId").and_then(Value::as_i64);

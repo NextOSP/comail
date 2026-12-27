@@ -4630,6 +4630,8 @@ export async function mockInvoke(
       return delay(undefined, 100);
     }
 
+    case "list_stuck_changes":
+      return delay([], 20);
     case "zoom_status":
       return delay(mockZoomStatus(), 40);
     case "connect_zoom":

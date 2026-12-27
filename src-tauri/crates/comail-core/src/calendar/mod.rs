@@ -6,6 +6,7 @@
 
 pub(crate) mod outside;
 pub(crate) mod scheduling;
+pub mod stuck;
 
 use crate::models::Address;
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, Offset, TimeZone, Utc, Weekday};

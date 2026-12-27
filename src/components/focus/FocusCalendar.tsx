@@ -31,6 +31,7 @@ import {
 import { DAY, dayOf, fromWall, toWall } from "../kit/blocks/week-calendar/calendar-time";
 import { normalizeHex } from "../calendar/calendarColor";
 import { CalendarEventsStatus } from "../calendar/CalendarEventsStatus";
+import { StuckChanges } from "../calendar/StuckChanges";
 import { eventEditorState, eventEnd, isCancelled, rsvpKind, withoutShadowedCancels } from "../calendar/eventUtils";
 import s from "./focus.module.css";
 
@@ -267,6 +268,7 @@ export function FocusCalendar() {
 
   return (
     <div className={s.calendar} onClickCapture={onClickCapture} onKeyDownCapture={onKeyDownCapture}>
+      <StuckChanges />
       <CalendarBoard
         fill
         rangeStatus={!eventQuery.isSuccess && <CalendarEventsStatus query={eventQuery} />}

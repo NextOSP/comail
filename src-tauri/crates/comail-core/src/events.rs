@@ -88,6 +88,9 @@ pub enum CoreEvent {
         occurrence_start: i64,
     },
     /// A local edit lost against the server (kept as a conflict copy).
+    /// A change to an event or meeting doesn't reach its provider; `None` when
+    /// one that was stuck got through. See `calendar::stuck`.
+    ChangeStuck(Option<crate::calendar::stuck::StuckChange>),
     CalendarConflict {
         event_id: i64,
         summary: Option<String>,

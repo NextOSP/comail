@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import i18n from "../i18n";
 import { call } from "../ipc/commands";
-import type { CalendarEvent, MeetingProvider } from "../ipc/types";
+import type { CalendarEvent, MeetingProvider, StuckChange } from "../ipc/types";
 import { useUi } from "../stores/ui";
 import { useAccounts } from "./hooks";
 
@@ -11,6 +11,18 @@ export function useZoomStatus() {
     queryFn: () => call("zoom_status", {}),
     staleTime: 60_000,
   });
+}
+
+export function useStuckChanges() {
+  return useQuery({
+    queryKey: ["stuckChanges"],
+    queryFn: () => call("list_stuck_changes", {}),
+    staleTime: 60_000,
+  });
+}
+
+export function stuckChangeText({ service, change, title, error }: StuckChange): string {
+  return i18n.t(`calendar:stuck.${service}_${change}`, { title: title || i18n.t("calendar:noTitle"), error });
 }
 
 /** Looks up the services an account can create meetings with: Teams on

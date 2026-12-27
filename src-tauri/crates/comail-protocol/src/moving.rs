@@ -121,6 +121,10 @@ pub struct MoveBundle {
     /// The Zoom app the computer is signed in with. The sign-in is a secret.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zoom_app: Option<String>,
+    /// Changes to Zoom meetings that Zoom hasn't taken yet: rows of
+    /// `zoom_changes`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub zoom_changes: Vec<Map<String, Value>>,
     /// Snippets, labels and inbox tabs as an exported settings file has them.
     #[serde(default)]
     pub snippets: Vec<Map<String, Value>>,

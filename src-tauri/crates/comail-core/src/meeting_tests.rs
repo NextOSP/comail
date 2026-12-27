@@ -31,6 +31,8 @@ struct World {
     drop_meeting: bool,
     /// The next event write is carried out, but its answer gets lost.
     lose_answer: bool,
+    /// Zoom has no such meeting any more.
+    gone: bool,
     refreshes: u32,
 }
 
@@ -72,6 +74,7 @@ fn answer(w: &mut World, method: &Method, path: &str, body: &Value) -> (u16, Val
                 201,
                 json!({"id": 987654321, "join_url": ZOOM_LINK, "start_url": "https://zoom.us/s/HOST-SECRET"}),
             ),
+            _ if w.gone => (404, json!({"message": "Meeting does not exist"})),
             _ => (204, Value::Null),
         };
     }
@@ -752,4 +755,136 @@ async fn a_copy_leaves_meetings_to_its_server() {
     assert!(core.create_event(args("teams")).await.is_err());
     core.delete_event(ev.id, true).await.unwrap();
     assert!(world.lock().unwrap().calls.is_empty());
+}
+
+const ZOOM_CHANGES: &str = "SELECT COUNT(*) FROM zoom_changes";
+const STUCK: &str = "SELECT COUNT(*) FROM stuck_changes";
+const ZOOM_PATCH: &str = "PATCH /v2/meetings/987654321";
+const ZOOM_DELETE: &str = "DELETE /v2/meetings/987654321";
+
+/// The waiting time is over.
+async fn later(core: &Core) {
+    core.db
+        .write(|c| crate::zoom_changes::hurry(c))
+        .await
+        .unwrap();
+    core.push_zoom_changes(None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_zoom_change_that_was_cut_off_is_repeated() {
+    let (_dir, core, world, fence) = server(false).await;
+    let ev = arrive(&core, "op-1", args("zoom")).await.unwrap();
+    let asked = fence.asked();
+    // A device's change is saved and answered; the server dies before Zoom is
+    // told. All that is left is what the database says.
+    let mut change = edit(&ev);
+    change.summary = "Planning, moved".into();
+    replication::as_op("op-2".into(), core.update_event(change))
+        .await
+        .unwrap();
+    assert_eq!(count(&core, ZOOM_CHANGES).await, 1);
+    assert!(bodies(&world, ZOOM_PATCH).is_empty());
+    world.lock().unwrap().failures = vec![502];
+    later(&core).await;
+    later(&core).await;
+    let patches = bodies(&world, ZOOM_PATCH);
+    assert_eq!(patches.len(), 2);
+    assert!(patches.iter().all(|p| p["topic"] == "Planning, moved"));
+    assert_eq!(fence.asked(), asked + 1);
+    assert_eq!(count(&core, ZOOM_CHANGES).await, 0);
+
+    // The same for deleting, and "not found" means it is done.
+    replication::as_op("op-3".into(), core.delete_event(ev.id, true))
+        .await
+        .unwrap();
+    assert!(bodies(&world, ZOOM_DELETE).is_empty());
+    world.lock().unwrap().gone = true;
+    later(&core).await;
+    assert_eq!(bodies(&world, ZOOM_DELETE).len(), 1);
+    assert_eq!(count(&core, ZOOM_CHANGES).await, 0);
+    assert_eq!(count(&core, STUCK).await, 0);
+}
+
+#[tokio::test]
+async fn a_zoom_change_that_keeps_failing_is_shown_until_it_works() {
+    let (_dir, core, world, _) = setup(false).await;
+    let ev = core.create_event(args("zoom")).await.unwrap();
+    let mut events = core.bus.subscribe();
+    world.lock().unwrap().failures = vec![400; 6];
+    // On this computer the person hears of the first failure at once.
+    assert!(core.delete_event(ev.id, true).await.unwrap().is_some());
+    for _ in 0..4 {
+        later(&core).await;
+    }
+    let stuck = core
+        .db
+        .read(|c| crate::calendar::stuck::list(c))
+        .await
+        .unwrap();
+    assert_eq!(stuck.len(), 1);
+    assert_eq!(
+        (stuck[0].service.as_str(), stuck[0].change.as_str()),
+        ("zoom", "delete")
+    );
+    assert_eq!(
+        stuck[0].title.as_deref(),
+        Some(ev.summary.as_deref().unwrap())
+    );
+    let mut told = 0;
+    while let Ok(event) = events.try_recv() {
+        told += usize::from(matches!(
+            event,
+            crate::events::CoreEvent::ChangeStuck(Some(_))
+        ));
+    }
+    assert_eq!(told, 1);
+    world.lock().unwrap().failures.clear();
+    later(&core).await;
+    assert_eq!(count(&core, STUCK).await, 0);
+    assert_eq!(count(&core, ZOOM_CHANGES).await, 0);
+}
+
+#[tokio::test]
+async fn a_newer_zoom_change_replaces_the_waiting_one() {
+    let (_dir, core, world, _) = setup(false).await;
+    let ev = core.create_event(args("zoom")).await.unwrap();
+    world.lock().unwrap().failures = vec![502];
+    let mut change = edit(&ev);
+    change.summary = "First".into();
+    let saved = core.update_event(change).await.unwrap();
+    assert!(saved.sync_error.is_some());
+    core.delete_event(ev.id, true).await.unwrap();
+    later(&core).await;
+    // The old state never follows the deletion.
+    assert_eq!(bodies(&world, ZOOM_PATCH).len(), 1);
+    assert_eq!(bodies(&world, ZOOM_DELETE).len(), 1);
+}
+
+#[tokio::test]
+async fn an_outlook_change_is_repeated_and_shown_when_it_keeps_failing() {
+    let (_dir, core, world, _) = setup(true).await;
+    let ev = core.create_event(args("teams")).await.unwrap();
+    core.calendar_sync_now(Some(1)).await.unwrap();
+    let ev = reload(&core, ev.id).await;
+    world.lock().unwrap().failures = vec![503; 50];
+    core.delete_event(ev.id, true).await.unwrap();
+    for _ in 0..5 {
+        let _ = core.calendar_sync_now(Some(1)).await;
+    }
+    let stuck = core
+        .db
+        .read(|c| crate::calendar::stuck::list(c))
+        .await
+        .unwrap();
+    assert_eq!(stuck.len(), 1);
+    assert_eq!(
+        (stuck[0].service.as_str(), stuck[0].change.as_str()),
+        ("calendar", "delete")
+    );
+    // It is still tried, long after the first attempts.
+    world.lock().unwrap().failures.clear();
+    core.calendar_sync_now(Some(1)).await.unwrap();
+    assert!(world.lock().unwrap().events.is_empty());
+    assert_eq!(count(&core, STUCK).await, 0);
 }

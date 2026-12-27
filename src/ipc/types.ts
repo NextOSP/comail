@@ -873,6 +873,18 @@ export interface CalendarEvent {
 
 export type MeetingProvider = "teams" | "zoom";
 
+/** A change to an event or its meeting that the provider keeps refusing. It is
+ *  tried again by itself until the provider takes it. */
+export interface StuckChange {
+  id: string;
+  service: "zoom" | "calendar";
+  change: "update" | "delete";
+  title: string | null;
+  error: string;
+  /** ms epoch */
+  since: number;
+}
+
 export interface ZoomStatus {
   /** The official app is available for a one-click connection. */
   builtIn: boolean;
@@ -1390,6 +1402,8 @@ export interface EventMap {
   "calendar:new": CalendarNewEvent;
   "calendar:reminder": CalendarReminderEvent;
   "calendar:conflict": CalendarConflictEvent;
+  /** A change got stuck, or (null) one that was stuck got through. */
+  "calendar:stuck": { change: StuckChange | null };
   "contacts:updated": ContactsUpdatedEvent;
   /** Wake the composer to retrieve queued OS mail links. */
   "deeplink:mailto": null;
@@ -1967,6 +1981,7 @@ export interface Commands {
     };
   }): Promise<Calendar[]>;
   disconnect_calendar(args: { accountId: number }): Promise<void>;
+  list_stuck_changes(args: Record<string, never>): Promise<StuckChange[]>;
   zoom_status(args: Record<string, never>): Promise<ZoomStatus>;
   /** Sign in to Zoom in the browser; cancel_oauth stops waiting. */
   connect_zoom(args: Record<string, never>): Promise<ZoomStatus>;

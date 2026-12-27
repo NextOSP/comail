@@ -137,6 +137,31 @@ WHERE kind IN ('send','file_sent') AND state IN ('pending','inflight','failed');
 -- version whose asking is safe outside this machine (see calendar/outside.rs).
 ALTER TABLE calendar_events ADD COLUMN push_asked INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE calendar_events ADD COLUMN push_safe INTEGER;
+-- Failed attempts in a row.
+ALTER TABLE calendar_events ADD COLUMN push_tries INTEGER NOT NULL DEFAULT 0;
+-- What Zoom meetings have to become (see zoom_changes.rs). Not shared: only the
+-- one who talks to Zoom has them.
+CREATE TABLE zoom_changes (
+    meeting TEXT PRIMARY KEY,
+    topic TEXT,
+    agenda TEXT,
+    start_ms INTEGER NOT NULL DEFAULT 0,
+    end_ms INTEGER NOT NULL DEFAULT 0,
+    deleted INTEGER NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    tries INTEGER NOT NULL DEFAULT 0,
+    next_at INTEGER NOT NULL DEFAULT 0,
+    fenced INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+-- Changes a provider keeps refusing, for the person to see. Shared.
+CREATE TABLE stuck_changes (
+    id TEXT PRIMARY KEY,
+    service TEXT NOT NULL,
+    change TEXT NOT NULL,
+    title TEXT,
+    error TEXT NOT NULL,
+    since INTEGER NOT NULL
+) WITHOUT ROWID;
 -- Messages that are to go out, and from where. A copy's own actions have ids
 -- below 0 until the server has them.
 CREATE VIEW queued_sends AS

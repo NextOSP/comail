@@ -112,6 +112,10 @@ pub struct Zoom {
     /// Held across a refresh: Zoom replaces the refresh token each time, so
     /// two refreshes at once would leave the older one saved.
     access: Arc<Mutex<Option<Access>>>,
+    /// See `zoom_changes`: held while changes are carried out, and rung when
+    /// there are new ones.
+    pub(crate) changing: Arc<Mutex<()>>,
+    pub(crate) wake: Arc<tokio::sync::Notify>,
 }
 
 /// The app the saved sign-in belongs to.
@@ -227,6 +231,8 @@ impl Zoom {
                 .and_then(filled)
                 .or_else(|| DEFAULT_CLIENT_ID.map(str::to_owned)),
             access: Arc::default(),
+            changing: Arc::default(),
+            wake: Arc::default(),
         }
     }
 
@@ -246,6 +252,8 @@ impl Zoom {
             redirects: Arc::new(crate::oauth::loopback::Loopback),
             built_in: None,
             access: Arc::default(),
+            changing: Arc::default(),
+            wake: Arc::default(),
         }
     }
 
