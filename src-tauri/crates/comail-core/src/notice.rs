@@ -8,13 +8,11 @@ use std::time::Duration;
 
 use crate::error::{CoreError, Result};
 
-/// Where the notice lives, tried in order. The repository is moving from
-/// NextOSP/comail to DeanOpen/slimemail: until it does, the new address
-/// answers 404 and the old one has the file; after the move the new one
-/// answers and the old one redirects to it (the client follows https
-/// redirects). Keep the same list as the updater endpoints in tauri.conf.json.
+/// Where the notice lives, tried in order. The repository moved from
+/// NextOSP/comail to DeanOpen/slim-email, and GitHub redirects the old address
+/// as long as nothing new is made there (the client follows https redirects). Keep the same list as the updater endpoints in tauri.conf.json.
 pub const NOTICE_URLS: [&str; 2] = [
-    "https://raw.githubusercontent.com/DeanOpen/slimemail/master/NOTIFICATION.md",
+    "https://raw.githubusercontent.com/DeanOpen/slim-email/master/NOTIFICATION.md",
     "https://raw.githubusercontent.com/NextOSP/comail/master/NOTIFICATION.md",
 ];
 

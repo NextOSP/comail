@@ -252,7 +252,10 @@ impl async_imap::Authenticator for XOAuth2Authenticator {
 const CLIENT_ID: [(&str, Option<&str>); 3] = [
     ("name", Some("Slim Email")),
     ("version", Some(env!("CARGO_PKG_VERSION"))),
-    ("support-url", Some("https://github.com/NextOSP/comail")),
+    (
+        "support-url",
+        Some("https://github.com/DeanOpen/slim-email"),
+    ),
 ];
 
 pub async fn connect(host: &str, port: u16, creds: ImapCredentials) -> Result<Session> {
@@ -1764,7 +1767,7 @@ mod tests {
     async fn client_id_is_sent_and_real_server_replies_keep_the_session() {
         let sent = format!(
             "ID (\"name\" \"Slim Email\" \"version\" \"{}\" \"support-url\" \
-             \"https://github.com/NextOSP/comail\")",
+             \"https://github.com/DeanOpen/slim-email\")",
             env!("CARGO_PKG_VERSION")
         );
         // ID replies from the live servers on 2026-12-01; client IPs and

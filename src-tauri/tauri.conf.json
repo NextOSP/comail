@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Slim Email",
-  "version": "0.2.71",
+  "version": "0.2.72",
   "identifier": "com.deanoss.comail",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -80,7 +80,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU0MUYwODhGNzhDQTA0NzQKUldSMEJNcDRqd2dmNUFRenVJYkE3ZDZFZWdXSUNscmQ3VS9iMFBBa2FIRXlGTDhuWDFYdTUxU0UK",
       "endpoints": [
-        "https://github.com/DeanOpen/slimemail/releases/latest/download/latest.json",
+        "https://github.com/DeanOpen/slim-email/releases/latest/download/latest.json",
         "https://github.com/NextOSP/comail/releases/latest/download/latest.json"
       ]
     }

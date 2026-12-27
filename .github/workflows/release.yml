@@ -78,14 +78,11 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          # Full history + tags so the changelog step can diff against the
-          # previous release tag.
           fetch-depth: 0
 
-      # Bullet-list changelog from commit subjects since the previous tag.
-      # Merge commits are skipped; the very first tag lists all history. On
-      # workflow_dispatch (no tag) the list is left empty.
-      - name: Generate changelog
+      # What CHANGELOG.md says about this version. On workflow_dispatch (no tag)
+      # it is left empty.
+      - name: Read the changelog
         id: changelog
         shell: bash
         run: |
@@ -93,11 +90,9 @@ jobs:
           log=""
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             tag="$GITHUB_REF_NAME"
-            prev="$(git describe --tags --abbrev=0 "${tag}^" 2>/dev/null || true)"
-            range="${prev:+${prev}..}${tag}"
-            # Strip redundant "vX.Y.Z: " prefixes from commit subjects.
-            log="$(git log --no-merges --pretty='- %s' "$range" \
-              | sed -E 's/^- v[0-9]+\.[0-9]+\.[0-9]+: /- /')"
+            # This version's part of CHANGELOG.md.
+            log="$(awk -v head="## [${tag#v}]" 'index($0, "## [") == 1 { on = index($0, head) == 1; next } on' CHANGELOG.md)"
+            [ -n "$log" ] || { echo "::error::CHANGELOG.md has nothing about ${tag#v}"; exit 1; }
           fi
           {
             echo "body<<__CHANGELOG__"
@@ -187,10 +182,9 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "Slim Email ${{ github.ref_name }}"
           releaseBody: |
-            ### What's changed
             ${{ steps.changelog.outputs.body }}
 
-            Full release notes: [CHANGELOG.md](https://github.com/NextOSP/comail/blob/${{ github.ref_name }}/CHANGELOG.md)
+            Full release notes: [CHANGELOG.md](https://github.com/DeanOpen/slim-email/blob/${{ github.ref_name }}/CHANGELOG.md)
 
             ### Downloads
             - **macOS**: `Slim.Email_x.y.z_universal.dmg` (Apple Silicon + Intel)

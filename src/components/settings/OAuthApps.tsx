@@ -19,7 +19,7 @@ export type OAuthAppId = "google" | "ms" | "zoom";
 type Field = "googleClientId" | "googleClientSecret" | "msClientId" | "msClientSecret" | "zoomClientId";
 
 /** Full setup guide on GitHub; packaged builds ship no docs folder. */
-const OAUTH_DOCS_URL = "https://github.com/NextOSP/comail/blob/master/docs/oauth-setup.md";
+const OAUTH_DOCS_URL = "https://github.com/DeanOpen/slim-email/blob/master/docs/oauth-setup.md";
 
 const open = (url: string) => {
   void openUrl(url).catch(() => window.open(url, "_blank"));

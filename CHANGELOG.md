@@ -5,9 +5,37 @@ All notable changes to Slim Email (called Comail until 0.2.68) are listed here. 
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Installers for every release are on the
-[releases page](https://github.com/NextOSP/comail/releases).
+[releases page](https://github.com/DeanOpen/slim-email/releases).
 
 ## [Unreleased]
+
+## [0.2.72] - 2026-12-27
+
+### Added
+
+- **Connect to your own server.** A Slim Email server that you run yourself
+  keeps a copy of your mail and settings, sends scheduled mail while this
+  computer is off, and shows every device the same mail. Connect to one in
+  Settings, under Sync. This is new, so keep your mail provider's copy of your
+  mail. The server itself isn't available to download yet.
+- **Real Teams and Zoom meetings.** Choose Teams or Zoom in an email or an
+  event, and the meeting is created in your own account, changes with the
+  event and goes away with it. Zoom is still reviewing the Slim Email app: until
+  that is done, connect Zoom with your own Zoom app's client ID in Settings.
+- **Open tracking, off by default.** See when an email you sent was probably
+  opened. It needs your own server with a public address, and you can switch it
+  for each email.
+
+### Changed
+
+- **The project has a new home:** github.com/DeanOpen/slim-email. Updating needs
+  nothing from you. GitHub sends the old address there, and the app checks both.
+
+### Fixed
+
+- **Google Calendar keeps working after you sign in again.** Signing in again
+  used to drop the calendar permission, and every calendar sync failed.
+  ([#252](https://github.com/DeanOpen/slim-email/pull/252))
 
 ## [0.2.71] - 2026-12-27
 
@@ -26,7 +54,7 @@ Installers for every release are on the
   or right-clicking a row at the bottom doesn't make the list jump either.
 - **Calendars you turned off stay hidden.** Their events no longer show on the
   grid or trigger reminders, and come back when you turn the calendar on.
-  ([#251](https://github.com/NextOSP/comail/pull/251))
+  ([#251](https://github.com/DeanOpen/slim-email/pull/251))
 
 ### Security
 
@@ -42,7 +70,7 @@ Installers for every release are on the
   welcome screen or Settings > Accounts, with no server settings to enter.
   This needs a paid Emayler plan: its free plan has no IMAP or SMTP, so it
   can't be used in mail apps.
-  ([#250](https://github.com/NextOSP/comail/pull/250))
+  ([#250](https://github.com/DeanOpen/slim-email/pull/250))
 
 ### Changed
 
@@ -51,7 +79,7 @@ Installers for every release are on the
   whatever language the other mail app writes its markers in. Only what's
   shown changes: Details still has the full subject, and replies keep
   theirs, so conversations stay together.
-  ([#248](https://github.com/NextOSP/comail/issues/248))
+  ([#248](https://github.com/DeanOpen/slim-email/issues/248))
 
 ### Fixed
 
@@ -60,27 +88,27 @@ Installers for every release are on the
   them, often years old, so searching for "ebay" missed this week's order.
   The newest matches are now always considered, and newer mail ranks higher
   among equally good matches. `sort:newest` and `sort:oldest` had the same
-  gap. ([#249](https://github.com/NextOSP/comail/issues/249))
+  gap. ([#249](https://github.com/DeanOpen/slim-email/issues/249))
 - **Replying in French no longer stacks "Re :".** Replies and forwards now
   recognize the markers the app itself adds in French and Spanish.
 - **Move to Inbox works from the Trash.** Move to Inbox (Shift+E, or from
   the command bar) brought mail back only from Archive and All Mail. It now
   also brings it back from the Trash, Spam and your own folders; sent mail
-  stays in Sent. ([#243](https://github.com/NextOSP/comail/issues/243))
+  stays in Sent. ([#243](https://github.com/DeanOpen/slim-email/issues/243))
 - **Undo brings deleted mail back.** With "Mark as read when archiving or
   deleting" on, undoing a delete or archive of unread mail only marked it
   unread again and left it in the Trash. Undo now reverts the whole action.
-  ([#244](https://github.com/NextOSP/comail/issues/244))
+  ([#244](https://github.com/DeanOpen/slim-email/issues/244))
 - **"Tonight 8" means 8 PM.** Snooze, Send later and Follow-up read it as a
   morning time. A "today" time that has already passed is no longer accepted,
   so a scheduled email can't go out at once by mistake.
-  ([#246](https://github.com/NextOSP/comail/pull/246))
+  ([#246](https://github.com/DeanOpen/slim-email/pull/246))
 - **Addresses with a "+" survive email links and Unsubscribe.** An email
   link to `bill+ietf@example.org` could open a message to
   "bill ietf@example.org", and lists with a "+" in their unsubscribe address,
   such as Google Groups, couldn't be unsubscribed from by email.
-  ([#245](https://github.com/NextOSP/comail/pull/245),
-  [#247](https://github.com/NextOSP/comail/pull/247))
+  ([#245](https://github.com/DeanOpen/slim-email/pull/245),
+  [#247](https://github.com/DeanOpen/slim-email/pull/247))
 
 ## [0.2.69] - 2026-12-15
 
@@ -98,7 +126,7 @@ Installers for every release are on the
   couldn't be started from the Start menu once quit. Updating adds it again,
   and the desktop shortcut too when Comail had one. A shortcut pinned to the
   taskbar or Start can't be restored by an installer: pin Slim Email again.
-  ([#242](https://github.com/NextOSP/comail/issues/242))
+  ([#242](https://github.com/DeanOpen/slim-email/issues/242))
 
 - **Mac: the app now shows as Slim Email after updating from Comail.** An
   update keeps the app's file, so the Dock, Finder and Launchpad still said
@@ -137,7 +165,7 @@ Installers for every release are on the
   without clicking into the email first. N and P still move between the
   messages of a conversation, and Settings > Shortcuts can give the arrows
   back to Next and Previous message. In three panes the arrows still walk
-  the list. ([#241](https://github.com/NextOSP/comail/issues/241))
+  the list. ([#241](https://github.com/DeanOpen/slim-email/issues/241))
 
 ## [0.2.66] - 2026-12-15
 
@@ -147,12 +175,12 @@ Installers for every release are on the
   the mouse onto an email moves the keyboard cursor there, so E, #, H and
   the rest act on the row you point at, not on the email that was selected
   when Comail opened. Scrolling the list under a still mouse counts too.
-  ([#239](https://github.com/NextOSP/comail/issues/239))
+  ([#239](https://github.com/DeanOpen/slim-email/issues/239))
 - **Shortcuts over a bundle act on its emails.** With the mouse on a bundle
   row, a shortcut acts on the emails in that bundle, and never on a
   different email elsewhere in the list. A bundle with more emails than it
   shows is left alone; open it to act on them.
-  ([#239](https://github.com/NextOSP/comail/issues/239))
+  ([#239](https://github.com/DeanOpen/slim-email/issues/239))
 
 ## [0.2.65] - 2026-12-14
 
@@ -780,12 +808,12 @@ build machines free); this release ships everything in 0.2.50 for macOS too.
   the default folder. If the chosen folder is missing at startup (an unplugged
   drive), Comail says so and uses the default folder instead of starting an
   empty mailbox there. "Reset to default location" moves the data back.
-  ([#134](https://github.com/NextOSP/comail/issues/134))
+  ([#134](https://github.com/DeanOpen/slim-email/issues/134))
 - **Separate send sound and message previews.** The new-mail sound and the
   send sound are now two switches in Settings > Notifications, and new-mail
   notifications can show the start of the message (off by default; never for
   spam or mail with a verification code).
-  ([#114](https://github.com/NextOSP/comail/issues/114))
+  ([#114](https://github.com/DeanOpen/slim-email/issues/114))
 - **Compact Focus toolbar.** An option to show the Focus top bar's buttons as
   icons only, clearer sync status icons, and scroll arrows when the inbox tabs
   don't fit.
@@ -804,7 +832,7 @@ build machines free); this release ships everything in 0.2.50 for macOS too.
   now join by subject only close in time and with a shared participant, a
   leading [tag] counts as part of the subject, and Gmail's own thread ids are
   used. Existing mailboxes are repaired once on update; no mail is removed.
-  ([#131](https://github.com/NextOSP/comail/issues/131))
+  ([#131](https://github.com/DeanOpen/slim-email/issues/131))
 - **No empty Space after closing in macOS full screen.**
 - **Composer buttons line up.** Send, Attach, Proofread and the rest share one
   height, and the shortcut hint shortens instead of wrapping.
@@ -813,7 +841,7 @@ build machines free); this release ships everything in 0.2.50 for macOS too.
 - **Replying in the Focus layout** keeps the reply in view as it grows, and the
   command bar steps aside while you write.
 - **Settings say "this computer"** instead of "this Mac" on Windows and Linux.
-  ([#135](https://github.com/NextOSP/comail/issues/135))
+  ([#135](https://github.com/DeanOpen/slim-email/issues/135))
 
 ## [0.2.49] - 2026-12-01
 
@@ -973,22 +1001,22 @@ here.
   with its keys. Record new keys or sequences, add or remove keys, and
   reset a row or everything. Comail asks before taking a key another command
   uses, and your keys show up in the ? help, the palette and tooltips
-  ([#105](https://github.com/NextOSP/comail/issues/105)).
+  ([#105](https://github.com/DeanOpen/slim-email/issues/105)).
 - **Contacts from CardDAV.** Connect an address book server per account in
   Settings > Calendar > Contacts (CardDAV), reusing a CalDAV sign-in on the
   same server. Contacts feed autocomplete, contact search and sender names,
   and the contact pane shows title, organization, other addresses and phone
   numbers. Read-only for now
-  ([#106](https://github.com/NextOSP/comail/issues/106)).
+  ([#106](https://github.com/DeanOpen/slim-email/issues/106)).
 - **HTML signatures.** The signature editor has a Rich text / HTML switch,
   and pasted HTML signatures keep their layout
-  ([#102](https://github.com/NextOSP/comail/issues/102)).
+  ([#102](https://github.com/DeanOpen/slim-email/issues/102)).
 - **Zoom and brighter dark-mode text.** Settings > Appearance sets the zoom
   from 90% to 150%, also with Cmd/Ctrl +, - and 0, and an option makes text
   brighter in the dark theme (#110, thanks @ravitejarapolu).
 - **Tab counts.** Settings > Inbox layout chooses what the number beside each
   tab shows: unread conversations, every conversation, or nothing
-  ([#108](https://github.com/NextOSP/comail/issues/108)).
+  ([#108](https://github.com/DeanOpen/slim-email/issues/108)).
 - **Bundles mixed into the list.** In the avatar inbox, a new "Mix bundles
   into the list" setting places each bundle among your Important mail by its
   newest message instead of pinning bundles on top. Clicking a bundle opens
@@ -1001,7 +1029,7 @@ here.
 - Adding a category label such as News, by hand or by a rule, moves the
   conversation into that tab and keeps it there. Removing the label sends it
   back to where your rules put it
-  ([#103](https://github.com/NextOSP/comail/issues/103)).
+  ([#103](https://github.com/DeanOpen/slim-email/issues/103)).
 - Run automations applies your rules to mail already in the inbox, not only
   to new mail. If a rule archives, trashes, marks read or uses an AI check,
   Comail asks first.
@@ -1009,9 +1037,9 @@ here.
 ### Fixed
 
 - Ctrl+, opens Settings, as its tooltip says
-  ([#104](https://github.com/NextOSP/comail/issues/104)).
+  ([#104](https://github.com/DeanOpen/slim-email/issues/104)).
 - Mouse back/forward buttons work while the pointer is over an email
-  ([#107](https://github.com/NextOSP/comail/issues/107)).
+  ([#107](https://github.com/DeanOpen/slim-email/issues/107)).
 - CalDAV and CardDAV servers that write empty elements with end tags (such as
   go-webdav servers) no longer fail with "no calendars found on the server"
   (#113, thanks @chrisgoddard).
@@ -1037,7 +1065,7 @@ here.
   fail the same 500-message batch forever and keep every other folder from
   starting. Sync now sets that message aside, saves its headers anyway and
   carries on, and a failing folder no longer holds up the rest
-  ([#101](https://github.com/NextOSP/comail/issues/101)).
+  ([#101](https://github.com/DeanOpen/slim-email/issues/101)).
 - New-mail checks and background body downloads get past such a message
   too. Its body is downloaded whole if it is small, or loads when you open
   it.
@@ -1649,73 +1677,75 @@ here.
 
 - OAuth issues. Logs now persist, and the setup guide has been overhauled.
 
-[Unreleased]: https://github.com/NextOSP/comail/compare/v0.2.70...HEAD
-[0.2.70]: https://github.com/NextOSP/comail/compare/v0.2.69...v0.2.70
-[0.2.69]: https://github.com/NextOSP/comail/compare/v0.2.68...v0.2.69
-[0.2.68]: https://github.com/NextOSP/comail/compare/v0.2.67...v0.2.68
-[0.2.67]: https://github.com/NextOSP/comail/compare/v0.2.66...v0.2.67
-[0.2.66]: https://github.com/NextOSP/comail/compare/v0.2.65...v0.2.66
-[0.2.65]: https://github.com/NextOSP/comail/compare/v0.2.64...v0.2.65
-[0.2.64]: https://github.com/NextOSP/comail/compare/v0.2.63...v0.2.64
-[0.2.63]: https://github.com/NextOSP/comail/compare/v0.2.62...v0.2.63
-[0.2.62]: https://github.com/NextOSP/comail/compare/v0.2.61...v0.2.62
-[0.2.61]: https://github.com/NextOSP/comail/compare/v0.2.60...v0.2.61
-[0.2.60]: https://github.com/NextOSP/comail/compare/v0.2.59...v0.2.60
-[0.2.59]: https://github.com/NextOSP/comail/compare/v0.2.58...v0.2.59
-[0.2.58]: https://github.com/NextOSP/comail/compare/v0.2.57...v0.2.58
-[0.2.57]: https://github.com/NextOSP/comail/compare/v0.2.56...v0.2.57
-[0.2.56]: https://github.com/NextOSP/comail/compare/v0.2.55...v0.2.56
-[0.2.55]: https://github.com/NextOSP/comail/compare/v0.2.54...v0.2.55
-[0.2.54]: https://github.com/NextOSP/comail/compare/v0.2.53...v0.2.54
-[0.2.53]: https://github.com/NextOSP/comail/compare/v0.2.52...v0.2.53
-[0.2.52]: https://github.com/NextOSP/comail/compare/v0.2.51...v0.2.52
-[0.2.51]: https://github.com/NextOSP/comail/releases/tag/v0.2.51
-[0.2.50]: https://github.com/NextOSP/comail/releases/tag/v0.2.50
-[0.2.49]: https://github.com/NextOSP/comail/releases/tag/v0.2.49
-[0.2.47]: https://github.com/NextOSP/comail/releases/tag/v0.2.47
-[0.2.46]: https://github.com/NextOSP/comail/releases/tag/v0.2.46
-[0.2.45]: https://github.com/NextOSP/comail/releases/tag/v0.2.45
-[0.2.44]: https://github.com/NextOSP/comail/releases/tag/v0.2.44
-[0.2.43]: https://github.com/NextOSP/comail/releases/tag/v0.2.43
-[0.2.42]: https://github.com/NextOSP/comail/releases/tag/v0.2.42
-[0.2.41]: https://github.com/NextOSP/comail/releases/tag/v0.2.41
-[0.2.40]: https://github.com/NextOSP/comail/releases/tag/v0.2.40
-[0.2.39]: https://github.com/NextOSP/comail/releases/tag/v0.2.39
-[0.2.38]: https://github.com/NextOSP/comail/releases/tag/v0.2.38
-[0.2.37]: https://github.com/NextOSP/comail/releases/tag/v0.2.37
-[0.2.36]: https://github.com/NextOSP/comail/releases/tag/v0.2.36
-[0.2.35]: https://github.com/NextOSP/comail/releases/tag/v0.2.35
-[0.2.34]: https://github.com/NextOSP/comail/releases/tag/v0.2.34
-[0.2.33]: https://github.com/NextOSP/comail/releases/tag/v0.2.33
-[0.2.32]: https://github.com/NextOSP/comail/releases/tag/v0.2.32
-[0.2.31]: https://github.com/NextOSP/comail/releases/tag/v0.2.31
-[0.2.30]: https://github.com/NextOSP/comail/releases/tag/v0.2.30
-[0.2.29]: https://github.com/NextOSP/comail/releases/tag/v0.2.29
-[0.2.28]: https://github.com/NextOSP/comail/releases/tag/v0.2.28
-[0.2.27]: https://github.com/NextOSP/comail/releases/tag/v0.2.27
-[0.2.26]: https://github.com/NextOSP/comail/releases/tag/v0.2.26
-[0.2.25]: https://github.com/NextOSP/comail/releases/tag/v0.2.25
-[0.2.24]: https://github.com/NextOSP/comail/releases/tag/v0.2.24
-[0.2.23]: https://github.com/NextOSP/comail/releases/tag/v0.2.23
-[0.2.22]: https://github.com/NextOSP/comail/releases/tag/v0.2.22
-[0.2.21]: https://github.com/NextOSP/comail/releases/tag/v0.2.21
-[0.2.20]: https://github.com/NextOSP/comail/releases/tag/v0.2.20
-[0.2.19]: https://github.com/NextOSP/comail/releases/tag/v0.2.19
-[0.2.18]: https://github.com/NextOSP/comail/releases/tag/v0.2.18
-[0.2.17]: https://github.com/NextOSP/comail/releases/tag/v0.2.17
-[0.2.16]: https://github.com/NextOSP/comail/releases/tag/v0.2.16
-[0.2.15]: https://github.com/NextOSP/comail/releases/tag/v0.2.15
-[0.2.14]: https://github.com/NextOSP/comail/releases/tag/v0.2.14
-[0.2.13]: https://github.com/NextOSP/comail/releases/tag/v0.2.13
-[0.2.12]: https://github.com/NextOSP/comail/releases/tag/v0.2.12
-[0.2.11]: https://github.com/NextOSP/comail/releases/tag/v0.2.11
-[0.2.10]: https://github.com/NextOSP/comail/releases/tag/v0.2.10
-[0.2.9]: https://github.com/NextOSP/comail/releases/tag/v0.2.9
-[0.2.8]: https://github.com/NextOSP/comail/releases/tag/v0.2.8
-[0.2.7]: https://github.com/NextOSP/comail/releases/tag/v0.2.7
-[0.2.6]: https://github.com/NextOSP/comail/releases/tag/v0.2.6
-[0.2.5]: https://github.com/NextOSP/comail/releases/tag/v0.2.5
-[0.2.4]: https://github.com/NextOSP/comail/releases/tag/v0.2.4
-[0.2.3]: https://github.com/NextOSP/comail/releases/tag/v0.2.3
-[0.2.2]: https://github.com/NextOSP/comail/releases/tag/v0.2.2
-[0.2.1]: https://github.com/NextOSP/comail/commit/00e9056
+[Unreleased]: https://github.com/DeanOpen/slim-email/compare/v0.2.72...HEAD
+[0.2.72]: https://github.com/DeanOpen/slim-email/compare/v0.2.71...v0.2.72
+[0.2.71]: https://github.com/DeanOpen/slim-email/compare/v0.2.70...v0.2.71
+[0.2.70]: https://github.com/DeanOpen/slim-email/compare/v0.2.69...v0.2.70
+[0.2.69]: https://github.com/DeanOpen/slim-email/compare/v0.2.68...v0.2.69
+[0.2.68]: https://github.com/DeanOpen/slim-email/compare/v0.2.67...v0.2.68
+[0.2.67]: https://github.com/DeanOpen/slim-email/compare/v0.2.66...v0.2.67
+[0.2.66]: https://github.com/DeanOpen/slim-email/compare/v0.2.65...v0.2.66
+[0.2.65]: https://github.com/DeanOpen/slim-email/compare/v0.2.64...v0.2.65
+[0.2.64]: https://github.com/DeanOpen/slim-email/compare/v0.2.63...v0.2.64
+[0.2.63]: https://github.com/DeanOpen/slim-email/compare/v0.2.62...v0.2.63
+[0.2.62]: https://github.com/DeanOpen/slim-email/compare/v0.2.61...v0.2.62
+[0.2.61]: https://github.com/DeanOpen/slim-email/compare/v0.2.60...v0.2.61
+[0.2.60]: https://github.com/DeanOpen/slim-email/compare/v0.2.59...v0.2.60
+[0.2.59]: https://github.com/DeanOpen/slim-email/compare/v0.2.58...v0.2.59
+[0.2.58]: https://github.com/DeanOpen/slim-email/compare/v0.2.57...v0.2.58
+[0.2.57]: https://github.com/DeanOpen/slim-email/compare/v0.2.56...v0.2.57
+[0.2.56]: https://github.com/DeanOpen/slim-email/compare/v0.2.55...v0.2.56
+[0.2.55]: https://github.com/DeanOpen/slim-email/compare/v0.2.54...v0.2.55
+[0.2.54]: https://github.com/DeanOpen/slim-email/compare/v0.2.53...v0.2.54
+[0.2.53]: https://github.com/DeanOpen/slim-email/compare/v0.2.52...v0.2.53
+[0.2.52]: https://github.com/DeanOpen/slim-email/compare/v0.2.51...v0.2.52
+[0.2.51]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.51
+[0.2.50]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.50
+[0.2.49]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.49
+[0.2.47]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.47
+[0.2.46]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.46
+[0.2.45]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.45
+[0.2.44]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.44
+[0.2.43]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.43
+[0.2.42]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.42
+[0.2.41]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.41
+[0.2.40]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.40
+[0.2.39]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.39
+[0.2.38]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.38
+[0.2.37]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.37
+[0.2.36]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.36
+[0.2.35]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.35
+[0.2.34]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.34
+[0.2.33]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.33
+[0.2.32]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.32
+[0.2.31]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.31
+[0.2.30]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.30
+[0.2.29]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.29
+[0.2.28]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.28
+[0.2.27]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.27
+[0.2.26]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.26
+[0.2.25]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.25
+[0.2.24]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.24
+[0.2.23]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.23
+[0.2.22]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.22
+[0.2.21]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.21
+[0.2.20]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.20
+[0.2.19]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.19
+[0.2.18]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.18
+[0.2.17]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.17
+[0.2.16]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.16
+[0.2.15]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.15
+[0.2.14]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.14
+[0.2.13]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.13
+[0.2.12]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.12
+[0.2.11]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.11
+[0.2.10]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.10
+[0.2.9]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.9
+[0.2.8]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.8
+[0.2.7]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.7
+[0.2.6]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.6
+[0.2.5]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.5
+[0.2.4]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.4
+[0.2.3]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.3
+[0.2.2]: https://github.com/DeanOpen/slim-email/releases/tag/v0.2.2
+[0.2.1]: https://github.com/DeanOpen/slim-email/commit/00e9056

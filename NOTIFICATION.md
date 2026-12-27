@@ -1,7 +1,7 @@
 ---
 id: slim-email-rename-2026-12-b
 until: 2027-01-31
-link: https://github.com/NextOSP/comail#the-new-name
+link: https://github.com/DeanOpen/slim-email#the-new-name
 ---
 
 # Comail is becoming Slim Email

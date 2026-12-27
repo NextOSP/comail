@@ -2122,8 +2122,8 @@ const AI_PROVIDER_PRESETS: {
 const ABOUT_LINKS = [
   { label: "settings:about.website", url: "https://slim.email" },
   { label: "settings:about.whatsNew", url: "https://slim.email/changelog/" },
-  { label: "settings:about.sourceCode", url: "https://github.com/NextOSP/comail" },
-  { label: "settings:about.reportProblem", url: "https://github.com/NextOSP/comail/issues/new" },
+  { label: "settings:about.sourceCode", url: "https://github.com/DeanOpen/slim-email" },
+  { label: "settings:about.reportProblem", url: "https://github.com/DeanOpen/slim-email/issues/new" },
 ] as const;
 
 type UpdateCheck =
