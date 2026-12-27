@@ -8,11 +8,14 @@
 
 A fast, keyboard-driven mail client for Mac, Windows, and Linux.<br>
 Your whole mailbox lives on your computer, so everything opens instantly,<br>
-search finds what you *meant*, and it all keeps working on a plane.
+search finds what you *meant*, and it all keeps working on a plane.<br>
+Now with a new look, and on its way to iPhone and Android.
 
 No account. No subscription. No telemetry. Free and open source.
 
 [**Download**](https://github.com/NextOSP/comail/releases/latest) ·
+[New look](#the-new-look) ·
+[Mobile](#coming-to-your-phone) ·
 [What's new](CHANGELOG.md) ·
 [Report a bug](https://github.com/NextOSP/comail/issues)
 
@@ -25,9 +28,9 @@ No account. No subscription. No telemetry. Free and open source.
   <img alt="Slim Email's Focus layout: one calm column of mail, inbox tabs with counts, and a floating command bar" src="docs/screenshots/inbox.png">
 </picture>
 
-## Meet the Focus layout
+## The new look
 
-A calmer way to read mail, built for the keyboard. Turn it on in
+The Focus layout is a calmer way to read mail, built for the keyboard. Turn it on in
 **Settings > Appearance > Focus layout** (beta).
 
 - **One column, no clutter.** No sidebar. Your inbox tabs sit in the top bar
@@ -65,6 +68,47 @@ avatar layout with sender photos and bundled tabs. Switch any time in
 ![Slim Email's classic layout with sender photos and bundled tabs](docs/screenshots/classic.png)
 
 </details>
+
+## Coming to your phone
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DeanOpen/slim-email-mobile/main/docs/images/unfold-dark.webp">
+  <img alt="An iPhone Duo and a Galaxy Z Fold8 opening side by side: the email stays on the right half and the inbox comes into view on the left" src="https://raw.githubusercontent.com/DeanOpen/slim-email-mobile/main/docs/images/unfold-light.webp" width="100%">
+</picture>
+
+Slim Email for iPhone and Android has the new look, rebuilt for touch. It isn't
+in the stores yet and can't connect to a real mailbox yet; until then it runs
+on sample mail. Follow along in
+[slim-email-mobile](https://github.com/DeanOpen/slim-email-mobile).
+
+- **Made for one hand.** Tabs and New email sit at the bottom, where your thumb
+  is. Swipe a row to archive or snooze it.
+- **Made for phones that fold.** On iPhone Duo, Galaxy Z Fold8 and Z Fold8
+  Ultra, open the phone and the email you were reading moves over beside your
+  inbox. Set it down half open and the actions become large buttons.
+- **A desktop with Samsung DeX.** On a monitor it spreads out, with right-click
+  menus and panes you can resize.
+- **Full keyboard support.** Connect a keyboard and the desktop app's shortcuts
+  work, and you can change them.
+
+<table>
+  <tr>
+    <td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DeanOpen/slim-email-mobile/main/docs/images/half-dark.webp">
+  <img alt="A Galaxy Z Fold8 Ultra half open, with the email upright and large buttons on the flat half" src="https://raw.githubusercontent.com/DeanOpen/slim-email-mobile/main/docs/images/half-light.webp" width="100%">
+</picture></td>
+    <td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DeanOpen/slim-email-mobile/main/docs/images/desk-dark.webp">
+  <img alt="Slim Email on a monitor through Samsung DeX, with a keyboard and the phone it runs on" src="https://raw.githubusercontent.com/DeanOpen/slim-email-mobile/main/docs/images/desk-light.webp" width="100%">
+</picture></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Half open: read above, act below</sub></td>
+    <td align="center"><sub>Samsung DeX with a keyboard</sub></td>
+  </tr>
+</table>
+
+The mobile apps will be a paid extra. The desktop app stays free.
 
 ## Get Slim Email
 
