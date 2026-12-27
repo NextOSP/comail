@@ -654,6 +654,81 @@ async fn a_message_changed_elsewhere_is_not_sent_unseen() {
 }
 
 #[tokio::test]
+async fn text_written_into_a_draft_deleted_elsewhere_is_kept() {
+    let w = world(104, 2).await;
+    let (a, b) = (&w.copies[0], &w.copies[1]);
+    save(a, None, "first").await;
+    a.sync().await.unwrap();
+    b.sync().await.unwrap();
+    let id = count(b.core(), "SELECT id FROM messages WHERE is_draft = 1").await;
+    call(a, "delete_draft", json!({ "draftId": id }))
+        .await
+        .unwrap();
+    a.sync().await.unwrap();
+    // b doesn't know yet, and its composer saves twice.
+    save(b, Some(id), "written on b").await;
+    save(b, Some(id), "written on b, more").await;
+    b.sync().await.unwrap();
+    b.sync().await.unwrap();
+    // Still open there.
+    save(b, Some(id), "written on b, the end").await;
+    b.sync().await.unwrap();
+    a.sync().await.unwrap();
+    assert_eq!(subjects(w.server.core()).await, ["written on b, the end"]);
+    assert_same(&w, "after the edits").await;
+}
+
+#[tokio::test]
+async fn new_mail_is_announced_on_a_copy_once() {
+    const ANNOUNCED: &str = "SELECT COUNT(*) FROM notification_outbox";
+    let w = world(105, 1).await;
+    let a = &w.copies[0];
+    assert_eq!(
+        count(a.core(), ANNOUNCED).await,
+        0,
+        "the first pull is old mail"
+    );
+    w.server
+        .core()
+        .db
+        .write(|c| {
+            let now = now_ms();
+            // Two unread messages in one conversation, one already read, one
+            // from last week, and one of the person's own.
+            for (id, thread, read, outgoing, when) in [
+                (101, 1, 0, 0, now),
+                (102, 1, 0, 0, now),
+                (103, 2, 1, 0, now),
+                (104, 3, 0, 0, now - 7 * DAY),
+                (105, 4, 0, 1, now),
+            ] {
+                c.execute(
+                    "INSERT INTO messages (id, account_id, thread_id, folder_id, uid, message_id,
+                                           subject, from_addr, date, internal_date, body_state,
+                                           is_read, is_outgoing)
+                     VALUES (?1, 1, ?2, 1, ?1, ?1, 'new', 'friend@test.dev', ?5, ?5, 'cached',
+                             ?3, ?4)",
+                    rusqlite::params![id, thread, read, outgoing, when],
+                )?;
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+    a.sync().await.unwrap();
+    assert_eq!(count(a.core(), ANNOUNCED).await, 1);
+    // A later change of the same message is no news.
+    w.server
+        .core()
+        .db
+        .write(|c| Ok(c.execute("UPDATE messages SET snippet = 'x' WHERE id = 101", [])?))
+        .await
+        .unwrap();
+    a.sync().await.unwrap();
+    assert_eq!(count(a.core(), ANNOUNCED).await, 1);
+}
+
+#[tokio::test]
 async fn both_devices_send_the_same_draft_and_it_goes_out_once() {
     let w = world(103, 2).await;
     let (a, b) = (&w.copies[0], &w.copies[1]);

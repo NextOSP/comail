@@ -149,6 +149,7 @@ pub struct Session {
     connecting: tokio::sync::Mutex<()>,
     live: Mutex<Live>,
     moving: Mutex<Option<Moving>>,
+    mover: Mutex<Option<tokio::task::JoinHandle<()>>>,
     progress: Mutex<Progress>,
 }
 
@@ -237,6 +238,7 @@ impl Session {
             connecting: Default::default(),
             live: Default::default(),
             moving: Default::default(),
+            mover: Default::default(),
             progress: Default::default(),
         });
         session.install(core.clone()).await?;
@@ -260,6 +262,10 @@ impl Session {
 
     /// End everything. For tests, and for an app that closes.
     pub async fn stop(&self) -> bool {
+        // As if the app had crashed: the next start settles it.
+        if let Some(mover) = self.mover.lock().unwrap().take() {
+            mover.abort();
+        }
         let _gate = self.gate.write().await;
         let engine = self.engine();
         if let Some(link) = &engine.link {
@@ -427,19 +433,19 @@ impl Session {
         }
         // Whoever still holds the engine gets errors from here on.
         let closed = engine.core.db.close().await;
-        let data_dir = self.data_dir.clone();
-        let files = tokio::task::spawn_blocking(move || match between {
-            Between::Nothing | Between::Detach => Ok(()),
-            Between::Erase => data_location::erase(&data_dir),
-            Between::Switch(backup) => switch(&data_dir, &backup),
-        });
+        // Only then may its files be touched.
         if result.is_ok() {
-            result = match closed {
-                Ok(()) => files
-                    .await
-                    .unwrap_or_else(|e| Err(CoreError::Other(e.to_string()))),
-                Err(e) => Err(e),
-            };
+            result = closed;
+        }
+        if result.is_ok() {
+            let data_dir = self.data_dir.clone();
+            result = tokio::task::spawn_blocking(move || match between {
+                Between::Nothing | Between::Detach => Ok(()),
+                Between::Erase => data_location::erase(&data_dir),
+                Between::Switch(backup) => switch(&data_dir, &backup),
+            })
+            .await
+            .unwrap_or_else(|e| Err(CoreError::Other(e.to_string())));
         }
         let mut started = None;
         if let Some(role) = role {
@@ -1152,7 +1158,7 @@ impl Session {
             ..Progress::default()
         };
         let session = self.clone();
-        tokio::spawn(async move {
+        let mover = tokio::spawn(async move {
             let last = session.carry_out_move(&wish, resume).await;
             *session.moving.lock().unwrap() = None;
             if let Some(last) = last {
@@ -1160,6 +1166,7 @@ impl Session {
             }
             session.tell_status().await;
         });
+        *self.mover.lock().unwrap() = Some(mover);
     }
 
     /// The last thing to tell the person, or `None` when there was no move.

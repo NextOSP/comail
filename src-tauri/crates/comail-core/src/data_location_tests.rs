@@ -585,3 +585,107 @@ fn rebase_runs_against_the_real_schema() {
     assert_eq!(rebase_stored_paths(&mut conn, &a).unwrap(), 0);
     assert_eq!(rebase_stored_paths(&mut conn, &b).unwrap(), 0);
 }
+
+// ---- changing over to a server --------------------------------------------
+
+/// The old data (three rows) and the new copy (one row) beside it.
+fn seed_swap(root: &Path) -> (PathBuf, PathBuf) {
+    seed_data(root);
+    let staging = root.join(".server-copy");
+    fs::create_dir_all(staging.join("draft_attachments/new")).unwrap();
+    fs::write(staging.join("draft_attachments/new/a.txt"), b"new").unwrap();
+    let conn = rusqlite::Connection::open(staging.join(DB_FILE)).unwrap();
+    conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+    conn.execute_batch("CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('new');")
+        .unwrap();
+    (staging, root.join("backup"))
+}
+
+fn assert_swapped(root: &Path, staging: &Path, backup: &Path) {
+    assert_eq!(rows(&root.join(DB_FILE)), 1);
+    assert_eq!(rows(&backup.join(DB_FILE)), 3);
+    assert!(root.join("draft_attachments/new/a.txt").is_file());
+    assert!(!root.join("draft_attachments/abc").exists());
+    assert!(backup.join("draft_attachments/abc/notes.txt").is_file());
+    assert!(backup.join("mail/1/42-x.eml").is_file());
+    assert!(!root.join("mail").exists());
+    assert!(!staging.exists());
+    assert!(!root.join(SWAP_FILE).exists());
+    // Not part of a mailbox.
+    assert!(root.join("not-ours.txt").is_file());
+    assert!(root.join("logs/comail.log").is_file());
+}
+
+#[test]
+fn a_new_copy_takes_the_old_datas_place() {
+    let root = TempDir::new().unwrap();
+    let (staging, backup) = seed_swap(root.path());
+    swap(root.path(), &staging, &backup).unwrap();
+    assert_swapped(root.path(), &staging, &backup);
+    // Nothing is left to finish, and an existing backup is never written into.
+    finish_swap(root.path()).unwrap();
+    assert!(swap(root.path(), &staging, &backup).is_err());
+    assert_swapped(root.path(), &staging, &backup);
+}
+
+/// However many files had been moved when the computer went off, the next start
+/// completes it, and no database meets another one's files.
+#[test]
+fn an_interrupted_exchange_is_completed_wherever_it_stopped() {
+    let entries: Vec<&str> = swapped().collect();
+    for cleared in [false, true] {
+        for done in 0..=entries.len() {
+            let root = TempDir::new().unwrap();
+            let (staging, backup) = seed_swap(root.path());
+            checkpoint(&staging.join(DB_FILE)).unwrap();
+            checkpoint(&root.path().join(DB_FILE)).unwrap();
+            fs::create_dir_all(&backup).unwrap();
+            let shift = |from: &Path, to: &Path, names: &[&str]| {
+                for name in names {
+                    if from.join(name).exists() {
+                        fs::rename(from.join(name), to.join(name)).unwrap();
+                    }
+                }
+            };
+            match cleared {
+                false => shift(root.path(), &backup, &entries[..done]),
+                true => {
+                    shift(root.path(), &backup, &entries);
+                    shift(&staging, root.path(), &entries[..done]);
+                }
+            }
+            let journal = Swap {
+                staging: staging.clone(),
+                backup: backup.clone(),
+                cleared,
+            };
+            write_swap(root.path(), &journal).unwrap();
+            finish_swap(root.path()).unwrap();
+            assert_swapped(root.path(), &staging, &backup);
+        }
+    }
+}
+
+#[test]
+fn an_exchange_without_a_new_copy_changes_nothing() {
+    let root = TempDir::new().unwrap();
+    seed_data(root.path());
+    let (staging, backup) = (root.path().join(".server-copy"), root.path().join("backup"));
+    assert!(swap(root.path(), &staging, &backup).is_err());
+    assert!(!backup.exists());
+    assert_eq!(rows(&root.path().join(DB_FILE)), 3);
+}
+
+#[test]
+fn erasing_leaves_what_is_not_mail() {
+    let root = TempDir::new().unwrap();
+    let (staging, backup) = seed_swap(root.path());
+    swap(root.path(), &staging, &backup).unwrap();
+    fs::create_dir_all(root.path().join("models")).unwrap();
+    erase(root.path()).unwrap();
+    assert!(!root.path().join(DB_FILE).exists());
+    assert!(!root.path().join("draft_attachments").exists());
+    assert_eq!(rows(&backup.join(DB_FILE)), 3);
+    assert!(root.path().join("models").is_dir());
+    assert!(root.path().join("not-ours.txt").is_file());
+}
