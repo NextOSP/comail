@@ -92,6 +92,7 @@ mod encrypted {
             .await
             .unwrap();
         assert_eq!(kept, "kept");
+        close(db, &path).await;
     }
 
     #[tokio::test]
@@ -102,7 +103,7 @@ mod encrypted {
         let before = files(dir.path());
         assert!(open_error(&path, Some(KEY)).contains("not encrypted"));
         assert!(before == files(dir.path()));
-        Db::open_with(&path, options(None)).unwrap();
+        close(Db::open_with(&path, options(None)).unwrap(), &path).await;
     }
 
     struct NoSecrets;
@@ -225,5 +226,9 @@ mod encrypted {
                 );
             }
         }
+        // SQLCipher and OpenSSL take themselves apart when the process exits, so
+        // a program ends its engine and closes the database first.
+        assert!(core.shutdown(std::time::Duration::from_secs(10)).await);
+        core.db.close().await.unwrap();
     }
 }

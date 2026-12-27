@@ -146,6 +146,10 @@ fn unlock(path: &Path, key: Option<DbKey>) -> Result<Connection> {
             "this build can't open encrypted databases".into(),
         ));
     }
+    // Before SQLCipher does it: this way OpenSSL doesn't take itself apart when
+    // the process exits. A database thread that is still closing would crash.
+    #[cfg(feature = "encryption")]
+    openssl_sys::init();
     let conn = Connection::open_with_flags(path, flags)?;
     if let Some(key) = key {
         let hex: String = key.0.iter().map(|b| format!("{b:02x}")).collect();

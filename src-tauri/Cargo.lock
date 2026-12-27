@@ -1116,6 +1116,7 @@ dependencies = [
  "native-tls",
  "once_cell",
  "openssl",
+ "openssl-sys",
  "pem",
  "pulldown-cmark",
  "quick-xml 0.41.0",

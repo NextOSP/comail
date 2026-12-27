@@ -8,7 +8,7 @@ license = "AGPL-3.0-only"
 default = ["local-embeddings"]
 # Lets a host encrypt everything on disk: `DbOptions::key`. SQLite is then
 # built as SQLCipher, for the whole program. The desktop app does without.
-encryption = ["rusqlite/bundled-sqlcipher-vendored-openssl"]
+encryption = ["rusqlite/bundled-sqlcipher-vendored-openssl", "dep:openssl-sys"]
 # On-device semantic search. Phones and servers build without it: the model is
 # large, and candle does not compile for Android.
 local-embeddings = [
@@ -53,6 +53,8 @@ futures = "0.3"
 # storage
 tempfile = "3"
 rusqlite = { version = "0.43", features = ["bundled", "backup", "functions"] }
+# What SQLCipher encrypts with. Only named to start it: see `db::unlock`.
+openssl-sys = { version = "0.9", optional = true }
 dirs = "6"
 
 # local embeddings (pure Rust, CPU backend only - no MKL/CUDA/Accelerate,

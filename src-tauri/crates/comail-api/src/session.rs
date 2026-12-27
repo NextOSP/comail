@@ -56,6 +56,17 @@ fn is_news(event: &str) -> bool {
     !event.starts_with("ai:") && !event.starts_with("sync:")
 }
 
+#[cfg(test)]
+#[test]
+fn a_servers_ordinary_events_lead_to_a_pull() {
+    for event in ["sync", "mail:new", "mail:updated", "action:state"] {
+        assert!(is_news(event), "{event}");
+    }
+    for event in ["ai:draft:token", "sync:progress", "sync:status"] {
+        assert!(!is_news(event), "{event}");
+    }
+}
+
 /// Events of the server's engine the interface wants as they are. Everything
 /// about mail and calendars arrives through the copy instead.
 const PASSED_ON: &[&str] = &[
