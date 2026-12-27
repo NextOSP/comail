@@ -348,5 +348,14 @@
     "probably": "Có lẽ đã mở, {{when}}",
     "notYet": "Chưa mở",
     "last": "Lần cuối: {{when}} · {{times}} lần"
+  },
+  "pitch": {
+    "lead": "Một hộp thư chung cho mọi thiết bị, nằm trên máy chủ do bạn tự chạy.",
+    "send": "Thư hẹn giờ vẫn được gửi khi máy tính này tắt",
+    "same": "Thư, bản nháp và cài đặt giống nhau trên mọi thiết bị",
+    "own": "Chạy trên máy của bạn, không qua bên nào khác",
+    "move": "Sau khi kết nối, bạn có thể chuyển thư trên máy tính này sang máy chủ. Không có máy chủ, Slim Email vẫn dùng được bình thường.",
+    "setUp": "Cài máy chủ",
+    "guide": "Xem hướng dẫn"
   }
 }

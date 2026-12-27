@@ -32,7 +32,7 @@
     "splitInbox": "Hộp thư chia tab",
     "snippets": "Mẫu văn bản",
     "labels": "Nhãn",
-    "sync": "Đồng bộ",
+    "sync": "Đồng bộ và máy chủ",
     "theme": "Giao diện",
     "appearance": "Giao diện",
     "notifications": "Thông báo",
@@ -88,17 +88,15 @@
     "settingsSaveFailed": "Không thể lưu cài đặt: {{detail}}"
   },
   "sync": {
-    "intro": "Hộp thư đến được kiểm tra trước. Tiêu đề thư cũ, nội dung ngoại tuyến và chỉ mục tìm kiếm tiếp tục chạy trong nền.",
-    "foreground": "Hộp thư đến",
+    "intro": "Máy chủ của riêng bạn, nếu bạn muốn dùng, và tình trạng các tài khoản thư.",
     "background": "Tác vụ nền",
     "checking": "Đang kiểm tra thư…",
     "upToDate": "Đã cập nhật",
-    "complete": "Hoàn tất",
     "phase": {
-      "headers": "Đang đồng bộ lịch sử",
-      "content": "Đang lưu thư ngoại tuyến",
-      "indexing": "Đang lập chỉ mục thư",
-      "retrying": "Đang thử lại tác vụ lỗi"
+      "headers": "Đang tải thư cũ",
+      "content": "Đang lưu thư để đọc khi không có mạng",
+      "indexing": "Đang chuẩn bị tìm kiếm",
+      "retrying": "Đang thử lại"
     },
     "progress": "{{done}} / {{total}}",
     "failed": "{{count}} lỗi",
@@ -476,6 +474,11 @@
     "needsSetup": "Thiết lập đăng nhập bên dưới trước",
     "waitingBrowser": "Đang chờ trình duyệt. Nhấn để huỷ.",
     "signedOutShort": "Đã đăng xuất",
+    "password": "Mật khẩu",
+    "passwordNew": "Mật khẩu mới",
+    "passwordHint": "Nếu bạn đã đổi mật khẩu ở nhà cung cấp thư, hãy nhập mật khẩu mới vào đây. Thư và bản nháp vẫn còn nguyên.",
+    "passwordSave": "Lưu mật khẩu",
+    "passwordSaved": "Mật khẩu mới dùng được. Thư đang đồng bộ lại.",
     "editNamed": "Sửa {{email}}",
     "displayTitle": "Hiển thị hộp thư",
     "orgPhotos": "Ảnh đồng nghiệp",

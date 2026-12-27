@@ -179,3 +179,13 @@ export function rowSendBadge(thread: Pick<ThreadSummary, "sendFrom" | "sendState
 export const secondsLeft = (expiresAt: number, now: number) => Math.max(0, Math.ceil((expiresAt - now) / 1000));
 
 export const clockText = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+/** Short breaks are normal: a laptop wakes up, a router restarts. */
+const AWAY_MS = 15 * 60_000;
+
+/** What to say above the mail list about this device's own server, if anything. */
+export function serverTrouble(status: ServerStatus | undefined, now: number) {
+  if (!status) return null;
+  if (status.state === "signed_out" || status.state === "certificate_changed" || status.state === "other_server") return status.state;
+  return status.state === "offline" && now - (status.lastSyncAt ?? 0) > AWAY_MS ? "offline" as const : null;
+}

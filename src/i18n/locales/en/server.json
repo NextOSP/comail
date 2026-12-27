@@ -354,5 +354,14 @@
     "probably": "Probably opened, {{when}}",
     "notYet": "Not opened yet",
     "last": "Last: {{when}} · {{times}} times"
+  },
+  "pitch": {
+    "lead": "One mailbox on all your devices, kept by a server you run.",
+    "send": "Scheduled mail goes out, even with this computer off",
+    "same": "The same mail, drafts and settings on every device",
+    "own": "On your own machine; nobody else is involved",
+    "move": "Once connected, you can move this computer's mail to it. Slim Email works without a server too.",
+    "setUp": "Set up a server",
+    "guide": "How it works"
   }
 }

@@ -360,5 +360,14 @@
     "probably": "Probablement ouvert, {{when}}",
     "notYet": "Pas encore ouvert",
     "last": "Dernière fois : {{when}} · {{times}} fois"
+  },
+  "pitch": {
+    "lead": "Une même boîte sur tous vos appareils, sur un serveur que vous gérez.",
+    "send": "Les e-mails programmés partent même si cet ordinateur est éteint",
+    "same": "Les mêmes e-mails, brouillons et réglages sur chaque appareil",
+    "own": "Sur votre propre machine, sans aucun intermédiaire",
+    "move": "Une fois connecté, vous pouvez y transférer les e-mails de cet ordinateur. Slim Email fonctionne aussi sans serveur.",
+    "setUp": "Configurer un serveur",
+    "guide": "Comment ça marche"
   }
 }

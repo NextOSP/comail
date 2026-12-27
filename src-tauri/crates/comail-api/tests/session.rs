@@ -686,6 +686,7 @@ async fn the_recovery_key_is_shown_until_it_is_kept() {
     );
     let host = app.call("server_host_status", json!({})).await.unwrap();
     assert_eq!(host["supported"], false);
+    assert_eq!(host["installCommands"][0]["method"], "docker");
     app.session.stop().await;
 }
 

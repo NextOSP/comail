@@ -16,8 +16,10 @@ Installers for every release are on the
 - **Connect to your own server.** A Slim Email server that you run yourself
   keeps a copy of your mail and settings, sends scheduled mail while this
   computer is off, and shows every device the same mail. Connect to one in
-  Settings, under Sync. This is new, so keep your mail provider's copy of your
-  mail. The server itself isn't available to download yet.
+  Settings, under Sync and server, then use "Move" there to hand it this computer's
+  accounts, settings, drafts and scheduled emails. This is new, so keep your mail
+  provider's copy of your mail.
+  [How to set one up](https://github.com/DeanOpen/slim-email-server/blob/master/docs/setup.md)
 - **Real Teams and Zoom meetings.** Choose Teams or Zoom in an email or an
   event, and the meeting is created in your own account, changes with the
   event and goes away with it. Zoom is still reviewing the Slim Email app: until
@@ -26,8 +28,17 @@ Installers for every release are on the
   opened. It needs your own server with a public address, and you can switch it
   for each email.
 
+- **Enter a new password.** Changed it at your mail provider? Type the new one in
+  Settings, under Accounts. Before, you had to remove the account and add it
+  again.
+
 ### Changed
 
+- **A clearer Sync page.** Your server comes first, and each account says in one
+  line how it is doing.
+- **Sign-in problems stay in view.** If your server signs this computer out or
+  can't be reached for a while, the inbox says so until it is solved, with the
+  way to sign in again.
 - **The project has a new home:** github.com/DeanOpen/slim-email. Updating needs
   nothing from you. GitHub sends the old address there, and the app checks both.
 

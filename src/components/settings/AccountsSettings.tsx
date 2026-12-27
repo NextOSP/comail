@@ -261,6 +261,30 @@ const STATUS_TONE: Record<SyncState, string> = {
   offline: "bg-bg2 text-ink-muted",
 };
 
+/** The account's color, photo and provider. */
+export function AccountFace({ account: a, settings }: { account: Account; settings: Settings | undefined }) {
+  const { t } = useTranslation();
+  const name = settings?.accountShortNames?.[String(a.id)] || accountLabel(a);
+  const color = accountColor(a, settings?.accountColors);
+  return (
+    <span className="relative shrink-0" aria-hidden>
+      <span
+        className="relative flex size-9 items-center justify-center overflow-hidden rounded-full text-sm font-semibold text-white"
+        style={{ background: color }}
+      >
+        {name.slice(0, 1).toUpperCase()}
+        <AccountPhoto email={a.email} enabled={settings?.showSenderPhotos ?? true} />
+      </span>
+      <span
+        className="absolute -right-0.5 -bottom-0.5 flex size-4 items-center justify-center rounded-full border border-hairline bg-bg1"
+        title={t(`settings:accounts.provider.${a.provider}`)}
+      >
+        <ProviderMark provider={a.provider} />
+      </span>
+    </span>
+  );
+}
+
 function ProviderMark({ provider }: { provider: Provider }) {
   if (provider === "gmail") return <GoogleLogo size={10} />;
   if (provider === "microsoft") return <MicrosoftLogo size={10} />;
@@ -285,25 +309,10 @@ function AccountRow({
 }) {
   const { t } = useTranslation();
   const name = settings?.accountShortNames?.[String(a.id)] || accountLabel(a);
-  const color = accountColor(a, settings?.accountColors);
   const signedOut = a.syncState === "needs_reauth";
   return (
     <li className={`group flex items-center gap-3 px-4 py-3 ${signedOut ? "bg-danger/5" : ""}`}>
-      <span className="relative shrink-0" aria-hidden>
-        <span
-          className="relative flex size-9 items-center justify-center overflow-hidden rounded-full text-sm font-semibold text-white"
-          style={{ background: color }}
-        >
-          {name.slice(0, 1).toUpperCase()}
-          <AccountPhoto email={a.email} enabled={settings?.showSenderPhotos ?? true} />
-        </span>
-        <span
-          className="absolute -right-0.5 -bottom-0.5 flex size-4 items-center justify-center rounded-full border border-hairline bg-bg1"
-          title={t(`settings:accounts.provider.${a.provider}`)}
-        >
-          <ProviderMark provider={a.provider} />
-        </span>
-      </span>
+      <AccountFace account={a} settings={settings} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-ink">{name}</span>
         <span className="block truncate text-xs text-ink-faint">{a.email}</span>
@@ -319,7 +328,10 @@ function AccountRow({
             ? t("settings:accounts.statusOk")
             : t(`common:syncState.${a.syncState}`)}
       </span>
-      {signedOut && a.provider !== "imap" && (
+      {signedOut && a.authKind === "password" && (
+        <Button variant="primary" size="sm" onClick={onEdit}>{t("settings:accounts.passwordNew")}</Button>
+      )}
+      {signedOut && a.authKind !== "password" && (
         <Button variant="primary" size="sm" busy={reauthBusy} disabled={reauthDisabled} onClick={onReauth}>
           {reauthBusy
             ? t("settings:sync.reauthWaiting")
@@ -450,6 +462,8 @@ function AccountDialog({
       )}
 
       <div className={beta ? "flex flex-col gap-5" : "flex flex-col gap-5 px-5 py-5"}>
+        {a.authKind === "password" && <PasswordRow account={a} />}
+
         <FxFormField
           label={t("settings:accounts.senderNameLabel")}
           hint={t("settings:accounts.senderNameHint")}
@@ -458,7 +472,7 @@ function AccountDialog({
           placeholder={a.email}
           maxLength={SENDER_NAME_MAX_LENGTH}
           spellCheck={false}
-          autoFocus
+          autoFocus={!(a.authKind === "password" && a.syncState === "needs_reauth")}
           onChange={(e) => setSenderName(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && dirty) void save();
@@ -582,6 +596,54 @@ function AccountDialog({
         </Button>
       </footer>
     </Modal>
+  );
+}
+
+/** A new password for an account that signs in with one. It is stored only
+ *  after the mail server has accepted it. */
+function PasswordRow({ account: a }: { account: Account }) {
+  const { t } = useTranslation();
+  const pushToast = useUi((s) => s.pushToast);
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const save = async () => {
+    if (!password || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await call("set_account_password", { accountId: a.id, password });
+      setPassword("");
+      void queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      pushToast({ kind: "info", message: t("settings:accounts.passwordSaved") });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <FxFormField
+        type="password"
+        autoComplete="new-password"
+        label={t(a.syncState === "needs_reauth" ? "settings:accounts.passwordNew" : "settings:accounts.password")}
+        hint={t("settings:accounts.passwordHint")}
+        className={inputCls}
+        value={password}
+        autoFocus={a.syncState === "needs_reauth"}
+        onChange={(e) => setPassword(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") void save();
+        }}
+      />
+      {error && <p role="alert" className="text-xs text-danger">{error}</p>}
+      <div>
+        <Button size="sm" busy={busy} disabled={!password} onClick={() => void save()}>
+          {t("settings:accounts.passwordSave")}
+        </Button>
+      </div>
+    </div>
   );
 }
 

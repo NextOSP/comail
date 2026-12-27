@@ -40,6 +40,8 @@ use url::Url;
 
 type Reply = std::result::Result<Value, String>;
 
+/// Installs a server on another Linux machine and shows its link.
+const INSTALL_WITH_DOCKER: &str = "curl -fsSL https://github.com/DeanOpen/slim-email-server/releases/latest/download/install.sh | sh";
 const STOP: Duration = Duration::from_secs(20);
 /// Between looks at a server this computer hasn't moved to.
 const LOOK_EVERY: Duration = Duration::from_secs(180);
@@ -892,7 +894,7 @@ impl Session {
                 "url": null,
                 "startAtSignIn": false,
                 "existing": false,
-                "installCommands": [],
+                "installCommands": [{ "method": "docker", "command": INSTALL_WITH_DOCKER }],
             })),
             _ => Err(fail("host_failed", "this build carries no server program")),
         }

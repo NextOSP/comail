@@ -3,6 +3,7 @@ import type { ServerMoveProgress, ServerStatus } from "../ipc/types";
 import {
   clockText, formatFingerprint, moveOnHold, moveRunning, moveStepState, nextStep, readServerTarget,
   needsNewLink, oldCopies, rowSendBadge, scheduledBadge, secondsLeft, sendLaterSide, serverErrorKey, serverStillSends,
+  serverTrouble,
 } from "./server";
 
 const FP = "ab".repeat(32);
@@ -157,5 +158,18 @@ describe("what to show", () => {
     expect(clockText(5)).toBe("0:05");
     expect(serverErrorKey("wrong_login")).toBe("server:errors.wrong_login");
     expect(serverErrorKey("something_new")).toBeNull();
+  });
+});
+
+describe("serverTrouble", () => {
+  const at = (state: ServerStatus["state"], lastSyncAt: number | null) => serverTrouble({ state, lastSyncAt } as ServerStatus, 60 * 60_000);
+  it("speaks up at once when only the person can fix it, and later when the server is merely away", () => {
+    expect(at("signed_out", 60 * 60_000)).toBe("signed_out");
+    expect(at("certificate_changed", null)).toBe("certificate_changed");
+    expect(at("offline", 50 * 60_000)).toBeNull();
+    expect(at("offline", 30 * 60_000)).toBe("offline");
+    expect(at("online", null)).toBeNull();
+    expect(at("off", null)).toBeNull();
+    expect(serverTrouble(undefined, 0)).toBeNull();
   });
 });

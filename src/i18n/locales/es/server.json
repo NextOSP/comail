@@ -360,5 +360,14 @@
     "probably": "Probablemente abierto, {{when}}",
     "notYet": "Aún no abierto",
     "last": "Última vez: {{when}} · {{times}} veces"
+  },
+  "pitch": {
+    "lead": "Un mismo buzón en todos tus dispositivos, en un servidor que gestionas tú.",
+    "send": "El correo programado sale aunque este ordenador esté apagado",
+    "same": "El mismo correo, borradores y ajustes en cada dispositivo",
+    "own": "En tu propia máquina, sin nadie más de por medio",
+    "move": "Una vez conectado, puedes pasarle el correo de este ordenador. Slim Email también funciona sin servidor.",
+    "setUp": "Configurar un servidor",
+    "guide": "Cómo funciona"
   }
 }

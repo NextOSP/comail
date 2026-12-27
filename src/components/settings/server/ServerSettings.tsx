@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { call } from "../../../ipc/commands";
 import { MOCK_MODE } from "../../../ipc/mock";
 import { MOCK_SERVER_SCENARIOS, setMockServerScenario, type MockServerScenario } from "../../../ipc/mockServer";
@@ -35,6 +36,9 @@ const DOT: Record<ServerStatus["state"], string> = {
   other_server: "var(--danger)",
 };
 
+const GUIDE_URL = "https://github.com/DeanOpen/slim-email-server/blob/master/docs/setup.md";
+const openGuide = () => void openUrl(GUIDE_URL).catch(() => window.open(GUIDE_URL, "_blank"));
+
 const showError = (err: unknown) =>
   useUi.getState().pushToast({ kind: "error", message: serverErrorText(err) });
 
@@ -51,7 +55,6 @@ export function ServerSettings() {
       {status.state === "off" ? <NotConnected open={setDialog} onHosted={goOn} />
         : serverStopped(status.state) ? <Stopped status={status} open={setDialog} />
         : <Connected status={status} open={setDialog} onHosted={goOn} />}
-      <Protection />
       {MOCK_MODE && <DemoStates />}
 
       <ServerDialogs status={status} dialog={dialog} setDialog={setDialog} />
@@ -67,7 +70,24 @@ function NotConnected({ open, onHosted }: { open: (d: OpenDialog) => void; onHos
   const existing = host?.existing === true;
 
   return (
-    <SettingsGroup title={t("server:title")} description={t("server:intro")}>
+    <SettingsGroup title={t("server:title")}>
+      <div className="!py-5">
+        <p className="text-base font-medium text-ink">{t("server:pitch.lead")}</p>
+        <ul className="mt-3 flex flex-col gap-2 text-sm text-ink">
+          {(["send", "same", "own"] as const).map((key) => (
+            <li key={key} className="flex items-start gap-2.5">
+              <Icon name="check" size={14} className="mt-0.5 shrink-0 text-accent" />
+              {t(`server:pitch.${key}`)}
+            </li>
+          ))}
+        </ul>
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          <Button size="sm" variant={host?.supported ? "secondary" : "primary"} onClick={() => open("install")}>{t("server:pitch.setUp")}</Button>
+          <Button size="sm" onClick={() => open("connect")}>{t("server:host.existing")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => openGuide()}>{t("server:pitch.guide")}</Button>
+        </div>
+        <p className="mt-3 text-xs text-ink-muted">{t("server:pitch.move")}</p>
+      </div>
       {host?.supported && (
         <div>
           <SettingRow
@@ -92,12 +112,6 @@ function NotConnected({ open, onHosted }: { open: (d: OpenDialog) => void; onHos
           )}
         </div>
       )}
-      <SettingRow label={t("server:host.other")} hint={t("server:host.otherHint")}>
-        <Button size="sm" onClick={() => open("install")}>{t("server:host.otherAction")}</Button>
-      </SettingRow>
-      <SettingRow label={t("server:host.existing")} hint={t("server:host.existingHint")}>
-        <Button size="sm" onClick={() => open("connect")}>{t("server:host.existingAction")}</Button>
-      </SettingRow>
     </SettingsGroup>
   );
 }
@@ -342,7 +356,7 @@ function Devices({ online, onAdd }: { online: boolean; onAdd: () => void }) {
   );
 }
 
-function Protection() {
+export function Protection() {
   const { t } = useTranslation();
   return (
     <SettingsGroup title={t("server:protect.title")}>

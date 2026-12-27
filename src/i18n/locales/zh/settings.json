@@ -32,7 +32,7 @@
     "splitInbox": "分栏收件箱",
     "snippets": "片段",
     "labels": "标签",
-    "sync": "同步",
+    "sync": "同步与服务器",
     "theme": "主题",
     "appearance": "外观",
     "notifications": "通知",
@@ -88,17 +88,15 @@
     "settingsSaveFailed": "无法保存设置：{{detail}}"
   },
   "sync": {
-    "intro": "应用会优先检查收件箱；历史邮件头、离线内容和搜索索引会继续在后台处理。",
-    "foreground": "收件箱",
+    "intro": "你自己的服务器（可选），以及各邮件账户的状态。",
     "background": "后台任务",
     "checking": "正在检查邮件…",
     "upToDate": "已是最新",
-    "complete": "已完成",
     "phase": {
-      "headers": "正在同步历史邮件",
-      "content": "正在缓存邮件",
-      "indexing": "正在索引邮件",
-      "retrying": "正在重试失败任务"
+      "headers": "正在获取较早的邮件",
+      "content": "正在保存邮件以供离线阅读",
+      "indexing": "正在准备搜索",
+      "retrying": "正在重试"
     },
     "progress": "{{done}} / {{total}}",
     "failed": "{{count}} 个失败",
@@ -476,6 +474,11 @@
     "needsSetup": "请先在下方设置登录",
     "waitingBrowser": "正在等待浏览器。点击取消。",
     "signedOutShort": "已退出登录",
+    "password": "密码",
+    "passwordNew": "新密码",
+    "passwordHint": "如果您在邮件服务商处更改了密码，请在此输入新密码。您的邮件和草稿都会保留。",
+    "passwordSave": "保存密码",
+    "passwordSaved": "新密码可用，邮件正在重新同步。",
     "editNamed": "编辑 {{email}}",
     "displayTitle": "收件箱显示",
     "orgPhotos": "同事照片",
