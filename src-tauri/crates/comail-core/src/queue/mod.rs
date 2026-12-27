@@ -1956,6 +1956,11 @@ pub trait SendFence: Send + Sync {
     /// left yet. An error keeps it from leaving; it is tried again later. The
     /// mail server is waiting meanwhile, so take a minute at most.
     async fn before_send(&self, action_id: i64) -> Result<()>;
+
+    /// The same promise before a change at a calendar provider or Zoom: all
+    /// that is written so far survives. An error keeps the change here; it is
+    /// tried again later.
+    async fn before_outside_change(&self) -> Result<()>;
 }
 
 /// The mail server didn't get the message, so it may be sent again.

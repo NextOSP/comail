@@ -38,8 +38,7 @@ fn from_row(row: &Row) -> rusqlite::Result<CalendarEvent> {
         meeting_pending: false,
         sync_error: None,
     };
-    event.meeting_pending =
-        event.meeting_provider.as_deref() == Some("teams") && event.join_url.is_none();
+    event.meeting_pending = event.meeting_provider.is_some() && event.join_url.is_none();
     Ok(event)
 }
 

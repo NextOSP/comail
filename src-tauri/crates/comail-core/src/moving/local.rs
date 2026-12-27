@@ -27,6 +27,8 @@ const PAUSED: &str = "sending_paused";
 const MOVE: &str = "server_move";
 /// Moves the person gave up on, to be told to the server when it answers.
 const GIVEN_UP: &str = "server_moves_given_up";
+/// Accounts whose passwords this computer no longer needs.
+const FORGET: &str = "forget_passwords";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -241,6 +243,7 @@ impl Core {
             Slot::DecisionApiKey,
             Slot::DecisionOpenAiKey,
             Slot::DecisionCustomKey,
+            Slot::ZoomRefreshToken,
         ] {
             keys.push(slot_key(0, &slot));
         }
@@ -367,6 +370,47 @@ impl Core {
         Ok(given_up)
     }
 
+    /// On a new copy: the computer's own passwords are to be removed once the
+    /// copy is in use. They are filed under account numbers, and the server
+    /// numbers accounts differently: left behind, one could later be sent to
+    /// another account's provider.
+    pub async fn forget_later(&self, accounts: Vec<i64>) -> Result<()> {
+        self.db
+            .write(move |c| put(c, FORGET, &json!(accounts)))
+            .await
+    }
+
+    /// Do what [`Core::forget_later`] noted. Call it after every start.
+    pub async fn forget_noted(&self) -> Result<()> {
+        let Some(accounts) = self.db.read(|c| get::<Vec<i64>>(c, FORGET)).await? else {
+            return Ok(());
+        };
+        let credentials = self.credentials().clone();
+        tokio::task::spawn_blocking(move || {
+            for account in accounts {
+                for slot in [
+                    Slot::Password,
+                    Slot::RefreshToken,
+                    Slot::AccessToken,
+                    Slot::CaldavPassword,
+                    Slot::CarddavPassword,
+                ] {
+                    credentials.delete_key(&slot_key(account, &slot))?;
+                }
+            }
+            // The server has replaced it by now.
+            credentials.delete_key(&slot_key(0, &Slot::ZoomRefreshToken))
+        })
+        .await
+        .map_err(|e| CoreError::Other(e.to_string()))??;
+        self.db
+            .write(|c| {
+                c.execute("DELETE FROM app_settings WHERE key = ?1", [FORGET])?;
+                Ok(())
+            })
+            .await
+    }
+
     /// Moves to tell the server to discard.
     pub async fn moves_given_up(&self) -> Result<Vec<String>> {
         self.db
@@ -452,6 +496,7 @@ fn collect(tx: &rusqlite::Transaction<'_>) -> Result<(MoveBundle, DraftFiles)> {
             email,
             row,
             prefs,
+            calendar_off: repo::caldav::was_disconnected(tx, id)?,
             calendar: connection("caldav_config")?,
             contacts: connection("carddav_config")?,
             calendars,
@@ -469,6 +514,7 @@ fn collect(tx: &rusqlite::Transaction<'_>) -> Result<(MoveBundle, DraftFiles)> {
             accounts,
             oauth_clients: BTreeMap::new(),
             settings: all,
+            zoom_app: crate::zoom::signed_in_app(tx)?,
             snippets: extras.snippets.iter().map(object).collect::<Result<_>>()?,
             labels: extras.labels.iter().map(object).collect::<Result<_>>()?,
             tabs: extras.splits.iter().map(object).collect::<Result<_>>()?,

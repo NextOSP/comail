@@ -47,7 +47,7 @@ pub enum TransportError {
 
 impl TransportError {
     /// What the interface is told.
-    fn to_ipc_json(&self) -> String {
+    pub fn to_ipc_json(&self) -> String {
         let (code, message) = match self {
             TransportError::Unreachable => ("offline".into(), "the server can't be reached".into()),
             TransportError::CertificateChanged => (
@@ -675,7 +675,7 @@ impl SyncError {
         }
     }
 
-    fn to_ipc_json(&self) -> String {
+    pub fn to_ipc_json(&self) -> String {
         match self {
             SyncError::Transport(e) => e.to_ipc_json(),
             SyncError::Later => TransportError::Unreachable.to_ipc_json(),

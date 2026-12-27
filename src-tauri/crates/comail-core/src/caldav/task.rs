@@ -47,6 +47,7 @@ pub(crate) fn spawn(
     tokens: TokenProvider,
     account_id: i64,
     staging: crate::files::Staging,
+    guard: Option<crate::calendar::outside::Guard>,
 ) -> CalTaskHandle {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let handle = CalTaskHandle { account_id, tx };
@@ -63,7 +64,8 @@ pub(crate) fn spawn(
             while let Ok(request) = rx.try_recv() {
                 waiters.extend(request);
             }
-            let outcome = run_cycle(&db, &bus, &tokens, account_id, &staging).await;
+            let cycle = run_cycle(&db, &bus, &tokens, account_id, &staging);
+            let outcome = crate::calendar::outside::guarded(guard.clone(), cycle).await;
             if let Err(error) = &outcome {
                 tracing::warn!("calendar sync for account {account_id} failed: {error}");
                 let detail = match error {

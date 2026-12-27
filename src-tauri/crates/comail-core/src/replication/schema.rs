@@ -85,7 +85,11 @@ pub const TABLES: &[Table] = &[
     table("contact_accounts", &["contact_id", "account_id"], &[]),
     table("contact_cards", &["id"], &[]),
     table("contact_card_emails", &["card_id", "email"], &[]),
-    table("calendar_events", &["id"], &["notified_at"]),
+    table(
+        "calendar_events",
+        &["id"],
+        &["notified_at", "push_asked", "push_safe"],
+    ),
     table(
         "calendar_invite_exceptions",
         &["account_id", "ical_uid", "original_at"],

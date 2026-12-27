@@ -37,7 +37,9 @@ CREATE TABLE sync_ops (
     received_at INTEGER NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0,
     touched INTEGER NOT NULL DEFAULT 0,
-    result TEXT
+    result TEXT,
+    -- The Zoom meeting made for it; '{}' while Zoom hasn't answered.
+    zoom TEXT
 ) WITHOUT ROWID;
 -- Copy: ops to hand over, oldest first.
 CREATE TABLE sync_outbox (
@@ -131,6 +133,10 @@ SELECT id, message_id, kind, state,
             ELSE 'queued' END AS send_state
 FROM pending_actions
 WHERE kind IN ('send','file_sent') AND state IN ('pending','inflight','failed');
+-- Server: a provider was asked to take this change and hasn't answered, and the
+-- version whose asking is safe outside this machine (see calendar/outside.rs).
+ALTER TABLE calendar_events ADD COLUMN push_asked INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE calendar_events ADD COLUMN push_safe INTEGER;
 -- Messages that are to go out, and from where. A copy's own actions have ids
 -- below 0 until the server has them.
 CREATE VIEW queued_sends AS

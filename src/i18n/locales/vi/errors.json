@@ -29,6 +29,7 @@
   "no_archive_folder": "Tài khoản này chưa có thư mục lưu trữ.",
   "draft_content_unavailable": "Slim Email không thể giữ lại đầy đủ nội dung của bản nháp này. Hãy mở bản nháp trong dịch vụ email của bạn để chỉnh sửa.",
   "draft_delivery_in_progress": "Hãy kiểm tra trạng thái gửi của bản nháp trước khi chỉnh sửa hoặc hủy bỏ.",
+  "zoom_unsure": "Zoom chưa xác nhận cuộc họp. Hãy tìm cuộc họp trong Zoom trước khi thử lại. Chưa có gì được lưu hay gửi cho khách mời.",
   "draft_delivery_review": "Bản nháp này đang được giữ lại. Hãy kiểm tra thư mục Đã gửi để xác nhận thư đã được gửi trước khi thử lại.",
   "delete_location_unknown": "Slim Email không thể xác minh thư gốc trong Thùng rác.",
   "calendar_remove_guest_original_missing": "Slim Email không thể thay đổi khách mời vì thiếu dữ liệu lịch gốc. Hãy chỉnh sửa cuộc họp trong dịch vụ lịch của bạn.",

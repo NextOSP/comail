@@ -5,6 +5,7 @@
 
 use crate::OpenUrl;
 use crate::connection::Introduce;
+use crate::moving::MoveTransport;
 use crate::replica::{Transport, TransportError};
 use async_trait::async_trait;
 use comail_core::oauth::loopback::RedirectListener;
@@ -12,6 +13,7 @@ use comail_protocol::blob::BlobId;
 use comail_protocol::connect::Fingerprint;
 use comail_protocol::error::{ApiError, ErrorCode};
 use comail_protocol::info::ServerInfo;
+use comail_protocol::moving::{MoveBegin, MoveBundle, MoveCommit, MoveSecrets, MoveStatus};
 use comail_protocol::ops::{OpsReply, OpsRequest};
 use comail_protocol::prove::{Proof, ProofRequest};
 use comail_protocol::secret::Secret;
@@ -611,5 +613,62 @@ impl Transport for Client {
                 self.sign_in(pending, catching, open_url).await
             }
         }
+    }
+}
+
+/// `/v1/move/{id}…`
+#[async_trait]
+impl MoveTransport for Client {
+    async fn begin(&self, begin: &MoveBegin) -> Result<MoveStatus> {
+        self.call(reqwest::Method::POST, "/v1/move", begin).await
+    }
+
+    async fn status(&self, id: &str) -> Result<MoveStatus> {
+        self.get(&format!("/v1/move/{id}")).await
+    }
+
+    async fn bundle(&self, id: &str, bundle: &MoveBundle) -> Result<MoveStatus> {
+        self.call(
+            reqwest::Method::PUT,
+            &format!("/v1/move/{id}/bundle"),
+            bundle,
+        )
+        .await
+    }
+
+    async fn secrets(&self, id: &str, secrets: &MoveSecrets) -> Result<MoveStatus> {
+        self.call(
+            reqwest::Method::PUT,
+            &format!("/v1/move/{id}/secrets"),
+            secrets,
+        )
+        .await
+    }
+
+    async fn commit(&self, id: &str, commit: &MoveCommit) -> Result<MoveStatus> {
+        self.call(
+            reqwest::Method::POST,
+            &format!("/v1/move/{id}/commit"),
+            commit,
+        )
+        .await
+    }
+
+    async fn cancel(&self, id: &str) -> Result<MoveStatus> {
+        self.call(reqwest::Method::POST, &format!("/v1/move/{id}/cancel"), &())
+            .await
+    }
+
+    async fn abandon(&self, id: &str) -> Result<MoveStatus> {
+        self.call(
+            reqwest::Method::POST,
+            &format!("/v1/move/{id}/abandon"),
+            &(),
+        )
+        .await
+    }
+
+    async fn put_file(&self, id: &BlobId, bytes: Vec<u8>) -> Result<()> {
+        self.put_blob(id, bytes).await
     }
 }

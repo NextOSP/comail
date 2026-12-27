@@ -118,6 +118,9 @@ pub struct MoveBundle {
     /// By name, without device settings and secrets.
     #[serde(default)]
     pub settings: Map<String, Value>,
+    /// The Zoom app the computer is signed in with. The sign-in is a secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zoom_app: Option<String>,
     /// Snippets, labels and inbox tabs as an exported settings file has them.
     #[serde(default)]
     pub snippets: Vec<Map<String, Value>>,
@@ -144,6 +147,9 @@ pub struct MovedAccount {
     /// file has them.
     #[serde(default)]
     pub prefs: Map<String, Value>,
+    /// The person disconnected its calendar; signing in must not bring it back.
+    #[serde(default)]
+    pub calendar_off: bool,
     /// Rows of `caldav_config` and `carddav_config`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calendar: Option<Map<String, Value>>,

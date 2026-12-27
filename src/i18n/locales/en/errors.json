@@ -29,6 +29,7 @@
   "no_archive_folder": "This account has no Archive folder.",
   "draft_content_unavailable": "Slim Email cannot preserve all the content in this draft. Open it in your mail provider to edit it.",
   "draft_delivery_in_progress": "Check the delivery status of this draft before editing or discarding it.",
+  "zoom_unsure": "Zoom didn't confirm the meeting. Look for it in Zoom before you try again. Nothing was saved or sent to guests.",
   "draft_delivery_review": "This draft is on hold. Check Sent to confirm delivery before trying again.",
   "delete_location_unknown": "Slim Email could not verify the original message in Trash.",
   "calendar_remove_guest_original_missing": "Slim Email cannot change the guests because the original calendar data is missing. Edit the meeting in your calendar provider.",

@@ -10,7 +10,7 @@
 //! kept in the calendar's `sync_token` column; a `410 Gone` restarts from a
 //! fresh window.
 
-use crate::calendar::{IcsAttendee, IcsEvent};
+use crate::calendar::{IcsAttendee, IcsEvent, outside};
 use crate::db::Db;
 use crate::db::repo;
 use crate::db::repo::calendar::SyncRow;
@@ -49,7 +49,10 @@ pub async fn sync_account(
         .await?;
     for row in rows {
         match push_row(db, &token, account_id, &row).await {
-            Ok(()) => changed_any = true,
+            Ok(()) => {
+                outside::answered(db, row.event.id).await?;
+                changed_any = true;
+            }
             Err(CoreError::NeedsReauth) => return Err(CoreError::NeedsReauth),
             Err(e) => {
                 tracing::warn!("graph push of event {} failed: {e}", row.event.id);
@@ -91,7 +94,15 @@ pub async fn sync_account(
 
 async fn push_row(db: &Db, token: &str, account_id: i64, row: &SyncRow) -> Result<()> {
     if row.deleted {
-        if let Some(href) = &row.caldav_href {
+        let mut href = row.caldav_href.clone();
+        if href.is_none() && outside::unanswered(db, row.event.id).await? {
+            let calendar = target(db, account_id, row).await?;
+            href = graph::find_created(token, &calendar.url, &row.ical_uid, row.event.starts_at)
+                .await?
+                .map(|e| e.id);
+        }
+        if let Some(href) = &href {
+            outside::before_change(db, row.event.id, row.sequence).await?;
             graph::delete_calendar_event(token, href).await?;
         }
         let sent = row.clone();
@@ -153,6 +164,25 @@ async fn push_row(db: &Db, token: &str, account_id: i64, row: &SyncRow) -> Resul
                 require_teams(db, token, row.event.calendar_id).await?;
             }
             let mut stored = None;
+            if patch.as_object().is_some_and(|fields| !fields.is_empty())
+                && outside::before_change(db, row.event.id, row.sequence).await?
+            {
+                // The earlier request may have arrived without its answer.
+                // Outlook mails guests for each change, so send only what it
+                // doesn't have.
+                let remote = graph::get_calendar_event(token, href).await?;
+                let there = legacy_base(row, &remote)?;
+                if let Some(fields) = patch.as_object_mut() {
+                    fields.retain(|name, _| there.get(name) != current.get(name));
+                }
+                if remote.teams {
+                    stored = Some(graph::StoredEvent {
+                        id: remote.id,
+                        online: true,
+                        join_url: remote.join_url,
+                    });
+                }
+            }
             if patch.as_object().is_some_and(|fields| !fields.is_empty()) {
                 let updated = graph::update_calendar_event(token, href, &patch).await?;
                 if let Some(html) = before.filter(|_| !updated.online) {
@@ -193,30 +223,32 @@ async fn push_row(db: &Db, token: &str, account_id: i64, row: &SyncRow) -> Resul
             .await?;
         }
         None => {
-            // Prefer the event's chosen calendar; fall back to the account's
-            // default when none was chosen or it vanished/was disabled.
-            let mut target = None;
-            if let Some(cal_id) = row.event.calendar_id {
-                target = db
-                    .read(move |conn| repo::caldav::get_calendar(conn, cal_id))
-                    .await?
-                    .filter(|c| c.enabled && !c.read_only);
-            }
-            let default = match target {
-                Some(c) => c,
-                None => db
-                    .read(move |conn| repo::caldav::default_calendar(conn, account_id))
-                    .await?
-                    .ok_or_else(|| CoreError::CalDav("no calendar to write to".into()))?,
-            };
+            let default = target(db, account_id, row).await?;
             // Checked before guests hear about it: Outlook would invite them
             // to a meeting nobody can join.
             if ev.teams && !graph::allows_teams(token, Some(&default.url)).await? {
                 return Err(CoreError::CalDav(NO_TEAMS.into()));
             }
-            let stored =
-                graph::create_calendar_event(token, Some(&default.url), &ev, Some(&row.ical_uid))
-                    .await?;
+            let repeated = outside::before_change(db, row.event.id, row.sequence).await?;
+            let mut there = None;
+            if repeated {
+                // Outlook ignores a repeated transactionId, but doesn't say for
+                // how long, and a copy may be restored much later.
+                there =
+                    graph::find_created(token, &default.url, &row.ical_uid, ev.start_ms).await?;
+            }
+            let stored = match there {
+                Some(there) => there,
+                None => {
+                    graph::create_calendar_event(
+                        token,
+                        Some(&default.url),
+                        &ev,
+                        Some(&row.ical_uid),
+                    )
+                    .await?
+                }
+            };
             let id = stored.id.clone();
             if id.is_empty() {
                 return Err(CoreError::Other("graph create returned no event id".into()));
@@ -240,6 +272,23 @@ async fn push_row(db: &Db, token: &str, account_id: i64, row: &SyncRow) -> Resul
         }
     }
     Ok(())
+}
+
+/// The event's chosen calendar, or the account's default when none was chosen
+/// or it vanished or was turned off.
+async fn target(db: &Db, account_id: i64, row: &SyncRow) -> Result<crate::models::Calendar> {
+    if let Some(id) = row.event.calendar_id {
+        let chosen = db
+            .read(move |conn| repo::caldav::get_calendar(conn, id))
+            .await?
+            .filter(|c| c.enabled && !c.read_only);
+        if let Some(chosen) = chosen {
+            return Ok(chosen);
+        }
+    }
+    db.read(move |conn| repo::caldav::default_calendar(conn, account_id))
+        .await?
+        .ok_or_else(|| CoreError::CalDav("no calendar to write to".into()))
 }
 
 pub(crate) const NO_TEAMS: &str = "This Outlook calendar can't create Teams meetings. Microsoft offers them on work and school accounts, so choose another calendar or use Zoom.";

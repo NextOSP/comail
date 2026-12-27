@@ -8,6 +8,7 @@ pub mod events;
 #[cfg(feature = "client")]
 pub mod http;
 pub mod inputs;
+pub mod moving;
 pub mod replica;
 pub mod server;
 

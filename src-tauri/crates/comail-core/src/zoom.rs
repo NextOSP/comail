@@ -114,6 +114,29 @@ pub struct Zoom {
     access: Arc<Mutex<Option<Access>>>,
 }
 
+/// The app the saved sign-in belongs to.
+pub(crate) fn signed_in_app(conn: &rusqlite::Connection) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT value FROM app_settings WHERE key = ?1",
+            [CONNECTED_KEY],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+pub(crate) fn set_signed_in_app(conn: &rusqlite::Connection, app: Option<&str>) -> Result<()> {
+    match app {
+        Some(app) => conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [CONNECTED_KEY, app],
+        )?,
+        None => conn.execute("DELETE FROM app_settings WHERE key = ?1", [CONNECTED_KEY])?,
+    };
+    Ok(())
+}
+
 pub struct MeetingDetails<'a> {
     pub topic: &'a str,
     pub agenda: Option<&'a str>,
@@ -143,6 +166,15 @@ fn client() -> Result<reqwest::Client> {
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| CoreError::Network(format!("zoom http client: {e}")))
+}
+
+/// Why no meeting came back from [`Zoom::create_meeting_once`].
+#[derive(Debug)]
+pub enum NoMeeting {
+    /// Zoom made none.
+    NotMade(CoreError),
+    /// It may have made one.
+    Unknown(CoreError),
 }
 
 async fn send(req: reqwest::RequestBuilder) -> Result<(u16, String)> {
@@ -240,18 +272,7 @@ impl Zoom {
     async fn set_connected(&self, app_id: Option<&str>) -> Result<()> {
         let app_id = app_id.map(str::to_owned);
         self.db
-            .write(move |conn| {
-                if let Some(app_id) = app_id {
-                    conn.execute(
-                        "INSERT INTO app_settings (key, value) VALUES (?1, ?2)
-                         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                        [CONNECTED_KEY, &app_id],
-                    )?;
-                } else {
-                    conn.execute("DELETE FROM app_settings WHERE key = ?1", [CONNECTED_KEY])?;
-                }
-                Ok(())
-            })
+            .write(move |conn| set_signed_in_app(conn, app_id.as_deref()))
             .await
     }
 
@@ -259,18 +280,7 @@ impl Zoom {
     /// system keychain.
     pub async fn status(&self) -> Result<ZoomStatus> {
         let app = self.app().await?;
-        let signed_in: Option<String> = self
-            .db
-            .read(|conn| {
-                Ok(conn
-                    .query_row(
-                        "SELECT value FROM app_settings WHERE key = ?1",
-                        [CONNECTED_KEY],
-                        |r| r.get(0),
-                    )
-                    .optional()?)
-            })
-            .await?;
+        let signed_in: Option<String> = self.db.read(|conn| signed_in_app(conn)).await?;
         Ok(ZoomStatus {
             built_in: self.built_in.is_some(),
             configured: app.is_some(),
@@ -442,10 +452,34 @@ impl Zoom {
         let (status, text) = self
             .call(reqwest::Method::POST, "/users/me/meetings", Some(&body))
             .await?;
+        Self::made(status, &text)
+    }
+
+    /// As [`Self::create_meeting`], and tells whether a failure can have left
+    /// a meeting behind.
+    pub async fn create_meeting_once(
+        &self,
+        m: &MeetingDetails<'_>,
+    ) -> std::result::Result<Meeting, NoMeeting> {
+        let mut body = details(m).map_err(NoMeeting::NotMade)?;
+        body["type"] = serde_json::json!(2);
+        // Without a sign-in nothing is asked.
+        self.token(None).await.map_err(NoMeeting::NotMade)?;
+        let (status, text) = self
+            .call(reqwest::Method::POST, "/users/me/meetings", Some(&body))
+            .await
+            .map_err(NoMeeting::Unknown)?;
+        Self::made(status, &text).map_err(|e| match status {
+            400..=499 => NoMeeting::NotMade(e),
+            _ => NoMeeting::Unknown(e),
+        })
+    }
+
+    fn made(status: u16, text: &str) -> Result<Meeting> {
         if status != 201 && status != 200 {
-            return Err(refusal(status, &text));
+            return Err(refusal(status, text));
         }
-        let v: serde_json::Value = serde_json::from_str(&text)
+        let v: serde_json::Value = serde_json::from_str(text)
             .map_err(|_| CoreError::Other("Zoom's answer was incomplete".into()))?;
         let id = v["id"]
             .as_i64()

@@ -382,6 +382,8 @@ impl Core {
 
     pub async fn start_with(paths: Paths, options: CoreOptions) -> Result<Core> {
         paths.ensure()?;
+        // Interrupted while a copy of a server took this data's place.
+        data_location::finish_swap(&paths.data_dir)?;
         let mut db = Db::open_with(&paths.db_file(), options.db)?;
         db.set_missing_file(options.missing_file);
         // Cached-file paths in the DB are absolute: point them at this folder
@@ -407,7 +409,12 @@ impl Core {
             let found = schema::role(conn)?;
             let tx = conn.transaction()?;
             match (role, found) {
-                (SyncRole::Server, _) => schema::install_server(&tx, restored)?,
+                (SyncRole::Server, _) => {
+                    schema::install_server(&tx, restored)?;
+                    if restored {
+                        calendar::outside::doubt_all(&tx)?;
+                    }
+                }
                 (SyncRole::Replica, _) => {
                     schema::install_replica(&tx)?;
                     tx.execute(
@@ -433,6 +440,11 @@ impl Core {
         if options.restored && !replica {
             let held = db.write(|conn| repo::actions::hold_unsent(conn)).await?;
             tracing::warn!(held, "restored from a backup: held its unsent messages");
+            // An upload in the backup may have been taken over since, and its
+            // messages sent. Not knowing it keeps the computer from sending
+            // them, and a commit from sending them here.
+            db.write(|conn| Ok(conn.execute("DELETE FROM moves WHERE state = 'open'", [])?))
+                .await?;
         }
         // Consume migration/discovery repair evidence before actors can GC action history.
         let repaired = match replica {
@@ -818,8 +830,15 @@ impl Core {
                     self.tokens.clone(),
                     account_id,
                     self.staging(),
+                    self.outside_guard(),
                 )
             });
+    }
+
+    fn outside_guard(&self) -> Option<calendar::outside::Guard> {
+        (self.role == SyncRole::Server).then(|| calendar::outside::Guard {
+            fence: self.send_fence.clone(),
+        })
     }
 
     async fn spawn_contacts_task(&self, account_id: i64) {
@@ -2884,7 +2903,8 @@ impl Core {
                 .await?;
         }
 
-        let uid = format!("{}-{}@comail", now_ms(), crate::mime::rand_token());
+        let uid = calendar::outside::new_uid();
+        let made_uid = uid.clone();
         let attendees: Vec<EventAttendee> = args
             .attendees
             .iter()
@@ -2908,10 +2928,12 @@ impl Core {
             .sends();
         // The invitation carries the link, so the Zoom meeting comes first.
         let mut zoom_id = None;
-        if meeting == Some(MeetingKind::Zoom) {
+        if meeting == Some(MeetingKind::Zoom) && self.role == SyncRole::Replica {
+            // The server makes the meeting when the change arrives.
+            args.join_url = None;
+        } else if meeting == Some(MeetingKind::Zoom) {
             let made = self
-                .zoom
-                .create_meeting(&zoom::MeetingDetails {
+                .make_zoom_meeting(&zoom::MeetingDetails {
                     topic: args.summary.trim(),
                     agenda: args.description.as_deref(),
                     start_ms: args.starts_at,
@@ -2979,7 +3001,7 @@ impl Core {
                 return Err(e);
             }
         };
-        if meeting == Some(MeetingKind::Teams) {
+        if meeting == Some(MeetingKind::Teams) && !self.link_comes_later() {
             return self.await_teams_link(account_id, saved.id).await;
         }
         self.wake_calendar_change(account_id, notice).await;
@@ -2993,7 +3015,7 @@ impl Core {
                 .db
                 .read(move |conn| repo::caldav::was_disconnected(conn, account_id))
                 .await?
-            && let Err(e) = self.push_event_to_graph(account_id, &args).await
+            && let Err(e) = self.push_event_to_graph(account_id, &args, &made_uid).await
         {
             tracing::warn!(error = %e,"graph: could not sync event to Outlook calendar");
             saved.sync_error = Some(match e {
@@ -3025,13 +3047,20 @@ impl Core {
             .db
             .read(move |conn| repo::caldav::get_config(conn, account_id))
             .await?;
-        if cfg.as_ref().is_some_and(|c| c.kind != "microsoft") {
+        let replica = self.role == SyncRole::Replica;
+        if cfg.as_ref().map_or(replica, |c| c.kind != "microsoft") {
             return Err(CoreError::Other(
                 "Teams meetings need this account's Outlook calendar. Connect it in Settings."
                     .into(),
             ));
         }
+        if replica {
+            // The server asks Outlook when the change arrives.
+            return Ok(());
+        }
         let scope = oauth::providers::MS_CALENDARS_SCOPE;
+        // Nobody sits at the browser while a device's change is carried out.
+        let open_url = open_url.filter(|_| replication::current_op().is_none());
         let token = match open_url {
             Some(open) => self.graph_token_with_consent(account_id, scope, open).await,
             None => {
@@ -3108,10 +3137,78 @@ impl Core {
         }
     }
 
+    /// The link reaches the devices as a change of its own.
+    fn link_comes_later(&self) -> bool {
+        self.role == SyncRole::Replica || self.device_op().is_some()
+    }
+
+    /// The device's change a server is carrying out.
+    fn device_op(&self) -> Option<String> {
+        replication::current_op().filter(|_| self.role == SyncRole::Server)
+    }
+
+    /// Make a Zoom meeting; for a device's change only once, however often it
+    /// is carried out. Zoom can't recognise a repeated request, so one without
+    /// an answer is for the person to look into, before anything is saved or
+    /// guests hear of it.
+    async fn make_zoom_meeting(&self, details: &zoom::MeetingDetails<'_>) -> Result<zoom::Meeting> {
+        use replication::feed::{self, ZoomAsked};
+        let Some(op) = self.device_op() else {
+            return self.zoom.create_meeting(details).await;
+        };
+        let unsure = || {
+            CoreError::Other(
+                "Zoom didn't confirm the meeting. Look for it in Zoom before you try again. Nothing was saved or sent to guests."
+                    .into(),
+            )
+            .localized("zoom_unsure")
+        };
+        let id = op.clone();
+        match self.db.write(move |c| feed::ask_zoom(c, &id)).await? {
+            ZoomAsked::First => {}
+            ZoomAsked::Unanswered => return Err(unsure()),
+            ZoomAsked::Made { id, join_url } => return Ok(zoom::Meeting { id, join_url }),
+        }
+        let fenced = match &self.send_fence {
+            Some(fence) => fence.before_outside_change().await,
+            None => Ok(()),
+        };
+        let made = match fenced {
+            Ok(()) => self.zoom.create_meeting_once(details).await,
+            Err(e) => Err(zoom::NoMeeting::NotMade(e)),
+        };
+        match made {
+            Ok(made) => {
+                let meeting = made.clone();
+                self.db
+                    .write(move |c| feed::set_zoom(c, &op, Some((&made.id, &made.join_url))))
+                    .await?;
+                Ok(meeting)
+            }
+            Err(zoom::NoMeeting::NotMade(e)) => {
+                self.db.write(move |c| feed::set_zoom(c, &op, None)).await?;
+                Err(e)
+            }
+            Err(zoom::NoMeeting::Unknown(e)) => {
+                tracing::warn!("zoom: no answer to a new meeting: {e}");
+                Err(unsure())
+            }
+        }
+    }
+
     /// Undo a Zoom meeting whose event couldn't be saved.
     async fn discard_zoom_meeting(&self, id: &str) {
         if let Err(e) = self.zoom.delete_meeting(id).await {
             tracing::warn!("zoom: meeting without an event was left behind: {e}");
+            return;
+        }
+        if let Some(op) = self.device_op()
+            && let Err(e) = self
+                .db
+                .write(move |c| replication::feed::set_zoom(c, &op, None))
+                .await
+        {
+            tracing::warn!("zoom: a deleted meeting is still noted: {e}");
         }
     }
 
@@ -3135,7 +3232,12 @@ impl Core {
     }
 
     /// Write a just-created event into the Microsoft 365 calendar via Graph.
-    async fn push_event_to_graph(&self, account_id: i64, args: &CreateEventArgs) -> Result<()> {
+    async fn push_event_to_graph(
+        &self,
+        account_id: i64,
+        args: &CreateEventArgs,
+        uid: &str,
+    ) -> Result<()> {
         let token = self
             .tokens
             .access_token_for_scope(
@@ -3144,6 +3246,9 @@ impl Core {
                 oauth::providers::MS_CALENDARS_SCOPE,
             )
             .await?;
+        if let Some(fence) = &self.send_fence {
+            fence.before_outside_change().await?;
+        }
         // Fold the join link into the body so it rides along in Outlook/Teams.
         let body_html =
             graph::event_body_html(args.description.as_deref(), args.join_url.as_deref());
@@ -3168,7 +3273,8 @@ impl Core {
                 attendees,
                 teams: false,
             },
-            None,
+            // Outlook ignores a repeat.
+            Some(uid),
         )
         .await
         .map(|_| ())
@@ -3383,8 +3489,10 @@ impl Core {
             end_ms: args.ends_at,
         };
         let mut new_zoom = None;
-        if adding_meeting == Some(MeetingKind::Zoom) {
-            let made = self.zoom.create_meeting(&zoom_details).await?;
+        if adding_meeting == Some(MeetingKind::Zoom) && self.role == SyncRole::Replica {
+            args.join_url = None;
+        } else if adding_meeting == Some(MeetingKind::Zoom) {
+            let made = self.make_zoom_meeting(&zoom_details).await?;
             args.join_url = Some(made.join_url);
             new_zoom = Some(made.id);
         }
@@ -3451,10 +3559,10 @@ impl Core {
             }
         };
         self.wake_calendar_change(account_id, notice).await;
-        if adding_meeting == Some(MeetingKind::Teams) {
+        if adding_meeting == Some(MeetingKind::Teams) && !self.link_comes_later() {
             return self.await_teams_link(account_id, event_id).await;
         }
-        if let Some(id) = old_ref {
+        if let Some(id) = old_ref.filter(|_| self.role != SyncRole::Replica) {
             let outcome = if removing {
                 self.zoom.delete_meeting(&id).await
             } else if zoom_changed {
@@ -3505,7 +3613,7 @@ impl Core {
         } else {
             ClientNotices::None
         };
-        let zoom_id = if ev.is_local {
+        let zoom_id = if ev.is_local && self.role != SyncRole::Replica {
             self.db
                 .read(move |conn| repo::calendar::meeting_ref(conn, event_id))
                 .await?

@@ -270,6 +270,39 @@ pub async fn create_calendar_event(
     Ok(stored_event(&created))
 }
 
+/// The event an earlier [`create_calendar_event`] with this `transaction_id`
+/// made, if it arrived. It is looked for around its start.
+pub async fn find_created(
+    access_token: &str,
+    calendar_id: &str,
+    transaction_id: &str,
+    start_ms: i64,
+) -> Result<Option<StoredEvent>> {
+    const DAY: i64 = 86_400_000;
+    let (from, to) = (
+        graph_datetime(start_ms - DAY, false)?,
+        graph_datetime(start_ms + DAY, false)?,
+    );
+    let mut next = Some(format!(
+        "/me/calendars/{calendar_id}/events?$select=id,transactionId,isOnlineMeeting,onlineMeeting\
+         &$filter=start/dateTime ge '{from}' and start/dateTime le '{to}'&$top=100"
+    ));
+    while let Some(url) = next {
+        let page = request_json(reqwest::Method::GET, access_token, &url, None).await?;
+        let events = page["value"]
+            .as_array()
+            .ok_or_else(|| CoreError::CalDav("incomplete Graph calendar response".into()))?;
+        if let Some(found) = events
+            .iter()
+            .find(|e| e["transactionId"].as_str() == Some(transaction_id))
+        {
+            return Ok(Some(stored_event(found)));
+        }
+        next = page["@odata.nextLink"].as_str().map(str::to_owned);
+    }
+    Ok(None)
+}
+
 /// Whether a calendar (the default one when `calendar_id` is None) can hold
 /// Teams meetings. Personal Microsoft accounts usually can't. An answer
 /// without the list says nothing either way, so it doesn't block.

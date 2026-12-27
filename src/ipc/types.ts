@@ -866,7 +866,7 @@ export interface CalendarEvent {
   method: string | null;
   /** The service hosting its online meeting, when we know it. */
   meetingProvider?: MeetingProvider | null;
-  /** Its Teams link hasn't arrived from Outlook yet. */
+  /** Its link hasn't arrived yet, from Outlook or this computer's server. */
   meetingPending?: boolean;
   /** Set on a just-saved event that Outlook or Zoom didn't fully take. */
   syncError?: string | null;

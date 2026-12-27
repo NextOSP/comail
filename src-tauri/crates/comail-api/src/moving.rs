@@ -451,10 +451,7 @@ struct Uploaded {
 }
 
 /// Tell the server to discard moves the person gave up on.
-pub async fn discard_given_up(
-    core: &Core,
-    server: &dyn MoveTransport,
-) -> Result<(), CoreError> {
+pub async fn discard_given_up(core: &Core, server: &dyn MoveTransport) -> Result<(), CoreError> {
     for id in core.moves_given_up().await? {
         if server.abandon(&id).await.is_ok() {
             core.forget_move(&id).await?;

@@ -584,6 +584,9 @@ fn take(tx: &Transaction<'_>, taking: Taking) -> Result<()> {
         accounts.insert(account.id, here);
         if new {
             made.accounts.push(here);
+            if account.calendar_off {
+                repo::caldav::set_disconnected(tx, here, true)?;
+            }
             let has = |slot: Slot| secrets.contains(&slot_key(account.id, &slot));
             let signed_in = !sign_in.contains(&account.email)
                 && (has(Slot::Password) || has(Slot::RefreshToken));
@@ -810,8 +813,19 @@ fn take_settings(
 
     // A key belongs to the address it was entered for, so keys come only with
     // the settings that go with them.
+    // Zoom's sign-in belongs to the app it was made with.
+    let zoom = slot_key(0, &Slot::ZoomRefreshToken);
+    let same_app = bundle.settings.get("zoomClientId") == Some(&json!(merged.zoom_client_id));
+    if let Some(app) = bundle.zoom_app.as_deref()
+        && same_app
+        && secrets.contains(&zoom)
+        && crate::zoom::signed_in_app(tx)?.is_none()
+    {
+        crate::zoom::set_signed_in_app(tx, Some(app))?;
+        made.secrets.insert(zoom.clone(), zoom.clone());
+    }
     for name in secrets {
-        let app = name.starts_with("0:");
+        let app = name.starts_with("0:") && *name != zoom;
         let wanted = match name.starts_with("0:webhook_token:") {
             true => rules_are_new,
             false => ai_is_new,

@@ -1944,7 +1944,7 @@ pub struct CalendarEvent {
     /// meeting, or a link that was only typed or pasted.
     #[serde(default)]
     pub meeting_provider: Option<String>,
-    /// The meeting's link is still to come from Outlook.
+    /// The meeting's link is still to come, from Outlook or the server.
     #[serde(default)]
     pub meeting_pending: bool,
     /// Why the change is saved here but not (fully) in the calendar or meeting

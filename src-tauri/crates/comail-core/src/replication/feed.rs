@@ -319,6 +319,46 @@ pub fn begin(conn: &mut Connection, id: &str, device: &str, digest: &str) -> Res
     Ok(known)
 }
 
+/// What is known of the Zoom meeting an op makes. Zoom can't be told that a
+/// request is a repeat, so an unanswered one is never repeated.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ZoomAsked {
+    First,
+    Unanswered,
+    Made { id: String, join_url: String },
+}
+
+pub fn ask_zoom(conn: &Connection, op: &str) -> Result<ZoomAsked> {
+    let first = conn.execute(
+        "UPDATE sync_ops SET zoom = '{}' WHERE id = ?1 AND zoom IS NULL",
+        [op],
+    )? == 1;
+    if first {
+        return Ok(ZoomAsked::First);
+    }
+    let made: Option<(Option<String>, Option<String>)> = conn
+        .query_row(
+            "SELECT zoom ->> '$.id', zoom ->> '$.url' FROM sync_ops WHERE id = ?1",
+            [op],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    Ok(match made {
+        Some((Some(id), Some(join_url))) => ZoomAsked::Made { id, join_url },
+        _ => ZoomAsked::Unanswered,
+    })
+}
+
+/// `None`: there is no meeting, and one may be made.
+pub fn set_zoom(conn: &Connection, op: &str, made: Option<(&str, &str)>) -> Result<()> {
+    let made = made.map(|(id, url)| serde_json::json!({ "id": id, "url": url }).to_string());
+    conn.execute(
+        "UPDATE sync_ops SET zoom = ?2 WHERE id = ?1",
+        params![op, made],
+    )?;
+    Ok(())
+}
+
 /// Store the answer to an op, for good.
 pub fn finish(conn: &Connection, result: &OpResult) -> Result<()> {
     conn.execute(

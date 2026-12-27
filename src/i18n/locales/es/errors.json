@@ -29,6 +29,7 @@
   "no_archive_folder": "Esta cuenta no tiene carpeta de archivo.",
   "draft_content_unavailable": "Slim Email no puede conservar todo el contenido de este borrador. Ábrelo en tu proveedor de correo para editarlo.",
   "draft_delivery_in_progress": "Comprueba el estado de entrega de este borrador antes de editarlo o descartarlo.",
+  "zoom_unsure": "Zoom no confirmó la reunión. Búscala en Zoom antes de volver a intentarlo. No se guardó nada ni se envió nada a los invitados.",
   "draft_delivery_review": "Este borrador está en espera. Revisa la carpeta Enviados para confirmar la entrega antes de volver a intentarlo.",
   "delete_location_unknown": "Slim Email no pudo verificar el mensaje original en la papelera.",
   "calendar_remove_guest_original_missing": "Slim Email no puede cambiar los invitados porque faltan los datos originales del calendario. Edita la reunión en tu proveedor de calendario.",

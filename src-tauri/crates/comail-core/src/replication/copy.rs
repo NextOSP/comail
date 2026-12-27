@@ -967,6 +967,8 @@ pub fn detach(conn: &mut Connection) -> Result<Left> {
             [&mut left.not_sent, &mut left.unsure, &mut left.at_server][list].push(draft);
         }
         schema::uninstall_replica(tx)?;
+        // Their passwords are on the server only.
+        tx.execute("UPDATE accounts SET sync_state = 'needs_reauth'", [])?;
         Ok(left)
     })
 }

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use crate::config::Paths;
 use crate::db::{repo, testutil};
 use crate::models::{Address, CalendarEvent, CreateEventArgs, UpdateEventArgs};
-use crate::{Core, graph, zoom};
+use crate::{Core, CoreOptions, SendFence, SyncRole, graph, replication, zoom};
 
 const START: i64 = 1_800_000_000_000;
 const LINK: &str = "https://teams.microsoft.com/meet/123?p=abc";
@@ -29,6 +29,8 @@ struct World {
     ignore_teams: bool,
     /// Outlook turns the meeting off on the next change of notes.
     drop_meeting: bool,
+    /// The next event write is carried out, but its answer gets lost.
+    lose_answer: bool,
     refreshes: u32,
 }
 
@@ -90,6 +92,9 @@ fn answer(w: &mut World, method: &Method, path: &str, body: &Value) -> (u16, Val
                 format!("{}/me/calendars/CAL/calendarView/delta", graph_base())}),
         );
     }
+    if path == "/me/calendars/CAL/events" && *method == Method::GET {
+        return (200, json!({"value": w.events}));
+    }
     if path == "/me/calendars/CAL/events" {
         let n = w.events.len() + 1;
         let teams = body["isOnlineMeeting"] == true && !w.ignore_teams;
@@ -105,6 +110,9 @@ fn answer(w: &mut World, method: &Method, path: &str, body: &Value) -> (u16, Val
         let notes = body["body"]["content"].as_str().unwrap_or("").to_owned();
         event["body"] = json!({"contentType": "html", "content": stored_body(&notes, teams)});
         w.events.push(event.clone());
+        if std::mem::take(&mut w.lose_answer) {
+            return (504, json!({}));
+        }
         return (201, event);
     }
     if let Some(id) = path.strip_prefix("/me/events/") {
@@ -132,6 +140,9 @@ fn answer(w: &mut World, method: &Method, path: &str, body: &Value) -> (u16, Val
                 w.events[at]["onlineMeeting"] = Value::Null;
             }
             merge(&mut w.events[at], &change);
+            if std::mem::take(&mut w.lose_answer) {
+                return (504, json!({}));
+            }
         }
         return (200, w.events[at].clone());
     }
@@ -179,9 +190,18 @@ async fn serve() -> (Shared, String) {
 
 /// Core with one Microsoft account and Zoom signed in, talking to the fake.
 async fn setup(connected: bool) -> (tempfile::TempDir, Core, Shared, String) {
+    setup_with(connected, CoreOptions::default()).await
+}
+
+async fn setup_with(
+    connected: bool,
+    options: CoreOptions,
+) -> (tempfile::TempDir, Core, Shared, String) {
     let (world, base) = serve().await;
     let dir = tempfile::tempdir().unwrap();
-    let mut core = Core::start(Paths::for_tests(dir.path())).await.unwrap();
+    let mut core = Core::start_with(Paths::for_tests(dir.path()), options)
+        .await
+        .unwrap();
     core.zoom = zoom::Zoom::for_tests(core.db.clone(), &base, Some("refresh-0"));
     core.db
         .write(|conn| {
@@ -536,4 +556,200 @@ async fn zoom_stays_with_an_outlook_event_after_syncing() {
     assert_eq!(ev.meeting_provider.as_deref(), Some("zoom"));
     assert_eq!(ev.description.as_deref(), Some("Bring the numbers"));
     assert_eq!(count(&core, MAILS).await, 0, "Outlook invites the guests");
+}
+
+/// Counts how often it was asked, and can refuse.
+#[derive(Default)]
+struct Fence {
+    asked: std::sync::atomic::AtomicUsize,
+    closed: std::sync::atomic::AtomicBool,
+}
+
+impl Fence {
+    fn asked(&self) -> usize {
+        self.asked.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+#[async_trait::async_trait]
+impl SendFence for Fence {
+    async fn before_send(&self, _action_id: i64) -> crate::error::Result<()> {
+        Ok(())
+    }
+    async fn before_outside_change(&self) -> crate::error::Result<()> {
+        self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        match self.closed.load(std::sync::atomic::Ordering::SeqCst) {
+            true => Err(crate::error::CoreError::Offline),
+            false => Ok(()),
+        }
+    }
+}
+
+async fn server(connected: bool) -> (tempfile::TempDir, Core, Shared, Arc<Fence>) {
+    let fence = Arc::new(Fence::default());
+    let options = CoreOptions {
+        role: SyncRole::Server,
+        send_fence: Some(fence.clone()),
+        ..Default::default()
+    };
+    let (dir, core, world, _) = setup_with(connected, options).await;
+    (dir, core, world, fence)
+}
+
+/// Carry out a device's change, as the server does when it arrives.
+async fn arrive(
+    core: &Core,
+    op: &'static str,
+    args: CreateEventArgs,
+) -> crate::error::Result<CalendarEvent> {
+    core.db
+        .write(move |c| replication::feed::begin(c, op, "phone", "digest"))
+        .await
+        .unwrap();
+    replication::as_op(
+        op.into(),
+        core.create_event_with(args, Some(Box::new(|_| {}))),
+    )
+    .await
+}
+
+/// The event as a copy of the database from before the answer has it.
+async fn forget_answer(core: &Core, id: i64) {
+    core.db
+        .write(move |c| {
+            c.execute(
+                "UPDATE calendar_events SET dirty = 1, caldav_href = NULL, etag = NULL,
+                        ical_raw = NULL WHERE id = ?1",
+                [id],
+            )?;
+            crate::calendar::outside::doubt_all(c)
+        })
+        .await
+        .unwrap();
+}
+
+const DIRTY: &str = "SELECT COUNT(*) FROM calendar_events WHERE dirty = 1 OR deleted = 1";
+const ZOOM_MADE: &str = "POST /v2/users/me/meetings";
+
+#[tokio::test]
+async fn outlook_guests_are_invited_once_when_the_answer_is_lost() {
+    let (_dir, core, world, fence) = server(true).await;
+    world.lock().unwrap().lose_answer = true;
+    let ev = arrive(&core, "op-1", args("teams")).await.unwrap();
+    // The device isn't kept waiting for Outlook.
+    assert!(ev.meeting_pending);
+    let _ = core.calendar_sync_now(Some(1)).await;
+    core.calendar_sync_now(Some(1)).await.unwrap();
+    let posts = bodies(&world, CREATE);
+    assert_eq!(posts.len(), 1);
+    assert_eq!(posts[0]["transactionId"], "op-1@comail");
+    assert_eq!(fence.asked(), 1);
+    assert_eq!(reload(&core, ev.id).await.join_url.as_deref(), Some(LINK));
+    assert_eq!(count(&core, DIRTY).await, 0);
+
+    // Another server starts from a copy made before the answer.
+    forget_answer(&core, ev.id).await;
+    core.calendar_sync_now(Some(1)).await.unwrap();
+    assert_eq!(bodies(&world, CREATE).len(), 1);
+    assert_eq!(count(&core, DIRTY).await, 0);
+}
+
+#[tokio::test]
+async fn an_outlook_change_is_not_mailed_again_when_the_answer_is_lost() {
+    let (_dir, core, world, _) = server(true).await;
+    let ev = arrive(&core, "op-1", args("teams")).await.unwrap();
+    core.calendar_sync_now(Some(1)).await.unwrap();
+    let ev = reload(&core, ev.id).await;
+    world.lock().unwrap().lose_answer = true;
+    let mut change = edit(&ev);
+    change.summary = "Planning, moved".into();
+    core.update_event(change).await.unwrap();
+    let _ = core.calendar_sync_now(Some(1)).await;
+    core.calendar_sync_now(Some(1)).await.unwrap();
+    assert_eq!(bodies(&world, "PATCH /v1.0/me/events/EV1").len(), 1);
+    assert_eq!(count(&core, DIRTY).await, 0);
+}
+
+#[tokio::test]
+async fn an_event_deleted_before_the_answer_goes_from_outlook_too() {
+    let (_dir, core, world, _) = server(true).await;
+    let ev = arrive(&core, "op-1", args("teams")).await.unwrap();
+    core.calendar_sync_now(Some(1)).await.unwrap();
+    forget_answer(&core, ev.id).await;
+    core.delete_event(ev.id, true).await.unwrap();
+    core.calendar_sync_now(Some(1)).await.unwrap();
+    assert!(world.lock().unwrap().events.is_empty());
+    assert_eq!(bodies(&world, "DELETE /v1.0/me/events/EV1").len(), 1);
+    assert_eq!(count(&core, EVENTS).await, 0);
+}
+
+#[tokio::test]
+async fn nothing_reaches_guests_or_zoom_past_a_closed_fence() {
+    let (_dir, core, world, fence) = server(true).await;
+    fence
+        .closed
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    arrive(&core, "op-1", args("teams")).await.unwrap();
+    let _ = core.calendar_sync_now(Some(1)).await;
+    assert!(bodies(&world, CREATE).is_empty());
+    assert_eq!(count(&core, DIRTY).await, 1);
+    assert!(arrive(&core, "op-2", args("zoom")).await.is_err());
+    assert!(bodies(&world, ZOOM_MADE).is_empty());
+
+    // Both are possible again afterwards.
+    fence
+        .closed
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    core.calendar_sync_now(Some(1)).await.unwrap();
+    assert_eq!(bodies(&world, CREATE).len(), 1);
+    let ev = arrive(&core, "op-2", args("zoom")).await.unwrap();
+    assert_eq!(ev.join_url.as_deref(), Some(ZOOM_LINK));
+}
+
+#[tokio::test]
+async fn a_zoom_meeting_is_made_once_for_a_change() {
+    let (_dir, core, world, _) = server(false).await;
+    // Zoom may have made one: nobody makes a second, and no guest hears of it.
+    world.lock().unwrap().failures = vec![502];
+    for _ in 0..3 {
+        let why = arrive(&core, "op-1", args("zoom")).await.unwrap_err();
+        assert_eq!(why.message_key(), Some("zoom_unsure"));
+    }
+    assert_eq!(bodies(&world, ZOOM_MADE).len(), 1);
+    assert_eq!(count(&core, EVENTS).await, 0);
+    assert_eq!(count(&core, MAILS).await, 0);
+
+    // Zoom refused, so there is none: trying again is fine.
+    world.lock().unwrap().failures = vec![400];
+    assert!(arrive(&core, "op-2", args("zoom")).await.is_err());
+    let ev = arrive(&core, "op-2", args("zoom")).await.unwrap();
+    assert_eq!(ev.join_url.as_deref(), Some(ZOOM_LINK));
+    assert_eq!(bodies(&world, ZOOM_MADE).len(), 3);
+
+    // Carried out again after a restore: the meeting is the one it had.
+    core.db
+        .write(|c| Ok(c.execute("DELETE FROM calendar_events", [])?))
+        .await
+        .unwrap();
+    let again = arrive(&core, "op-2", args("zoom")).await.unwrap();
+    assert_eq!(again.join_url, ev.join_url);
+    assert_eq!(bodies(&world, ZOOM_MADE).len(), 3);
+}
+
+#[tokio::test]
+async fn a_copy_leaves_meetings_to_its_server() {
+    let (_dir, core, world, _) = setup_with(
+        false,
+        CoreOptions {
+            role: SyncRole::Replica,
+            ..Default::default()
+        },
+    )
+    .await;
+    let ev = core.create_event(args("zoom")).await.unwrap();
+    assert!(ev.meeting_pending && ev.join_url.is_none());
+    // It can tell that this can't work without asking anyone.
+    assert!(core.create_event(args("teams")).await.is_err());
+    core.delete_event(ev.id, true).await.unwrap();
+    assert!(world.lock().unwrap().calls.is_empty());
 }

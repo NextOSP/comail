@@ -4,6 +4,7 @@
 //! calendar-level METHOD, and building REQUEST (new invite) / REPLY (RSVP)
 //! calendars for outbound mail.
 
+pub(crate) mod outside;
 pub(crate) mod scheduling;
 
 use crate::models::Address;
