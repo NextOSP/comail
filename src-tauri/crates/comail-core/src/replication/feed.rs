@@ -251,6 +251,8 @@ pub fn draft_digest(conn: &Connection, draft_id: i64) -> Result<Option<String>> 
                         (SELECT json_group_array(f.filename || '/' || f.file_path)
                          FROM (SELECT filename, file_path FROM draft_attachments
                                WHERE draft_id = m.id ORDER BY id) f))
+                    -- Only when set: other drafts keep the digest devices know.
+                    || COALESCE('|' || d.track_opens, '')
              FROM messages m
              LEFT JOIN message_bodies b ON b.message_id = m.id
              LEFT JOIN drafts_meta d ON d.message_id = m.id

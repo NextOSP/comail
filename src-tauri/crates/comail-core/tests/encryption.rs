@@ -173,6 +173,7 @@ mod encrypted {
                 attachments: vec![handed_over, from_disk],
                 planned_send_at: None,
                 planned_done: false,
+                track_opens: None,
             })
             .await
             .unwrap();

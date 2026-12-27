@@ -50,6 +50,7 @@ fn args(attachment: Option<DraftAttachmentIn>) -> SaveDraftArgs {
         attachments: attachment.into_iter().collect(),
         planned_send_at: None,
         planned_done: false,
+        track_opens: None,
     }
 }
 

@@ -45,6 +45,7 @@ fn draft_args(account_id: i64, atts: Vec<DraftAttachmentIn>) -> SaveDraftArgs {
         attachments: atts,
         planned_send_at: None,
         planned_done: false,
+        track_opens: None,
     }
 }
 

@@ -598,6 +598,7 @@ fn prepare_notice(conn: &Connection, row: &SyncRow, kind: NoticeKind) -> Result<
         attachments: vec![],
         planned_send_at: None,
         planned_done: false,
+        track_opens: Some(Some(false)),
     };
     Ok(PreparedNotice { draft, ics })
 }

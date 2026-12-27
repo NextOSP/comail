@@ -447,7 +447,7 @@ impl Touched {
                 self.messages.extend(message);
                 message
             }
-            "message_labels" | "follow_ups" | "drafts_meta" => id()?,
+            "message_labels" | "follow_ups" | "message_opens" | "drafts_meta" => id()?,
             _ => None,
         };
         if let Some(message) = message {
@@ -769,6 +769,7 @@ fn references(kind: IdKind) -> &'static [(&'static str, &'static str)] {
             ("drafts_meta", "in_reply_to_message_id"),
             ("draft_attachments", "draft_id"),
             ("follow_ups", "message_id"),
+            ("message_opens", "message_id"),
             ("message_labels", "message_id"),
             ("attachments", "message_id"),
             ("pending_actions", "message_id"),

@@ -284,6 +284,11 @@ commands! { |core, open_url|
         core.db.read(|c| comail_core::calendar::stuck::list(c)).await?
     }
 
+    /// Whether sent messages can be tracked, and why not.
+    LocalRead open_tracking_status() => {
+        core.open_tracking_status().await?
+    }
+
     Online zoom_status() => {
         core.zoom_status().await?
     }

@@ -18,6 +18,7 @@ fn draft_args(account_id: i64) -> SaveDraftArgs {
         attachments: vec![],
         planned_send_at: None,
         planned_done: false,
+        track_opens: None,
     }
 }
 

@@ -49,6 +49,7 @@ async fn sent_files_can_be_opened_and_forwarded_offline_before_and_after_filing(
         attachments,
         planned_send_at: None,
         planned_done: false,
+        track_opens: None,
     };
     let sent = core.save_draft(args.clone()).await.unwrap();
     fs::remove_dir_all(originals).unwrap();

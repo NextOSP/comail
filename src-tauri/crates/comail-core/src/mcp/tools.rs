@@ -544,6 +544,7 @@ pub(crate) async fn call_as(core: &Core, caller: Caller, name: &str, args: Value
                     attachments: Vec::new(),
                     planned_send_at: None,
                     planned_done: false,
+                    track_opens: None,
                 })
                 .await?;
             json!({ "draft_id": draft_id, "status": "saved to Drafts in Slim Email (not sent)" })
@@ -908,6 +909,7 @@ pub(crate) fn reply_draft(
         attachments: Vec::new(),
         planned_send_at: None,
         planned_done: false,
+        track_opens: None,
     }
 }
 
@@ -1010,6 +1012,7 @@ mod tests {
             send_at: None,
             send_from: None,
             verification_code: None,
+            opens: None,
         };
         let d = reply_draft(&original, "Sounds good", true, &["me@example.com".into()]);
         assert_eq!(d.subject, "Re: Plans");

@@ -1740,14 +1740,27 @@ async fn send_action(
         });
     }
 
-    let out = crate::mime::OutgoingMessage {
+    let has_html = detail
+        .html_body
+        .as_deref()
+        .is_some_and(|html| !html.trim().is_empty());
+    let image = ctx
+        .db
+        .write(move |conn| crate::open_tracking::image_for(conn, draft_id, has_html))
+        .await?;
+    let tracked = detail
+        .html_body
+        .as_deref()
+        .zip(image.as_deref())
+        .map(|(html, image)| crate::open_tracking::with_image(html, image));
+    let mut out = crate::mime::OutgoingMessage {
         from: from.clone(),
         to: &detail.to,
         cc: &detail.cc,
         bcc: &bcc,
         subject: &detail.subject,
         body_text: detail.text_body.as_deref().unwrap_or(""),
-        body_html: detail.html_body.as_deref(),
+        body_html: tracked.as_deref().or(detail.html_body.as_deref()),
         in_reply_to: in_reply_to.as_deref(),
         references: &refs,
         message_id_domain: &domain,
@@ -1801,8 +1814,16 @@ async fn send_action(
     let mut connection = smtp::connect(config, &auth).await?;
     smtp::prepare(&mut connection, &envelope, &raw).await?;
     let needs_private_copy = needs_sent_append(config.provider);
+    // The owner opening the copy in Sent, with any mail app, is no open.
+    out.body_html = detail.html_body.as_deref();
+    let untracked = (needs_private_copy && tracked.is_some())
+        .then(|| crate::mime::build_message_as(&out, &msg_id))
+        .transpose()?;
     let with_bcc = (needs_private_copy && !bcc.is_empty())
-        .then(|| crate::mime::sent_copy(&raw, &bcc).map(|mime| mime.into_owned()))
+        .then(|| {
+            crate::mime::sent_copy(untracked.as_deref().unwrap_or(&raw), &bcc)
+                .map(|mime| mime.into_owned())
+        })
         .transpose()?;
     let filing_message_id = msg_id.trim_matches(['<', '>']).to_owned();
     let id = action.id;
@@ -1822,7 +1843,7 @@ async fn send_action(
     }
     match smtp::dispatch(&mut connection, &raw).await {
         Ok(()) => {
-            let private_copy = needs_private_copy.then(|| with_bcc.unwrap_or(raw));
+            let private_copy = needs_private_copy.then(|| with_bcc.or(untracked).unwrap_or(raw));
             ctx.db
                 .write(move |conn| {
                     repo::actions::accept_send_with_copy(
