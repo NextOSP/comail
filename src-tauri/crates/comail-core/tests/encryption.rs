@@ -151,6 +151,12 @@ mod encrypted {
         let handed_over = core.stage_file("notes.txt", TEXT.as_bytes()).await.unwrap();
         let mut from_disk = handed_over.clone();
         from_disk.file_path = picked.to_string_lossy().into_owned();
+        // What a received email brought, forwarded from where it is kept.
+        let received = dir.path().join("received.txt");
+        let kept = core.db.files();
+        kept.write(&received, TEXT.as_bytes()).await.unwrap();
+        let mut forwarded = handed_over.clone();
+        forwarded.file_path = received.to_string_lossy().into_owned();
         let draft = core
             .save_draft(SaveDraftArgs {
                 draft_id: None,
@@ -166,7 +172,7 @@ mod encrypted {
                 body_html: None,
                 mode: "new".into(),
                 in_reply_to_message_id: None,
-                attachments: vec![handed_over, from_disk],
+                attachments: vec![handed_over, from_disk, forwarded],
                 planned_send_at: None,
                 planned_done: false,
                 track_opens: None,
@@ -174,10 +180,10 @@ mod encrypted {
             .await
             .unwrap();
 
-        // Both attachments and the draft itself read back.
+        // The attachments and the draft itself read back.
         let saved = core.get_draft(draft).await.unwrap();
         assert_eq!(saved.body_text, TEXT);
-        assert_eq!(saved.attachments.len(), 2);
+        assert_eq!(saved.attachments.len(), 3);
         for attachment in &saved.attachments {
             let bytes = core.db.files().read(&attachment.file_path).await.unwrap();
             assert_eq!(bytes, TEXT.as_bytes());
