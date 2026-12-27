@@ -74,11 +74,13 @@ export function OpenTracking() {
           <Notice tone={result.ok ? "plain" : "danger"}>{result.text}</Notice>
         </div>
       )}
-      <ul className="flex list-disc flex-col gap-1 ps-4 text-xs text-ink-muted">
-        {(["ahead", "blocked", "who", "own", "consent", "stored"] as const).map((key) => (
-          <li key={key}>{t(`server:opens.limits.${key}`)}</li>
-        ))}
-      </ul>
+      <div>
+        <ul className="list-disc space-y-1 ps-4 text-xs text-ink-muted">
+          {(["ahead", "blocked", "who", "own", "consent", "stored"] as const).map((key) => (
+            <li key={key}>{t(`server:opens.limits.${key}`)}</li>
+          ))}
+        </ul>
+      </div>
     </SettingsGroup>
   );
 }

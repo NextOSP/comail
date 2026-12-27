@@ -55,15 +55,11 @@ mod encrypted {
     }
 
     async fn close(db: Db, path: &Path) {
-        drop(db);
+        // Not by dropping it: its two connections can then close at the same
+        // moment, each taking the other for the last, and leave the log.
+        db.close().await.unwrap();
         let wal = path.with_extension("db-wal");
-        for _ in 0..500 {
-            if !wal.exists() {
-                return;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-        panic!("the database is still open");
+        assert!(!wal.exists(), "the database is still open");
     }
 
     #[tokio::test]

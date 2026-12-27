@@ -44,6 +44,7 @@ import type {
   FolderInfo,
   Label,
   MessageDetail,
+  Opens,
   RuleCondition,
   RuleTrace,
   PerformActionArgs,
@@ -109,6 +110,7 @@ interface MockMessage {
   listUnsubscribe: string | null;
   listUnsubscribePost: string | null;
   via: string | null;
+  opens?: Opens;
 }
 
 interface MockThread {
@@ -2524,6 +2526,7 @@ function toDetail(m: MockMessage): MessageDetail {
     textBody: m.textBody,
     htmlBody: m.htmlBody,
     automationNote: m.automationNote,
+    opens: m.opens ?? null,
     attachments: m.attachments,
     listUnsubscribe: m.listUnsubscribe,
     listUnsubscribePost: m.listUnsubscribePost,

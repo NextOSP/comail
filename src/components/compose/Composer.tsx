@@ -292,7 +292,7 @@ function FollowUpButton({
   );
 }
 
-/** Open tracking for this message. While on, it says so even in a narrow footer. */
+/** Open tracking for this message; the lit eye shows that it is on. */
 function TrackOpensButton({
   on,
   disabled,
@@ -310,13 +310,14 @@ function TrackOpensButton({
     <Button
       variant="ghost"
       icon="eye"
+      className={on ? "text-accent" : ""}
       aria-pressed={on}
       aria-label={t("server:opens.composeOff")}
       disabled={disabled}
       title={t(on ? "server:opens.composeOnTip" : "server:opens.composeOffTip")}
       onClick={onToggle}
     >
-      <span className={on ? "text-accent" : labelClassName}>{label}</span>
+      <span className={labelClassName}>{label}</span>
     </Button>
   );
 }
@@ -2013,9 +2014,11 @@ function ComposerSession({ state, inline }: ComposerProps) {
               variant="ghost"
               icon="paperclip"
               onClick={() => void attachFiles()}
+              aria-label={t("compose:attach")}
               title={withShortcut(t("compose:attach"), hint("attach-files"))}
             >
-              {t("compose:attach")}
+              {/* Makes room for the eye, so Discard stays on this line. */}
+              <span className={canTrack ? c.footLabel : undefined}>{t("compose:attach")}</span>
             </Button>
             <Button
               variant="ghost"
@@ -2588,7 +2591,9 @@ function ComposerSession({ state, inline }: ComposerProps) {
             onOpen={() => setFollowUpOpen(true)}
             onClear={() => setFollowUpAt(null)}
           />
-          {canTrack && <TrackOpensButton on={tracked} disabled={busy} onToggle={toggleTracking} />}
+          {canTrack && (
+            <TrackOpensButton on={tracked} disabled={busy} onToggle={toggleTracking} labelClassName="sr-only" />
+          )}
           <Button
             variant="ghost"
             icon="paperclip"
