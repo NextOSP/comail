@@ -78,6 +78,9 @@ pub struct Host {
     /// dropped before that engine stops, and must end all of it.
     pub attach: Attach,
     pub emit: Box<dyn Fn(&str, Value) + Send + Sync>,
+    /// How many days back whole messages are kept in a copy. Older ones are
+    /// asked for when they are opened. `None`: all of them.
+    pub body_days: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -107,6 +110,8 @@ struct Link {
     connection: Connection,
     client: Arc<Client>,
     replica: Option<Arc<Replica>>,
+    /// Listen again on a fresh connection.
+    again: tokio::sync::Notify,
     tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
@@ -352,9 +357,7 @@ impl Session {
         };
         let engine = Arc::new(Engine { core, link });
         *self.engine.write().unwrap() = engine.clone();
-        if let Some(link) = &engine.link {
-            self.keep_going(link);
-        }
+        self.keep_going(&engine);
         self.tell_status().await;
         Ok(())
     }
@@ -377,16 +380,26 @@ impl Session {
         ));
         let copy = Db::role(&Paths::at(self.data_dir.clone()).db_file(), self.host.db)?
             == Some(Role::Replica);
-        let replica = copy.then(|| Arc::new(Replica::new(core.clone(), client.clone(), None)));
+        let replica = copy.then(|| {
+            Arc::new(Replica::new(
+                core.clone(),
+                client.clone(),
+                self.host.body_days,
+            ))
+        });
         Ok(Link {
             connection,
             client,
             replica,
+            again: Default::default(),
             tasks: Default::default(),
         })
     }
 
-    fn keep_going(self: &Arc<Self>, link: &Link) {
+    fn keep_going(self: &Arc<Self>, engine: &Arc<Engine>) {
+        let Some(link) = &engine.link else {
+            return;
+        };
         let mut tasks = link.tasks.lock().unwrap();
         let (session, client) = (self.clone(), link.client.clone());
         tasks.push(tokio::spawn(async move {
@@ -397,10 +410,8 @@ impl Session {
             tasks.push(tokio::spawn(async move { session.look(&client).await }));
             return;
         };
-        let (listener, heard) = (self.clone(), replica.clone());
-        tasks.push(tokio::spawn(async move {
-            listener.listen(&client, &heard).await
-        }));
+        let (listener, heard) = (self.clone(), engine.clone());
+        tasks.push(tokio::spawn(async move { listener.listen(&heard).await }));
         tasks.push(tokio::spawn(async move {
             replica.run(|result| session.synced(result)).await;
         }));
@@ -563,27 +574,85 @@ impl Session {
     }
 
     /// Hear at once when there is something new.
-    async fn listen(self: &Arc<Self>, client: &Client, replica: &Replica) {
+    async fn listen(self: &Arc<Self>, engine: &Engine) {
+        let Some((link, replica)) = engine
+            .link
+            .as_ref()
+            .and_then(|l| Some((l, l.replica.as_ref()?)))
+        else {
+            return;
+        };
         let mut wait = Duration::from_secs(2);
         loop {
             let began = std::time::Instant::now();
-            client
-                .listen(|Event { event, payload }| {
-                    if event == SYNC_EVENT {
-                        replica.wake();
-                    } else if PASSED_ON.contains(&event.as_str()) {
-                        (self.host.emit)(&event, payload);
-                    }
-                })
-                .await;
+            let hearing = link.client.listen(|Event { event, payload }| {
+                if event == SYNC_EVENT {
+                    replica.wake();
+                } else if PASSED_ON.contains(&event.as_str()) {
+                    (self.host.emit)(&event, payload);
+                }
+            });
+            tokio::select! {
+                _ = hearing => {}
+                _ = link.again.notified() => {
+                    wait = Duration::from_secs(2);
+                    continue;
+                }
+            }
             // What was said while nobody listened.
             replica.wake();
             wait = match began.elapsed() > Duration::from_secs(60) {
                 true => Duration::from_secs(2),
                 false => (wait * 2).min(Duration::from_secs(120)),
             };
-            tokio::time::sleep(wait).await;
+            tokio::select! {
+                _ = tokio::time::sleep(wait) => {}
+                _ = link.again.notified() => wait = Duration::from_secs(2),
+            }
         }
+    }
+
+    /// The app is in front again after the system may have paused it, or the
+    /// network changed. Connections from before can be dead without a sign of
+    /// it, so this looks at once, on new ones.
+    pub fn resumed(&self) {
+        if let Some(link) = &self.engine().link
+            && let Some(replica) = &link.replica
+        {
+            link.again.notify_one();
+            replica.wake();
+        }
+    }
+
+    /// Whether the server at the saved address still proves to be the known
+    /// one. An error: there was no answer.
+    pub async fn is_same_server(&self) -> std::result::Result<bool, String> {
+        let engine = self.engine();
+        let Some(link) = &engine.link else {
+            return Err(fail(
+                "signed_out",
+                "this device isn't connected to a server",
+            ));
+        };
+        let known = &link.connection;
+        let found = known
+            .recognise(link.client.server(), &known.url, known.fingerprint.clone())
+            .await
+            .map_err(refused)?;
+        Ok(matches!(found, Found::Server(_)))
+    }
+
+    /// One signed-in request for a part of the app that talks to the server
+    /// itself. The host decides which paths may be asked for: this one doesn't.
+    /// An empty reply is `null`.
+    pub async fn request(&self, method: &str, path: &str, body: Option<&Value>) -> Reply {
+        let method = method
+            .parse()
+            .map_err(|_| fail("other", "no such method"))?;
+        self.client()?
+            .ask(method, path, body)
+            .await
+            .map_err(refused)
     }
 
     /// This computer still does everything itself, and only shows whether its
@@ -638,6 +707,7 @@ impl Session {
         Ok(json!({
             "state": live.state,
             "url": connection.map(|c| &c.url),
+            "serverId": connection.map(|c| &c.server_id),
             "login": connection.map(|c| &c.login),
             "fingerprint": connection.and_then(|c| c.fingerprint.as_ref()),
             "seenFingerprint": live.seen,

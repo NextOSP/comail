@@ -380,6 +380,24 @@ impl Client {
         Ok(())
     }
 
+    /// Any request, with a body or without. An empty reply is `null`.
+    pub async fn ask(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<serde_json::Value> {
+        let mut request = self.request(method, path);
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        let response = self.server.send(request).await?;
+        if response.status() == reqwest::StatusCode::NO_CONTENT {
+            return Ok(serde_json::Value::Null);
+        }
+        json(response).await
+    }
+
     /// Hear the server's events until the connection ends.
     pub async fn listen(&self, mut hear: impl FnMut(Event) + Send) -> TransportError {
         use tokio_tungstenite::tungstenite;

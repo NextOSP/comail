@@ -1514,6 +1514,8 @@ export interface ServerStatus {
   state: ServerConnectionState;
   /** Origin only, e.g. "https://mail.example.org:8787"; null when "off". */
   url: string | null;
+  /** The server's own id. It stays the same when its address changes. */
+  serverId: string | null;
   login: string | null;
   /** SHA-256 of the pinned certificate, lowercase hex without separators;
    *  null when an authority vouches for it or the server is on this computer. */

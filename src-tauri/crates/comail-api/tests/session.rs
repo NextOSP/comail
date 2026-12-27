@@ -225,6 +225,7 @@ impl App {
             device_name: "Desk".into(),
             attach: Box::new(|_| Box::new(())),
             emit: Box::new(move |name, value| heard.lock().unwrap().push((name.into(), value))),
+            body_days: None,
         };
         App {
             session: Session::start(PathBuf::from(dir), host).await.unwrap(),
@@ -730,5 +731,50 @@ async fn a_choice_to_track_moves_along_and_an_old_server_is_named() {
         app.call("server_opens_check", json!({})).await.unwrap_err(),
         "server_too_old"
     );
+    app.session.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn coming_back_reaches_the_server_without_waiting() {
+    let (w, app) = moved().await;
+    app.until("server_status", |s| s["state"] == "online").await;
+    w.web.down.store(true, Ordering::SeqCst);
+    app.queue("while away").await;
+    app.until("server_status", |s| s["state"] == "offline")
+        .await;
+    // By now it only tries again every 16 seconds or less often.
+    tokio::time::sleep(Duration::from_secs(15)).await;
+    w.web.down.store(false, Ordering::SeqCst);
+    app.session.resumed();
+    let began = std::time::Instant::now();
+    app.until("server_status", |s| s["waitingChanges"] == 0)
+        .await;
+    assert!(began.elapsed() < Duration::from_secs(8));
+    app.session.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn other_parts_of_the_app_ask_with_its_sign_in() {
+    let (w, app) = moved().await;
+    let session = &app.session;
+    assert_eq!(app.status().await["serverId"], w.web.near.id.as_str());
+    assert_eq!(session.is_same_server().await, Ok(true));
+    let devices = session.request("GET", "/v1/devices", None).await.unwrap();
+    assert_eq!(devices[0]["current"], true);
+    let body = json!({});
+    assert_eq!(
+        session
+            .request("POST", "/v1/recovery-key/confirm", Some(&body))
+            .await,
+        Ok(Value::Null)
+    );
+    let refused = session.request("GET", "/v1/nothing", None).await;
+    assert!(refused.unwrap_err().contains("not_found"));
+    app.call("server_disconnect", json!({ "keepCopy": false }))
+        .await
+        .unwrap();
+    assert_eq!(app.status().await["serverId"], Value::Null);
+    let after = session.request("GET", "/v1/devices", None).await;
+    assert!(after.unwrap_err().contains("signed_out"));
     app.session.stop().await;
 }

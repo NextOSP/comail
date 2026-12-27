@@ -56,7 +56,7 @@ describe("readServerTarget", () => {
 });
 
 const on: ServerStatus = {
-  state: "online", url: "https://a.example", login: "me", fingerprint: FP, seenFingerprint: null, hostedHere: false,
+  state: "online", url: "https://a.example", serverId: "s1", login: "me", fingerprint: FP, seenFingerprint: null, hostedHere: false,
   moved: true, lastSyncAt: 1, waitingChanges: 0, recoveryKeyPending: false, backupPath: null,
 };
 

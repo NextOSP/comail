@@ -31,7 +31,7 @@ const BACKUP = "/Users/demo/Library/Application Support/comail/before-server-202
 const HOME_URL = "https://192.168.1.20:8787";
 
 const OFF: ServerStatus = {
-  state: "off", url: null, login: null, fingerprint: null, seenFingerprint: null, hostedHere: false,
+  state: "off", url: null, serverId: null, login: null, fingerprint: null, seenFingerprint: null, hostedHere: false,
   moved: false, lastSyncAt: null, waitingChanges: 0, recoveryKeyPending: false, backupPath: null,
 };
 const HOST_OFF: ServerHostStatus = {
@@ -104,7 +104,7 @@ export function setMockServerScenario(scenario: MockServerScenario): void {
     : scenario === "existingHere" ? { ...HOST_OFF, existing: true }
     : scenario === "hostUnsupported" ? { ...HOST_OFF, supported: false, installCommands: [] } : HOST_OFF;
   const on: ServerStatus = {
-    ...OFF, state: "online", url: HOME_URL, login: "me", fingerprint: FINGERPRINT, moved: true,
+    ...OFF, state: "online", url: HOME_URL, serverId: "mock-server", login: "me", fingerprint: FINGERPRINT, moved: true,
     lastSyncAt: Date.now() - 20_000, backupPath: BACKUP,
   };
   const byScenario: Record<MockServerScenario, ServerStatus> = {
@@ -193,7 +193,7 @@ function check(input: string): ServerCheck {
 function connect(url: string, login: string, fingerprint: string | null, recoveryKeyPending = false) {
   if (status.state !== "off") {
     return setStatus({
-      state: "online", url, login, fingerprint, seenFingerprint: null, waitingChanges: 0, lastSyncAt: Date.now(),
+      state: "online", url, serverId: "mock-server", login, fingerprint, seenFingerprint: null, waitingChanges: 0, lastSyncAt: Date.now(),
     });
   }
   devices = deviceList();
@@ -206,7 +206,7 @@ function connect(url: string, login: string, fingerprint: string | null, recover
     emptyComputer = false;
   }
   return setStatus({
-    ...OFF, moved, state: "online", url, login, fingerprint, recoveryKeyPending,
+    ...OFF, moved, state: "online", url, serverId: "mock-server", login, fingerprint, recoveryKeyPending,
     hostedHere: host.state === "running" && isThisComputer(new URL(url).hostname),
     lastSyncAt: Date.now(),
   });

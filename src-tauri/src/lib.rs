@@ -179,6 +179,7 @@ fn host(app: &tauri::AppHandle) -> Host {
         emit: Box::new(move |name, payload| {
             let _ = events.emit(name, payload);
         }),
+        body_days: None,
     }
 }
 
