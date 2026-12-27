@@ -250,13 +250,17 @@ Zoom sign-in belongs to one app.
    choose **General App**, managed by the **user**.
 2. Under **App credentials**, turn on **Use public client OAuth**. Copy the
    **Public client ID** that appears; it differs from the client ID above it.
-   Under **OAuth information**, enter this address, exactly, as the **OAuth
-   redirect URL**, the **PKCE OAuth Redirect URL** and in the **OAuth allow
-   lists**:
+   Under **OAuth information**, enter this address, exactly, as the **PKCE
+   OAuth Redirect URL**:
 
    ```text
    http://127.0.0.1:47823/
    ```
+
+   Zoom refuses it as the **OAuth redirect URL**, which Slim Email doesn't use
+   but Zoom requires: enter an `https` address of your own there and in the
+   **OAuth allow lists**. For the same reason, signing in with a client secret
+   doesn't work.
 
 3. Add the scopes for your own meetings:
 
@@ -272,8 +276,7 @@ Zoom sign-in belongs to one app.
    your own Zoom app**, then choose **Connect Zoom**.
 
 > [!NOTE]
-> **Not verified against a real Zoom account yet:** whether Zoom accepts the
-> `http` address outside the PKCE field.
+> **Not tried with a real Zoom account yet.**
 > An app you haven't published works only with the Zoom account that created it.
 
 The sign-in is kept in the system keychain. Slim Email never reads or stores the
