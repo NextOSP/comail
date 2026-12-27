@@ -60,6 +60,13 @@ pub fn get(conn: &Connection, id: i64) -> Result<Option<Account>> {
     Ok(stmt.query_row(params![id], account_from_row).optional()?)
 }
 
+pub fn by_email(conn: &Connection, email: &str) -> Result<Option<Account>> {
+    let mut stmt = conn.prepare("SELECT * FROM accounts WHERE lower(email) = lower(?1)")?;
+    Ok(stmt
+        .query_row(params![email], account_from_row)
+        .optional()?)
+}
+
 pub struct NewAccount<'a> {
     pub email: &'a str,
     pub display_name: Option<&'a str>,

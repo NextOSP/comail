@@ -41,7 +41,8 @@ export function ServerDialogs({
     case null:
       return null;
     case "recovery":
-      return <RecoveryKeyDialog onClose={close} onKept={goOn} />;
+      // Putting the key off doesn't put off the question about the move.
+      return <RecoveryKeyDialog onClose={() => setDialog(status.moved ? null : "move")} onKept={goOn} />;
     case "move":
       return (
         <MoveDialog

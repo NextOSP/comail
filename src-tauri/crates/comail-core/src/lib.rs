@@ -1102,6 +1102,35 @@ impl Core {
             Provider::Imap => return Err(CoreError::Auth("not an oauth provider".into())),
         };
 
+        // Signing in once more with an account that is already here renews it.
+        let email = outcome.email.clone();
+        let known = self
+            .db
+            .read(move |conn| repo::accounts::by_email(conn, &email))
+            .await?;
+        if let Some(known) = known {
+            if known.provider != provider || known.auth_kind != AuthKind::Oauth2 {
+                tracing::warn!(
+                    ?provider,
+                    "oauth: this address is already added another way"
+                );
+                return Err(CoreError::Auth(format!(
+                    "{} is already added to Slim Email",
+                    known.email
+                ))
+                .localized("account_exists"));
+            }
+            self.tokens
+                .store_initial(
+                    known.id,
+                    outcome.access_token,
+                    outcome.expires_in,
+                    outcome.refresh_token,
+                )
+                .await?;
+            return self.resume_account(known.id).await;
+        }
+
         let email = outcome.email.clone();
         let name = outcome.name.clone();
         let id = self

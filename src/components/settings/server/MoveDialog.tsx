@@ -276,17 +276,18 @@ export function MoveDialog({
 
   return (
     <ServerDialog
-      title={t("server:move.title")}
+      title={t("server:move.ask")}
       onClose={onClose}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>{t("server:move.cancel")}</Button>
+          <Button variant="ghost" onClick={onClose}>{t("server:move.notNow")}</Button>
           <Button variant="primary" busy={busy} disabled={!preview} onClick={() => void start()}>
-            {t("server:move.start")}
+            {t("server:move.now")}
           </Button>
         </>
       }
     >
+      <p className="text-sm text-ink">{t("server:move.why")}</p>
       {preview ? <Review preview={preview} /> : !error && <div className="flex justify-center py-8"><Spinner /></div>}
       {failure}
     </ServerDialog>

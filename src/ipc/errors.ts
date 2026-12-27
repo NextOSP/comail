@@ -56,6 +56,11 @@ export function errorMessage(err: unknown): string {
     const detail = message.replace(/^ca(?:l|rd)dav error:\s*/i, "").trim();
     if (detail && detail !== localized) return `${localized}: ${detail}`;
   }
+  // Which sign-in failed and why: "Authentication failed" alone helps nobody.
+  if (code === "auth") {
+    const detail = message.replace(/^auth failed:\s*/i, "").trim();
+    if (detail && detail !== localized) return truncate(`${localized}: ${detail}`);
+  }
   // "other"/"unknown" are the catch-all buckets: every AI failure (unparseable
   // model output, "ai api error 429", "couldn't reach AI endpoint", a timeout)
   // lands here, and the generic "Something went wrong" label hides the one

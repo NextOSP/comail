@@ -192,7 +192,9 @@ pub async fn authorize_full(
     );
 
     if provider == Provider::Emayler {
-        let mailbox = crate::oauth::emayler::fetch_mailbox(&tok.access_token).await?;
+        let mailbox = crate::oauth::emayler::fetch_mailbox(&tok.access_token)
+            .await
+            .inspect_err(|e| tracing::warn!(error = %e, "oauth: no Emayler mailbox to add"))?;
         return Ok(OAuthOutcome {
             email: mailbox.address,
             name: mailbox.display_name,

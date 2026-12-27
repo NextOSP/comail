@@ -162,7 +162,6 @@
     "dueSoon_many": "{{count}} correos deben salir en los próximos minutos. Esperan durante el traslado y después se envían.",
     "dueSoon_other": "{{count}} correos deben salir en los próximos minutos. Esperan durante el traslado y después se envían.",
     "backup": "En este ordenador se guarda una copia de los datos de hoy ({{size}}):",
-    "start": "Iniciar el traslado",
     "cancel": "Cancelar",
     "step": {
       "pausing": "Pausar el envío en este ordenador",
@@ -200,7 +199,11 @@
     "giveUpConfirm": "Dejar de esperar",
     "keepWaiting": "Seguir esperando",
     "gaveUpTitle": "Detuviste el traslado",
-    "gaveUpBody": "Este ordenador funciona como antes y el envío se ha reanudado. Los correos retenidos están ahora en Borradores. Puede que tu servidor ya los haya enviado, así que compruébalo antes de enviarlos otra vez."
+    "gaveUpBody": "Este ordenador funciona como antes y el envío se ha reanudado. Los correos retenidos están ahora en Borradores. Puede que tu servidor ya los haya enviado, así que compruébalo antes de enviarlos otra vez.",
+    "ask": "¿Pasar el correo de este ordenador a tu servidor?",
+    "why": "Tu servidor enviará el correo programado y mantendrá iguales todos tus dispositivos. Este ordenador funciona como antes y tu correo sigue en tu proveedor.",
+    "now": "Pasar ahora",
+    "notNow": "Ahora no"
   },
   "disconnect": {
     "row": "Desconectar este ordenador",

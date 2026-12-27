@@ -156,7 +156,6 @@
     "signInHint_other": "Thông tin đăng nhập này chỉ dùng được trên máy tính này. Sẽ không có thư mới cho đến khi bạn đăng nhập lại sau khi chuyển.",
     "dueSoon_other": "{{count}} thư sẽ đến giờ gửi trong vài phút tới. Chúng chờ trong lúc chuyển rồi được gửi đi.",
     "backup": "Bản sao lưu dữ liệu hôm nay ({{size}}) được giữ trên máy tính này:",
-    "start": "Bắt đầu chuyển",
     "cancel": "Hủy",
     "step": {
       "pausing": "Tạm dừng gửi thư trên máy tính này",
@@ -192,7 +191,11 @@
     "giveUpConfirm": "Ngừng chờ",
     "keepWaiting": "Chờ tiếp",
     "gaveUpTitle": "Bạn đã dừng việc chuyển",
-    "gaveUpBody": "Máy tính này hoạt động như trước và việc gửi thư đã tiếp tục. Những thư bị giữ lại giờ nằm trong Thư nháp. Máy chủ có thể đã gửi chúng, nên hãy kiểm tra trước khi gửi lại."
+    "gaveUpBody": "Máy tính này hoạt động như trước và việc gửi thư đã tiếp tục. Những thư bị giữ lại giờ nằm trong Thư nháp. Máy chủ có thể đã gửi chúng, nên hãy kiểm tra trước khi gửi lại.",
+    "ask": "Chuyển thư trên máy tính này sang máy chủ của bạn?",
+    "why": "Sau đó máy chủ sẽ gửi thư hẹn giờ và giữ cho mọi thiết bị giống nhau. Máy tính này vẫn dùng như trước, và thư vẫn còn ở nhà cung cấp.",
+    "now": "Chuyển ngay",
+    "notNow": "Để sau"
   },
   "disconnect": {
     "row": "Ngắt kết nối máy tính này",

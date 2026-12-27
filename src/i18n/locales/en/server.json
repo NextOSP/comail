@@ -159,7 +159,6 @@
     "dueSoon_one": "{{count}} email is due in the next few minutes. It waits while the move runs, then goes out.",
     "dueSoon_other": "{{count}} emails are due in the next few minutes. They wait while the move runs, then go out.",
     "backup": "A backup of today's data ({{size}}) is kept on this computer:",
-    "start": "Start the move",
     "cancel": "Cancel",
     "step": {
       "pausing": "Pause sending on this computer",
@@ -196,7 +195,11 @@
     "giveUpConfirm": "Stop waiting",
     "keepWaiting": "Keep waiting",
     "gaveUpTitle": "You stopped the move",
-    "gaveUpBody": "This computer works as it did before, and sending has resumed. The emails that were on hold are now in Drafts. Your server may already have sent them, so check before you send them again."
+    "gaveUpBody": "This computer works as it did before, and sending has resumed. The emails that were on hold are now in Drafts. Your server may already have sent them, so check before you send them again.",
+    "ask": "Move this computer's mail to your server?",
+    "why": "Your server then sends scheduled mail and keeps every device the same. This computer works as before, and your mail stays at your provider.",
+    "now": "Move now",
+    "notNow": "Not now"
   },
   "disconnect": {
     "row": "Disconnect this computer",

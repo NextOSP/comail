@@ -3,7 +3,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { call } from "../../ipc/commands";
-import { errorMessage } from "../../ipc/errors";
+import { errorMessage, parseError } from "../../ipc/errors";
 import type { Account, AccountMarker, Provider, Settings, SyncState } from "../../ipc/types";
 import { accountColor, accountLabel } from "../../lib/format";
 import { queryClient } from "../../queries/client";
@@ -72,12 +72,12 @@ export function AccountsSection() {
       await queryClient.invalidateQueries({ queryKey: ["accounts"] });
       pushToast({ kind: "info", message: t("settings:accounts.connected") });
     } catch (err) {
-      const message = err instanceof Error ? err.message : t("errors:oauthFailed");
+      const { message } = parseError(err);
       if (!message.includes("sign-in cancelled")) {
         pushToast(
           message.includes("no OAuth app configured")
             ? { kind: "info", message: t("settings:accounts.configureOauthFirst"), durationMs: 6000 }
-            : { kind: "error", message },
+            : { kind: "error", message: errorMessage(err), durationMs: 12_000 },
         );
       }
     } finally {

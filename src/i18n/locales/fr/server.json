@@ -162,7 +162,6 @@
     "dueSoon_many": "{{count}} e-mails doivent partir dans les prochaines minutes. Ils attendent pendant le transfert, puis ils sont envoyés.",
     "dueSoon_other": "{{count}} e-mails doivent partir dans les prochaines minutes. Ils attendent pendant le transfert, puis ils sont envoyés.",
     "backup": "Une sauvegarde des données d'aujourd'hui ({{size}}) est gardée sur cet ordinateur :",
-    "start": "Lancer le transfert",
     "cancel": "Annuler",
     "step": {
       "pausing": "Suspendre l'envoi sur cet ordinateur",
@@ -200,7 +199,11 @@
     "giveUpConfirm": "Ne plus attendre",
     "keepWaiting": "Continuer d'attendre",
     "gaveUpTitle": "Vous avez arrêté le transfert",
-    "gaveUpBody": "Cet ordinateur fonctionne comme avant et l'envoi a repris. Les e-mails retenus sont maintenant dans Brouillons. Votre serveur les a peut-être déjà envoyés ; vérifiez avant de les renvoyer."
+    "gaveUpBody": "Cet ordinateur fonctionne comme avant et l'envoi a repris. Les e-mails retenus sont maintenant dans Brouillons. Votre serveur les a peut-être déjà envoyés ; vérifiez avant de les renvoyer.",
+    "ask": "Transférer les e-mails de cet ordinateur vers votre serveur ?",
+    "why": "Votre serveur enverra les e-mails programmés et gardera tous vos appareils à l'identique. Cet ordinateur fonctionne comme avant, et vos e-mails restent chez votre fournisseur.",
+    "now": "Transférer",
+    "notNow": "Pas maintenant"
   },
   "disconnect": {
     "row": "Déconnecter cet ordinateur",

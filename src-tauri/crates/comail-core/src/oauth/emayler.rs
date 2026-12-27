@@ -35,7 +35,8 @@ pub fn selected_mailbox(body: &str) -> Result<Mailbox> {
     if cfg.mailboxes.len() > 1 {
         return Err(CoreError::Auth(
             "Slim Email connects one Emayler mailbox at a time. Sign in again and select only one mailbox.".into(),
-        ));
+        )
+        .localized("emayler_one_mailbox"));
     }
     let m = cfg
         .mailboxes
@@ -45,6 +46,7 @@ pub fn selected_mailbox(body: &str) -> Result<Mailbox> {
             CoreError::Auth(
                 "no Emayler mailbox was shared: sign in again and select a mailbox".into(),
             )
+            .localized("emayler_no_mailbox")
         })?;
     Ok(Mailbox {
         address: m.address.trim().to_string(),
@@ -100,12 +102,14 @@ mod tests {
     #[test]
     fn never_silently_chooses_a_sender() {
         let body = r#"{"mailboxes":[{"address":"a@example.com"},{"address":"b@example.com"}]}"#;
-        assert!(selected_mailbox(body).is_err());
+        let error = selected_mailbox(body).unwrap_err();
+        assert_eq!(error.message_key(), Some("emayler_one_mailbox"));
     }
 
     #[test]
     fn no_shared_mailbox_is_an_error() {
-        assert!(selected_mailbox(r#"{"mailboxes":[]}"#).is_err());
+        let error = selected_mailbox(r#"{"mailboxes":[]}"#).unwrap_err();
+        assert_eq!(error.message_key(), Some("emayler_no_mailbox"));
         assert!(selected_mailbox(r#"{}"#).is_err());
     }
 }

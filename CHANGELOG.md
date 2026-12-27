@@ -44,6 +44,9 @@ Installers for every release are on the
 
 ### Fixed
 
+- **Emayler sign-in says what went wrong.** If you ticked several mailboxes, or
+  the address is already in the app, it now says so instead of "OAuth sign-in
+  failed". Signing in again with an account that is already there renews it.
 - **Google Calendar keeps working after you sign in again.** Signing in again
   used to drop the calendar permission, and every calendar sync failed.
   ([#252](https://github.com/DeanOpen/slim-email/pull/252))
