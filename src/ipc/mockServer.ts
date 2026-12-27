@@ -3,7 +3,8 @@
 //
 // Addresses with a meaning: "down…" doesn't answer, "selfsigned…" shows a
 // certificate nobody vouches for, "new…" has no owner yet. The password or
-// setup code "wrong" is refused.
+// setup code "wrong" is refused, and a link with the code "other" belongs to
+// another server, with "unproven" to one that can't prove it is the known one.
 
 import { isThisComputer, readServerTarget } from "../lib/server";
 import { emitMockEvent } from "./mockEvents";
@@ -34,8 +35,12 @@ const OFF: ServerStatus = {
 };
 const HOST_OFF: ServerHostStatus = {
   supported: true, state: "stopped", error: null, url: null, startAtSignIn: false,
-  // An example only: the real command comes from the engine once one exists.
-  installCommand: "curl -fsSL https://example.com/install-server.sh | sh",
+  existing: false,
+  // Examples only: the real commands come from the engine once they exist.
+  installCommands: [
+    { method: "docker", command: "curl -fsSL https://example.com/install-docker.sh | sh" },
+    { method: "direct", command: "curl -fsSL https://example.com/install-server.sh | sh" },
+  ],
 };
 const NO_MOVE: ServerMoveProgress = {
   phase: "idle", done: 0, total: 0, canCancel: false, error: null, held: [], backupPath: null,
@@ -54,16 +59,18 @@ let devices = deviceList();
 let failNextMove = false;
 let failNextHost = false;
 let loseNextAnswer = false;
+/** A freshly installed app: no accounts here until a server brings them. */
+let emptyComputer = false;
 let moveTimer: ReturnType<typeof setTimeout> | undefined;
 /** Queued drafts the server hasn't confirmed, and those it has. */
 const sends = new Map<number, SendFrom>();
 
 export type MockServerScenario =
-  | "off" | "hostFails" | "recovery" | "notMoved" | "moveFails" | "answerLost" | "online" | "hosted"
-  | "offline" | "signed_out" | "certificate_changed";
+  | "off" | "hostUnsupported" | "reinstalled" | "existingHere" | "hostFails" | "recovery" | "notMoved" | "moveFails" | "answerLost" | "online" | "hosted"
+  | "offline" | "signed_out" | "certificate_changed" | "other_server";
 
 export const MOCK_SERVER_SCENARIOS: MockServerScenario[] = [
-  "off", "hostFails", "recovery", "notMoved", "moveFails", "answerLost", "online", "hosted", "offline", "signed_out", "certificate_changed",
+  "off", "hostUnsupported", "reinstalled", "existingHere", "hostFails", "recovery", "notMoved", "moveFails", "answerLost", "online", "hosted", "offline", "signed_out", "certificate_changed", "other_server",
 ];
 
 function setStatus(patch: Partial<ServerStatus>): ServerStatus {
@@ -87,13 +94,19 @@ export function setMockServerScenario(scenario: MockServerScenario): void {
   failNextMove = scenario === "moveFails";
   failNextHost = scenario === "hostFails";
   loseNextAnswer = scenario === "answerLost";
-  host = scenario === "hosted" ? { ...HOST_OFF, state: "running", url: HOME_URL, startAtSignIn: true } : HOST_OFF;
+  emptyComputer = scenario === "reinstalled" || scenario === "existingHere";
+  host = scenario === "hosted" ? { ...HOST_OFF, state: "running", url: HOME_URL, startAtSignIn: true, existing: true }
+    : scenario === "existingHere" ? { ...HOST_OFF, existing: true }
+    : scenario === "hostUnsupported" ? { ...HOST_OFF, supported: false, installCommands: [] } : HOST_OFF;
   const on: ServerStatus = {
     ...OFF, state: "online", url: HOME_URL, login: "me", fingerprint: FINGERPRINT, moved: true,
     lastSyncAt: Date.now() - 20_000, backupPath: BACKUP,
   };
   const byScenario: Record<MockServerScenario, ServerStatus> = {
     off: OFF,
+    hostUnsupported: OFF,
+    reinstalled: OFF,
+    existingHere: OFF,
     hostFails: OFF,
     recovery: { ...on, moved: false, backupPath: null, recoveryKeyPending: true },
     notMoved: { ...on, moved: false, backupPath: null },
@@ -103,6 +116,7 @@ export function setMockServerScenario(scenario: MockServerScenario): void {
     hosted: { ...on, hostedHere: true, url: "http://127.0.0.1:8787", fingerprint: null },
     offline: { ...on, state: "offline", lastSyncAt: Date.now() - 47 * MINUTE, waitingChanges: 3 },
     signed_out: { ...on, state: "signed_out", lastSyncAt: Date.now() - 5 * 60 * MINUTE },
+    other_server: { ...on, state: "other_server", waitingChanges: 3 },
     certificate_changed: {
       ...on, state: "certificate_changed", seenFingerprint: OTHER_FINGERPRINT,
       lastSyncAt: Date.now() - 26 * MINUTE, waitingChanges: 1,
@@ -110,6 +124,8 @@ export function setMockServerScenario(scenario: MockServerScenario): void {
   };
   setStatus(byScenario[scenario]);
 }
+
+export const mockComputerIsEmpty = () => emptyComputer;
 
 /** Which side sends a queued draft; decided the first time it is asked. */
 export function mockSendFrom(draftId: number): SendFrom {
@@ -144,9 +160,22 @@ function check(input: string): ServerCheck {
 }
 
 function connect(url: string, login: string, fingerprint: string | null, recoveryKeyPending = false) {
+  if (status.state !== "off") {
+    return setStatus({
+      state: "online", url, login, fingerprint, seenFingerprint: null, waitingChanges: 0, lastSyncAt: Date.now(),
+    });
+  }
   devices = deviceList();
+  const moved = emptyComputer;
+  if (emptyComputer) {
+    devices[0].createdAt = Date.now();
+    devices.push({
+      id: "d0", name: devices[0].name, createdAt: Date.now() - 80 * DAY, lastSeen: Date.now() - 2 * DAY, current: false,
+    });
+    emptyComputer = false;
+  }
   return setStatus({
-    ...OFF, state: "online", url, login, fingerprint, recoveryKeyPending,
+    ...OFF, moved, state: "online", url, login, fingerprint, recoveryKeyPending,
     hostedHere: host.state === "running" && isThisComputer(new URL(url).hostname),
     lastSyncAt: Date.now(),
   });
@@ -245,6 +274,8 @@ export async function mockServer(cmd: ServerCommand, a: Record<string, unknown>,
       const target = readServerTarget(String(a.link));
       if (!target.ok || target.link !== "pair") fail("bad_address");
       if (target.code === "wrong") fail("wrong_code");
+      if (target.code === "other" && status.state !== "off") fail("other_server");
+      if (target.code === "unproven" && status.state !== "off") fail("server_unproven");
       return connect(target.url, "me", target.fingerprint);
     }
     case "server_set_up":
@@ -301,7 +332,7 @@ export async function mockServer(cmd: ServerCommand, a: Record<string, unknown>,
       return wait({ ...host });
     case "server_host_start": {
       const startAtSignIn = a.startAtSignIn === true;
-      if (host.state === "running") {
+      if (host.state === "running" && status.state !== "off" && status.state !== "signed_out") {
         host = { ...host, startAtSignIn };
         return wait({ ...host });
       }
@@ -311,13 +342,14 @@ export async function mockServer(cmd: ServerCommand, a: Record<string, unknown>,
         host = { ...host, state: "failed", error: { code: "host_failed", message: "Port 8787 is in use." } };
         return { ...host };
       }
-      host = { ...host, state: "running", error: null, url: HOME_URL, startAtSignIn };
-      if (status.state === "off") connect("http://127.0.0.1:8787", "me", null, true);
+      const isNew = !host.existing;
+      host = { ...host, state: "running", error: null, url: HOME_URL, startAtSignIn, existing: true };
+      if (status.state === "off") connect("http://127.0.0.1:8787", "me", null, isNew);
       else if (status.hostedHere) setStatus({ state: "online", lastSyncAt: Date.now() });
       return { ...host };
     }
     case "server_host_stop":
-      host = { ...HOST_OFF };
+      host = { ...HOST_OFF, existing: true };
       if (status.hostedHere) setStatus({ state: "offline" });
       return wait({ ...host }, 300);
   }

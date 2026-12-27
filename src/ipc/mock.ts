@@ -9,7 +9,7 @@ import { isWebhookUrl, webhookOrigin } from "../lib/webhook";
 import { DEFAULT_ZOOM_PERCENT } from "../lib/zoom";
 import { exportMockSettings, importMockSettings, inspectMockSettings } from "./mockTransfer";
 import { emitMockEvent } from "./mockEvents";
-import { forgetMockSend, mockSendFrom, mockServer } from "./mockServer";
+import { forgetMockSend, mockComputerIsEmpty, mockSendFrom, mockServer } from "./mockServer";
 import { createMockAssistant } from "./mockAssistant";
 import { mockAvatar, mockBanner, mockDocHtml, mockImage, mockSheet, mockText } from "./mockMedia";
 import { seedCorpus } from "./mockCorpus";
@@ -3588,7 +3588,7 @@ export async function mockInvoke(
   const a = (args ?? {}) as Record<string, unknown>;
   switch (cmd) {
     case "list_accounts":
-      return delay(accounts.map((x) => ({ ...x })));
+      return delay(mockComputerIsEmpty() ? [] : accounts.map((x) => ({ ...x })));
 
     case "test_connection": {
       const t = (a.args ?? {}) as AddPasswordAccountArgs;
@@ -5374,7 +5374,7 @@ export async function mockInvoke(
     case "server_host_start":
     case "server_host_stop":
       return mockServer(cmd, a, {
-        accounts,
+        accounts: mockComputerIsEmpty() ? [] : accounts,
         drafts: threads.flatMap((t) => t.messages).filter((m) => m.isDraft && !pendingSends.has(m.id)).length,
         scheduled: [...pendingSends.values()].map((p) => ({
           draftId: p.draftId, subject: getDraft(p.draftId).subject, sendAt: p.dispatchAt,

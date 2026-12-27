@@ -3,7 +3,7 @@ import i18n from "../i18n";
 import { call } from "../ipc/commands";
 import { errorMessage } from "../ipc/errors";
 import type { ServerHostStatus, ServerMoveProgress, ServerStatus } from "../ipc/types";
-import { thrownErrorKey } from "../lib/server";
+import { oldCopies, thrownErrorKey } from "../lib/server";
 import { useUi } from "../stores/ui";
 import { queryClient } from "./client";
 
@@ -47,7 +47,7 @@ export function receiveServerStatus(next: ServerStatus): void {
     void queryClient.invalidateQueries({ queryKey: ["thread"] });
   }
   if (previous.state === next.state) return;
-  if (next.state !== "certificate_changed" && next.state !== "signed_out") return;
+  if (next.state !== "certificate_changed" && next.state !== "other_server" && next.state !== "signed_out") return;
   const ui = useUi.getState();
   if (ui.panel === "settings") return;
   ui.pushToast({
@@ -55,6 +55,21 @@ export function receiveServerStatus(next: ServerStatus): void {
     message: i18n.t(`server:toast.${next.state}`),
     durationMs: 20_000,
     actionLabel: i18n.t("server:toast.open"),
+    onAction: () => useUi.getState().set({ panel: "settings", settingsTab: "sync" }),
+  });
+}
+
+/** After reconnecting a reinstalled computer: its old sign-in is still valid.
+ *  Only a suggestion, since the name alone can't prove it is the same one. */
+export async function suggestOldCopies(): Promise<void> {
+  if ((await call("server_status", {}).catch(() => null))?.state !== "online") return;
+  const devices = await call("server_devices", {}).catch(() => []);
+  if (oldCopies(devices).length === 0) return;
+  useUi.getState().pushToast({
+    kind: "info",
+    message: i18n.t("server:devices.oldCopyToast"),
+    durationMs: 20_000,
+    actionLabel: i18n.t("server:devices.review"),
     onAction: () => useUi.getState().set({ panel: "settings", settingsTab: "sync" }),
   });
 }

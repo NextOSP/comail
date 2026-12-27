@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ServerMoveProgress, ServerStatus } from "../ipc/types";
 import {
   clockText, formatFingerprint, moveOnHold, moveRunning, moveStepState, nextStep, readServerTarget,
-  scheduledBadge, secondsLeft, sendLaterSide, serverErrorKey,
+  needsNewLink, oldCopies, scheduledBadge, secondsLeft, sendLaterSide, serverErrorKey,
 } from "./server";
 
 const FP = "ab".repeat(32);
@@ -65,7 +65,7 @@ describe("what to show", () => {
     expect(nextStep({ ...on, moved: false, recoveryKeyPending: true })).toBe("recovery");
     expect(nextStep({ ...on, moved: false })).toBe("move");
     expect(nextStep(on)).toBeNull();
-    for (const state of ["off", "signed_out", "certificate_changed"] as const) {
+    for (const state of ["off", "signed_out", "certificate_changed", "other_server"] as const) {
       expect(nextStep({ ...on, state, moved: false, recoveryKeyPending: true })).toBeNull();
     }
   });
@@ -75,7 +75,7 @@ describe("what to show", () => {
     expect(sendLaterSide({ ...on, moved: false })).toBe("device");
     expect(sendLaterSide(on)).toBe("server");
     expect(sendLaterSide({ ...on, hostedHere: true })).toBe("serverHere");
-    for (const state of ["offline", "connecting", "signed_out", "certificate_changed"] as const) {
+    for (const state of ["offline", "connecting", "signed_out", "certificate_changed", "other_server"] as const) {
       expect(sendLaterSide({ ...on, state })).toBe("waiting");
     }
   });
@@ -88,6 +88,22 @@ describe("what to show", () => {
     expect(scheduledBadge("waiting", now - 5_000, now)).toBe("waitingLate");
     expect(scheduledBadge("device", now + 5_000, now)).toBeNull();
     expect(scheduledBadge("waiting", null, now)).toBeNull();
+  });
+
+  it("guesses earlier installs of this computer only when their time and name fit", () => {
+    const device = (id: string, name: string, createdAt: number, lastSeen: number, current = false) =>
+      ({ id, name, createdAt, lastSeen, current });
+    const now = device("now", "MacBook", 1000, 2000, true);
+    const ids = (...others: ReturnType<typeof device>[]) => oldCopies([now, ...others]).map((d) => d.id);
+    expect(ids(device("old", "MacBook", 10, 900), device("phone", "Pixel", 10, 900))).toEqual(["old"]);
+    // Still in use after this one signed in: another computer with the same name.
+    expect(ids(device("twin", "MacBook", 10, 1500))).toEqual([]);
+    expect(oldCopies([device("old", "MacBook", 10, 900)])).toEqual([]);
+  });
+
+  it("sends only link problems back to the link", () => {
+    for (const code of ["untrusted_certificate", "certificate_changed", "wrong_code"]) expect(needsNewLink(code)).toBe(true);
+    for (const code of ["wrong_login", "unreachable", "other_server"]) expect(needsNewLink(code)).toBe(false);
   });
 
   it("orders the move's steps and knows when it is on hold", () => {

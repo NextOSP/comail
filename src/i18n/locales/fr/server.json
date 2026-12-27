@@ -1,6 +1,6 @@
 {
   "title": "Votre propre serveur",
-  "intro": "Un serveur garde une copie de vos e-mails et de vos réglages. Il envoie à l'heure même quand cet ordinateur est éteint, et tous vos appareils affichent les mêmes e-mails. C'est vous qui le gérez ; personne d'autre n'intervient.",
+  "intro": "Un serveur garde une copie de vos e-mails et de vos paramètres. Il envoie à l'heure même quand cet ordinateur est éteint, et tous vos appareils affichent les mêmes e-mails. C'est vous qui le gérez ; personne d'autre n'intervient.",
   "host": {
     "here": "Sur cet ordinateur",
     "hereHint": "Un clic, rien à installer. Les e-mails ne partent à l'heure que lorsque cet ordinateur est allumé et éveillé ; une machine toujours allumée est donc préférable.",
@@ -21,7 +21,11 @@
     "isStoppedHint": "Les e-mails programmés attendent qu'il redémarre.",
     "stop": "Arrêter",
     "stopConfirm": "Arrêter l'envoi ?",
-    "startAgain": "Démarrer"
+    "startAgain": "Démarrer",
+    "reconnect": "Se reconnecter au serveur de cet ordinateur",
+    "reconnectHint": "Votre serveur est déjà ici, avec vos e-mails et vos paramètres. Rien de nouveau n'est créé.",
+    "reconnectAction": "Se reconnecter",
+    "reconnecting": "Reconnexion…"
   },
   "connect": {
     "title": "Se connecter à votre serveur",
@@ -47,7 +51,16 @@
     "repeat": "Répétez le mot de passe",
     "mismatch": "Les mots de passe ne sont pas identiques.",
     "connect": "Se connecter",
-    "create": "Configurer et se connecter"
+    "create": "Configurer et se connecter",
+    "signInTitle": "Se connecter à votre serveur",
+    "addressTitle": "Votre serveur a une nouvelle adresse",
+    "addressIntro": "Collez un nouveau lien de votre serveur. Si son certificat est le même, tout est conservé sur cet ordinateur, y compris les modifications en attente.",
+    "newLinkTitle": "Se connecter avec un nouveau lien",
+    "newLinkIntro": "Obtenez le lien sur le serveur lui-même, pas dans un message qu'on vous a envoyé.",
+    "known": "Le certificat que cet ordinateur connaît déjà.",
+    "useLink": "Utiliser un lien",
+    "sameServer": "Même certificat qu'avant. Vos e-mails et les modifications en attente sont conservés.",
+    "rightServerIntro": "Obtenez le lien sur le serveur que vous utilisiez avant. Tout est conservé sur cet ordinateur, y compris les modifications en attente."
   },
   "recovery": {
     "title": "Conservez votre clé de récupération",
@@ -81,37 +94,41 @@
     "signIn": "Se connecter…",
     "fingerprint": "Certificat du serveur",
     "fingerprintHint": "Slim Email ne parle qu'à un serveur qui présente cette empreinte.",
-    "backup": "Sauvegarde d'avant le transfert"
+    "backup": "Sauvegarde d'avant le transfert",
+    "newAddress": "Nouvelle adresse…"
   },
   "stopped": {
     "title": "Arrêté : ce n'est peut-être pas votre serveur",
     "body": "Le serveur à {{url}} a présenté un autre certificat qu'auparavant. Quelqu'un pourrait se trouver entre vous et votre serveur ; rien n'est donc envoyé ni reçu.",
     "expected": "Attendu",
     "seen": "Présenté maintenant",
-    "todo": "Si vous avez vous-même réinstallé le serveur ou changé son certificat, obtenez un nouveau lien du serveur et connectez-vous avec. Sinon, n'utilisez pas ce réseau et vérifiez d'abord la machine.",
+    "todo": "Si vous avez vous-même changé le certificat ou restauré le serveur depuis sa sauvegarde, connectez-vous avec un nouveau lien. Si vous l'avez réinstallé sans sa sauvegarde, déconnectez-vous et ajoutez-le comme nouveau serveur. Sinon, n'utilisez pas ce réseau et vérifiez d'abord la machine.",
     "newLink": "Se connecter avec un nouveau lien…"
   },
   "devices": {
     "title": "Appareils",
-    "add": "Ajouter un téléphone",
+    "add": "Ajouter un appareil",
     "current": "Cet ordinateur",
     "lastSeen": "Vu pour la dernière fois : {{when}}",
     "revoke": "Déconnecter",
     "revokeDevice": "Déconnecter {{name}}",
     "revokeConfirm": "Déconnecter ?",
     "revoked": "{{name}} est déconnecté.",
-    "unavailable": "Affichés quand le serveur est joignable."
+    "unavailable": "Affichés quand le serveur est joignable.",
+    "oldCopy": "Probablement cet ordinateur avant la réinstallation. Vu pour la dernière fois : {{when}}. Déconnectez-le si vous ne l'utilisez plus.",
+    "oldCopyToast": "Une ancienne copie de cet ordinateur est toujours connectée à votre serveur.",
+    "review": "Vérifier"
   },
   "pair": {
-    "title": "Ajouter un téléphone",
-    "body": "Ouvrez Slim Email sur le téléphone, choisissez Serveur et scannez ce code.",
-    "sameNetwork": "Le téléphone doit être sur le même réseau que cet ordinateur.",
-    "secret": "Toute personne qui le scanne peut lire vos e-mails ; n'en partagez pas d'image.",
+    "title": "Ajouter un appareil",
+    "body": "Sur un téléphone ou une tablette, ouvrez Slim Email, choisissez Serveur et scannez ce code. Sur un ordinateur, copiez le lien et choisissez « J'ai déjà un serveur ».",
+    "sameNetwork": "L'appareil doit être sur le même réseau que cet ordinateur.",
+    "secret": "Toute personne qui a ce code ou ce lien peut lire vos e-mails ; ne le partagez pas.",
     "expires": "Valable {{time}}, une seule fois.",
     "expired": "Ce code a expiré.",
     "again": "Nouveau code",
-    "alt": "Code QR qui connecte un téléphone",
-    "copy": "Copier plutôt le lien",
+    "alt": "Code QR qui connecte un appareil",
+    "copy": "Copier le lien",
     "copied": "Lien copié",
     "done": "Terminé"
   },
@@ -125,7 +142,7 @@
     "what": "Sera transféré",
     "kind": {
       "accounts": "Comptes e-mail",
-      "settings": "Réglages",
+      "settings": "Paramètres",
       "labels": "Libellés",
       "tabs": "Onglets de la boîte",
       "snippets": "Modèles de texte",
@@ -160,7 +177,7 @@
     "doneTitle": "Votre serveur a pris le relais",
     "doneBody": "Il envoie désormais vos e-mails programmés, même quand cet ordinateur est éteint.",
     "doneBodyHere": "Il envoie désormais vos e-mails programmés quand cet ordinateur est allumé et éveillé.",
-    "doneSignIn": "Reconnectez-vous dans Réglages > Synchronisation pour :",
+    "doneSignIn": "Reconnectez-vous dans Paramètres > Synchronisation pour :",
     "doneBackup": "Les anciennes données sont gardées ici :",
     "failedTitle": "Le transfert n'a pas abouti",
     "cancelledTitle": "Le transfert a été annulé",
@@ -193,7 +210,7 @@
     "keep": "Garder une copie ici",
     "keepHint": "Cet ordinateur relève et envoie de nouveau les e-mails lui-même. Certains comptes peuvent demander une connexion.",
     "remove": "Supprimer la copie ici",
-    "removeHint": "Les e-mails et les réglages sont supprimés de cet ordinateur seulement.",
+    "removeHint": "Les e-mails et les paramètres sont supprimés de cet ordinateur seulement.",
     "scheduled": "Le serveur envoie toujours les e-mails que vous avez programmés.",
     "notMoved": "Rien n'a encore été transféré ; vos e-mails restent tels quels sur cet ordinateur.",
     "waiting_one": "{{count}} modification n'a pas atteint le serveur et y sera perdue.",
@@ -202,15 +219,19 @@
     "hosted": "Le serveur de cet ordinateur continue de tourner jusqu'à ce que vous l'arrêtiez.",
     "confirm": "Déconnecter",
     "confirmRemove": "Déconnecter et supprimer",
-    "done": "Déconnecté de votre serveur."
+    "done": "Déconnecté de votre serveur.",
+    "waitingKept_one": "{{count}} modification n'a pas atteint le serveur. Elle reste ici, marquée comme non envoyée.",
+    "waitingKept_many": "{{count}} modifications n'ont pas atteint le serveur. Elles restent ici, marquées comme non envoyées.",
+    "waitingKept_other": "{{count}} modifications n'ont pas atteint le serveur. Elles restent ici, marquées comme non envoyées."
   },
   "protect": {
     "title": "Comment vos e-mails sont protégés",
     "connection": "La connexion est chiffrée, et chaque appareil n'accepte que le certificat de votre serveur.",
-    "disk": "Les e-mails et les sauvegardes sont chiffrés sur le disque du serveur.",
+    "disk": "Les mots de passe e-mail, les identifiants et les sauvegardes sont chiffrés sur le serveur. Les e-mails eux-mêmes ne le sont pas encore ; activez donc le chiffrement du disque de cette machine.",
     "passwords": "Les mots de passe de vos comptes e-mail ne sont plus jamais affichés, même à vous.",
     "devices": "Vous pouvez déconnecter un appareil perdu à tout moment.",
-    "limit": "Il ne peut pas vous protéger de quelqu'un qui contrôle la machine en marche. Cette personne pourrait lire vos e-mails ; n'utilisez donc qu'une machine de confiance."
+    "limit": "Il ne peut pas vous protéger de quelqu'un qui contrôle la machine en marche. Cette personne pourrait lire vos e-mails ; n'utilisez donc qu'une machine de confiance.",
+    "diskEncrypted": "Vos e-mails, mots de passe e-mail, identifiants et sauvegardes sont chiffrés sur le disque du serveur."
   },
   "sendLater": {
     "server": "Votre serveur l'envoie, même quand cet ordinateur est éteint.",
@@ -229,7 +250,8 @@
   "toast": {
     "certificate_changed": "Slim Email ne parle plus à votre serveur, car son certificat a changé.",
     "signed_out": "Votre serveur a déconnecté cet ordinateur.",
-    "open": "Ouvrir les réglages"
+    "open": "Ouvrir les paramètres",
+    "other_server": "Slim Email ne synchronise plus, car un autre serveur répond à l'adresse du vôtre."
   },
   "errors": {
     "insecure_address": "Cette adresse n'est pas chiffrée (http) ; n'importe qui sur le trajet pourrait lire vos e-mails et votre mot de passe. Utilisez le lien du serveur ou une adresse qui commence par https.",
@@ -249,6 +271,41 @@
     "storage_full": "Le disque du serveur est presque plein. Libérez de l'espace et réessayez.",
     "protocol_unsupported": "Les versions de Slim Email et du serveur sont trop éloignées. Mettez les deux à jour et réessayez.",
     "busy": "Le serveur est occupé. Réessayez dans un instant.",
-    "internal": "Le serveur a rencontré un problème. Réessayez."
+    "internal": "Le serveur a rencontré un problème. Réessayez.",
+    "other_server": "Ce n'est pas le serveur auquel cet ordinateur est connecté. Utilisez un lien du bon serveur ou déconnectez-vous d'abord.",
+    "server_unproven": "Ce serveur ne peut pas prouver qu'il est celui que vous utilisiez. Rien ne lui a été envoyé."
+  },
+  "method": {
+    "compose": "Docker Compose",
+    "docker": "Docker",
+    "direct": "Sans Docker"
+  },
+  "help": {
+    "open": "Où trouver le lien ?",
+    "title": "Obtenir un lien de votre serveur",
+    "run": "Sur la machine qui fait tourner le serveur :",
+    "folder": "Exécutez-la dans le dossier du fichier compose du serveur.",
+    "device": "Sur un autre appareil : Paramètres > Synchronisation > Ajouter un appareil.",
+    "password": "Avec votre mot de passe : saisissez l'adresse du serveur au lieu d'un lien. Cela ne fonctionne que si son certificat vient d'une autorité publique."
+  },
+  "onboarding": {
+    "hint": "Vos e-mails, comptes et paramètres en proviennent.",
+    "empty": "Connecté à votre serveur. Il n'a pas encore de compte e-mail ; ajoutez-en un ici."
+  },
+  "otherServer": {
+    "title": "Un autre serveur répond à cette adresse",
+    "body": "Le serveur à {{url}} n'est pas celui auquel cet ordinateur était connecté. La synchronisation est arrêtée et rien ne lui a été envoyé. Les modifications non envoyées sont conservées sur cet ordinateur.",
+    "todo": "Si votre serveur a été déplacé ou a changé d'adresse, collez un nouveau lien de ce serveur. Si vous ne l'utilisez plus, déconnectez-vous."
+  },
+  "unproven": {
+    "title": "Ce serveur ne peut pas prouver qu'il est le vôtre",
+    "body": "{{url}} dit être votre serveur, mais n'en apporte pas la preuve. C'est un autre serveur, ou le vôtre a été réinstallé sans sa sauvegarde. Rien ne lui a été envoyé et rien n'a changé ici.",
+    "restoreTitle": "Restaurer votre serveur depuis sa sauvegarde",
+    "restore": "Sur la machine du serveur, restaurez la sauvegarde dans un dossier de données vide avec votre clé de récupération. Il pourra alors prouver son identité, et un nouveau lien fonctionnera.",
+    "restoreUnfinished": "Un serveur restauré ne peut pas encore ouvrir sa boîte aux lettres. Cette partie n'est pas terminée.",
+    "newTitle": "L'utiliser comme nouveau serveur",
+    "new": "Déconnectez-vous d'abord, puis connectez-vous à lui. Cet ordinateur garde sa copie, et les modifications qui n'ont pas atteint votre serveur restent visibles comme non envoyées.",
+    "otherLink": "Coller un autre lien",
+    "details": "Afficher les certificats"
   }
 }

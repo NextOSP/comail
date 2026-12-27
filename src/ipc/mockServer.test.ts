@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { subscribeMockEvent } from "./mockEvents";
-import { forgetMockSend, mockSendFrom, mockServer, setMockServerScenario } from "./mockServer";
-import type { ServerMovePhase, ServerMoveProgress, ServerStatus } from "./types";
+import { oldCopies } from "../lib/server";
+import { forgetMockSend, mockComputerIsEmpty, mockSendFrom, mockServer, setMockServerScenario } from "./mockServer";
+import type { ServerDevice, ServerMovePhase, ServerMoveProgress, ServerStatus } from "./types";
 
 const data = { accounts: [], drafts: 2, scheduled: [{ draftId: 7, subject: "Plan", sendAt: Date.now() + 3_600_000 }], snoozed: 1 };
 const run = async (cmd: Parameters<typeof mockServer>[0], args: Record<string, unknown> = {}) => {
@@ -41,6 +42,54 @@ describe("mock server", () => {
     await vi.advanceTimersByTimeAsync(20_000);
     expect(phases).toEqual(["pausing", "uploading", "confirming", "switching", "done"]);
     expect((await status()).moved).toBe(true);
+  });
+
+  it("needs no move on a freshly installed computer, and points out its old copy", async () => {
+    setMockServerScenario("reinstalled");
+    expect(mockComputerIsEmpty()).toBe(true);
+    await run("server_connect_link", { link: "slimmail://pair?server=https%3A%2F%2Fa.example&code=ok" });
+    expect(await status()).toMatchObject({ state: "online", moved: true, recoveryKeyPending: false });
+    expect(mockComputerIsEmpty()).toBe(false);
+    expect(oldCopies((await run("server_devices")).value as ServerDevice[]).map((d) => d.id)).toEqual(["d0"]);
+  });
+
+  it("goes back to the server already here instead of creating one", async () => {
+    setMockServerScenario("existingHere");
+    expect((await run("server_host_status")).value).toMatchObject({ existing: true, state: "stopped" });
+    await run("server_host_start", { startAtSignIn: true });
+    expect(await status()).toMatchObject({ hostedHere: true, moved: true, recoveryKeyPending: false });
+  });
+
+  it("keeps everything when the same server moved, and refuses another one", async () => {
+    setMockServerScenario("offline");
+    const pinned = (await status()).fingerprint;
+    const link = (code: string) => `slimmail://pair?server=https%3A%2F%2Fnew.example&code=${code}&fp=${pinned}`;
+    expect((await run("server_connect_link", { link: link("other") })).error).toBe("other_server");
+    await run("server_connect_link", { link: link("ok") });
+    expect(await status()).toMatchObject({ state: "online", url: "https://new.example", moved: true });
+    expect((await status()).backupPath).not.toBeNull();
+  });
+
+  it("leaves the wrong server with a link from the right one, keeping unsent changes until then", async () => {
+    setMockServerScenario("other_server");
+    expect(await status()).toMatchObject({ state: "other_server", moved: true, waitingChanges: 3 });
+    const pinned = (await status()).fingerprint;
+    const link = (code: string) => `slimmail://pair?server=https%3A%2F%2Fnew.example&code=${code}&fp=${pinned}`;
+    expect((await run("server_connect_link", { link: link("other") })).error).toBe("other_server");
+    expect(await status()).toMatchObject({ state: "other_server", waitingChanges: 3 });
+    await run("server_connect_link", { link: link("ok") });
+    expect(await status()).toMatchObject({ state: "online", url: "https://new.example", moved: true });
+  });
+
+  it("changes nothing when a server can't prove it is the known one", async () => {
+    setMockServerScenario("certificate_changed");
+    const link = (code: string) => `slimmail://pair?server=https%3A%2F%2Fnew.example&code=${code}&fp=${"ab".repeat(32)}`;
+    const before = await status();
+    expect((await run("server_connect_link", { link: link("unproven") })).error).toBe("server_unproven");
+    expect(await status()).toEqual(before);
+    // With a valid proof the new certificate is simply the one to remember.
+    await run("server_connect_link", { link: link("ok") });
+    expect(await status()).toMatchObject({ state: "online", fingerprint: "ab".repeat(32), moved: true });
   });
 
   it("changes nothing when the move fails or is cancelled", async () => {

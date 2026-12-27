@@ -21,7 +21,11 @@
     "isStoppedHint": "El correo programado espera hasta que vuelva a funcionar.",
     "stop": "Detener",
     "stopConfirm": "¿Dejar de enviar?",
-    "startAgain": "Iniciar"
+    "startAgain": "Iniciar",
+    "reconnect": "Volver a conectar con el servidor de este ordenador",
+    "reconnectHint": "Tu servidor ya está aquí, con tu correo y tus ajustes. No se crea nada nuevo.",
+    "reconnectAction": "Reconectar",
+    "reconnecting": "Reconectando…"
   },
   "connect": {
     "title": "Conectar con tu servidor",
@@ -47,7 +51,16 @@
     "repeat": "Repite la contraseña",
     "mismatch": "Las contraseñas no coinciden.",
     "connect": "Conectar",
-    "create": "Configurar y conectar"
+    "create": "Configurar y conectar",
+    "signInTitle": "Iniciar sesión en tu servidor",
+    "addressTitle": "Tu servidor tiene una dirección nueva",
+    "addressIntro": "Pega un enlace nuevo de tu servidor. Si su certificado es el mismo, se conserva todo lo de este ordenador, incluidos los cambios en espera.",
+    "newLinkTitle": "Conectar con un enlace nuevo",
+    "newLinkIntro": "Obtén el enlace en el propio servidor, no de un mensaje que alguien te envió.",
+    "known": "El certificado que este ordenador ya conoce.",
+    "useLink": "Usar un enlace",
+    "sameServer": "El mismo certificado que antes. Se conservan tu correo y los cambios en espera.",
+    "rightServerIntro": "Obtén el enlace del servidor que usabas antes. Se conserva todo lo de este ordenador, incluidos los cambios en espera."
   },
   "recovery": {
     "title": "Guarda tu clave de recuperación",
@@ -81,36 +94,40 @@
     "signIn": "Iniciar sesión…",
     "fingerprint": "Certificado del servidor",
     "fingerprintHint": "Slim Email solo habla con un servidor que muestre esta huella.",
-    "backup": "Copia de seguridad anterior al traslado"
+    "backup": "Copia de seguridad anterior al traslado",
+    "newAddress": "Dirección nueva…"
   },
   "stopped": {
     "title": "Detenido: puede que no sea tu servidor",
     "body": "El servidor en {{url}} mostró un certificado distinto al de antes. Alguien podría estar entre tú y tu servidor, así que no se envía ni se recibe nada.",
     "expected": "Esperado",
     "seen": "Mostrado ahora",
-    "todo": "Si tú reinstalaste el servidor o cambiaste su certificado, obtén un enlace nuevo del servidor y conéctate con él. Si no, no uses esta red y revisa primero el equipo.",
+    "todo": "Si tú cambiaste el certificado o restauraste el servidor desde su copia, conéctate con un enlace nuevo suyo. Si lo configuraste de nuevo sin su copia, desconéctate y añádelo como servidor nuevo. Si no hiciste nada de eso, no uses esta red y revisa primero el equipo.",
     "newLink": "Conectar con un enlace nuevo…"
   },
   "devices": {
     "title": "Dispositivos",
-    "add": "Añadir un teléfono",
+    "add": "Añadir un dispositivo",
     "current": "Este ordenador",
     "lastSeen": "Visto por última vez: {{when}}",
     "revoke": "Cerrar sesión",
     "revokeDevice": "Cerrar la sesión de {{name}}",
     "revokeConfirm": "¿Cerrar sesión?",
     "revoked": "Se cerró la sesión de {{name}}.",
-    "unavailable": "Se muestra cuando se puede acceder al servidor."
+    "unavailable": "Se muestra cuando se puede acceder al servidor.",
+    "oldCopy": "Probablemente este ordenador antes de reinstalar. Visto por última vez: {{when}}. Cierra su sesión si ya no lo usas.",
+    "oldCopyToast": "Una copia anterior de este ordenador sigue con la sesión iniciada en tu servidor.",
+    "review": "Revisar"
   },
   "pair": {
-    "title": "Añadir un teléfono",
-    "body": "Abre Slim Email en el teléfono, elige Servidor y escanea este código.",
-    "sameNetwork": "El teléfono tiene que estar en la misma red que este ordenador.",
-    "secret": "Quien lo escanee puede leer tu correo, así que no compartas una imagen del código.",
+    "title": "Añadir un dispositivo",
+    "body": "En un teléfono o una tableta, abre Slim Email, elige Servidor y escanea este código. En un ordenador, copia el enlace y elige «Ya tengo un servidor».",
+    "sameNetwork": "El dispositivo tiene que estar en la misma red que este ordenador.",
+    "secret": "Quien tenga este código o enlace puede leer tu correo, así que no lo compartas.",
     "expires": "Funciona durante {{time}}, una sola vez.",
     "expired": "Este código ha caducado.",
     "again": "Código nuevo",
-    "alt": "Código QR que inicia sesión en un teléfono",
+    "alt": "Código QR que inicia sesión en un dispositivo",
     "copy": "Copiar el enlace",
     "copied": "Enlace copiado",
     "done": "Listo"
@@ -202,15 +219,19 @@
     "hosted": "El servidor de este ordenador sigue funcionando hasta que lo detengas.",
     "confirm": "Desconectar",
     "confirmRemove": "Desconectar y eliminar",
-    "done": "Desconectado de tu servidor."
+    "done": "Desconectado de tu servidor.",
+    "waitingKept_one": "{{count}} cambio no ha llegado al servidor. Se queda aquí, marcado como no enviado.",
+    "waitingKept_many": "{{count}} cambios no han llegado al servidor. Se quedan aquí, marcados como no enviados.",
+    "waitingKept_other": "{{count}} cambios no han llegado al servidor. Se quedan aquí, marcados como no enviados."
   },
   "protect": {
     "title": "Cómo se protege tu correo",
     "connection": "La conexión está cifrada y cada dispositivo solo acepta el certificado de tu servidor.",
-    "disk": "El correo y las copias de seguridad están cifrados en el disco del servidor.",
+    "disk": "Las contraseñas de correo, los accesos y las copias de seguridad están cifrados en el servidor. El correo en sí todavía no, así que activa el cifrado de disco de ese equipo.",
     "passwords": "Las contraseñas de tus cuentas de correo no se vuelven a mostrar, ni siquiera a ti.",
     "devices": "Puedes cerrar la sesión de un dispositivo perdido en cualquier momento.",
-    "limit": "No puede protegerte de alguien que controle el equipo en marcha. Podría leer tu correo, así que usa solo un equipo en el que confíes."
+    "limit": "No puede protegerte de alguien que controle el equipo en marcha. Podría leer tu correo, así que usa solo un equipo en el que confíes.",
+    "diskEncrypted": "Tu correo, las contraseñas de correo, los accesos y las copias de seguridad están cifrados en el disco del servidor."
   },
   "sendLater": {
     "server": "Lo envía tu servidor, aunque este ordenador esté apagado.",
@@ -229,7 +250,8 @@
   "toast": {
     "certificate_changed": "Slim Email dejó de hablar con tu servidor porque su certificado cambió.",
     "signed_out": "Tu servidor cerró la sesión de este ordenador.",
-    "open": "Abrir ajustes"
+    "open": "Abrir ajustes",
+    "other_server": "Slim Email dejó de sincronizar porque otro servidor responde en la dirección del tuyo."
   },
   "errors": {
     "insecure_address": "Esta dirección no está cifrada (http), así que cualquiera en el camino podría leer tu correo y tu contraseña. Usa el enlace del servidor o una dirección que empiece por https.",
@@ -249,6 +271,41 @@
     "storage_full": "El disco del servidor está casi lleno. Libera espacio e inténtalo de nuevo.",
     "protocol_unsupported": "Las versiones de Slim Email y del servidor son demasiado distintas. Actualiza ambos e inténtalo de nuevo.",
     "busy": "El servidor está ocupado. Inténtalo de nuevo en un momento.",
-    "internal": "El servidor tuvo un problema. Inténtalo de nuevo."
+    "internal": "El servidor tuvo un problema. Inténtalo de nuevo.",
+    "other_server": "Este no es el servidor al que está conectado este ordenador. Usa un enlace del correcto o desconéctate primero.",
+    "server_unproven": "Este servidor no puede demostrar que es el que usabas antes. No se le envió nada."
+  },
+  "method": {
+    "compose": "Docker Compose",
+    "docker": "Docker",
+    "direct": "Sin Docker"
+  },
+  "help": {
+    "open": "¿Dónde encuentro el enlace?",
+    "title": "Obtener un enlace de tu servidor",
+    "run": "En el equipo donde está el servidor:",
+    "folder": "Ejecútalo en la carpeta con el archivo compose del servidor.",
+    "device": "En otro dispositivo: Ajustes > Sincronización > Añadir un dispositivo.",
+    "password": "Con tu contraseña: escribe la dirección del servidor en lugar de un enlace. Solo funciona si su certificado es de una autoridad pública."
+  },
+  "onboarding": {
+    "hint": "Tu correo, tus cuentas y tus ajustes vienen de él.",
+    "empty": "Conectado a tu servidor. Aún no tiene ninguna cuenta de correo, así que añade una aquí."
+  },
+  "otherServer": {
+    "title": "Otro servidor responde en esta dirección",
+    "body": "El servidor en {{url}} no es al que estaba conectado este ordenador. La sincronización se ha detenido y no se le envió nada. Los cambios sin enviar se conservan en este ordenador.",
+    "todo": "Si tu servidor se movió o tiene otra dirección, pega un enlace nuevo de él. Si ya no usas ese servidor, desconéctate."
+  },
+  "unproven": {
+    "title": "Este servidor no puede demostrar que es tuyo",
+    "body": "{{url}} dice ser tu servidor, pero no lo demuestra. O es otro servidor, o el tuyo se configuró de nuevo sin su copia de seguridad. No se le envió nada ni se cambió nada aquí.",
+    "restoreTitle": "Restaurar tu servidor desde su copia de seguridad",
+    "restore": "En el equipo del servidor, restaura la copia en una carpeta de datos vacía con tu clave de recuperación. Así podrá identificarse y un enlace nuevo suyo funcionará.",
+    "restoreUnfinished": "Un servidor restaurado todavía no puede abrir su buzón. Esa parte no está terminada.",
+    "newTitle": "Usarlo como servidor nuevo",
+    "new": "Desconéctate primero y luego conéctate a él. Este ordenador conserva su copia, y los cambios que no llegaron a tu servidor siguen visibles como no enviados.",
+    "otherLink": "Pegar otro enlace",
+    "details": "Mostrar los certificados"
   }
 }

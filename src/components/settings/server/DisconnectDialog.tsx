@@ -67,7 +67,7 @@ export function DisconnectDialog({ status, onClose }: { status: ServerStatus; on
       {status.moved && <p className="text-sm text-ink-muted">{t("server:disconnect.scheduled")}</p>}
       {status.hostedHere && <p className="text-sm text-ink-muted">{t("server:disconnect.hosted")}</p>}
       {status.waitingChanges > 0 && (
-        <Notice>{t("server:disconnect.waiting", { count: status.waitingChanges })}</Notice>
+        <Notice>{t(keepCopy ? "server:disconnect.waitingKept" : "server:disconnect.waiting", { count: status.waitingChanges })}</Notice>
       )}
       {error && <Notice>{error}</Notice>}
     </ServerDialog>

@@ -866,7 +866,7 @@ export function SettingsPanel() {
       tab: "sync",
       label: t("server:title"),
       keywords:
-        "server self host connect move phone pair qr device sign out always on send later raspberry nas recovery key",
+        "server self host connect move phone reconnect reinstall link docker pair qr device sign out always on send later raspberry nas recovery key",
     },
     {
       tab: "storage",

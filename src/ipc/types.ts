@@ -1401,6 +1401,12 @@ export type ComposeWindowEvent =
 //   wrong_login, bad_login, bad_password, too_many_attempts, wrong_code,
 //   already_set_up, device_limit, storage_full, protocol_unsupported, busy,
 //   internal, signed_out, host_failed
+//   other_server         not the server this computer is connected to (another
+//                        server id): use a link from the right one, or
+//                        disconnect first
+//   server_unproven      the known server id with a new certificate, and no
+//                        valid proof that it is the same server; nothing was
+//                        sent or changed
 // Tokens, setup codes and passwords never appear in a reply or an event.
 
 /**
@@ -1413,6 +1419,11 @@ export type ComposeWindowEvent =
  * - "certificate_changed": the server showed another certificate than the
  *   pinned one. Nothing is sent to it, and there is no way to accept it: only
  *   disconnecting, or connecting again with a new link.
+ * - "other_server": a different server (another server id) answers at the
+ *   saved address. Syncing has stopped, nothing was sent, and unsent changes
+ *   are kept here. Left by a new link from the right server, or by
+ *   disconnecting. The same id and certificate at a new address is no error:
+ *   the address is updated and everything stays.
  */
 export type ServerConnectionState =
   | "off"
@@ -1420,7 +1431,8 @@ export type ServerConnectionState =
   | "online"
   | "offline"
   | "signed_out"
-  | "certificate_changed";
+  | "certificate_changed"
+  | "other_server";
 
 export interface ServerStatus {
   state: ServerConnectionState;
@@ -1435,7 +1447,9 @@ export interface ServerStatus {
   /** This computer runs that server itself (`server_host_start`). */
   hostedHere: boolean;
   /** This computer's data is on the server, which now does the sending. False
-   *  between connecting and a finished move: this computer still sends. */
+   *  between connecting and a finished move: this computer still sends.
+   *  Connecting a computer without mail accounts (a new install) needs no
+   *  move: this is true at once. */
   moved: boolean;
   /** Last full exchange with the server (ms epoch). */
   lastSyncAt: number | null;
@@ -1492,9 +1506,13 @@ export interface ServerHostStatus {
   /** Address other devices on the same network use, while running. */
   url: string | null;
   startAtSignIn: boolean;
-  /** One command that installs a server on another machine (Linux, NAS,
-   *  Raspberry Pi) and prints its link; null until such an install exists. */
-  installCommand: string | null;
+  /** A server with an owner is already on this computer, running or not, e.g.
+   *  from before the app was reinstalled. `server_host_start` then starts and
+   *  signs in to that one, and never creates another. */
+  existing: boolean;
+  /** Commands that install a server on another machine (Linux, NAS, Raspberry
+   *  Pi) and print its link. Only tested, published ones; empty until then. */
+  installCommands: { method: "docker" | "direct"; command: string }[];
 }
 
 /** A scheduled send the move touches. */
@@ -2078,7 +2096,22 @@ export interface Commands {
   /** Look at an address or a `slimmail://` link before signing in. Sends no
    *  code or password. */
   server_check(args: { url: string }): Promise<ServerCheck>;
-  /** Sign in with a password. `fingerprint` is the one from `server_check`. */
+  /**
+   * Sign in with a password. `fingerprint` is the one from `server_check`, or
+   * the pinned one from `server_status` to sign in again.
+   *
+   * This and `server_connect_link` also work while connected, signed out or
+   * stopped. The same server at a new address, with the pinned certificate,
+   * keeps the local copy and `waitingChanges`. Another server id is refused
+   * with "other_server". The known id with a new certificate connects when the
+   * server proves itself with its signing key, which is part of its backups;
+   * otherwise it is refused with "server_unproven", and there is no way to
+   * accept it anyway. The proof comes before any password, code or change is
+   * sent.
+   *
+   * On a computer without mail accounts they return once the server's accounts
+   * and settings are here (`moved` is true); the mail follows.
+   */
   server_connect(args: {
     url: string;
     fingerprint: string | null;
@@ -2124,12 +2157,15 @@ export interface Commands {
    * again. With `keepCopy` the mail stays readable here and this computer
    * talks to the mail providers itself again (accounts may need a sign-in);
    * without it the local copy is deleted. Changes in `waitingChanges` never
-   * reach the server either way.
+   * reach the server either way; with `keepCopy` they stay visible here as not
+   * sent.
    */
   server_disconnect(args: { keepCopy: boolean }): Promise<void>;
   server_host_status(args: Record<string, never>): Promise<ServerHostStatus>;
-  /** Start the server on this computer; the first time, also create its owner
-   *  and connect to it. Calling it while running only changes `startAtSignIn`. */
+  /** Start the server on this computer and connect to it. Creates its owner
+   *  only when there is none; with `existing` it signs in without a password,
+   *  since whoever can read the server's folder is its owner. Calling it while
+   *  running and connected only changes `startAtSignIn`. */
   server_host_start(args: { startAtSignIn: boolean }): Promise<ServerHostStatus>;
   /** Stop it and don't start it at sign-in. Its data is kept. */
   server_host_stop(args: Record<string, never>): Promise<ServerHostStatus>;

@@ -2,7 +2,7 @@
 // person typed, and turning the engine's status into what to show.
 
 import { parseError } from "../ipc/errors";
-import type { SendFrom, ServerMovePhase, ServerMoveProgress, ServerStatus } from "../ipc/types";
+import type { SendFrom, ServerConnectionState, ServerDevice, ServerMovePhase, ServerMoveProgress, ServerStatus } from "../ipc/types";
 
 export type AddressProblem = "empty" | "bad_address" | "insecure_address" | "protocol_unsupported";
 
@@ -74,6 +74,7 @@ const KNOWN_ERRORS = new Set([
   "insecure_address", "bad_address", "unreachable", "untrusted_certificate", "certificate_changed",
   "wrong_login", "bad_login", "bad_password", "too_many_attempts", "wrong_code", "already_set_up",
   "device_limit", "storage_full", "protocol_unsupported", "busy", "internal", "signed_out", "host_failed",
+  "other_server", "server_unproven",
 ]);
 
 /** Catalog key for an error, or null to show the engine's own message. */
@@ -86,9 +87,31 @@ export const thrownErrorKey = (err: unknown) => serverErrorKey(parseError(err).c
 /** The one thing to do next after connecting; the key comes first, because
  *  the move is what makes the server's copy matter. */
 export function nextStep(status: ServerStatus): "recovery" | "move" | null {
-  if (status.state === "off" || status.state === "certificate_changed" || status.state === "signed_out") return null;
+  if (status.state === "off" || serverStopped(status.state) || status.state === "signed_out") return null;
   if (status.recoveryKeyPending) return "recovery";
   return status.moved ? null : "move";
+}
+
+/** Slim Email refuses to talk to whatever answers at the saved address. */
+export const serverStopped = (state: ServerConnectionState) =>
+  state === "certificate_changed" || state === "other_server";
+
+/** Errors that only a new link from the server solves. */
+export const needsNewLink = (code: string) =>
+  code === "untrusted_certificate" || code === "certificate_changed" || code === "wrong_code";
+
+/** How to print a link on the machine that runs the server. */
+export const LINK_COMMANDS = {
+  compose: "docker compose exec slimmail slimmail-server link",
+  docker: "docker exec slimmail slimmail-server link",
+  direct: "slimmail-server link",
+} as const;
+
+/** Earlier installs of this computer: same name, and not seen since this one
+ *  signed in. Only a guess, so the person decides. */
+export function oldCopies(devices: ServerDevice[]): ServerDevice[] {
+  const own = devices.find((d) => d.current);
+  return own ? devices.filter((d) => !d.current && d.name === own.name && d.lastSeen <= own.createdAt) : [];
 }
 
 export const MOVE_STEPS = ["pausing", "uploading", "confirming", "switching"] as const;

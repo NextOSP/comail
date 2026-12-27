@@ -5,10 +5,9 @@ import { MOCK_MODE } from "../../../ipc/mock";
 import { MOCK_SERVER_SCENARIOS, setMockServerScenario, type MockServerScenario } from "../../../ipc/mockServer";
 import type { ServerStatus } from "../../../ipc/types";
 import { relativeTime } from "../../../lib/format";
-import { formatFingerprint, moveOnHold, moveRunning, nextStep } from "../../../lib/server";
+import { formatFingerprint, moveOnHold, moveRunning, nextStep, oldCopies, serverStopped } from "../../../lib/server";
 import {
   devicesKey,
-  receiveServerStatus,
   serverErrorText,
   setServerHost,
   useServerDevices,
@@ -22,14 +21,9 @@ import { Button } from "../../ui/Button";
 import { Select, Toggle } from "../../ui/Field";
 import { Icon } from "../../ui/Icon";
 import { ConfirmButton, SettingRow, SettingsGroup } from "../panelKit";
-import { ConnectDialog } from "./ConnectDialog";
-import { DisconnectDialog } from "./DisconnectDialog";
-import { MoveDialog } from "./MoveDialog";
-import { PairDialog } from "./PairDialog";
-import { RecoveryKeyDialog } from "./RecoveryKeyDialog";
 import { Notice } from "./ServerDialog";
-
-type OpenDialog = "install" | "connect" | "signIn" | "recovery" | "move" | "pair" | "disconnect";
+import { afterConnecting, ServerDialogs, type OpenDialog } from "./ServerDialogs";
+import { useHostStart } from "./useHostStart";
 
 const DOT: Record<ServerStatus["state"], string> = {
   off: "var(--bg4)",
@@ -38,6 +32,7 @@ const DOT: Record<ServerStatus["state"], string> = {
   offline: "var(--star)",
   signed_out: "var(--danger)",
   certificate_changed: "var(--danger)",
+  other_server: "var(--danger)",
 };
 
 const showError = (err: unknown) =>
@@ -49,33 +44,17 @@ export function ServerSettings() {
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   if (!status) return null;
 
-  const close = () => setDialog(null);
-  // One thing after another: the key, then the move, then nothing.
-  const goOn = (next: ServerStatus) => {
-    receiveServerStatus(next);
-    setDialog(nextStep(next));
-  };
+  const goOn = (next: ServerStatus) => afterConnecting(next, setDialog);
 
   return (
     <>
       {status.state === "off" ? <NotConnected open={setDialog} onHosted={goOn} />
-        : status.state === "certificate_changed" ? <Stopped status={status} open={setDialog} />
-        : <Connected status={status} open={setDialog} />}
+        : serverStopped(status.state) ? <Stopped status={status} open={setDialog} />
+        : <Connected status={status} open={setDialog} onHosted={goOn} />}
       <Protection />
       {MOCK_MODE && <DemoStates />}
 
-      {(dialog === "install" || dialog === "connect" || dialog === "signIn") && (
-        <ConnectDialog
-          install={dialog === "install"}
-          address={dialog === "signIn" && !status.fingerprint ? status.url ?? "" : ""}
-          onClose={close}
-          onConnected={goOn}
-        />
-      )}
-      {dialog === "recovery" && <RecoveryKeyDialog onClose={close} onKept={goOn} />}
-      {dialog === "move" && <MoveDialog status={status} onClose={close} />}
-      {dialog === "pair" && <PairDialog hostedHere={status.hostedHere} onClose={close} />}
-      {dialog === "disconnect" && <DisconnectDialog status={status} onClose={close} />}
+      <ServerDialogs status={status} dialog={dialog} setDialog={setDialog} />
     </>
   );
 }
@@ -84,28 +63,21 @@ function NotConnected({ open, onHosted }: { open: (d: OpenDialog) => void; onHos
   const { t } = useTranslation();
   const { data: host } = useServerHost();
   const [atSignIn, setAtSignIn] = useState(true);
-  const [starting, setStarting] = useState(false);
-
-  async function start() {
-    setStarting(true);
-    try {
-      const next = await call("server_host_start", { startAtSignIn: atSignIn });
-      setServerHost(next);
-      if (next.state === "running") onHosted(await call("server_status", {}));
-    } catch (err) {
-      showError(err);
-    } finally {
-      setStarting(false);
-    }
-  }
+  const { starting, start } = useHostStart(onHosted);
+  const existing = host?.existing === true;
 
   return (
     <SettingsGroup title={t("server:title")} description={t("server:intro")}>
       {host?.supported && (
         <div>
-          <SettingRow label={t("server:host.here")} hint={t("server:host.hereHint")}>
-            <Button size="sm" variant="primary" busy={starting} onClick={() => void start()}>
-              {t(starting ? "server:host.starting" : "server:host.start")}
+          <SettingRow
+            label={t(existing ? "server:host.reconnect" : "server:host.here")}
+            hint={t(existing ? "server:host.reconnectHint" : "server:host.hereHint")}
+          >
+            <Button size="sm" variant="primary" busy={starting} onClick={() => void start(atSignIn)}>
+              {t(existing
+                ? starting ? "server:host.reconnecting" : "server:host.reconnectAction"
+                : starting ? "server:host.starting" : "server:host.start")}
             </Button>
           </SettingRow>
           <div className="mt-3">
@@ -133,25 +105,31 @@ function NotConnected({ open, onHosted }: { open: (d: OpenDialog) => void; onHos
 /** The certificate changed. There is deliberately no way to go on. */
 function Stopped({ status, open }: { status: ServerStatus; open: (d: OpenDialog) => void }) {
   const { t } = useTranslation();
+  // Another certificate may be an attack; another server is usually a mix-up.
+  const other = status.state === "other_server";
+  const text = other ? "server:otherServer" : "server:stopped";
   return (
     <SettingsGroup title={t("server:title")}>
       <div role="alert">
         <div className="flex items-center gap-2 text-base font-medium text-danger">
           <Icon name="alert" size={16} className="shrink-0" />
-          {t("server:stopped.title")}
+          {t(`${text}.title`)}
         </div>
-        <p className="mt-2 text-sm text-ink">{t("server:stopped.body", { url: status.url })}</p>
-        <dl className="mt-3 flex flex-col gap-2 text-xs">
+        <p className="mt-2 text-sm text-ink">{t(`${text}.body`, { url: status.url })}</p>
+        {other && status.waitingChanges > 0 && (
+          <p className="mt-2 text-sm text-ink">{t("server:status.waiting", { count: status.waitingChanges })}</p>
+        )}
+        {!other && <dl className="mt-3 flex flex-col gap-2 text-xs">
           {([["expected", status.fingerprint], ["seen", status.seenFingerprint]] as const).map(([key, value]) => value && (
             <div key={key}>
               <dt className="text-ink-faint">{t(`server:stopped.${key}`)}</dt>
               <dd className="font-mono leading-5 text-ink select-text">{formatFingerprint(value)}</dd>
             </div>
           ))}
-        </dl>
-        <p className="mt-3 text-sm text-ink-muted">{t("server:stopped.todo")}</p>
+        </dl>}
+        <p className="mt-3 text-sm text-ink-muted">{t(`${text}.todo`)}</p>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button size="sm" onClick={() => open("connect")}>{t("server:stopped.newLink")}</Button>
+          <Button size="sm" onClick={() => open(other ? "rightServer" : "newLink")}>{t("server:stopped.newLink")}</Button>
           <Button size="sm" variant="ghost" onClick={() => open("disconnect")}>{t("server:disconnect.action")}</Button>
         </div>
       </div>
@@ -159,8 +137,18 @@ function Stopped({ status, open }: { status: ServerStatus; open: (d: OpenDialog)
   );
 }
 
-function Connected({ status, open }: { status: ServerStatus; open: (d: OpenDialog) => void }) {
+function Connected({
+  status,
+  open,
+  onHosted,
+}: {
+  status: ServerStatus;
+  open: (d: OpenDialog) => void;
+  onHosted: (s: ServerStatus) => void;
+}) {
   const { t } = useTranslation();
+  const { starting, start } = useHostStart(onHosted);
+  const { data: host } = useServerHost();
   const { data: move } = useServerMove();
   const step = nextStep(status);
   const signedOut = status.state === "signed_out";
@@ -193,8 +181,16 @@ function Connected({ status, open }: { status: ServerStatus; open: (d: OpenDialo
             </>
           }
         >
-          {signedOut && (
-            <Button size="sm" variant="primary" onClick={() => open("signIn")}>{t("server:status.signIn")}</Button>
+          {signedOut ? (
+            status.hostedHere ? (
+              <Button size="sm" variant="primary" busy={starting} onClick={() => void start(host?.startAtSignIn ?? true)}>
+                {t(starting ? "server:host.reconnecting" : "server:host.reconnectAction")}
+              </Button>
+            ) : (
+              <Button size="sm" variant="primary" onClick={() => open("signIn")}>{t("server:status.signIn")}</Button>
+            )
+          ) : status.state === "offline" && !status.hostedHere && (
+            <Button size="sm" onClick={() => open("newAddress")}>{t("server:status.newAddress")}</Button>
           )}
         </SettingRow>
 
@@ -303,6 +299,7 @@ function HostHere() {
 function Devices({ online, onAdd }: { online: boolean; onAdd: () => void }) {
   const { t } = useTranslation();
   const { data: devices } = useServerDevices(online);
+  const old = new Set(oldCopies(devices ?? []).map((d) => d.id));
 
   async function revoke(id: string, name: string) {
     try {
@@ -326,7 +323,9 @@ function Devices({ online, onAdd }: { online: boolean; onAdd: () => void }) {
           <SettingRow
             key={d.id}
             label={d.name}
-            hint={d.current ? t("server:devices.current") : t("server:devices.lastSeen", { when: relativeTime(d.lastSeen) })}
+            hint={d.current
+              ? t("server:devices.current")
+              : t(old.has(d.id) ? "server:devices.oldCopy" : "server:devices.lastSeen", { when: relativeTime(d.lastSeen) })}
           >
             {!d.current && (
               <ConfirmButton
@@ -376,7 +375,7 @@ function DemoStates() {
             const next = e.target.value as MockServerScenario;
             setScenario(next);
             setMockServerScenario(next);
-            void queryClient.invalidateQueries({ queryKey: ["server"] });
+            void queryClient.invalidateQueries();
           }}
         >
           <option value="" disabled>Choose…</option>
