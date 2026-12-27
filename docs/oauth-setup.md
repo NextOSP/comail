@@ -199,7 +199,7 @@ mailbox's own credentials and your tenant's policies, not by this switch.
    | `email` | Know which address signed in | Yes |
    | `profile` | Sign in | Yes |
    | `Calendars.ReadWrite` | Outlook calendar **and Teams meetings** | For the calendar and Teams |
-   | `User.ReadBasic.All` | Photos of your colleagues | Only if you want them |
+   | `User.ReadBasic.All` | Photos of your colleagues | Only if you want them ([profile pictures](profile-pictures.md)) |
 
 4. Click **Add permissions** at the bottom.
 5. Check that everything you ticked is now under **Configured permissions**.

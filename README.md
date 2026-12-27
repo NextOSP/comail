@@ -409,8 +409,16 @@ choose More info → Run anyway in SmartScreen.
 
 Gmail and Microsoft 365 sign in with OAuth using your own (free) app
 registration - a one-time, ten-minute setup with a full walkthrough in
-[docs/oauth-setup.md](docs/oauth-setup.md). Everyone else just uses an app
-password.
+[docs/oauth-setup.md](docs/oauth-setup.md). It also covers the Outlook calendar and
+Teams meetings. Everyone else just uses an app password.
+
+Where the pictures next to senders come from, and how to show your colleagues'
+photos: [docs/profile-pictures.md](docs/profile-pictures.md).
+
+## Your own server
+
+Keep your mail in sync between your computers and phone with a server you run
+yourself: [how to set it up](https://github.com/DeanOpen/slim-email-server/blob/master/docs/setup.md).
 
 ## For developers
 
