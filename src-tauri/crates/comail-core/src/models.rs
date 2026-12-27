@@ -1245,6 +1245,12 @@ pub struct Settings {
     /// leave this empty or Microsoft rejects the token request.
     #[serde(default)]
     pub ms_client_secret: String,
+    /// The person's own Zoom app, used to create Zoom meetings.
+    #[serde(default)]
+    pub zoom_client_id: String,
+    /// Empty for a Zoom public client ID, which has no secret.
+    #[serde(default)]
+    pub zoom_client_secret: String,
     /// Semantic-search embedding backend: "local" | "off". Local runs a small
     /// model on-device; off disables vector indexing (keyword search only).
     #[serde(default = "default_embedding_backend")]
@@ -1707,6 +1713,8 @@ impl Default for Settings {
             google_client_secret: String::new(),
             ms_client_id: String::new(),
             ms_client_secret: String::new(),
+            zoom_client_id: String::new(),
+            zoom_client_secret: String::new(),
             embedding_backend: default_embedding_backend(),
             embedding_model: default_embedding_model(),
             ai_quick_replies: true,
@@ -1897,6 +1905,17 @@ pub struct CalendarEvent {
     pub all_day: bool,
     pub status: Option<String>,
     pub method: Option<String>,
+    /// Service that hosts the meeting: "teams" | "zoom". None for no online
+    /// meeting, or a link that was only typed or pasted.
+    #[serde(default)]
+    pub meeting_provider: Option<String>,
+    /// The meeting's link is still to come from Outlook.
+    #[serde(default)]
+    pub meeting_pending: bool,
+    /// Why the change is saved here but not (fully) in the calendar or meeting
+    /// service. Only on the result of a change, never stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync_error: Option<String>,
 }
 
 /// A discovered CalDAV calendar collection.
@@ -1944,6 +1963,23 @@ pub struct CreateEventArgs {
     /// Invites are emailed (ICS METHOD:REQUEST) to every attendee.
     #[serde(default)]
     pub attendees: Vec<Address>,
+    /// Create a real meeting with the event: "teams" (needs a Microsoft
+    /// account) or "zoom". Replaces `join_url`.
+    #[serde(default)]
+    pub online_meeting: Option<String>,
+}
+
+/// Whether Zoom meetings can be created.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ZoomStatus {
+    /// The official app is available for a one-click connection.
+    pub built_in: bool,
+    /// Some Zoom app is set up: the person's own, or the official one.
+    pub configured: bool,
+    pub connected: bool,
+    /// The redirect address to enter in the Zoom app.
+    pub redirect_uri: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -2013,6 +2049,10 @@ pub struct UpdateEventArgs {
     /// Email an updated REQUEST ICS to attendees (organizer only).
     #[serde(default = "default_true")]
     pub notify: bool,
+    /// "teams" | "zoom" adds that meeting, "none" takes a Zoom meeting away,
+    /// None leaves whatever the event has.
+    #[serde(default)]
+    pub online_meeting: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

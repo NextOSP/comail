@@ -698,6 +698,7 @@ mod tests {
             partstat: None,
         });
         let mut args = UpdateEventArgs {
+            online_meeting: None,
             expected: None,
             event_id: row.event.id,
             summary: "Renamed".into(),

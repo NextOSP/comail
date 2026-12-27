@@ -28,6 +28,8 @@ pub enum Slot {
     DecisionCustomKey,
     /// Bearer token one rule's webhook sends, by rule id (account id 0).
     WebhookToken(String),
+    /// Refresh token of the connected Zoom account (account id 0).
+    ZoomRefreshToken,
 }
 
 impl Slot {
@@ -43,6 +45,7 @@ impl Slot {
             Slot::DecisionApiKey => "decision_api_key",
             Slot::DecisionOpenAiKey => "decision_api_key_openai",
             Slot::DecisionCustomKey => "decision_api_key_custom",
+            Slot::ZoomRefreshToken => "zoom_refresh_token",
             Slot::WebhookToken(rule_id) => return format!("webhook_token:{rule_id}").into(),
         };
         fixed.into()

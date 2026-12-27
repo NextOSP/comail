@@ -594,9 +594,20 @@ pub async fn events_for_message(
 #[tauri::command]
 pub async fn create_event(
     state: State<'_, AppState>,
+    app: tauri::AppHandle,
     args: CreateEventArgs,
 ) -> CmdResult<CalendarEvent> {
-    state.core.create_event(args).await.map_err(err)
+    state
+        .core
+        .create_event_with(args, Some(opener(app)))
+        .await
+        .map_err(err)
+}
+
+fn opener(app: tauri::AppHandle) -> comail_core::OpenUrl {
+    Box::new(move |url| {
+        let _ = app.opener().open_url(url, None::<String>);
+    })
 }
 
 #[tauri::command]
@@ -610,17 +621,23 @@ pub async fn rsvp_event(
 #[tauri::command]
 pub async fn update_event(
     state: State<'_, AppState>,
+    app: tauri::AppHandle,
     args: UpdateEventArgs,
 ) -> CmdResult<CalendarEvent> {
-    state.core.update_event(args).await.map_err(err)
+    state
+        .core
+        .update_event_with(args, Some(opener(app)))
+        .await
+        .map_err(err)
 }
 
+/// Returns why the event's Zoom meeting couldn't be deleted, if it couldn't.
 #[tauri::command]
 pub async fn delete_event(
     state: State<'_, AppState>,
     event_id: i64,
     notify: Option<bool>,
-) -> CmdResult<()> {
+) -> CmdResult<Option<String>> {
     state
         .core
         .delete_event(event_id, notify.unwrap_or(true))
@@ -683,32 +700,29 @@ pub async fn allow_org_photos(
         .map_err(err)
 }
 
-/// Join URL of a freshly created Teams meeting, returned to the composer.
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TeamsMeeting {
-    pub join_url: String,
+#[tauri::command]
+pub async fn zoom_status(state: State<'_, AppState>) -> CmdResult<ZoomStatus> {
+    state.core.zoom_status().await.map_err(err)
+}
+
+/// Sign in to Zoom in the browser.
+#[tauri::command]
+pub async fn connect_zoom(
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+) -> CmdResult<ZoomStatus> {
+    let result = state
+        .core
+        .connect_zoom(opener(app.clone()))
+        .await
+        .map_err(err);
+    crate::show_main(&app);
+    result
 }
 
 #[tauri::command]
-pub async fn create_teams_meeting(
-    state: State<'_, AppState>,
-    app: tauri::AppHandle,
-    account_id: i64,
-    subject: String,
-    start_ms: i64,
-    end_ms: i64,
-) -> CmdResult<TeamsMeeting> {
-    let meeting = state
-        .core
-        .create_teams_meeting(account_id, &subject, start_ms, end_ms, move |url| {
-            let _ = app.opener().open_url(url, None::<String>);
-        })
-        .await
-        .map_err(err)?;
-    Ok(TeamsMeeting {
-        join_url: meeting.join_url,
-    })
+pub async fn disconnect_zoom(state: State<'_, AppState>) -> CmdResult<ZoomStatus> {
+    state.core.disconnect_zoom().await.map_err(err)
 }
 
 #[tauri::command]

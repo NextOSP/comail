@@ -134,14 +134,43 @@ async fn push_row(db: &Db, token: &str, account_id: i64, row: &SyncRow) -> Resul
                     base
                 }
             };
-            let patch = changed_fields(&base, &current);
-            if patch.get("body").is_some()
-                && graph::get_calendar_event(token, href).await?.online_meeting
-            {
-                return Err(CoreError::CalDav("To keep the Microsoft online meeting link, restore the previous notes and link in Slim Email and edit the meeting notes in Outlook.".into()));
+            let mut patch = changed_fields(&base, &current);
+            // Outlook keeps the Teams join details inside the notes, so new
+            // notes go above them and the rest of the body stays as it was.
+            let mut before = None;
+            if patch.get("body").is_some() {
+                let (stored, html) = graph::event_body(token, href).await?;
+                if stored.online {
+                    let notes = row.event.description.as_deref();
+                    let html_with_notes = graph::replace_meeting_notes(&html, notes)
+                        .ok_or_else(|| CoreError::CalDav("To keep the Microsoft online meeting link, restore the previous notes and link in Slim Email and edit the meeting notes in Outlook.".into()))?;
+                    patch["body"]["content"] = serde_json::json!(html_with_notes);
+                    before = Some(html);
+                }
             }
+            let adding_teams = patch.get("isOnlineMeeting").is_some();
+            if adding_teams {
+                require_teams(db, token, row.event.calendar_id).await?;
+            }
+            let mut stored = None;
             if patch.as_object().is_some_and(|fields| !fields.is_empty()) {
-                graph::update_calendar_event(token, href, &patch).await?;
+                let updated = graph::update_calendar_event(token, href, &patch).await?;
+                if let Some(html) = before.filter(|_| !updated.online) {
+                    let undo = serde_json::json!({
+                        "body": { "contentType": "HTML", "content": html },
+                        "isOnlineMeeting": true,
+                        "onlineMeetingProvider": "teamsForBusiness",
+                    });
+                    let restored = graph::update_calendar_event(token, href, &undo)
+                        .await
+                        .is_ok_and(|e| e.online);
+                    return Err(CoreError::CalDav(if restored {
+                        "Outlook dropped the Teams meeting when the notes changed, so the old notes were put back. Edit the notes in Outlook.".into()
+                    } else {
+                        "Outlook dropped the Teams meeting when the notes changed. Open this event in Outlook and turn the Teams meeting back on.".into()
+                    }));
+                }
+                stored = Some(updated);
             }
             let calendar_id = match row.event.calendar_id {
                 Some(id) => id,
@@ -149,6 +178,9 @@ async fn push_row(db: &Db, token: &str, account_id: i64, row: &SyncRow) -> Resul
             };
             let href = href.clone();
             db.write(move |conn| {
+                if let Some(stored) = stored.filter(|_| adding_teams) {
+                    save_teams_link(conn, sent.event.id, &stored)?;
+                }
                 repo::calendar::clear_dirty_set_etag(
                     conn,
                     &sent,
@@ -177,14 +209,24 @@ async fn push_row(db: &Db, token: &str, account_id: i64, row: &SyncRow) -> Resul
                     .await?
                     .ok_or_else(|| CoreError::CalDav("no calendar to write to".into()))?,
             };
-            let id =
+            // Checked before guests hear about it: Outlook would invite them
+            // to a meeting nobody can join.
+            if ev.teams && !graph::allows_teams(token, Some(&default.url)).await? {
+                return Err(CoreError::CalDav(NO_TEAMS.into()));
+            }
+            let stored =
                 graph::create_calendar_event(token, Some(&default.url), &ev, Some(&row.ical_uid))
                     .await?;
+            let id = stored.id.clone();
             if id.is_empty() {
                 return Err(CoreError::Other("graph create returned no event id".into()));
             }
             let calendar_id = default.id;
+            let teams = ev.teams;
             db.write(move |conn| {
+                if teams {
+                    save_teams_link(conn, sent.event.id, &stored)?;
+                }
                 repo::calendar::clear_dirty_set_etag(
                     conn,
                     &sent,
@@ -200,10 +242,48 @@ async fn push_row(db: &Db, token: &str, account_id: i64, row: &SyncRow) -> Resul
     Ok(())
 }
 
+pub(crate) const NO_TEAMS: &str = "This Outlook calendar can't create Teams meetings. Microsoft offers them on work and school accounts, so choose another calendar or use Zoom.";
+
+async fn require_teams(db: &Db, token: &str, calendar_id: Option<i64>) -> Result<()> {
+    let calendar = match calendar_id {
+        Some(id) => {
+            db.read(move |conn| repo::caldav::get_calendar(conn, id))
+                .await?
+        }
+        None => None,
+    };
+    if graph::allows_teams(token, calendar.as_ref().map(|c| c.url.as_str())).await? {
+        Ok(())
+    } else {
+        Err(CoreError::CalDav(NO_TEAMS.into()))
+    }
+}
+
+/// Keep the link Outlook made. When Outlook stored a plain event instead, the
+/// event stops claiming to be a Teams meeting, which the UI reports.
+fn save_teams_link(
+    conn: &rusqlite::Connection,
+    event_id: i64,
+    stored: &graph::StoredEvent,
+) -> Result<()> {
+    repo::calendar::set_meeting(
+        conn,
+        event_id,
+        stored.online.then_some("teams"),
+        stored.join_url.as_deref(),
+    )
+}
+
 fn graph_event(ev: &crate::models::CalendarEvent) -> graph::GraphEvent<'_> {
+    let teams = ev.meeting_provider.as_deref() == Some("teams");
     graph::GraphEvent {
         subject: ev.summary.as_deref().unwrap_or(""),
-        body_html: graph::event_body_html(ev.description.as_deref(), ev.join_url.as_deref()),
+        // Outlook writes the join details of a Teams meeting itself.
+        body_html: graph::event_body_html(
+            ev.description.as_deref(),
+            ev.join_url.as_deref().filter(|_| !teams),
+        ),
+        teams,
         location: ev.location.as_deref(),
         start_ms: ev.starts_at,
         end_ms: ev.ends_at.unwrap_or(ev.starts_at + 1_800_000),
@@ -255,6 +335,7 @@ fn legacy_base(row: &SyncRow, remote: &graph::DeltaEvent) -> Result<serde_json::
         remote.description.clone()
     };
     ev.join_url = remote.join_url.clone();
+    ev.meeting_provider = remote.teams.then(|| "teams".to_owned());
     ev.starts_at = remote.start_ms;
     ev.ends_at = remote.end_ms;
     ev.all_day = remote.all_day;
@@ -401,6 +482,7 @@ where
                     "",
                     &ics,
                 )?;
+                repo::calendar::set_remote_teams(&tx, calendar_id, &ev.id, ev.teams)?;
                 if let Some(master) = &ev.series_master_id {
                     repo::calendar::set_series_master(&tx, calendar_id, &ev.id, master)?;
                 }
@@ -704,6 +786,7 @@ mod tests {
                     (notes, event_id),
                 )?;
                 let update = crate::models::UpdateEventArgs {
+                    online_meeting: None,
                     expected: None,
                     event_id,
                     summary: "Updated title".into(),

@@ -561,6 +561,7 @@ mod tests {
 
     fn edit(db_id: i64) -> UpdateEventArgs {
         UpdateEventArgs {
+            online_meeting: None,
             expected: None,
             event_id: db_id,
             summary: "Edited".into(),

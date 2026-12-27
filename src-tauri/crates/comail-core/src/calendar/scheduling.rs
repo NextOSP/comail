@@ -581,6 +581,7 @@ fn prepare_notice(conn: &Connection, row: &SyncRow, kind: NoticeKind) -> Result<
                 ends_at: ev.ends_at.unwrap_or(ev.starts_at),
                 all_day: ev.all_day,
                 attendees: guests.clone(),
+                online_meeting: None,
             }),
         )
     };
@@ -995,6 +996,7 @@ mod tests {
             all_day: ev.all_day,
             attendees,
             notify,
+            online_meeting: None,
         }
     }
 
@@ -1673,6 +1675,7 @@ mod tests {
                 name: None,
                 email: "guest@sample.invalid".into(),
             }],
+            online_meeting: None,
         }
     }
 

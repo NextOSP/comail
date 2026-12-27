@@ -9,7 +9,7 @@ fn from_row(row: &Row) -> rusqlite::Result<CalendarEvent> {
         .as_deref()
         .and_then(|j| serde_json::from_str(j).ok())
         .unwrap_or_default();
-    Ok(CalendarEvent {
+    let mut event = CalendarEvent {
         id: row.get("id")?,
         account_id: row.get("account_id")?,
         message_id: row.get("message_id")?,
@@ -30,7 +30,17 @@ fn from_row(row: &Row) -> rusqlite::Result<CalendarEvent> {
         all_day: row.get::<_, i64>("all_day")? != 0,
         status: row.get("status")?,
         method: row.get("method")?,
-    })
+        // Migration 43 reads events before migration 69 adds this column.
+        meeting_provider: match row.get("meeting_provider") {
+            Err(rusqlite::Error::InvalidColumnName(_)) => None,
+            found => found?,
+        },
+        meeting_pending: false,
+        sync_error: None,
+    };
+    event.meeting_pending =
+        event.meeting_provider.as_deref() == Some("teams") && event.join_url.is_none();
+    Ok(event)
 }
 
 /// A separately mailed change to one occurrence of a recurring invitation.
@@ -392,7 +402,9 @@ pub fn upsert_remote(
                     deleted = 0,
                     calendar_id = ?2, caldav_href = ?3, etag = ?4, ical_raw = ?5,
                     summary = ?6, location = ?7, organizer = ?8, description = ?9,
-                    attendees_json = ?10, join_url = ?11, sequence = ?12,
+                    attendees_json = ?10,
+                    join_url = COALESCE(?11, CASE WHEN meeting_provider = 'zoom' THEN join_url END),
+                    sequence = ?12,
                     rrule = ?13, tzid = ?14, starts_at = ?15, ends_at = ?16,
                     all_day = ?17,
                     status = CASE WHEN last_invite_cancelled = 1 AND status = 'CANCELLED'
@@ -565,6 +577,57 @@ pub(crate) fn update_local_fields_in(
             attendees_to_json(attendees)?,
             graph_base,
         ],
+    )?;
+    Ok(())
+}
+
+/// Record which service hosts an event's meeting, and its link once known.
+pub fn set_meeting(
+    conn: &Connection,
+    event_id: i64,
+    provider: Option<&str>,
+    join_url: Option<&str>,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE calendar_events SET meeting_provider = ?2, join_url = ?3 WHERE id = ?1",
+        params![event_id, provider, join_url],
+    )?;
+    Ok(())
+}
+
+/// The id a meeting service knows this event's meeting by.
+pub fn set_meeting_ref(conn: &Connection, event_id: i64, meeting_ref: Option<&str>) -> Result<()> {
+    conn.execute(
+        "UPDATE calendar_events SET meeting_ref = ?2 WHERE id = ?1",
+        params![event_id, meeting_ref],
+    )?;
+    Ok(())
+}
+
+pub fn meeting_ref(conn: &Connection, event_id: i64) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT meeting_ref FROM calendar_events WHERE id = ?1",
+            [event_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten())
+}
+
+/// Outlook decides whether an event it holds is a Teams meeting. Rows with
+/// unsent edits keep their own answer until those are pushed.
+pub fn set_remote_teams(
+    conn: &Connection,
+    calendar_id: i64,
+    href: &str,
+    teams: bool,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE calendar_events SET meeting_provider = CASE WHEN ?3 THEN 'teams' END
+         WHERE calendar_id = ?1 AND caldav_href = ?2 AND dirty = 0 AND deleted = 0
+           AND meeting_provider IS NOT 'zoom'",
+        params![calendar_id, href, teams],
     )?;
     Ok(())
 }
@@ -1040,6 +1103,7 @@ END:VCALENDAR";
         )
         .unwrap();
         let edit = UpdateEventArgs {
+            online_meeting: None,
             event_id: id,
             expected: Some(crate::models::CalendarEditSnapshot::from(&opening)),
             summary: "New title".into(),
@@ -1084,6 +1148,7 @@ END:VCALENDAR";
         .unwrap();
         let opening = get(&conn, id).unwrap().unwrap();
         let mut proposal = UpdateEventArgs {
+            online_meeting: None,
             event_id: id,
             expected: Some(crate::models::CalendarEditSnapshot::from(&opening)),
             summary: "New title".into(),
@@ -1144,6 +1209,7 @@ END:VCALENDAR";
 
         // Local edit bumps sequence and flags dirty.
         let args = UpdateEventArgs {
+            online_meeting: None,
             expected: None,
             event_id: id,
             summary: "Edited".into(),

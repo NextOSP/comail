@@ -23,13 +23,19 @@ use super::tools::{Group, ToolDef, ToolResult, i64_arg, opt_i64, parse_time, str
 
 /// Settings keys an MCP client may never read back (secrets, personal) or
 /// write (secrets, its own permissions, account-bound data).
-const HIDDEN_KEYS: &[&str] = &["googleClientSecret", "msClientSecret", "voiceProfile"];
+const HIDDEN_KEYS: &[&str] = &[
+    "googleClientSecret",
+    "msClientSecret",
+    "zoomClientSecret",
+    "voiceProfile",
+];
 
 fn write_blocked(key: &str) -> Option<&'static str> {
     if key.starts_with("mcp") {
         return Some("MCP permissions can only be changed by the user in Slim Email Settings");
     }
-    if HIDDEN_KEYS.contains(&key) || key == "googleClientId" || key == "msClientId" {
+    if HIDDEN_KEYS.contains(&key) || matches!(key, "googleClientId" | "msClientId" | "zoomClientId")
+    {
         return Some("app credentials can only be changed by the user in Slim Email Settings");
     }
     if matches!(
@@ -258,6 +264,7 @@ pub(super) fn defs() -> Vec<ToolDef> {
                 "location": { "type": "string" },
                 "description": { "type": "string" },
                 "join_url": { "type": "string" },
+                "online_meeting": { "type": "string", "enum": ["teams", "zoom"], "description": "Create a real meeting with the event and use its link. teams needs a Microsoft calendar, zoom a connected Zoom account." },
                 "attendees": { "type": "array", "items": { "type": "string" }, "description": "Email addresses." }
             }, "required": ["title", "start", "end"] }),
         },
@@ -569,6 +576,7 @@ pub(super) async fn call(core: &Core, name: &str, args: &Value) -> Option<ToolRe
                     ends_at: parse_time(&str_arg(args, "end")?)?,
                     all_day: args["all_day"].as_bool().unwrap_or(false),
                     attendees: emails(args, "attendees")?.unwrap_or_default(),
+                    online_meeting: opt_str(args, "online_meeting"),
                 })
                 .await?;
             Ok(json!(ev))
@@ -608,6 +616,7 @@ pub(super) async fn call(core: &Core, name: &str, args: &Value) -> Option<ToolRe
                         None => serde_json::from_value(cur_json["attendees"].clone()).unwrap_or_default(),
                     },
                     notify: args["notify"].as_bool().unwrap_or(true),
+                    online_meeting: None,
                 })
                 .await?;
             Ok(json!(ev))
