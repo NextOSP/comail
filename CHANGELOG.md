@@ -28,10 +28,6 @@ Installers for every release are on the
   grid or trigger reminders, and come back when you turn the calendar on.
   ([#251](https://github.com/NextOSP/comail/pull/251))
 
-### Changed
-
-- **New app icon,** with the envelope from the Slim Email website.
-
 ### Security
 
 - **Updated libraries with known security holes.** They clean the HTML of
