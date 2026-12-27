@@ -221,11 +221,10 @@
   "protect": {
     "title": "How your mail is protected",
     "connection": "The connection is encrypted, and each device only accepts your server's own certificate.",
-    "disk": "Mail passwords, logins and backups are encrypted on the server. The mail itself isn't yet, so turn on that machine's disk encryption.",
+    "disk": "Your mail, mail passwords, logins and backups are encrypted on the server's disk. The key is kept on the same machine, so turn on its own disk encryption too, in case it is stolen.",
     "passwords": "Passwords for your mail accounts are never shown again, not even to you.",
     "devices": "You can sign out a lost device at any time.",
-    "limit": "It can't protect you from someone who controls the running machine. They could read your mail, so only use a machine you trust.",
-    "diskEncrypted": "Your mail, mail passwords, logins and backups are encrypted on the server's disk."
+    "limit": "It can't protect you from someone who controls the running machine. They could read your mail, so only use a machine you trust."
   },
   "sendLater": {
     "server": "Your server sends it, even with this computer off.",
@@ -297,7 +296,6 @@
     "body": "{{url}} says it is your server but has no proof. It is either a different server, or yours was set up again without its backup. Nothing was sent to it or changed here.",
     "restoreTitle": "Restore your server from its backup",
     "restore": "On the server's machine, restore the backup into an empty data folder with your recovery key. Then it can prove itself, and a new link from it works.",
-    "restoreUnfinished": "A restored server can't open its mailbox yet. That part isn't finished.",
     "newTitle": "Use it as a new server",
     "new": "Disconnect first, then connect to it. This computer keeps its copy and the changes that never reached your server. Messages among them are marked as not sent.",
     "otherLink": "Paste another link",

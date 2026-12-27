@@ -227,11 +227,10 @@
   "protect": {
     "title": "Cómo se protege tu correo",
     "connection": "La conexión está cifrada y cada dispositivo solo acepta el certificado de tu servidor.",
-    "disk": "Las contraseñas de correo, los accesos y las copias de seguridad están cifrados en el servidor. El correo en sí todavía no, así que activa el cifrado de disco de ese equipo.",
+    "disk": "Tu correo, las contraseñas de correo, los accesos y las copias de seguridad están cifrados en el disco del servidor. La clave está en el mismo equipo, así que activa también el cifrado de su disco por si lo roban.",
     "passwords": "Las contraseñas de tus cuentas de correo no se vuelven a mostrar, ni siquiera a ti.",
     "devices": "Puedes cerrar la sesión de un dispositivo perdido en cualquier momento.",
-    "limit": "No puede protegerte de alguien que controle el equipo en marcha. Podría leer tu correo, así que usa solo un equipo en el que confíes.",
-    "diskEncrypted": "Tu correo, las contraseñas de correo, los accesos y las copias de seguridad están cifrados en el disco del servidor."
+    "limit": "No puede protegerte de alguien que controle el equipo en marcha. Podría leer tu correo, así que usa solo un equipo en el que confíes."
   },
   "sendLater": {
     "server": "Lo envía tu servidor, aunque este ordenador esté apagado.",
@@ -303,7 +302,6 @@
     "body": "{{url}} dice ser tu servidor, pero no lo demuestra. O es otro servidor, o el tuyo se configuró de nuevo sin su copia de seguridad. No se le envió nada ni se cambió nada aquí.",
     "restoreTitle": "Restaurar tu servidor desde su copia de seguridad",
     "restore": "En el equipo del servidor, restaura la copia en una carpeta de datos vacía con tu clave de recuperación. Así podrá identificarse y un enlace nuevo suyo funcionará.",
-    "restoreUnfinished": "Un servidor restaurado todavía no puede abrir su buzón. Esa parte no está terminada.",
     "newTitle": "Usarlo como servidor nuevo",
     "new": "Desconéctate primero y luego conéctate a él. Este ordenador conserva su copia y los cambios que no llegaron a tu servidor. Los mensajes que haya entre ellos se marcan como no enviados.",
     "otherLink": "Pegar otro enlace",

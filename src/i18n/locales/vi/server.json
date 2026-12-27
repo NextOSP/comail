@@ -215,11 +215,10 @@
   "protect": {
     "title": "Thư của bạn được bảo vệ thế nào",
     "connection": "Kết nối được mã hóa, và mỗi thiết bị chỉ chấp nhận đúng chứng chỉ của máy chủ của bạn.",
-    "disk": "Mật khẩu thư, thông tin đăng nhập và bản sao lưu được mã hóa trên máy chủ. Bản thân thư thì chưa, nên hãy bật mã hóa ổ đĩa trên máy đó.",
+    "disk": "Thư, mật khẩu thư, thông tin đăng nhập và bản sao lưu của bạn được mã hóa trên ổ đĩa của máy chủ. Khóa được lưu trên chính máy đó, nên hãy bật thêm mã hóa ổ đĩa của máy để phòng khi bị mất cắp.",
     "passwords": "Mật khẩu các tài khoản thư không bao giờ được hiển thị lại, kể cả với bạn.",
     "devices": "Bạn có thể đăng xuất một thiết bị bị mất bất cứ lúc nào.",
-    "limit": "Không thể bảo vệ bạn khỏi người kiểm soát chiếc máy đang chạy máy chủ. Họ có thể đọc thư của bạn, nên chỉ dùng máy mà bạn tin tưởng.",
-    "diskEncrypted": "Thư, mật khẩu thư, thông tin đăng nhập và bản sao lưu của bạn được mã hóa trên ổ đĩa của máy chủ."
+    "limit": "Không thể bảo vệ bạn khỏi người kiểm soát chiếc máy đang chạy máy chủ. Họ có thể đọc thư của bạn, nên chỉ dùng máy mà bạn tin tưởng."
   },
   "sendLater": {
     "server": "Máy chủ của bạn sẽ gửi, kể cả khi máy tính này tắt.",
@@ -291,7 +290,6 @@
     "body": "{{url}} tự nhận là máy chủ của bạn nhưng không có bằng chứng. Đó là một máy chủ khác, hoặc máy chủ của bạn đã được cài lại mà không dùng bản sao lưu. Chưa có gì được gửi đến đó và không có gì thay đổi ở đây.",
     "restoreTitle": "Khôi phục máy chủ từ bản sao lưu",
     "restore": "Trên máy chạy máy chủ, khôi phục bản sao lưu vào một thư mục dữ liệu trống bằng khóa khôi phục của bạn. Khi đó máy chủ chứng minh được danh tính và liên kết mới từ nó sẽ dùng được.",
-    "restoreUnfinished": "Máy chủ đã khôi phục hiện chưa mở được hộp thư. Phần này chưa hoàn thiện.",
     "newTitle": "Dùng như một máy chủ mới",
     "new": "Ngắt kết nối trước, rồi kết nối với nó. Máy tính này giữ lại bản sao và các thay đổi chưa lên đến máy chủ. Các thư trong số đó được đánh dấu là chưa gửi.",
     "otherLink": "Dán liên kết khác",

@@ -227,11 +227,10 @@
   "protect": {
     "title": "Comment vos e-mails sont protégés",
     "connection": "La connexion est chiffrée, et chaque appareil n'accepte que le certificat de votre serveur.",
-    "disk": "Les mots de passe e-mail, les identifiants et les sauvegardes sont chiffrés sur le serveur. Les e-mails eux-mêmes ne le sont pas encore ; activez donc le chiffrement du disque de cette machine.",
+    "disk": "Vos e-mails, mots de passe e-mail, identifiants et sauvegardes sont chiffrés sur le disque du serveur. La clé se trouve sur la même machine ; activez donc aussi le chiffrement de son disque, en cas de vol.",
     "passwords": "Les mots de passe de vos comptes e-mail ne sont plus jamais affichés, même à vous.",
     "devices": "Vous pouvez déconnecter un appareil perdu à tout moment.",
-    "limit": "Il ne peut pas vous protéger de quelqu'un qui contrôle la machine en marche. Cette personne pourrait lire vos e-mails ; n'utilisez donc qu'une machine de confiance.",
-    "diskEncrypted": "Vos e-mails, mots de passe e-mail, identifiants et sauvegardes sont chiffrés sur le disque du serveur."
+    "limit": "Il ne peut pas vous protéger de quelqu'un qui contrôle la machine en marche. Cette personne pourrait lire vos e-mails ; n'utilisez donc qu'une machine de confiance."
   },
   "sendLater": {
     "server": "Votre serveur l'envoie, même quand cet ordinateur est éteint.",
@@ -303,7 +302,6 @@
     "body": "{{url}} dit être votre serveur, mais n'en apporte pas la preuve. C'est un autre serveur, ou le vôtre a été réinstallé sans sa sauvegarde. Rien ne lui a été envoyé et rien n'a changé ici.",
     "restoreTitle": "Restaurer votre serveur depuis sa sauvegarde",
     "restore": "Sur la machine du serveur, restaurez la sauvegarde dans un dossier de données vide avec votre clé de récupération. Il pourra alors prouver son identité, et un nouveau lien fonctionnera.",
-    "restoreUnfinished": "Un serveur restauré ne peut pas encore ouvrir sa boîte aux lettres. Cette partie n'est pas terminée.",
     "newTitle": "L'utiliser comme nouveau serveur",
     "new": "Déconnectez-vous d'abord, puis connectez-vous à lui. Cet ordinateur garde sa copie et les modifications qui n'ont pas atteint votre serveur. Les messages qui en font partie sont marqués comme non envoyés.",
     "otherLink": "Coller un autre lien",

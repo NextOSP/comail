@@ -159,7 +159,6 @@ export function ConnectDialog({
         <p className="text-sm text-ink">{t("server:unproven.body", { url: found.url })}</p>
         <Part title={t("server:unproven.restoreTitle")}>
           <p className="text-sm text-ink-muted">{t("server:unproven.restore")}</p>
-          <p className="mt-1.5 text-sm text-ink-muted">{t("server:unproven.restoreUnfinished")}</p>
         </Part>
         <Part title={t("server:unproven.newTitle")}>
           <p className="text-sm text-ink-muted">{t("server:unproven.new")}</p>
