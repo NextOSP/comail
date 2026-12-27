@@ -342,7 +342,7 @@ async fn files_kept_elsewhere_come_back_when_they_are_needed() {
     use sha2::Digest;
     let id = BlobId::from_digest(&sha2::Sha256::digest(b"the notes").into());
     assert!(core.store_blob(&id, b"the notes").await.unwrap());
-    let path = PathBuf::from(core.blob_path(&id));
+    let path = core.blob_path(&id);
     let kept = (path.clone(), std::fs::read(&path).unwrap());
     // A new machine with an empty disk.
     std::fs::remove_file(&path).unwrap();

@@ -60,6 +60,9 @@ const PASSED_ON: &[&str] = &[
     "sync:status",
 ];
 
+/// Follows an engine for as long as what it returns lives.
+pub type Attach = Box<dyn Fn(&Core) -> Box<dyn Any + Send> + Send + Sync>;
+
 /// What an app gives a [`Session`].
 pub struct Host {
     /// Start an engine on a folder.
@@ -72,8 +75,7 @@ pub struct Host {
     pub device_name: String,
     /// Follow an engine: its events, notifications and so on. What it returns is
     /// dropped before that engine stops, and must end all of it.
-    #[allow(clippy::type_complexity)]
-    pub attach: Box<dyn Fn(&Core) -> Box<dyn Any + Send> + Send + Sync>,
+    pub attach: Attach,
     pub emit: Box<dyn Fn(&str, Value) + Send + Sync>,
 }
 

@@ -958,13 +958,10 @@ async fn a_server_restored_from_an_old_backup_gets_the_lost_changes_again() {
         .core()
         .shutdown(std::time::Duration::from_secs(1))
         .await;
+    server.core().db.close().await.unwrap();
     drop(server);
-    // The last connection takes the log files with it.
     let db = Paths::for_tests(&server_dir).db_file();
-    let log = format!("{}-wal", db.display());
-    while Path::new(&log).exists() {
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
+    assert!(!Path::new(&format!("{}-wal", db.display())).exists());
     std::fs::copy(&backup, &db).unwrap();
     let restored = Arc::new(SyncServer::new(
         start(&server_dir, SyncRole::Server, true).await,

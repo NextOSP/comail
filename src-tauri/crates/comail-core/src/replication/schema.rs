@@ -328,12 +328,7 @@ pub fn install_server(tx: &rusqlite::Transaction<'_>, restored: bool) -> Result<
                 "threads" => "t.last_message_at DESC",
                 "messages" => "t.date DESC",
                 "message_bodies" => "(SELECT date FROM messages m WHERE m.id = t.message_id) DESC",
-                _ => "t.rowid",
-            };
-            // Tables with a longer key have no rowid.
-            let order = match t.key {
-                [_] => order.into(),
-                key => list(key, |c| format!("t.{c}")),
+                _ => &list(t.key, |c| format!("t.{c}")),
             };
             tx.execute_batch(&format!(
                 "INSERT INTO sync_changes (tbl, k, seq, deleted)

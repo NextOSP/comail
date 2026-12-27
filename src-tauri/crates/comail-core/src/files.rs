@@ -152,7 +152,8 @@ impl Files {
         let Some(keys) = &self.names else {
             return BlobId::parse(name);
         };
-        if !name.is_ascii() || name.len() % 2 != 0 || name.len() / 2 < NONCE_LEN + TAG_LEN {
+        if !name.is_ascii() || !name.len().is_multiple_of(2) || name.len() / 2 < NONCE_LEN + TAG_LEN
+        {
             return None;
         }
         let mut bytes = (0..name.len())

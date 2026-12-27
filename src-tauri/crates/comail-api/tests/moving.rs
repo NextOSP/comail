@@ -377,9 +377,11 @@ async fn the_server_commits_a_move_once() {
     let w = world().await;
     w.server.fail("commit", Fault::AnswerLost);
     assert!(matches!(w.go(false, |_| {}).await, End::Moved));
-    let commits = w.server.seen.lock().unwrap();
-    assert_eq!(commits.iter().filter(|s| **s == "commit").count(), 2);
-    drop(commits);
+    let commits = |w: &World| {
+        let seen = w.server.seen.lock().unwrap();
+        seen.iter().filter(|s| **s == "commit").count()
+    };
+    assert_eq!(commits(&w), 2);
     assert_eq!(
         number(w.server.core(), "SELECT COUNT(*) FROM accounts").await,
         1
