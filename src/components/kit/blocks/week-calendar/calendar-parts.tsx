@@ -41,10 +41,16 @@ export function ZoomMark({ size = 16 }: { size?: number }) {
     <path d="M16 11l3.6-2.4a.5.5 0 0 1 .8.4v6a.5.5 0 0 1-.8.4L16 13z" fill="#fff" />
   </svg>;
 }
-export function ConferenceMark({ conference, size = 16 }: { conference: CalendarConference; size?: number }) {
-  return conference.provider === "zoom" ? <ZoomMark size={size} /> : conference.provider === "meet" ? <GoogleMark size={size} /> : <Phone size={size} strokeWidth={1.75} aria-hidden="true" />;
+export function TeamsMark({ size = 16 }: { size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false" className={styles.brand}>
+    <rect width="24" height="24" rx="6" fill="#5B5FC7" />
+    <path d="M7 7.5h10v2.3h-3.7V17h-2.6V9.8H7z" fill="#fff" />
+  </svg>;
 }
-const conferenceName = (conference: CalendarConference, phone: string) => conference.provider === "zoom" ? "Zoom" : conference.provider === "meet" ? "Google Meet" : phone;
+export function ConferenceMark({ conference, size = 16 }: { conference: CalendarConference; size?: number }) {
+  return conference.provider === "zoom" ? <ZoomMark size={size} /> : conference.provider === "teams" ? <TeamsMark size={size} /> : conference.provider === "meet" ? <GoogleMark size={size} /> : <Phone size={size} strokeWidth={1.75} aria-hidden="true" />;
+}
+const conferenceName = (conference: CalendarConference, phone: string) => conference.provider === "zoom" ? "Zoom" : conference.provider === "teams" ? "Microsoft Teams" : conference.provider === "meet" ? "Google Meet" : phone;
 
 /** Copies text and reports how it went, for buttons that confirm in place. */
 export function useCopy() {
@@ -67,14 +73,13 @@ export function CalendarGlyph({ calendar, size = 16 }: { calendar: CalendarSourc
   return <span className={styles.glyph} style={tint(colorOf(calendar))} aria-hidden="true"><Icon size={size} strokeWidth={1.75} /></span>;
 }
 
-/** The copy button used across the calendar: a fixed width so the confirmation never moves its neighbours. */
-export function CopyButton({ text, label, ariaLabel }: { text: string; label?: string; ariaLabel?: string }) {
+/** Copies a link. Icon only, so it fits beside the Join button; its name says how it went. */
+export function CopyButton({ text, label }: { text: string; label: string }) {
   const { t } = useTranslation("calendar");
   const { state, copy } = useCopy();
-  return <Button type="button" variant="secondary" size="sm" className={styles.copyButton} data-copy={state} onClick={() => copy(text)}
-    aria-label={state === "copied" ? t("board.copied") : state === "error" ? t("board.copyFailed") : ariaLabel}>
-    {state === "copied" ? <Check size={14} strokeWidth={2} aria-hidden="true" /> : state === "error" ? <X size={14} strokeWidth={2} aria-hidden="true" /> : <Copy size={14} strokeWidth={1.75} aria-hidden="true" />}
-    <span>{state === "copied" ? t("board.copied") : state === "error" ? t("board.copyFailed") : label ?? t("board.copyLink")}</span>
+  const name = state === "copied" ? t("board.copied") : state === "error" ? t("board.copyFailed") : label;
+  return <Button type="button" variant="ghost" size="sm" className={styles.copyButton} data-copy={state} onClick={() => copy(text)} aria-label={name} title={name}>
+    {state === "copied" ? <Check size={16} strokeWidth={2} aria-hidden="true" /> : state === "error" ? <X size={16} strokeWidth={2} aria-hidden="true" /> : <Copy size={16} strokeWidth={1.75} aria-hidden="true" />}
   </Button>;
 }
 
@@ -216,6 +221,10 @@ type DetailsProps = {
   fmt: CalendarFormat; event: CalendarEvent; start: Wall; end: Wall; calendars: CalendarSource[];
   onTitle: (title: string) => void; onTime: (start: Wall, end: Wall) => void; onCalendar: (id: string) => void;
   onRsvp?: (rsvp: CalendarResponse) => void; onEditSeries: () => void; onDelete: () => void; onClose: () => void;
+  /** Open the meeting link. */
+  onJoin?: (url: string) => void;
+  /** Open the full editor, for what the popover leaves out. */
+  onEdit?: () => void;
   /** Someone else's event: the calendar picker and delete are left out. */
   readOnly?: boolean; calendarName?: string;
 };
@@ -226,7 +235,7 @@ const GUEST_PREVIEW_LIMIT = 4;
 const STEPS = Array.from({ length: 96 }, (_, i) => i * 15);
 
 /** Event details, editable in place: title, day, start and end on 15 minute steps, and calendar. */
-export function EventDetails({ fmt, event, start, end, calendars, onTitle, onTime, onCalendar, onRsvp, onEditSeries, onDelete, onClose, readOnly, calendarName }: DetailsProps) {
+export function EventDetails({ fmt, event, start, end, calendars, onTitle, onTime, onCalendar, onRsvp, onEditSeries, onDelete, onClose, onJoin, onEdit, readOnly, calendarName }: DetailsProps) {
   const { t } = useTranslation("calendar");
   const [title, setTitle] = useState(event.title);
   const [guestsExpanded, setGuestsExpanded] = useState(false);
@@ -279,8 +288,11 @@ export function EventDetails({ fmt, event, start, end, calendars, onTitle, onTim
     {event.conference && <div className={styles.row} data-center="">
       <span className={styles.rowMark}><ConferenceMark conference={event.conference} /></span>
       <span className={styles.conference}>
-        <span>{conferenceName(event.conference, t("board.phone"))}<span className={styles.conferenceUrl}>{event.conference.url}</span></span>
-        <CopyButton text={`https://${event.conference.url}`} ariaLabel={t("board.copyLink")} />
+        <span>{conferenceName(event.conference, t("board.phone"))}<span className={styles.conferenceUrl}>{event.conference.url || t("meeting.pending")}</span></span>
+        {event.conference.url && <span className={styles.conferenceActions}>
+          <CopyButton text={`https://${event.conference.url}`} label={t("board.copyLink")} />
+          {onJoin && event.conference.provider !== "phone" && <Button type="button" variant="primary" size="sm" className={styles.popButton} onClick={() => onJoin(`https://${event.conference!.url}`)}>{t("join")}</Button>}
+        </span>}
       </span>
     </div>}
     {event.location && !event.conference && <p className={styles.row}><MapPin size={16} strokeWidth={1.75} aria-hidden="true" /><span>{event.location}</span></p>}
@@ -313,7 +325,10 @@ export function EventDetails({ fmt, event, start, end, calendars, onTitle, onTim
 
     <div className={styles.popFoot}>
       {readOnly ? <span /> : <Button type="button" variant="ghost" size="sm" className={styles.deleteButton} onClick={onDelete}><Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />{t(event.series ? "detail.deleteSeries" : "detail.delete")}</Button>}
-      <Button type="button" variant="primary" size="sm" className={styles.popButton} onClick={() => { commitTitle(); onClose(); }}>{t("common:action.done")}</Button>
+      <span className={styles.conferenceActions}>
+        {onEdit && !readOnly && !event.series && <Button type="button" variant="ghost" size="sm" onClick={onEdit}>{t("detail.edit")}</Button>}
+        <Button type="button" variant="primary" size="sm" className={styles.popButton} onClick={() => { commitTitle(); onClose(); }}>{t("common:action.done")}</Button>
+      </span>
     </div>
   </div>;
 }

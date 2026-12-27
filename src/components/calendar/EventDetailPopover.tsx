@@ -335,6 +335,15 @@ function DetailCard({ event, anchor }: { event: CalendarEvent; anchor?: Anchor }
   const del = useDeleteEvent();
   const hexFor = useEventHex();
   const [confirming, setConfirming] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copyLink = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch {
+      pushToast({ kind: "error", message: t("calendar:board.copyFailed") });
+    }
+  };
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const beta = useBetaUi();
 
@@ -454,6 +463,7 @@ function DetailCard({ event, anchor }: { event: CalendarEvent; anchor?: Anchor }
           <LocationLine location={event.location} />
         </Row>
       )}
+      {!event.joinUrl && event.meetingPending && <Row icon="video">{t("calendar:meeting.pending")}</Row>}
       {event.joinUrl &&
         (beta ? (
           <Row icon="video">
@@ -470,6 +480,13 @@ function DetailCard({ event, anchor }: { event: CalendarEvent; anchor?: Anchor }
                 onClick={() => void openUrl(event.joinUrl!)}
               >
                 {urlHost(event.joinUrl)}
+              </button>
+              <button
+                type="button"
+                className={`${bs.textButton} ${bs.copyLink}`}
+                onClick={() => void copyLink(event.joinUrl!)}
+              >
+                {t(copied ? "calendar:board.copied" : "calendar:board.copyLink")}
               </button>
             </div>
           </Row>
@@ -492,6 +509,13 @@ function DetailCard({ event, anchor }: { event: CalendarEvent; anchor?: Anchor }
                 onClick={() => void openUrl(event.joinUrl!)}
               >
                 {urlHost(event.joinUrl)}
+              </button>
+              <button
+                type="button"
+                className="shrink-0 cursor-pointer text-ink-faint hover:text-ink hover:underline"
+                onClick={() => void copyLink(event.joinUrl!)}
+              >
+                {t(copied ? "calendar:board.copied" : "calendar:board.copyLink")}
               </button>
             </div>
           </Row>

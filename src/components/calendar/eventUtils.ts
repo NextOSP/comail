@@ -37,6 +37,7 @@ export function eventEditorState(event: CalendarEvent) {
       description: event.description ?? undefined,
       location: event.location ?? undefined,
       joinUrl: event.joinUrl ?? undefined,
+      meetingProvider: event.meetingProvider ?? undefined,
       allDay: event.allDay,
       accountId: event.accountId,
       calendarId: event.calendarId,
