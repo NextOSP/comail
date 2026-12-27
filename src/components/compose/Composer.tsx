@@ -2045,9 +2045,10 @@ function ComposerSession({ state, inline }: ComposerProps) {
                 variant="ghost"
                 icon="video"
                 onClick={() => setMeetingOpen(true)}
+                aria-label={meetingLabel}
                 title={t("compose:meeting.tip")}
               >
-                {meetingLabel}
+                <span className={canTrack ? c.footLabel : undefined}>{meetingLabel}</span>
               </Button>
             )}
             {sendHints && (
@@ -2617,9 +2618,11 @@ function ComposerSession({ state, inline }: ComposerProps) {
               variant="ghost"
               icon="video"
               onClick={() => setMeetingOpen(true)}
+              aria-label={meetingLabel}
               title={t("compose:meeting.tip")}
             >
-              {meetingLabel}
+              {/* Makes room for the eye, so Discard stays on this line. */}
+              <span className={canTrack ? "sr-only" : undefined}>{meetingLabel}</span>
             </Button>
           )}
           {sendHints && (
