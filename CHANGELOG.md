@@ -9,7 +9,17 @@ Installers for every release are on the
 
 ## [Unreleased]
 
-## [0.2.73] - 2026-12-28
+## [0.2.74] - 2026-12-28
+
+Includes everything planned for 0.2.73, which wasn't released.
+
+### Added
+
+- **Open your own app in Microsoft Entra.** Once the Microsoft client ID is filled
+  in, a button under it opens that app's page.
+- **Clearer guides**: [which Microsoft permissions to tick](docs/oauth-setup.md),
+  also for the Outlook calendar and Teams meetings, and
+  [where profile pictures come from](docs/profile-pictures.md).
 
 ### Fixed
 

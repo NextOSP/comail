@@ -366,6 +366,7 @@
       "g7": "要同步日历（连接 Google 日历）：在同一项目中启用 Google Calendar API（API 和服务、库、搜索 Google Calendar API、启用），并在同意屏幕添加范围 https://www.googleapis.com/auth/calendar。缺少任一项，连接都会失败并提示日历服务器错误。",
       "msTitle": "Microsoft (Outlook / 365)",
       "openMs": "打开 Microsoft Entra",
+      "openMsApp": "在 Microsoft Entra 中打开此应用",
       "m1": "在 entra.microsoft.com（或 portal.azure.com）前往应用注册，新注册。命名为 Slim Email：用户会在授权页面上看到这个名称。",
       "m2": "支持的账户类型：选择同时包含个人 Microsoft 账户的多租户选项（任意组织目录 + 个人）。这是必需的：Slim Email 通过共享的 /common 端点登录，单租户应用会报错 AADSTS50194。之后可在“身份验证”中修改。",
       "m3": "重定向 URI：平台选择移动和桌面应用程序（不是 Web），值为 http://localhost。Web 变体需要密钥并会报重定向不匹配；随后环回端口会被自动接受。",

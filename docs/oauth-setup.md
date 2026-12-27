@@ -240,6 +240,9 @@ Settings (`Cmd/Ctrl` + `,`) &rarr; **OAuth apps** &rarr; paste the Application
 (client) ID into **Microsoft client ID**. Then Settings &rarr; **Accounts**
 &rarr; **Sign in with Microsoft**.
 
+Once the ID is filled in, **Open this app in Microsoft Entra** below it takes you
+to your app's page, for example to add a permission later.
+
 > [!WARNING]
 > **Microsoft 365 note.** Some tenants disable IMAP/SMTP AUTH per-mailbox. If
 > sign-in succeeds but sync errors, the tenant admin needs to enable IMAP and

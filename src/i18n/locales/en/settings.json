@@ -367,6 +367,7 @@
       "g7": "For calendar sync (Connect Google Calendar): in the same project enable the Google Calendar API (APIs & Services, Library, search Google Calendar API, Enable), and on the consent screen add the scope https://www.googleapis.com/auth/calendar. Without both, connecting fails with a calendar server error.",
       "msTitle": "Microsoft (Outlook / 365)",
       "openMs": "Open Microsoft Entra",
+      "openMsApp": "Open this app in Microsoft Entra",
       "m1": "At entra.microsoft.com (or portal.azure.com) go to App registrations, New registration. Name it Slim Email: users see this name on the consent screen.",
       "m2": "Supported account types: pick the multitenant option that also includes personal Microsoft accounts (Any org directory + personal). Required: Slim Email signs in via the shared /common endpoint, and a single-tenant app fails with error AADSTS50194. Fixable later under Authentication.",
       "m3": "Redirect URI: choose platform Mobile and desktop applications (not Web), value http://localhost. The Web variant expects a secret and fails with a redirect mismatch; loopback ports are then accepted automatically.",

@@ -3,6 +3,7 @@ import { forwardRef, useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Settings } from "../../ipc/types";
 import { errorMessage } from "../../ipc/errors";
+import { entraAppUrl } from "../../lib/entraApp";
 import { call } from "../../ipc/commands";
 import { queryClient } from "../../queries/client";
 import { useZoomStatus } from "../../queries/meetings";
@@ -295,6 +296,7 @@ export const OAuthApps = forwardRef<
 >(function OAuthApps({ settings, expanded, onExpand }, ref) {
   const { t } = useTranslation();
   const toggle = (id: OAuthAppId) => onExpand(expanded === id ? null : id);
+  const msApp = entraAppUrl(settings.msClientId);
   return (
     <div ref={ref} className="scroll-mt-4">
       <SettingsGroup
@@ -351,6 +353,13 @@ export const OAuthApps = forwardRef<
               hint={t("settings:oauth.msClientIdHint")}
               placeholder={t("settings:oauth.msClientIdPlaceholder")}
             />
+            {msApp && (
+              <div>
+                <Button size="sm" icon="popOut" onClick={() => open(msApp)}>
+                  {t("settings:oauth.guide.openMsApp")}
+                </Button>
+              </div>
+            )}
             <OAuthField
               settings={settings}
               field="msClientSecret"

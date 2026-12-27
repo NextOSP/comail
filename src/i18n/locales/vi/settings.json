@@ -366,6 +366,7 @@
       "g7": "Để đồng bộ lịch (Kết nối Google Calendar): trong cùng dự án, bật Google Calendar API (APIs & Services, Library, tìm Google Calendar API, Enable), và trên màn hình chấp thuận thêm phạm vi https://www.googleapis.com/auth/calendar. Thiếu một trong hai, việc kết nối sẽ lỗi máy chủ lịch.",
       "msTitle": "Microsoft (Outlook / 365)",
       "openMs": "Mở Microsoft Entra",
+      "openMsApp": "Mở ứng dụng này trong Microsoft Entra",
       "m1": "Tại entra.microsoft.com (hoặc portal.azure.com) vào App registrations, New registration. Đặt tên Slim Email: người dùng sẽ thấy tên này trên màn hình cấp quyền.",
       "m2": "Loại tài khoản được hỗ trợ: chọn tùy chọn multitenant có kèm tài khoản Microsoft cá nhân (mọi thư mục tổ chức + cá nhân). Bắt buộc: Slim Email đăng nhập qua endpoint dùng chung /common, ứng dụng single-tenant sẽ lỗi AADSTS50194. Có thể sửa sau trong mục Authentication.",
       "m3": "URI chuyển hướng: chọn nền tảng Mobile and desktop applications (không phải Web), giá trị http://localhost. Biến thể Web cần secret và sẽ lỗi redirect mismatch; các cổng loopback sau đó được chấp nhận tự động.",

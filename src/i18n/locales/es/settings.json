@@ -366,6 +366,7 @@
       "g7": "Para sincronizar el calendario (Conectar Google Calendar): en el mismo proyecto habilita la API de Google Calendar (APIs y servicios, Biblioteca, busca Google Calendar API, Habilitar) y en la pantalla de consentimiento añade el ámbito https://www.googleapis.com/auth/calendar. Sin ambos, la conexión falla con un error del servidor de calendario.",
       "msTitle": "Microsoft (Outlook / 365)",
       "openMs": "Abrir Microsoft Entra",
+      "openMsApp": "Abrir esta aplicación en Microsoft Entra",
       "m1": "En entra.microsoft.com (o portal.azure.com) ve a Registros de aplicaciones, Nuevo registro. Llámala Slim Email: los usuarios ven este nombre en la pantalla de consentimiento.",
       "m2": "Tipos de cuenta admitidos: elige la opción multiinquilino que también incluye cuentas personales de Microsoft (cualquier directorio de organización + personales). Es obligatorio: Slim Email inicia sesión por el punto de conexión compartido /common y una app de un solo inquilino falla con el error AADSTS50194. Se puede corregir después en Autenticación.",
       "m3": "URI de redirección: elige la plataforma Aplicaciones móviles y de escritorio (no Web), valor http://localhost. La variante Web espera un secreto y falla con un error de redirección; los puertos de bucle local se aceptan luego automáticamente.",

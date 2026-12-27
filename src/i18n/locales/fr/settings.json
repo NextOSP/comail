@@ -366,6 +366,7 @@
       "g7": "Pour la synchronisation de l’agenda (Connecter Google Agenda) : dans le même projet, activez l’API Google Calendar (API et services, Bibliothèque, cherchez Google Calendar API, Activer), et sur l’écran de consentement ajoutez le scope https://www.googleapis.com/auth/calendar. Sans les deux, la connexion échoue avec une erreur du serveur d’agenda.",
       "msTitle": "Microsoft (Outlook / 365)",
       "openMs": "Ouvrir Microsoft Entra",
+      "openMsApp": "Ouvrir cette application dans Microsoft Entra",
       "m1": "Sur entra.microsoft.com (ou portal.azure.com), allez dans Inscriptions d’applications, Nouvelle inscription. Nommez-la Slim Email : les utilisateurs voient ce nom sur l’écran de consentement.",
       "m2": "Types de comptes pris en charge : choisissez l’option multilocataire qui inclut aussi les comptes Microsoft personnels (tout annuaire d’organisation + personnels). Obligatoire : Slim Email se connecte via le point de terminaison partagé /common, et une application monolocataire échoue avec l’erreur AADSTS50194. Corrigeable ensuite sous Authentification.",
       "m3": "URI de redirection : choisissez la plateforme Applications mobiles et de bureau (pas Web), valeur http://localhost. La variante Web attend un secret et échoue avec une erreur de redirection ; les ports de boucle locale sont ensuite acceptés automatiquement.",
