@@ -23,12 +23,7 @@ use super::tools::{Group, ToolDef, ToolResult, i64_arg, opt_i64, parse_time, str
 
 /// Settings keys an MCP client may never read back (secrets, personal) or
 /// write (secrets, its own permissions, account-bound data).
-const HIDDEN_KEYS: &[&str] = &[
-    "googleClientSecret",
-    "msClientSecret",
-    "zoomClientSecret",
-    "voiceProfile",
-];
+const HIDDEN_KEYS: &[&str] = &["googleClientSecret", "msClientSecret", "voiceProfile"];
 
 fn write_blocked(key: &str) -> Option<&'static str> {
     if key.starts_with("mcp") {

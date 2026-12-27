@@ -638,7 +638,6 @@ export interface Settings {
   googleClientId: string;
   googleClientSecret: string;
   zoomClientId: string;
-  zoomClientSecret: string;
   msClientId: string;
   /** Only for Web-type Entra registrations; leave empty for desktop apps. */
   msClientSecret: string;

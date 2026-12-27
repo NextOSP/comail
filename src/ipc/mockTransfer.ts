@@ -18,7 +18,7 @@ const files = new Map<string, FileEntry>();
 const encoder = new TextEncoder();
 const localKeys = new Set(["signatures", "signatureList", "signatureDefaults", "accountThemes",
   "accountColors", "accountShortNames", "voiceProfile", "voiceLearnedAt"]);
-const secretKeys = new Set(["googleClientSecret", "msClientSecret", "zoomClientSecret"]);
+const secretKeys = new Set(["googleClientSecret", "msClientSecret"]);
 
 function permitted(key: string, kind: SettingsTransferKind, includeSecrets: boolean) {
   return !localKeys.has(key) && (includeSecrets || !secretKeys.has(key)) &&

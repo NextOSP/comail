@@ -1283,9 +1283,6 @@ pub struct Settings {
     /// The person's own Zoom app, used to create Zoom meetings.
     #[serde(default)]
     pub zoom_client_id: String,
-    /// Empty for a Zoom public client ID, which has no secret.
-    #[serde(default)]
-    pub zoom_client_secret: String,
     /// Semantic-search embedding backend: "local" | "off". Local runs a small
     /// model on-device; off disables vector indexing (keyword search only).
     #[serde(default = "default_embedding_backend")]
@@ -1749,7 +1746,6 @@ impl Default for Settings {
             ms_client_id: String::new(),
             ms_client_secret: String::new(),
             zoom_client_id: String::new(),
-            zoom_client_secret: String::new(),
             embedding_backend: default_embedding_backend(),
             embedding_model: default_embedding_model(),
             ai_quick_replies: true,

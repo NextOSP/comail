@@ -762,7 +762,6 @@ fn take_settings(
     let registration: Vec<(String, Value)> = [
         ("googleClientId", "googleClientSecret"),
         ("msClientId", "msClientSecret"),
-        ("zoomClientId", "zoomClientSecret"),
     ]
     .into_iter()
     .filter(|(id, _)| untouched(id))
@@ -811,8 +810,6 @@ fn take_settings(
     let applied = apply_extras(tx, &extras, &mut merged, &rules, tabs_are_new)?;
     repo::settings::set(tx, &merged)?;
 
-    // A key belongs to the address it was entered for, so keys come only with
-    // the settings that go with them.
     // Zoom's sign-in belongs to the app it was made with.
     let zoom = slot_key(0, &Slot::ZoomRefreshToken);
     let same_app = bundle.settings.get("zoomClientId") == Some(&json!(merged.zoom_client_id));
@@ -824,6 +821,8 @@ fn take_settings(
         crate::zoom::set_signed_in_app(tx, Some(app))?;
         made.secrets.insert(zoom.clone(), zoom.clone());
     }
+    // A key belongs to the address it was entered for, so keys come only with
+    // the settings that go with them.
     for name in secrets {
         let app = name.starts_with("0:") && *name != zoom;
         let wanted = match name.starts_with("0:webhook_token:") {

@@ -161,7 +161,6 @@ const DEFAULT_SETTINGS: Settings = {
   googleClientId: "",
   googleClientSecret: "",
   zoomClientId: "",
-  zoomClientSecret: "",
   msClientId: "",
   msClientSecret: "",
   embeddingBackend: "local",

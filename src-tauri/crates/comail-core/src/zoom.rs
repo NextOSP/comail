@@ -249,22 +249,20 @@ impl Zoom {
         }
     }
 
-    /// (client id, secret): the person's own app when filled in, otherwise
-    /// the official one, which never has a secret.
-    async fn app(&self) -> Result<Option<(String, Option<String>)>> {
+    /// The public client ID: of the person's own app when filled in, otherwise
+    /// of the official one. There is never a secret: Zoom takes a loopback
+    /// address only from public clients.
+    async fn app(&self) -> Result<Option<String>> {
         let settings = self
             .db
             .read(|conn| crate::db::repo::settings::get(conn))
             .await?;
-        Ok(match filled(settings.zoom_client_id) {
-            Some(id) => Some((id, filled(settings.zoom_client_secret))),
-            None => self.built_in.clone().map(|id| (id, None)),
-        })
+        Ok(filled(settings.zoom_client_id).or_else(|| self.built_in.clone()))
     }
 
-    async fn require_app(&self) -> Result<(String, Option<String>)> {
+    async fn require_app(&self) -> Result<String> {
         self.app().await?.ok_or_else(|| {
-            CoreError::Other("Add your Zoom app's client ID in Settings first.".into())
+            CoreError::Other("Add your Zoom app's public client ID in Settings first.".into())
         })
     }
 
@@ -284,7 +282,7 @@ impl Zoom {
         Ok(ZoomStatus {
             built_in: self.built_in.is_some(),
             configured: app.is_some(),
-            connected: app.is_some_and(|(id, _)| Some(id) == signed_in),
+            connected: app.is_some() && app == signed_in,
             redirect_uri: redirect_uri(),
         })
     }
@@ -307,7 +305,7 @@ impl Zoom {
 
     async fn authorize(
         &self,
-        app: &(String, Option<String>),
+        app: &str,
         state: String,
         back: Box<dyn PendingRedirect>,
         open_url: impl FnOnce(String) + Send,
@@ -321,7 +319,7 @@ impl Zoom {
             self.endpoints.authorize,
             encode(&[
                 ("response_type", "code"),
-                ("client_id", &app.0),
+                ("client_id", app),
                 ("redirect_uri", &redirect),
                 ("state", &state),
                 ("code_challenge", &challenge),
@@ -342,7 +340,7 @@ impl Zoom {
             ("code_verifier", verifier.as_str()),
         ];
         *access = Some(self.grant(app, &form).await?);
-        self.set_connected(Some(&app.0)).await
+        self.set_connected(Some(app)).await
     }
 
     pub async fn disconnect(&self) -> Result<()> {
@@ -355,19 +353,12 @@ impl Zoom {
     /// Trade a code or refresh token for an access token. The new refresh
     /// token is saved before the access token is handed out: Zoom expects the
     /// latest one next time.
-    async fn grant(
-        &self,
-        (id, secret): &(String, Option<String>),
-        form: &[(&str, &str)],
-    ) -> Result<Access> {
+    async fn grant(&self, app: &str, form: &[(&str, &str)]) -> Result<Access> {
         let mut form = form.to_vec();
-        let mut req = client()?
+        form.push(("client_id", app));
+        let req = client()?
             .post(&self.endpoints.token)
             .header("Content-Type", "application/x-www-form-urlencoded");
-        match secret {
-            Some(secret) => req = req.basic_auth(id, Some(secret)),
-            None => form.push(("client_id", id)),
-        }
         let (status, body) = send(req.body(encode(&form))).await?;
         if status != 200 {
             return Err(refusal(status, &body));
@@ -378,7 +369,7 @@ impl Zoom {
             self.vault.store(refresh).await?;
         }
         Ok(Access {
-            app_id: id.clone(),
+            app_id: app.to_owned(),
             token: answer.access_token,
             expires_at_ms: now_ms() + answer.expires_in.unwrap_or(3600) * 1000,
         })
@@ -390,7 +381,7 @@ impl Zoom {
         let app = self.app().await?.ok_or_else(signed_out)?;
         if let Some(a) = access.as_ref()
             && a.expires_at_ms - now_ms() > 60_000
-            && a.app_id == app.0
+            && a.app_id == app
             && stale != Some(a.token.as_str())
         {
             return Ok(a.token.clone());
@@ -603,14 +594,12 @@ mod tests {
         (log, base)
     }
 
-    async fn zoom(base: &str, refresh: Option<&str>, secret: &str) -> (tempfile::TempDir, Zoom) {
+    async fn zoom(base: &str, refresh: Option<&str>) -> (tempfile::TempDir, Zoom) {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("zoom.db")).unwrap();
-        let secret = secret.to_owned();
         db.write(move |conn| {
             let mut s = crate::db::repo::settings::get(conn)?;
             s.zoom_client_id = "app".into();
-            s.zoom_client_secret = secret;
             crate::db::repo::settings::set(conn, &s)
         })
         .await
@@ -623,7 +612,7 @@ mod tests {
     #[tokio::test]
     async fn rotated_refresh_tokens_are_saved_and_never_used_twice() {
         let (log, base) = fake().await;
-        let (_dir, z) = zoom(&base, Some("refresh-0"), "").await;
+        let (_dir, z) = zoom(&base, Some("refresh-0")).await;
         let calls = futures::future::join_all((0..4).map(|_| z.delete_meeting("123"))).await;
         assert!(calls.iter().all(|r| r.is_ok()), "{calls:?}");
         let grants = log
@@ -639,47 +628,43 @@ mod tests {
     #[tokio::test]
     async fn a_refused_refresh_ends_the_connection() {
         let (_log, base) = fake().await;
-        let (_dir, z) = zoom(&base, Some("outdated"), "").await;
+        let (_dir, z) = zoom(&base, Some("outdated")).await;
         let why = z.delete_meeting("123").await.unwrap_err();
         assert!(why.to_string().contains("isn't connected"));
         assert!(!z.status().await.unwrap().connected);
     }
 
     #[tokio::test]
-    async fn sign_in_uses_pkce_with_or_without_a_secret() {
-        for secret in ["", "s3cret"] {
-            let (log, base) = fake().await;
-            let (_dir, z) = zoom(&base, None, secret).await;
-            let app = z.require_app().await.unwrap();
-            let server = LoopbackServer::bind().await.unwrap();
-            let redirect = format!("http://127.0.0.1:{}/", server.port);
-            let (tx, rx) = tokio::sync::oneshot::channel::<String>();
-            let browser = tokio::spawn(async move {
-                let url = url::Url::parse(&rx.await.unwrap()).unwrap();
-                let q: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
-                assert_eq!(q["code_challenge_method"], "S256");
-                let back = format!("{}?code=abc&state={}", q["redirect_uri"], q["state"]);
-                reqwest::get(back).await.unwrap();
-                q["code_challenge"].clone()
-            });
-            z.authorize(&app, server, &redirect, |url| tx.send(url).unwrap())
-                .await
-                .unwrap();
-            let challenge = browser.await.unwrap();
-            let (_, body, auth) = log.lock().unwrap()[0].clone();
-            let form: std::collections::HashMap<_, _> =
-                url::form_urlencoded::parse(body.as_bytes())
-                    .into_owned()
-                    .collect();
-            let hashed = base64::engine::general_purpose::URL_SAFE_NO_PAD
-                .encode(sha2::Sha256::digest(form["code_verifier"].as_bytes()));
-            assert_eq!(hashed, challenge);
-            assert_eq!(form.contains_key("client_id"), secret.is_empty());
-            assert_eq!(auth.is_some(), !secret.is_empty());
-            assert!(z.status().await.unwrap().connected);
-            z.disconnect().await.unwrap();
-            assert!(!z.status().await.unwrap().connected && z.vault.load().await.is_err());
-        }
+    async fn sign_in_uses_pkce_and_no_secret() {
+        let (log, base) = fake().await;
+        let (_dir, z) = zoom(&base, None).await;
+        let app = z.require_app().await.unwrap();
+        let back = z.redirects.listen_on("state", 0).await.unwrap();
+        let (tx, rx) = tokio::sync::oneshot::channel::<String>();
+        let browser = tokio::spawn(async move {
+            let url = url::Url::parse(&rx.await.unwrap()).unwrap();
+            let q: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+            assert_eq!(q["code_challenge_method"], "S256");
+            let back = format!("{}?code=abc&state={}", q["redirect_uri"], q["state"]);
+            reqwest::get(back).await.unwrap();
+            q["code_challenge"].clone()
+        });
+        z.authorize(&app, "state".into(), back, |url| tx.send(url).unwrap())
+            .await
+            .unwrap();
+        let challenge = browser.await.unwrap();
+        let (_, body, auth) = log.lock().unwrap()[0].clone();
+        let form: std::collections::HashMap<_, _> = url::form_urlencoded::parse(body.as_bytes())
+            .into_owned()
+            .collect();
+        let hashed = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(sha2::Sha256::digest(form["code_verifier"].as_bytes()));
+        assert_eq!(hashed, challenge);
+        assert_eq!(form["client_id"], "app");
+        assert!(auth.is_none());
+        assert!(z.status().await.unwrap().connected);
+        z.disconnect().await.unwrap();
+        assert!(!z.status().await.unwrap().connected && z.vault.load().await.is_err());
     }
 
     async fn set_own_app(z: &Zoom, id: &'static str) {
@@ -696,7 +681,7 @@ mod tests {
     async fn without_any_app_there_is_nothing_to_connect() {
         assert!(DEFAULT_CLIENT_ID.is_none_or(|id| !id.is_empty()));
         let (_log, base) = fake().await;
-        let (_dir, z) = zoom(&base, None, "").await;
+        let (_dir, z) = zoom(&base, None).await;
         set_own_app(&z, "").await;
         let status = z.status().await.unwrap();
         assert!(!status.built_in && !status.configured && !status.connected);
@@ -710,8 +695,7 @@ mod tests {
     #[tokio::test]
     async fn your_own_app_wins_and_each_app_needs_its_own_sign_in() {
         let (log, base) = fake().await;
-        // A secret left in Settings never goes out with the official app.
-        let (_dir, mut z) = zoom(&base, Some("refresh-0"), "s3cret").await;
+        let (_dir, mut z) = zoom(&base, Some("refresh-0")).await;
         z.built_in = Some("official".into());
         z.delete_meeting("123").await.unwrap();
         assert!(z.status().await.unwrap().connected);
@@ -725,7 +709,7 @@ mod tests {
         assert!(log.lock().unwrap().is_empty());
 
         let app = z.require_app().await.unwrap();
-        assert_eq!(app, ("official".to_owned(), None));
+        assert_eq!(app, "official");
         let back = z.redirects.listen_on("state", 0).await.unwrap();
         z.authorize(&app, "state".into(), back, |url| {
             assert!(url.contains("client_id=official"));

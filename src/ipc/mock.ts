@@ -2011,7 +2011,6 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   googleClientId: "",
   googleClientSecret: "",
   zoomClientId: "mock-zoom-app",
-  zoomClientSecret: "",
   msClientId: "",
   msClientSecret: "",
   embeddingBackend: "local",

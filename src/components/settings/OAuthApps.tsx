@@ -16,7 +16,7 @@ import { Button, inputCls, SettingsGroup } from "./panelKit";
 
 export type OAuthAppId = "google" | "ms" | "zoom";
 
-type Field = "googleClientId" | "googleClientSecret" | "msClientId" | "msClientSecret" | "zoomClientId" | "zoomClientSecret";
+type Field = "googleClientId" | "googleClientSecret" | "msClientId" | "msClientSecret" | "zoomClientId";
 
 /** Full setup guide on GitHub; packaged builds ship no docs folder. */
 const OAUTH_DOCS_URL = "https://github.com/NextOSP/comail/blob/master/docs/oauth-setup.md";
@@ -261,14 +261,6 @@ function ZoomPanel({ settings, expanded, onToggle }: { settings: Settings; expan
           label={t("settings:oauth.zoom.clientId")}
           hint={t("settings:oauth.zoom.clientIdHint")}
           placeholder={t("settings:oauth.zoom.clientId")}
-        />
-        <OAuthField
-          settings={settings}
-          field="zoomClientSecret"
-          label={t("settings:oauth.zoom.clientSecret")}
-          hint={t("settings:oauth.zoom.clientSecretHint")}
-          placeholder={t("settings:oauth.zoom.clientSecret")}
-          secret
         />
         {status && (
           <div className="flex flex-col gap-1.5">

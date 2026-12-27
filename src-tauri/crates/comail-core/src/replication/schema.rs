@@ -121,7 +121,7 @@ pub const DEVICE_SETTINGS: &[&str] = &[
 ];
 
 /// Secrets inside the settings. A copy may change them but never gets them.
-pub const SECRET_SETTINGS: &[&str] = &["googleClientSecret", "msClientSecret", "zoomClientSecret"];
+pub const SECRET_SETTINGS: &[&str] = &["googleClientSecret", "msClientSecret"];
 
 pub fn find(name: &str) -> Option<&'static Table> {
     TABLES.iter().find(|t| t.name == name)

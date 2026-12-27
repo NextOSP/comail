@@ -100,7 +100,7 @@ pub(crate) const NEVER_EXPORT: &[&str] = &[
 const RULES_KEY: &str = "aiAutomationRules";
 
 /// OAuth app credentials: exported only when the user includes secrets.
-const SECRET_SETTINGS: &[&str] = &["googleClientSecret", "msClientSecret", "zoomClientSecret"];
+const SECRET_SETTINGS: &[&str] = &["googleClientSecret", "msClientSecret"];
 
 pub(crate) fn in_ai_section(key: &str) -> bool {
     key.starts_with("ai")
