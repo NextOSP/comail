@@ -491,6 +491,8 @@ function BulkBar({ count, onClear }: { count: number; onClear: () => void }) {
         className="co-pop-in pointer-events-auto flex items-center gap-1 rounded-card border border-hairline bg-bg1 px-2 py-1.5 shadow-elev-2"
       >
         <span className="px-2 text-sm font-semibold text-ink">{t("common:selectedCount", { count })}</span>
+        {/* A reply answers one email. */}
+        {count === 1 && <BulkButton label={t("common:focus.reply")} kbd={hint("reply")} onClick={run((c) => c.compose("reply"))} />}
         <BulkButton label={t("common:action.done")} kbd={hint("mark-done")} onClick={run((c) => c.act("archive"))} />
         <BulkButton label={t("common:action.snooze")} kbd={hint("snooze")} onClick={run((c) => c.openSnooze())} />
         <BulkButton label={t("common:action.star")} kbd={hint("star")} onClick={run((c) => c.toggleStar())} />

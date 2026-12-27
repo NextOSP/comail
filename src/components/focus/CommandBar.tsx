@@ -14,6 +14,7 @@ type Hint = { id: string; labelKey: string };
 /** The shortcuts worth seeing in each context, most frequent first. */
 const HINTS: Record<string, Hint[]> = {
   list: [
+    { id: "reply", labelKey: "common:focus.reply" },
     { id: "mark-done", labelKey: "common:focus.done" },
     { id: "snooze", labelKey: "common:focus.later" },
     { id: "compose", labelKey: "common:focus.compose" },
@@ -26,6 +27,7 @@ const HINTS: Record<string, Hint[]> = {
     { id: "snooze", labelKey: "common:focus.later" },
   ],
   selection: [
+    { id: "reply", labelKey: "common:focus.reply" },
     { id: "mark-done", labelKey: "common:focus.done" },
     { id: "snooze", labelKey: "common:focus.later" },
     { id: "star", labelKey: "common:focus.star" },
@@ -79,7 +81,9 @@ export function CommandBar({ screen }: { screen: Screen }) {
   else if (screen === "search" && !hasSearchRows) context = "searchEmpty";
   else if (selectedCount > 0) context = "selection";
 
-  const hints = HINTS[context].filter((h) => hint(h.id));
+  // A reply answers one email, so it leaves the bar when several are checked.
+  const hints = HINTS[context].filter((h) =>
+    hint(h.id) && !(context === "selection" && selectedCount > 1 && h.id === "reply"));
   const fade = reduce
     ? { initial: false as const, animate: { opacity: 1 }, exit: { opacity: 0, transition: { duration: 0 } } }
     : {
