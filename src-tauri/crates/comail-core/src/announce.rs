@@ -5,6 +5,10 @@
 //! owner wrote. In place of the desktop's banner, [`pass`] decides by the same
 //! rules and writes an [`Announcement`] in the same transaction, so a message is
 //! announced once wherever the process stops. The host takes it from there.
+//!
+//! Unlike the desktop, a server also announces what came while it was stopped or
+//! had no connection: unread mail that sync hadn't seen yet, from after the last
+//! complete look at that inbox. An update would swallow it otherwise.
 
 use crate::db::repo::{
     self,
@@ -15,14 +19,24 @@ use crate::models::{Settings, now_ms};
 use crate::{Core, NotificationOutboxItem};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 use tokio::sync::watch;
 
 const HOUR_MS: i64 = 60 * 60 * 1000;
 const DAY_MS: i64 = 24 * HOUR_MS;
-/// Mail that waited longer than this isn't news: nobody announced it when it
-/// came, for example because the host didn't ask for it yet.
-const STALE_MS: i64 = HOUR_MS;
+/// Older mail isn't news any more, whether it came while the server was stopped
+/// or waited here for a decision.
+const STALE_MS: i64 = 12 * HOUR_MS;
+/// The clocks of the mail provider and this computer may differ.
+const CLOCKS_MS: i64 = 5 * 60 * 1000;
+/// More missed messages than this become one number.
+const MOST_MISSED: usize = 10;
+/// Missed mail comes in pages and from several accounts. Wait until no more
+/// comes before counting it.
+const MISSED_SETTLE_MS: i64 = 10_000;
+/// How often the time of a look at an inbox is written at most.
+const CHECK_APART_MS: i64 = 60_000;
 /// How long to wait for the text. Late is worse than without.
 const BODY_WAIT_MS: i64 = 5_000;
 const BODY_RECHECK_MS: i64 = 1_000;
@@ -78,13 +92,46 @@ pub enum Announced {
     },
     /// These were read, archived, deleted or snoozed.
     Gone { messages: Vec<i64> },
+    /// So many came to this account while the server was stopped or offline,
+    /// too many to announce each.
+    More { account: i64, count: u32 },
 }
 
-/// Get a server's database ready, before its mail starts to move.
-pub(crate) fn prepare(conn: &Connection, announce: bool, restored: bool) -> Result<()> {
+/// When each account's inbox was last looked at before this start. Without an
+/// entry nothing counts as missed: a new account, or a restored backup.
+pub(crate) type LastChecked = HashMap<i64, i64>;
+
+/// Every message up to now is known.
+pub(crate) fn note_checked(conn: &Connection, account: i64, now: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO inbox_checks (account_id, checked_at) VALUES (?1, ?2)
+         ON CONFLICT (account_id) DO UPDATE SET checked_at = excluded.checked_at
+         WHERE excluded.checked_at - checked_at NOT BETWEEN 0 AND ?3",
+        params![account, now, CHECK_APART_MS],
+    )?;
+    Ok(())
+}
+
+/// Whether a message sync hadn't seen came while nobody was looking.
+pub(crate) fn was_missed(since: Option<i64>, arrived: i64, now: i64) -> bool {
+    since.is_some_and(|since| arrived > since - CLOCKS_MS) && now - arrived < STALE_MS
+}
+
+/// Get a server's database ready, before its mail starts to move. Returns when
+/// its inboxes were last looked at, if it announces mail.
+pub(crate) fn prepare(
+    conn: &Connection,
+    announce: bool,
+    restored: bool,
+) -> Result<Option<LastChecked>> {
     if announce && !restored {
-        return Ok(());
+        let mut stmt = conn.prepare("SELECT account_id, checked_at FROM inbox_checks")?;
+        let checks = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        return Ok(Some(checks));
     }
+    conn.execute("DELETE FROM inbox_checks", [])?;
     // What waited for the host is from another time.
     conn.execute("DELETE FROM announcements", [])?;
     if announce {
@@ -98,7 +145,7 @@ pub(crate) fn prepare(conn: &Connection, announce: bool, restored: bool) -> Resu
     } else {
         conn.execute("DELETE FROM announced_messages", [])?;
     }
-    Ok(())
+    Ok(announce.then(LastChecked::new))
 }
 
 /// Whether a pass would have anything to do. Spares most writes.
@@ -131,20 +178,14 @@ fn gone(conn: &Connection, limit: i64) -> Result<Vec<i64>> {
 /// for the host.
 pub(crate) fn pass(conn: &mut Connection, now: i64) -> Result<bool> {
     let tx = conn.transaction()?;
-    let mut added = false;
     let settings = repo::settings::get(&tx)?;
+    let mut added = pass_missed(&tx, &settings, now)?;
     loop {
         let due = repo::notifications::list_due(&tx, now, AT_ONCE)?;
         for item in &due {
             match decide(&tx, item, &settings, now)? {
                 Ok(new) => {
-                    add(&tx, Some(item.message_id), &new, now)?;
-                    tx.execute(
-                        "INSERT OR REPLACE INTO announced_messages (message_id, announced_at)
-                         VALUES (?1, ?2)",
-                        params![item.message_id, now],
-                    )?;
-                    repo::notifications::mark_delivered(&tx, item.id, now)?;
+                    announce(&tx, item, &new, now)?;
                     added = true;
                 }
                 Err(Decision::Defer(until)) => {
@@ -186,6 +227,68 @@ pub(crate) fn pass(conn: &mut Connection, now: i64) -> Result<bool> {
     trim(&tx, now)?;
     tx.commit()?;
     Ok(added)
+}
+
+/// Decide about everything that came while nobody was looking, together: many
+/// messages at once become one number for each account.
+fn pass_missed(conn: &Connection, settings: &Settings, now: i64) -> Result<bool> {
+    let missed = repo::notifications::list_missed(conn)?;
+    let Some(newest) = missed.iter().map(|item| item.created_at).max() else {
+        return Ok(false);
+    };
+    let mut wait = Some(newest + MISSED_SETTLE_MS).filter(|until| now < *until);
+    let mut news = Vec::new();
+    let mut others = Vec::new();
+    if wait.is_none() {
+        for item in &missed {
+            match decide(conn, item, settings, now)? {
+                Ok(new) => news.push((item, new)),
+                Err(Decision::Suppress(reason)) => others.push((item, reason)),
+                Err(Decision::Defer(until)) => wait = wait.max(Some(until)),
+                Err(Decision::Deliver) => unreachable!("it comes with its text"),
+            }
+        }
+    }
+    if let Some(until) = wait {
+        // Later than now, or the caller would decide about each by itself.
+        for item in &missed {
+            repo::notifications::defer(conn, item.id, until.max(now + 1))?;
+        }
+        return Ok(false);
+    }
+    for (item, reason) in others {
+        repo::notifications::mark_suppressed(conn, item.id, now, reason)?;
+    }
+    if news.len() <= MOST_MISSED {
+        for (item, new) in &news {
+            announce(conn, item, new, now)?;
+        }
+    } else {
+        let mut counts = BTreeMap::<i64, u32>::new();
+        for (item, _) in &news {
+            *counts.entry(item.account_id).or_default() += 1;
+            repo::notifications::mark_delivered(conn, item.id, now)?;
+        }
+        for (account, count) in counts {
+            add(conn, None, &Announced::More { account, count }, now)?;
+        }
+    }
+    Ok(!news.is_empty())
+}
+
+fn announce(
+    conn: &Connection,
+    item: &NotificationOutboxItem,
+    new: &Announced,
+    now: i64,
+) -> Result<()> {
+    add(conn, Some(item.message_id), new, now)?;
+    conn.execute(
+        "INSERT OR REPLACE INTO announced_messages (message_id, announced_at) VALUES (?1, ?2)",
+        params![item.message_id, now],
+    )?;
+    repo::notifications::mark_delivered(conn, item.id, now)?;
+    Ok(())
 }
 
 /// What to announce about one message, or why not (yet).
@@ -417,7 +520,7 @@ mod tests {
                     excerpt,
                     ..
                 } => Some((message, subject, excerpt)),
-                Announced::Gone { .. } => None,
+                Announced::Gone { .. } | Announced::More { .. } => None,
             })
             .collect()
     }
@@ -628,6 +731,112 @@ mod tests {
         prepare(&conn, false, false).unwrap();
         assert!(all(&mut conn).is_empty());
         assert!(gone(&conn, 1).unwrap().is_empty());
+    }
+
+    fn missed(conn: &Connection, subject: &str) -> i64 {
+        let id = arrives(conn, subject, Some("x"));
+        repo::notifications::mark_missed(conn, id).unwrap();
+        id
+    }
+
+    #[test]
+    fn a_few_missed_messages_are_announced_and_many_are_counted() {
+        for (count, single) in [(MOST_MISSED, true), (MOST_MISSED + 1, false)] {
+            let mut conn = mailbox(|_| {});
+            conn.execute_batch(
+                "INSERT INTO accounts (id, email, provider, auth_kind, username,
+                     imap_host, imap_port, smtp_host, smtp_port, created_at)
+                 VALUES (2, 'two@test.dev', 'imap', 'password', 'me', 'h', 993, 'h', 587, 0);",
+            )
+            .unwrap();
+            let ids: Vec<i64> = (0..count)
+                .map(|n| missed(&conn, &format!("Mail {n}")))
+                .collect();
+            conn.execute(
+                "UPDATE notification_outbox SET account_id = 2 WHERE message_id = ?1",
+                [ids[0]],
+            )
+            .unwrap();
+            // Not counted: read meanwhile, and not in a tab that notifies.
+            let read = missed(&conn, "Read");
+            conn.execute("UPDATE messages SET is_read = 1 WHERE id = ?1", [read])
+                .unwrap();
+            let list = missed(&conn, "List");
+            conn.execute("UPDATE messages SET is_automated = 1 WHERE id = ?1", [list])
+                .unwrap();
+            // Live mail doesn't wait for them.
+            let live = arrives(&conn, "Live", Some("x"));
+            assert!(pass(&mut conn, NOW).unwrap());
+            assert_eq!(news(&mut conn)[0].0, live);
+            assert_eq!(all(&mut conn).len(), 1);
+            assert!(waits(&conn).unwrap() && !has_work(&conn, NOW).unwrap());
+
+            assert!(pass(&mut conn, NOW + MISSED_SETTLE_MS).unwrap());
+            let mut told = all(&mut conn);
+            told.remove(0);
+            if single {
+                let told: Vec<i64> = news(&mut conn)[1..].iter().map(|n| n.0).collect();
+                assert_eq!(told, ids);
+            } else {
+                let counts = [(1, count as u32 - 1), (2, 1)];
+                assert_eq!(
+                    told,
+                    counts.map(|(account, count)| Announced::More { account, count })
+                );
+            }
+            assert!(!waits(&conn).unwrap());
+            assert!(!pass(&mut conn, NOW + 2 * MISSED_SETTLE_MS).unwrap());
+        }
+    }
+
+    #[test]
+    fn missed_mail_is_counted_only_when_all_of_it_is_decided() {
+        let mut conn = mailbox(|_| {});
+        let first = missed(&conn, "First");
+        conn.execute("UPDATE threads SET routed_tab = 'pending'", [])
+            .unwrap();
+        // Another page came later.
+        let second = missed(&conn, "Second");
+        conn.execute(
+            "UPDATE notification_outbox SET created_at = ?2 WHERE message_id = ?1",
+            params![second, NOW + 5_000],
+        )
+        .unwrap();
+        for at in [0, 10_000, 15_000, 20_000] {
+            assert!(!pass(&mut conn, NOW + at).unwrap(), "{at}");
+        }
+        conn.execute("UPDATE threads SET routed_tab = 'important'", [])
+            .unwrap();
+        assert!(pass(&mut conn, NOW + 25_000).unwrap());
+        let told: Vec<i64> = news(&mut conn).iter().map(|n| n.0).collect();
+        assert_eq!(told, [first, second]);
+    }
+
+    #[test]
+    fn missed_begins_at_the_last_look_at_an_inbox() {
+        assert!(was_missed(Some(NOW - 1000), NOW, NOW));
+        assert!(was_missed(Some(NOW), NOW - CLOCKS_MS + 1, NOW));
+        assert!(!was_missed(Some(NOW), NOW - CLOCKS_MS, NOW));
+        // Long ago, and an account that is new or was restored.
+        assert!(was_missed(Some(0), NOW - STALE_MS + 1, NOW));
+        assert!(!was_missed(Some(0), NOW - STALE_MS, NOW));
+        assert!(!was_missed(None, NOW, NOW));
+
+        let conn = mailbox(|_| {});
+        let checks = |restored| prepare(&conn, true, restored).unwrap().unwrap();
+        assert!(checks(false).is_empty());
+        note_checked(&conn, 1, NOW).unwrap();
+        note_checked(&conn, 1, NOW + CHECK_APART_MS).unwrap();
+        assert_eq!(checks(false), LastChecked::from([(1, NOW)]));
+        note_checked(&conn, 1, NOW + CHECK_APART_MS + 1).unwrap();
+        assert_eq!(checks(false)[&1], NOW + CHECK_APART_MS + 1);
+        // The clock was wrong.
+        note_checked(&conn, 1, NOW).unwrap();
+        assert_eq!(checks(false)[&1], NOW);
+        assert!(checks(true).is_empty() && checks(false).is_empty());
+        note_checked(&conn, 1, NOW).unwrap();
+        assert_eq!(prepare(&conn, false, false).unwrap(), None);
+        assert!(checks(false).is_empty());
     }
 
     #[test]

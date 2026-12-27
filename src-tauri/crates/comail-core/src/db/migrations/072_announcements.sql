@@ -14,3 +14,11 @@ CREATE TABLE announced_messages (
     message_id INTEGER PRIMARY KEY,
     announced_at INTEGER NOT NULL
 );
+-- When all mail of an account's inbox had last been seen. What comes after it
+-- while the server is stopped or offline is still announced.
+CREATE TABLE inbox_checks (
+    account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    checked_at INTEGER NOT NULL
+);
+-- Came while nobody was looking, so there may be many at once.
+ALTER TABLE notification_outbox ADD COLUMN missed INTEGER NOT NULL DEFAULT 0;

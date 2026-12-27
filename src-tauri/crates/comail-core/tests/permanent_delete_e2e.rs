@@ -122,6 +122,7 @@ async fn shared_action_and_mcp_delete_with_remote_confirmation_and_safety_guards
             paths: Arc::new(paths),
             tokens: TokenProvider::new(),
             send_fence: None,
+            last_checked: None,
         };
         let config = core
             .db
@@ -666,6 +667,7 @@ async fn reset_delete_preserves_the_replacement_on_the_server() {
         paths: Arc::new(paths),
         tokens: TokenProvider::new(),
         send_fence: None,
+        last_checked: None,
     };
     queue::execute_due(&ctx, &config, &mut session)
         .await

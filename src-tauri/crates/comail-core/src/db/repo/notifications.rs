@@ -354,6 +354,28 @@ pub fn list_due(conn: &Connection, now: i64, limit: i64) -> Result<Vec<Notificat
     Ok(rows)
 }
 
+/// The message came while the server was stopped or offline.
+pub fn mark_missed(conn: &Connection, message_id: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE notification_outbox SET missed = 1
+         WHERE message_id = ?1 AND state = 'pending'",
+        params![message_id],
+    )?;
+    Ok(())
+}
+
+/// Everything missed that nobody decided about yet, due or not.
+pub fn list_missed(conn: &Connection) -> Result<Vec<NotificationOutboxItem>> {
+    let mut stmt = conn.prepare(
+        "SELECT * FROM notification_outbox WHERE state = 'pending' AND missed = 1
+         ORDER BY created_at, id",
+    )?;
+    let rows = stmt
+        .query_map([], from_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
 /// Claim a due row immediately before calling the native notification API.
 /// Attempts count actual delivery starts rather than scheduling failures.
 pub fn try_claim(conn: &Connection, id: i64, claimed_at: i64) -> Result<bool> {
