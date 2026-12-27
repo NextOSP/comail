@@ -29,6 +29,7 @@ pub mod models;
 pub mod moving;
 pub mod notice;
 pub mod oauth;
+pub mod open_tracking;
 pub mod otp;
 pub mod preview;
 pub mod provider;
@@ -294,6 +295,10 @@ pub struct CoreOptions {
     pub role: SyncRole,
     pub send_fence: Option<Arc<dyn SendFence>>,
     pub missing_file: Option<Arc<dyn files::MissingFile>>,
+    /// The public https address where the host serves the images of
+    /// [`open_tracking`], and tells [`Core::record_open`]. `None`: no message
+    /// is tracked. Only a server's is used.
+    pub opens_base: Option<url::Url>,
 }
 
 /// Whose mailbox a database holds.
@@ -322,7 +327,40 @@ impl Default for CoreOptions {
             role: SyncRole::Standalone,
             send_fence: None,
             missing_file: None,
+            opens_base: None,
         }
+    }
+}
+
+/// What the AI is asked about a thread's tab, apart from the thread.
+struct RoutingInputs {
+    settings: Settings,
+    splits: Vec<SplitRule>,
+    catalog: Vec<route::CategoryDef>,
+}
+
+impl RoutingInputs {
+    fn load(conn: &rusqlite::Connection) -> Result<Self> {
+        let settings = repo::settings::get(conn)?;
+        Ok(RoutingInputs {
+            splits: repo::splits::list(conn)?,
+            catalog: route::category_catalog(conn, &settings.ai_category_descriptions)?,
+            settings,
+        })
+    }
+
+    /// Whether answers to these hold for `now` too.
+    fn same_questions(&self, now: &Self) -> bool {
+        let about = |s: &Settings| {
+            (
+                s.auto_labels_enabled,
+                s.ai_categorize,
+                s.ai_category_prompt.clone(),
+            )
+        };
+        self.splits == now.splits
+            && self.catalog == now.catalog
+            && about(&self.settings) == about(&now.settings)
     }
 }
 
@@ -405,6 +443,11 @@ impl Core {
             .join("blobs")
             .to_string_lossy()
             .into_owned();
+        let opens_base = options
+            .opens_base
+            .as_ref()
+            .map(open_tracking::checked)
+            .transpose()?;
         db.write(move |conn| {
             use replication::schema;
             let found = schema::role(conn)?;
@@ -412,6 +455,7 @@ impl Core {
             match (role, found) {
                 (SyncRole::Server, _) => {
                     schema::install_server(&tx, restored)?;
+                    open_tracking::set_address(&tx, opens_base.as_deref())?;
                     if restored {
                         calendar::outside::doubt_all(&tx)?;
                     }
@@ -4419,6 +4463,7 @@ impl Core {
                 attachments: vec![ics],
                 planned_send_at: None,
                 planned_done: false,
+                track_opens: Some(Some(false)),
             })
             .await?;
         self.queue_send(QueueSendArgs {
@@ -5879,15 +5924,31 @@ impl Core {
     /// at all, checks count as "no" and categories use the built-in heuristic,
     /// so nothing stays pending for want of an API key. A configured AI that
     /// fails leaves the thread pending for a later retry.
+    ///
+    /// Adding a category or changing a rule doesn't wait for this. Answers to
+    /// the old questions are dropped then, and the threads are asked about anew.
     pub async fn classify_pending(&self, limit: i64) -> Result<i64> {
         let _guard = self.ai_router_lock.lock().await;
-        let settings = self.db.read(|conn| repo::settings::get(conn)).await?;
+        loop {
+            if let Some(count) = self.classify_once(limit).await? {
+                return Ok(count);
+            }
+            tracing::debug!("ai routing: the tabs changed meanwhile, asking again");
+        }
+    }
+
+    /// One pass of [`Core::classify_pending`]; `None` when its answers were
+    /// dropped.
+    async fn classify_once(&self, limit: i64) -> Result<Option<i64>> {
+        let RoutingInputs {
+            settings,
+            splits,
+            catalog,
+        } = self.db.read(|conn| RoutingInputs::load(conn)).await?;
         let fallback =
             route::Fallback::from_settings(settings.auto_labels_enabled, settings.ai_categorize);
-        let descriptions = settings.ai_category_descriptions.clone();
-
         // (thread id, facts if it has inbound mail, rule facts)
-        let (jobs, cache, splits, catalog) = self
+        let (jobs, cache) = self
             .db
             .read(move |conn| {
                 let ids: Vec<i64> = conn
@@ -5905,16 +5966,11 @@ impl Core {
                         route::RuleSubject::load(conn, id)?,
                     ));
                 }
-                Ok((
-                    jobs,
-                    route::load_cache(conn)?,
-                    repo::splits::list(conn)?,
-                    route::category_catalog(conn, &descriptions)?,
-                ))
+                Ok((jobs, route::load_cache(conn)?))
             })
             .await?;
         if jobs.is_empty() {
-            return Ok(0);
+            return Ok(Some(0));
         }
 
         let split_ai = if splits.iter().any(|s| s.ai.is_some()) {
@@ -6040,10 +6096,20 @@ impl Core {
             )));
         }
 
+        let asked = RoutingInputs {
+            settings,
+            splits,
+            catalog,
+        };
         let count = self
             .db
             .write(move |conn| {
                 use rusqlite::OptionalExtension;
+                let tx = conn.transaction()?;
+                let conn = &*tx;
+                if !asked.same_questions(&RoutingInputs::load(conn)?) {
+                    return Ok(None);
+                }
                 for (domain, key) in &cache_writes {
                     route::cache_put(conn, domain, key)?;
                 }
@@ -6068,10 +6134,11 @@ impl Core {
                         count += 1;
                     }
                 }
-                Ok(count)
+                tx.commit()?;
+                Ok(Some(count))
             })
             .await?;
-        if count > 0 {
+        if count.is_some_and(|n| n > 0) {
             self.bus.emit(CoreEvent::MailUpdated { thread_ids: vec![] });
         }
         Ok(count)
@@ -7616,7 +7683,8 @@ fn load_draft(conn: &rusqlite::Connection, draft_id: i64) -> Result<SaveDraftArg
             "SELECT m.account_id, m.to_json, m.cc_json, m.bcc_json, m.subject,
                     COALESCE(b.text_body, ''), b.html_body,
                     COALESCE(dm.mode, 'new'), dm.in_reply_to_message_id,
-                    m.is_draft, dm.planned_send_at, COALESCE(dm.planned_done, 0)
+                    m.is_draft, dm.planned_send_at, COALESCE(dm.planned_done, 0),
+                    dm.track_opens
              FROM messages m
              LEFT JOIN message_bodies b ON b.message_id = m.id
              LEFT JOIN drafts_meta dm ON dm.message_id = m.id
@@ -7639,6 +7707,7 @@ fn load_draft(conn: &rusqlite::Connection, draft_id: i64) -> Result<SaveDraftArg
                         attachments: Vec::new(),
                         planned_send_at: row.get(10)?,
                         planned_done: row.get::<_, i64>(11)? != 0,
+                        track_opens: Some(row.get(12)?),
                     },
                     is_draft,
                 ))
@@ -7667,9 +7736,12 @@ fn load_draft(conn: &rusqlite::Connection, draft_id: i64) -> Result<SaveDraftArg
 
 fn persist_draft(
     tx: &rusqlite::Transaction<'_>,
-    args: SaveDraftArgs,
+    mut args: SaveDraftArgs,
     staged: &[DraftAttachmentIn],
 ) -> Result<(i64, Vec<i64>, Option<i64>)> {
+    if let Some(html) = args.body_html.take() {
+        args.body_html = Some(open_tracking::OwnImages::load(tx)?.removed(html));
+    }
     let drafts_folder = repo::folders::by_role(tx, args.account_id, roles::DRAFTS)?.map(|f| f.id);
 
     let previous = args.draft_id.map(|id| editable_draft(tx, id)).transpose()?;
@@ -7712,6 +7784,19 @@ fn persist_draft(
         [args.account_id],
         |row| row.get(0),
     )?;
+
+    let track_opens: Option<bool> = match (args.track_opens, args.draft_id) {
+        (Some(given), _) => given,
+        (None, Some(id)) => tx
+            .query_row(
+                "SELECT track_opens FROM drafts_meta WHERE message_id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten(),
+        (None, None) => None,
+    };
 
     let mut moved_account = None;
     let mut copy_source = None;
@@ -7829,12 +7914,13 @@ fn persist_draft(
         )?;
     }
     tx.execute(
-        "INSERT INTO drafts_meta (message_id, mode, in_reply_to_message_id, planned_send_at, planned_done)
-         VALUES (?1, ?2, ?3, ?4, ?5)
+        "INSERT INTO drafts_meta (message_id, mode, in_reply_to_message_id, planned_send_at, planned_done, track_opens)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT(message_id) DO UPDATE SET in_reply_to_message_id = excluded.in_reply_to_message_id,
                                                planned_send_at = excluded.planned_send_at,
-                                               planned_done = excluded.planned_done",
-        rusqlite::params![draft_id, args.mode, parent_id, args.planned_send_at, args.planned_done],
+                                               planned_done = excluded.planned_done,
+                                               track_opens = excluded.track_opens",
+        rusqlite::params![draft_id, args.mode, parent_id, args.planned_send_at, args.planned_done, track_opens],
     )?;
 
     tx.execute(

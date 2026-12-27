@@ -33,20 +33,20 @@ describe("readServerTarget", () => {
 
   it("refuses what isn't an address", () => {
     expect(problem("  ")).toBe("empty");
-    for (const bad of ["ftp://example.org", "https://", "my server", "https://me:secret@example.org", "slimmail://other?server=x"]) {
+    for (const bad of ["ftp://example.org", "https://", "my server", "https://me:secret@example.org", "slimemail://other?server=x"]) {
       expect(problem(bad), bad).toBe("bad_address");
     }
   });
 
   it("reads pairing and setup links", () => {
-    expect(readServerTarget(`slimmail://pair?server=https%3A%2F%2F192.168.1.20%3A8787&code=abc&fp=${FP.toUpperCase()}`))
+    expect(readServerTarget(`slimemail://pair?server=https%3A%2F%2F192.168.1.20%3A8787&code=abc&fp=${FP.toUpperCase()}`))
       .toEqual({ ok: true, url: "https://192.168.1.20:8787", link: "pair", fingerprint: FP, code: "abc" });
-    expect(readServerTarget("slimmail://setup?server=https%3A%2F%2Fmail.example.org&code=x-y"))
+    expect(readServerTarget("slimemail://setup?server=https%3A%2F%2Fmail.example.org&code=x-y"))
       .toEqual({ ok: true, url: "https://mail.example.org", link: "setup", fingerprint: null, code: "x-y" });
   });
 
   it("never drops a fingerprint it can't read, and stops at newer or unencrypted links", () => {
-    const link = (rest: string, server = "https%3A%2F%2Fa.example") => `slimmail://pair?server=${server}${rest}`;
+    const link = (rest: string, server = "https%3A%2F%2Fa.example") => `slimemail://pair?server=${server}${rest}`;
     expect(problem(link("&code=abc&fp=1234"))).toBe("bad_address");
     expect(problem(link("&code=abc&fp="))).toBe("bad_address");
     expect(problem(link(`&fp=${FP}`))).toBe("bad_address");

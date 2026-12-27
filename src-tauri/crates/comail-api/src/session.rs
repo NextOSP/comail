@@ -27,6 +27,7 @@ use comail_protocol::connect::{
     PairingReply, RecoveryKeyReply, SetupReply, SetupRequest,
 };
 use comail_protocol::error::ErrorCode;
+use comail_protocol::opens::OpensCheck;
 use comail_protocol::secret::Secret;
 use comail_protocol::sync::{Event, SYNC_EVENT};
 use serde::{Deserialize, Serialize};
@@ -721,6 +722,19 @@ impl Session {
                 self.tell_status().await;
                 self.status().await.map_err(ipc)
             }
+            "server_opens_check" => {
+                let check: std::result::Result<OpensCheck, TransportError> = self
+                    .client()?
+                    .call(reqwest::Method::POST, "/v1/opens/check", &json!({}))
+                    .await;
+                match check {
+                    Ok(check) => Ok(json!(check)),
+                    Err(TransportError::Refused(e)) if e.code == ErrorCode::NotFound => {
+                        Err(fail("server_too_old", "the server doesn't know of this"))
+                    }
+                    Err(e) => Err(refused(e)),
+                }
+            }
             "server_pairing_code" => {
                 let pairing: PairingReply = self
                     .client()?
@@ -815,7 +829,7 @@ impl Session {
     }
 
     async fn check(&self, text: &str) -> Reply {
-        let link = match text.trim().starts_with("slimmail://") {
+        let link = match text.trim().starts_with("slimemail://") {
             true => Some(link(text)?),
             false => None,
         };

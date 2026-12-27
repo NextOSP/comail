@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { subscribeMockEvent } from "./mockEvents";
 import { oldCopies } from "../lib/server";
-import { forgetMockSend, mockComputerIsEmpty, mockLeft, mockSendFrom, mockServer, setMockServerScenario } from "./mockServer";
+import { forgetMockSend, mockComputerIsEmpty, mockLeft, mockOpenTracking, mockSendFrom, mockServer, setMockServerScenario } from "./mockServer";
 import type { ServerDevice, ServerMovePhase, ServerMoveProgress, ServerStatus } from "./types";
 
 const data = { accounts: [], drafts: 2, scheduled: [{ draftId: 7, subject: "Plan", sendAt: Date.now() + 3_600_000 }], snoozed: 1 };
@@ -32,6 +32,15 @@ afterEach(() => {
 });
 
 describe("mock server", () => {
+  it("offers open tracking only once a server sends the mail", async () => {
+    expect(mockOpenTracking()).toMatchObject({ available: false, reason: "no_server" });
+    expect((await run("server_opens_check")).error).toBe("unreachable");
+    setMockServerScenario("reinstalled");
+    await run("server_connect_link", { link: "slimemail://pair?server=https%3A%2F%2Fa.example&code=ok" });
+    expect(mockOpenTracking()).toMatchObject({ available: true, reason: null });
+    expect((await run("server_opens_check")).value).toMatchObject({ result: "works" });
+  });
+
   it("starts here, hands out the key until it is kept, then moves", async () => {
     await run("server_host_start", { startAtSignIn: true });
     expect(await status()).toMatchObject({ state: "online", hostedHere: true, moved: false, recoveryKeyPending: true });
@@ -47,7 +56,7 @@ describe("mock server", () => {
   it("needs no move on a freshly installed computer, and points out its old copy", async () => {
     setMockServerScenario("reinstalled");
     expect(mockComputerIsEmpty()).toBe(true);
-    await run("server_connect_link", { link: "slimmail://pair?server=https%3A%2F%2Fa.example&code=ok" });
+    await run("server_connect_link", { link: "slimemail://pair?server=https%3A%2F%2Fa.example&code=ok" });
     expect(await status()).toMatchObject({ state: "online", moved: true, recoveryKeyPending: false });
     expect(mockComputerIsEmpty()).toBe(false);
     expect(oldCopies((await run("server_devices")).value as ServerDevice[]).map((d) => d.id)).toEqual(["d0"]);
@@ -63,7 +72,7 @@ describe("mock server", () => {
   it("keeps everything when the same server moved, and refuses another one", async () => {
     setMockServerScenario("offline");
     const pinned = (await status()).fingerprint;
-    const link = (code: string) => `slimmail://pair?server=https%3A%2F%2Fnew.example&code=${code}&fp=${pinned}`;
+    const link = (code: string) => `slimemail://pair?server=https%3A%2F%2Fnew.example&code=${code}&fp=${pinned}`;
     expect((await run("server_connect_link", { link: link("other") })).error).toBe("other_server");
     await run("server_connect_link", { link: link("ok") });
     expect(await status()).toMatchObject({ state: "online", url: "https://new.example", moved: true });
@@ -74,7 +83,7 @@ describe("mock server", () => {
     setMockServerScenario("other_server");
     expect(await status()).toMatchObject({ state: "other_server", moved: true, waitingChanges: 3 });
     const pinned = (await status()).fingerprint;
-    const link = (code: string) => `slimmail://pair?server=https%3A%2F%2Fnew.example&code=${code}&fp=${pinned}`;
+    const link = (code: string) => `slimemail://pair?server=https%3A%2F%2Fnew.example&code=${code}&fp=${pinned}`;
     expect((await run("server_connect_link", { link: link("other") })).error).toBe("other_server");
     expect(await status()).toMatchObject({ state: "other_server", waitingChanges: 3 });
     await run("server_connect_link", { link: link("ok") });
@@ -83,7 +92,7 @@ describe("mock server", () => {
 
   it("changes nothing when a server can't prove it is the known one", async () => {
     setMockServerScenario("certificate_changed");
-    const link = (code: string) => `slimmail://pair?server=https%3A%2F%2Fnew.example&code=${code}&fp=${"ab".repeat(32)}`;
+    const link = (code: string) => `slimemail://pair?server=https%3A%2F%2Fnew.example&code=${code}&fp=${"ab".repeat(32)}`;
     const before = await status();
     expect((await run("server_connect_link", { link: link("unproven") })).error).toBe("server_unproven");
     expect(await status()).toEqual(before);
@@ -135,7 +144,7 @@ describe("mock server", () => {
     expect((await run("server_check", { url: "https://selfsigned.example" })).error).toBe("untrusted_certificate");
     const login = { url: "https://a.example", fingerprint: null, login: "me", password: "wrong" };
     expect((await run("server_connect", login)).error).toBe("wrong_login");
-    expect((await run("server_connect_link", { link: "slimmail://pair?server=https%3A%2F%2Fa.example&code=wrong" })).error).toBe("wrong_code");
+    expect((await run("server_connect_link", { link: "slimemail://pair?server=https%3A%2F%2Fa.example&code=wrong" })).error).toBe("wrong_code");
   });
 
   it("passes a waiting send to the server when it answers", () => {

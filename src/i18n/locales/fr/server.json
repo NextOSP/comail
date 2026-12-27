@@ -34,7 +34,7 @@
     "noCommand": "Le programme d'installation n'est pas encore disponible.",
     "pasteLink": "2. Collez le lien qu'elle affiche",
     "target": "Lien ou adresse",
-    "targetHint": "Le lien commence par slimmail://. Une adresse ressemble à https://mail.example.org.",
+    "targetHint": "Le lien commence par slimemail://. Une adresse ressemble à https://mail.example.org.",
     "next": "Continuer",
     "change": "Modifier",
     "pinned": "Le certificat correspond à celui du lien.",
@@ -227,11 +227,10 @@
   "protect": {
     "title": "Comment vos e-mails sont protégés",
     "connection": "La connexion est chiffrée, et chaque appareil n'accepte que le certificat de votre serveur.",
-    "disk": "Les mots de passe e-mail, les identifiants et les sauvegardes sont chiffrés sur le serveur. Les e-mails eux-mêmes ne le sont pas encore ; activez donc le chiffrement du disque de cette machine.",
+    "disk": "Vos e-mails, mots de passe e-mail, identifiants et sauvegardes sont chiffrés sur le disque du serveur. La clé se trouve sur la même machine ; activez donc aussi le chiffrement de son disque, en cas de vol.",
     "passwords": "Les mots de passe de vos comptes e-mail ne sont plus jamais affichés, même à vous.",
     "devices": "Vous pouvez déconnecter un appareil perdu à tout moment.",
-    "limit": "Il ne peut pas vous protéger de quelqu'un qui contrôle la machine en marche. Cette personne pourrait lire vos e-mails ; n'utilisez donc qu'une machine de confiance.",
-    "diskEncrypted": "Vos e-mails, mots de passe e-mail, identifiants et sauvegardes sont chiffrés sur le disque du serveur."
+    "limit": "Il ne peut pas vous protéger de quelqu'un qui contrôle la machine en marche. Cette personne pourrait lire vos e-mails ; n'utilisez donc qu'une machine de confiance."
   },
   "sendLater": {
     "server": "Votre serveur l'envoie, même quand cet ordinateur est éteint.",
@@ -273,7 +272,8 @@
     "busy": "Le serveur est occupé. Réessayez dans un instant.",
     "internal": "Le serveur a rencontré un problème. Réessayez.",
     "other_server": "Ce n'est pas le serveur auquel cet ordinateur est connecté. Utilisez un lien du bon serveur ou déconnectez-vous d'abord.",
-    "server_unproven": "Ce serveur ne peut pas prouver qu'il est celui que vous utilisiez. Rien ne lui a été envoyé."
+    "server_unproven": "Ce serveur ne peut pas prouver qu'il est celui que vous utilisiez. Rien ne lui a été envoyé.",
+    "server_too_old": "Votre serveur est trop ancien pour cela. Mettez-le à jour et réessayez."
   },
   "method": {
     "compose": "Docker Compose",
@@ -302,7 +302,6 @@
     "body": "{{url}} dit être votre serveur, mais n'en apporte pas la preuve. C'est un autre serveur, ou le vôtre a été réinstallé sans sa sauvegarde. Rien ne lui a été envoyé et rien n'a changé ici.",
     "restoreTitle": "Restaurer votre serveur depuis sa sauvegarde",
     "restore": "Sur la machine du serveur, restaurez la sauvegarde dans un dossier de données vide avec votre clé de récupération. Il pourra alors prouver son identité, et un nouveau lien fonctionnera.",
-    "restoreUnfinished": "Un serveur restauré ne peut pas encore ouvrir sa boîte aux lettres. Cette partie n'est pas terminée.",
     "newTitle": "L'utiliser comme nouveau serveur",
     "new": "Déconnectez-vous d'abord, puis connectez-vous à lui. Cet ordinateur garde sa copie et les modifications qui n'ont pas atteint votre serveur. Les messages qui en font partie sont marqués comme non envoyés.",
     "otherLink": "Coller un autre lien",
@@ -327,5 +326,39 @@
     "body": "La connexion s'est terminée avant que votre serveur confirme avoir ce message. Vérifiez sur un appareil encore connecté ou demandez aux destinataires. Le supprimer ici ne l'arrête pas.",
     "twice": "Votre serveur peut encore envoyer ce message, ou l'a peut-être déjà envoyé. Si vous l'envoyez aussi d'ici, les destinataires pourraient le recevoir deux fois.",
     "onlyIf": "Vérifiez d'abord sur un appareil encore connecté ou demandez aux destinataires. Une copie s'ouvre pour vérification et rien n'est encore envoyé."
+  },
+  "opens": {
+    "title": "Suivi des ouvertures",
+    "label": "Indiquer quand mes e-mails envoyés ont probablement été ouverts",
+    "hint": "Ajoute une minuscule image invisible à chaque e-mail envoyé. Quand une application de messagerie la charge, votre serveur note l'heure. Vous pouvez changer ce choix pour chaque e-mail pendant la rédaction.",
+    "reason": {
+      "no_server": "Indisponible : votre propre serveur doit envoyer les e-mails et fournir l'image. Connectez-en un et transférez-y d'abord les e-mails de cet ordinateur.",
+      "no_address": "Indisponible : votre serveur n'a pas d'adresse publique pour les images. Son guide du suivi des ouvertures explique comment en définir une."
+    },
+    "limits": {
+      "ahead": "Apple Mail et d'autres applications chargent les images à l'avance ; « Probablement ouvert » ne prouve donc pas que quelqu'un a lu l'e-mail.",
+      "blocked": "Les personnes qui bloquent les images n'apparaissent jamais comme ayant ouvert l'e-mail.",
+      "who": "Avec plusieurs destinataires, impossible de savoir lequel l'a ouvert.",
+      "own": "Ouvrir votre propre e-mail envoyé dans une autre application peut aussi compter.",
+      "consent": "Dans certains pays, vous devez d'abord obtenir l'accord des destinataires.",
+      "stored": "Seuls la première fois, la dernière fois et un nombre sont conservés. Jamais qui, où ni sur quel appareil."
+    },
+    "address": "Adresse des images",
+    "test": "Tester mon adresse",
+    "result": {
+      "works": "Tout fonctionne. Votre serveur a atteint ses images à cette adresse.",
+      "no_address": "Votre serveur a démarré sans adresse pour les images.",
+      "not_reachable": "Votre serveur n'a reçu aucune réponse à cette adresse. S'il se trouve derrière un routeur domestique, l'adresse peut tout de même fonctionner de l'extérieur : ouvrez-la sur un téléphone, Wi-Fi désactivé. Toute réponse, même « introuvable », est bon signe.",
+      "wrong_certificate": "Le certificat à cette adresse n'est pas valide ; les applications de messagerie ne chargeront pas les images. Il doit provenir d'une autorité publique.",
+      "other_answer": "Autre chose répond à cette adresse. Vérifiez où elle mène.",
+      "unknown": "La réponse de votre serveur est plus récente que cette version de Slim Email. Mettez Slim Email à jour."
+    },
+    "composeOff": "Suivre l'ouverture",
+    "composeOn": "Ouverture suivie",
+    "composeOffTip": "Ajouter une image invisible qui indique quand cet e-mail a probablement été ouvert",
+    "composeOnTip": "Cet e-mail contiendra une image invisible. Cliquez pour l'envoyer sans.",
+    "probably": "Probablement ouvert, {{when}}",
+    "notYet": "Pas encore ouvert",
+    "last": "Dernière fois : {{when}} · {{times}} fois"
   }
 }

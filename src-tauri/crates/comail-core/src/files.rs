@@ -55,7 +55,7 @@ impl NameKeys {
 impl Files {
     pub(crate) fn encrypted(key: &DbKey) -> Self {
         // A key of its own, so the database's key never meets AES-GCM.
-        let salt = ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, b"slim-mail");
+        let salt = ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, b"slim-email");
         let secret = salt.extract(key.bytes());
         let key: UnboundKey = secret
             .expand(&[b"files v1"], &AES_256_GCM)

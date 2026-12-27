@@ -17,7 +17,7 @@ describe("encodeQr", () => {
   });
 
   it("draws the three finders and the fixed dark module", () => {
-    const m = encodeQr("slimmail://pair");
+    const m = encodeQr("slimemail://pair");
     const row = (y: number, x: number) => m[y].slice(x, x + 7).map(Number).join("");
     for (const [x, y] of [[0, 0], [m.length - 7, 0], [0, m.length - 7]]) {
       expect(row(y, x)).toBe("1111111");

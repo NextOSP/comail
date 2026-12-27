@@ -49,6 +49,7 @@ pub const SERVER_COMMANDS: &[&str] = &[
     "server_move_preview",
     "server_move_progress",
     "server_move_start",
+    "server_opens_check",
     "server_pairing_code",
     "server_recovery_key",
     "server_recovery_key_confirm",

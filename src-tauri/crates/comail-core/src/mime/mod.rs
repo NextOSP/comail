@@ -2042,7 +2042,12 @@ pub fn build_message(out: &OutgoingMessage) -> Result<(String, Vec<u8>)> {
         rand_token(),
         out.message_id_domain
     );
+    let raw = build_message_as(out, &msg_id)?;
+    Ok((msg_id, raw))
+}
 
+/// [`build_message`] with a Message-ID that exists already.
+pub fn build_message_as(out: &OutgoingMessage, msg_id: &str) -> Result<Vec<u8>> {
     let to_mb: Vec<(String, String)> = out
         .to
         .iter()
@@ -2123,7 +2128,7 @@ pub fn build_message(out: &OutgoingMessage) -> Result<(String, Vec<u8>)> {
     let raw = builder
         .write_to_vec()
         .map_err(|e| CoreError::Mime(e.to_string()))?;
-    Ok((msg_id, raw))
+    Ok(raw)
 }
 
 /// The sender's private IMAP copy retains the blind recipients and the original Message-ID.

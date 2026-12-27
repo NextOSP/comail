@@ -34,7 +34,7 @@
     "noCommand": "El instalador aún no está disponible.",
     "pasteLink": "2. Pega el enlace que muestra",
     "target": "Enlace o dirección",
-    "targetHint": "El enlace empieza por slimmail://. Una dirección es como https://mail.example.org.",
+    "targetHint": "El enlace empieza por slimemail://. Una dirección es como https://mail.example.org.",
     "next": "Continuar",
     "change": "Cambiar",
     "pinned": "El certificado coincide con el del enlace.",
@@ -227,11 +227,10 @@
   "protect": {
     "title": "Cómo se protege tu correo",
     "connection": "La conexión está cifrada y cada dispositivo solo acepta el certificado de tu servidor.",
-    "disk": "Las contraseñas de correo, los accesos y las copias de seguridad están cifrados en el servidor. El correo en sí todavía no, así que activa el cifrado de disco de ese equipo.",
+    "disk": "Tu correo, las contraseñas de correo, los accesos y las copias de seguridad están cifrados en el disco del servidor. La clave está en el mismo equipo, así que activa también el cifrado de su disco por si lo roban.",
     "passwords": "Las contraseñas de tus cuentas de correo no se vuelven a mostrar, ni siquiera a ti.",
     "devices": "Puedes cerrar la sesión de un dispositivo perdido en cualquier momento.",
-    "limit": "No puede protegerte de alguien que controle el equipo en marcha. Podría leer tu correo, así que usa solo un equipo en el que confíes.",
-    "diskEncrypted": "Tu correo, las contraseñas de correo, los accesos y las copias de seguridad están cifrados en el disco del servidor."
+    "limit": "No puede protegerte de alguien que controle el equipo en marcha. Podría leer tu correo, así que usa solo un equipo en el que confíes."
   },
   "sendLater": {
     "server": "Lo envía tu servidor, aunque este ordenador esté apagado.",
@@ -273,7 +272,8 @@
     "busy": "El servidor está ocupado. Inténtalo de nuevo en un momento.",
     "internal": "El servidor tuvo un problema. Inténtalo de nuevo.",
     "other_server": "Este no es el servidor al que está conectado este ordenador. Usa un enlace del correcto o desconéctate primero.",
-    "server_unproven": "Este servidor no puede demostrar que es el que usabas antes. No se le envió nada."
+    "server_unproven": "Este servidor no puede demostrar que es el que usabas antes. No se le envió nada.",
+    "server_too_old": "Tu servidor es demasiado antiguo para esto. Actualízalo e inténtalo de nuevo."
   },
   "method": {
     "compose": "Docker Compose",
@@ -302,7 +302,6 @@
     "body": "{{url}} dice ser tu servidor, pero no lo demuestra. O es otro servidor, o el tuyo se configuró de nuevo sin su copia de seguridad. No se le envió nada ni se cambió nada aquí.",
     "restoreTitle": "Restaurar tu servidor desde su copia de seguridad",
     "restore": "En el equipo del servidor, restaura la copia en una carpeta de datos vacía con tu clave de recuperación. Así podrá identificarse y un enlace nuevo suyo funcionará.",
-    "restoreUnfinished": "Un servidor restaurado todavía no puede abrir su buzón. Esa parte no está terminada.",
     "newTitle": "Usarlo como servidor nuevo",
     "new": "Desconéctate primero y luego conéctate a él. Este ordenador conserva su copia y los cambios que no llegaron a tu servidor. Los mensajes que haya entre ellos se marcan como no enviados.",
     "otherLink": "Pegar otro enlace",
@@ -327,5 +326,39 @@
     "body": "La conexión terminó antes de que tu servidor confirmara que tiene este mensaje. Compruébalo en un dispositivo que siga conectado o pregunta a los destinatarios. Eliminarlo aquí no lo detiene.",
     "twice": "Puede que tu servidor aún envíe este mensaje o que ya lo haya enviado. Si también lo envías desde aquí, los destinatarios podrían recibirlo dos veces.",
     "onlyIf": "Compruébalo antes en un dispositivo que siga conectado o pregunta a los destinatarios. Se abre una copia para que la revises y todavía no se envía nada."
+  },
+  "opens": {
+    "title": "Seguimiento de aperturas",
+    "label": "Mostrar cuándo es probable que se hayan abierto mis correos",
+    "hint": "Añade una imagen diminuta e invisible a cada correo que envías. Cuando una aplicación de correo la carga, tu servidor anota la hora. Puedes cambiarlo en cada correo mientras escribes.",
+    "reason": {
+      "no_server": "No disponible: tu propio servidor tiene que enviar el correo y servir la imagen. Conecta uno y traslada antes a él el correo de este ordenador.",
+      "no_address": "No disponible: tu servidor no tiene una dirección pública para las imágenes. Su guía de seguimiento de aperturas explica cómo configurarla."
+    },
+    "limits": {
+      "ahead": "Apple Mail y otras aplicaciones cargan las imágenes por adelantado, así que «Probablemente abierto» no demuestra que alguien haya leído el correo.",
+      "blocked": "Quienes bloquean las imágenes nunca aparecen como que lo han abierto.",
+      "who": "Con varios destinatarios, no hay forma de saber cuál lo abrió.",
+      "own": "Abrir tu propio correo enviado en otra aplicación también puede contar.",
+      "consent": "En algunos lugares necesitas antes el consentimiento de los destinatarios.",
+      "stored": "Solo se guardan la primera vez, la última y un recuento. Nunca quién, dónde ni con qué dispositivo."
+    },
+    "address": "Dirección de las imágenes",
+    "test": "Probar mi dirección",
+    "result": {
+      "works": "Funciona. Tu servidor ha accedido a sus imágenes en esta dirección.",
+      "no_address": "Tu servidor se inició sin una dirección para las imágenes.",
+      "not_reachable": "Tu servidor no obtuvo respuesta en esta dirección. Si está detrás de un router doméstico, puede que funcione desde fuera: ábrela en un teléfono con el wifi desactivado. Cualquier respuesta, incluso «no encontrado», es buena señal.",
+      "wrong_certificate": "El certificado de esta dirección no es válido, así que las aplicaciones de correo no cargarán las imágenes. Tiene que ser de una autoridad pública.",
+      "other_answer": "En esta dirección responde otra cosa. Comprueba a dónde lleva.",
+      "unknown": "La respuesta de tu servidor es más reciente que esta versión de Slim Email. Actualiza Slim Email."
+    },
+    "composeOff": "Seguir apertura",
+    "composeOn": "Siguiendo apertura",
+    "composeOffTip": "Añadir una imagen invisible que te indica cuándo es probable que se haya abierto este correo",
+    "composeOnTip": "Este correo llevará una imagen invisible. Haz clic para enviarlo sin ella.",
+    "probably": "Probablemente abierto, {{when}}",
+    "notYet": "Aún no abierto",
+    "last": "Última vez: {{when}} · {{times}} veces"
   }
 }

@@ -25,6 +25,11 @@ export const useServerHost = () =>
 export const useServerDevices = (enabled: boolean) =>
   useQuery({ queryKey: devicesKey, queryFn: () => call("server_devices", {}), enabled, staleTime: 5_000 });
 
+/** Whether sent messages can be tracked. Not under "server", so that connecting
+ *  or leaving refreshes it with everything else. */
+export const useOpenTracking = () =>
+  useQuery({ queryKey: ["openTracking"], queryFn: () => call("open_tracking_status", {}), staleTime: 5_000 });
+
 export const setServerHost = (host: ServerHostStatus) => queryClient.setQueryData(hostKey, host);
 
 /** Text for a failed `server_*` command. */

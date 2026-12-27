@@ -34,7 +34,7 @@
     "noCommand": "Trình cài đặt chưa sẵn sàng.",
     "pasteLink": "2. Dán liên kết mà máy đó hiển thị",
     "target": "Liên kết hoặc địa chỉ",
-    "targetHint": "Liên kết bắt đầu bằng slimmail://. Địa chỉ có dạng https://mail.example.org.",
+    "targetHint": "Liên kết bắt đầu bằng slimemail://. Địa chỉ có dạng https://mail.example.org.",
     "next": "Tiếp tục",
     "change": "Đổi",
     "pinned": "Chứng chỉ khớp với chứng chỉ trong liên kết.",
@@ -215,11 +215,10 @@
   "protect": {
     "title": "Thư của bạn được bảo vệ thế nào",
     "connection": "Kết nối được mã hóa, và mỗi thiết bị chỉ chấp nhận đúng chứng chỉ của máy chủ của bạn.",
-    "disk": "Mật khẩu thư, thông tin đăng nhập và bản sao lưu được mã hóa trên máy chủ. Bản thân thư thì chưa, nên hãy bật mã hóa ổ đĩa trên máy đó.",
+    "disk": "Thư, mật khẩu thư, thông tin đăng nhập và bản sao lưu của bạn được mã hóa trên ổ đĩa của máy chủ. Khóa được lưu trên chính máy đó, nên hãy bật thêm mã hóa ổ đĩa của máy để phòng khi bị mất cắp.",
     "passwords": "Mật khẩu các tài khoản thư không bao giờ được hiển thị lại, kể cả với bạn.",
     "devices": "Bạn có thể đăng xuất một thiết bị bị mất bất cứ lúc nào.",
-    "limit": "Không thể bảo vệ bạn khỏi người kiểm soát chiếc máy đang chạy máy chủ. Họ có thể đọc thư của bạn, nên chỉ dùng máy mà bạn tin tưởng.",
-    "diskEncrypted": "Thư, mật khẩu thư, thông tin đăng nhập và bản sao lưu của bạn được mã hóa trên ổ đĩa của máy chủ."
+    "limit": "Không thể bảo vệ bạn khỏi người kiểm soát chiếc máy đang chạy máy chủ. Họ có thể đọc thư của bạn, nên chỉ dùng máy mà bạn tin tưởng."
   },
   "sendLater": {
     "server": "Máy chủ của bạn sẽ gửi, kể cả khi máy tính này tắt.",
@@ -261,7 +260,8 @@
     "busy": "Máy chủ đang bận. Hãy thử lại sau giây lát.",
     "internal": "Máy chủ gặp sự cố. Hãy thử lại.",
     "other_server": "Đây không phải máy chủ mà máy tính này đang kết nối. Hãy dùng liên kết từ đúng máy chủ, hoặc ngắt kết nối trước.",
-    "server_unproven": "Máy chủ này không chứng minh được đó là máy chủ bạn đã dùng trước đây. Chưa có gì được gửi đến đó."
+    "server_unproven": "Máy chủ này không chứng minh được đó là máy chủ bạn đã dùng trước đây. Chưa có gì được gửi đến đó.",
+    "server_too_old": "Máy chủ của bạn quá cũ cho việc này. Hãy cập nhật rồi thử lại."
   },
   "method": {
     "compose": "Docker Compose",
@@ -290,7 +290,6 @@
     "body": "{{url}} tự nhận là máy chủ của bạn nhưng không có bằng chứng. Đó là một máy chủ khác, hoặc máy chủ của bạn đã được cài lại mà không dùng bản sao lưu. Chưa có gì được gửi đến đó và không có gì thay đổi ở đây.",
     "restoreTitle": "Khôi phục máy chủ từ bản sao lưu",
     "restore": "Trên máy chạy máy chủ, khôi phục bản sao lưu vào một thư mục dữ liệu trống bằng khóa khôi phục của bạn. Khi đó máy chủ chứng minh được danh tính và liên kết mới từ nó sẽ dùng được.",
-    "restoreUnfinished": "Máy chủ đã khôi phục hiện chưa mở được hộp thư. Phần này chưa hoàn thiện.",
     "newTitle": "Dùng như một máy chủ mới",
     "new": "Ngắt kết nối trước, rồi kết nối với nó. Máy tính này giữ lại bản sao và các thay đổi chưa lên đến máy chủ. Các thư trong số đó được đánh dấu là chưa gửi.",
     "otherLink": "Dán liên kết khác",
@@ -315,5 +314,39 @@
     "body": "Kết nối kết thúc trước khi máy chủ xác nhận đã nhận thư này. Hãy kiểm tra trên một thiết bị vẫn còn kết nối, hoặc hỏi người nhận. Xóa ở đây không ngăn được việc gửi.",
     "twice": "Máy chủ của bạn có thể vẫn gửi thư này, hoặc đã gửi rồi. Nếu bạn cũng gửi từ đây, người nhận có thể nhận hai lần.",
     "onlyIf": "Trước tiên hãy kiểm tra trên một thiết bị vẫn còn kết nối, hoặc hỏi người nhận. Một bản sao sẽ mở ra để bạn kiểm tra và chưa có gì được gửi."
+  },
+  "opens": {
+    "title": "Theo dõi mở thư",
+    "label": "Cho biết khi thư tôi gửi có lẽ đã được mở",
+    "hint": "Thêm một ảnh rất nhỏ, không nhìn thấy, vào mỗi thư bạn gửi. Khi ứng dụng thư tải ảnh đó, máy chủ của bạn ghi lại thời điểm. Bạn có thể bật tắt cho từng thư khi soạn.",
+    "reason": {
+      "no_server": "Chưa dùng được: máy chủ riêng của bạn phải là nơi gửi thư và cung cấp ảnh. Trước tiên hãy kết nối một máy chủ và chuyển thư của máy tính này sang đó.",
+      "no_address": "Chưa dùng được: máy chủ của bạn chưa có địa chỉ công khai cho ảnh. Hướng dẫn theo dõi mở thư của máy chủ chỉ cách đặt địa chỉ."
+    },
+    "limits": {
+      "ahead": "Apple Mail và một số ứng dụng khác tải ảnh trước, nên “Có lẽ đã mở” không chứng minh rằng có người đã đọc thư.",
+      "blocked": "Người chặn ảnh sẽ không bao giờ hiện là đã mở.",
+      "who": "Khi có nhiều người nhận, không thể biết ai trong số họ đã mở.",
+      "own": "Mở thư đã gửi của chính bạn trong ứng dụng thư khác cũng có thể bị tính.",
+      "consent": "Ở một số nơi, bạn cần được người nhận đồng ý trước.",
+      "stored": "Chỉ lưu lần đầu, lần cuối và số lần. Không bao giờ lưu ai, ở đâu hay bằng thiết bị nào."
+    },
+    "address": "Địa chỉ của ảnh",
+    "test": "Kiểm tra địa chỉ",
+    "result": {
+      "works": "Hoạt động tốt. Máy chủ của bạn đã tải được ảnh qua địa chỉ này.",
+      "no_address": "Máy chủ của bạn được khởi động mà không có địa chỉ cho ảnh.",
+      "not_reachable": "Máy chủ của bạn không nhận được trả lời từ địa chỉ này. Nếu máy chủ đứng sau bộ định tuyến tại nhà, địa chỉ vẫn có thể hoạt động từ bên ngoài: hãy mở nó trên điện thoại đã tắt Wi-Fi. Có trả lời, kể cả “không tìm thấy”, là dấu hiệu tốt.",
+      "wrong_certificate": "Chứng chỉ tại địa chỉ này không hợp lệ, nên ứng dụng thư sẽ không tải ảnh. Chứng chỉ phải do một tổ chức công khai cấp.",
+      "other_answer": "Có thứ khác đang trả lời tại địa chỉ này. Hãy kiểm tra xem địa chỉ dẫn đến đâu.",
+      "unknown": "Câu trả lời của máy chủ mới hơn phiên bản Slim Email này. Hãy cập nhật Slim Email."
+    },
+    "composeOff": "Theo dõi mở",
+    "composeOn": "Đang theo dõi mở",
+    "composeOffTip": "Thêm một ảnh không nhìn thấy để biết khi thư này có lẽ đã được mở",
+    "composeOnTip": "Thư này sẽ kèm một ảnh không nhìn thấy. Bấm để gửi mà không có ảnh.",
+    "probably": "Có lẽ đã mở, {{when}}",
+    "notYet": "Chưa mở",
+    "last": "Lần cuối: {{when}} · {{times}} lần"
   }
 }

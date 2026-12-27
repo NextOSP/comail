@@ -30,6 +30,7 @@
 //! | `POST /v1/rpc/{command}` | the command's arguments | the command's reply, or 202 with [`signin::SignInPending`] |
 //! | `GET /v1/sign-ins/{id}` | | 202 while it waits, then the command's reply |
 //! | `POST /v1/sign-ins/redirect` | [`signin::Redirect`] | 204 |
+//! | `POST /v1/opens/check` | | [`opens::OpensCheck`] |
 //! | `GET /v1/events` | | a WebSocket of [`sync::Event`] |
 //! | `POST /v1/move` | [`moving::MoveBegin`] | [`moving::MoveStatus`] |
 //! | `PUT /v1/move/{id}/bundle` | [`moving::MoveBundle`] | [`moving::MoveStatus`] |
@@ -55,6 +56,7 @@ pub mod connect;
 pub mod error;
 pub mod info;
 pub mod moving;
+pub mod opens;
 pub mod ops;
 pub mod prove;
 pub mod secret;

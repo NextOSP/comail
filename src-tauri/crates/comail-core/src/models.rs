@@ -235,6 +235,8 @@ pub struct MessageDetail {
     pub send_from: Option<SendFrom>,
     /// One-time verification code found in received mail (see [`crate::otp`]).
     pub verification_code: Option<String>,
+    /// For a sent message that carries an image; `None` for any other.
+    pub opens: Option<Opens>,
 }
 
 /// What actually happened when the user asked to unsubscribe - the UI's toast
@@ -409,6 +411,22 @@ pub struct SaveDraftArgs {
     /// Send + done for that planned time: archive the conversation too.
     #[serde(default)]
     pub planned_done: bool,
+    /// Whether to notice when this message is opened; `Some(None)` follows the
+    /// setting. Left out by devices that don't know of it, and then what the
+    /// draft had stays.
+    #[serde(
+        default,
+        deserialize_with = "given",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub track_opens: Option<Option<bool>>,
+}
+
+/// Tells a value of null (`Some(None)`) from a missing one (`None`).
+fn given<'de, D: serde::Deserializer<'de>>(
+    from: D,
+) -> std::result::Result<Option<Option<bool>>, D::Error> {
+    Option::deserialize(from).map(Some)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1185,6 +1203,18 @@ pub struct AiAutomationPlan {
     pub issues: Vec<String>,
 }
 
+/// How often a sent message's image was asked for. It says neither who opened
+/// the message nor that anyone read it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Opens {
+    /// ms since 1970. Both `None` while `count` is 0.
+    pub first: Option<i64>,
+    pub last: Option<i64>,
+    /// Opens at least a minute apart; it stops at 1000.
+    pub count: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -1238,6 +1268,10 @@ pub struct Settings {
     #[serde(default)]
     pub hide_empty_tabs: Vec<String>,
     pub undo_send_seconds: i64,
+    /// Notice when sent messages are opened, unless a message says otherwise.
+    /// Needs a server with an address for it: see `open_tracking`.
+    #[serde(default)]
+    pub open_tracking: bool,
     #[serde(default)]
     pub load_remote_images: bool,
     #[serde(default = "default_ai_base_url")]
@@ -1730,6 +1764,7 @@ impl Default for Settings {
             hide_tabs_with_bundles: false,
             hide_empty_tabs: Vec::new(),
             undo_send_seconds: 10,
+            open_tracking: false,
             load_remote_images: false,
             ai_base_url: default_ai_base_url(),
             ai_zero_retention: true,

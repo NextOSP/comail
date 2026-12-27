@@ -178,6 +178,7 @@ async fn reply_send_reaches_smtp_and_sent_folder() {
             attachments: vec![],
             planned_send_at: None,
             planned_done: false,
+            track_opens: None,
         })
         .await
         .expect("save draft");

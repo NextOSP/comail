@@ -1288,3 +1288,107 @@ async fn uploaded_files_go_when_nothing_uses_them() {
     assert_eq!(core.blob_size(&unused).await, None);
     assert!(core.has_blob(&used).await);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_choice_to_track_reaches_the_server_and_opens_reach_every_copy() {
+    let w = world(31, 2).await;
+    let status =
+        async |copy: &Replica| call(copy, "open_tracking_status", json!({})).await.unwrap();
+    assert_eq!(status(&w.copies[0]).await["reason"], "no_address");
+    // What a server started with an address has.
+    let core = w.server.core();
+    core.db
+        .write(|c| {
+            Ok(c.execute(
+                "INSERT INTO open_addresses (base, current) VALUES ('https://open.test', 1)",
+                [],
+            )?)
+        })
+        .await
+        .unwrap();
+    settle(&w).await;
+    assert_eq!(
+        status(&w.copies[1]).await,
+        json!({ "available": true, "address": "https://open.test", "reason": null })
+    );
+
+    let mut args = draft(None, "tracked", json!([]));
+    args["args"]["trackOpens"] = json!(true);
+    let id = call(&w.copies[0], "save_draft", args).await.unwrap()["draftId"].clone();
+    settle(&w).await;
+    let chosen = "SELECT COUNT(*) FROM drafts_meta WHERE track_opens = 1";
+    for core in [core, w.copies[0].core(), w.copies[1].core()] {
+        assert_eq!(count(core, chosen).await, 1);
+    }
+    let (server_id, shared): (i64, String) = core
+        .db
+        .read(|c| {
+            let id = c.query_row("SELECT message_id FROM drafts_meta", [], |r| r.get(0))?;
+            Ok((id, feed::draft_digest(c, id)?.unwrap()))
+        })
+        .await
+        .unwrap();
+    assert!(id.as_i64().is_some());
+    // An app that doesn't know of the choice leaves it alone.
+    call(
+        &w.copies[1],
+        "save_draft",
+        draft(Some(server_id), "edited", json!([])),
+    )
+    .await
+    .unwrap();
+    settle(&w).await;
+    assert_eq!(count(core, chosen).await, 1);
+    // Another choice is another version of the draft.
+    let digest = async || {
+        core.db
+            .read(move |c| Ok(feed::draft_digest(c, server_id)?.unwrap()))
+            .await
+            .unwrap()
+    };
+    let before = digest().await;
+    assert_ne!(before, shared);
+    let mut args = draft(Some(server_id), "edited", json!([]));
+    args["args"]["trackOpens"] = json!(null);
+    call(&w.copies[1], "save_draft", args).await.unwrap();
+    settle(&w).await;
+    assert_eq!(count(core, chosen).await, 0);
+    assert_ne!(digest().await, before);
+
+    // Sent, with its image, and then opened.
+    core.db
+        .write(|c| {
+            Ok(c.execute_batch(
+                "UPDATE messages SET is_outgoing = 1 WHERE id = 3;
+                 INSERT INTO open_tokens (message_id, token) VALUES (3, 'abcdefabcdefabcdefabcdefabcdefab');
+                 INSERT INTO message_opens (message_id) VALUES (3);",
+            )?)
+        })
+        .await
+        .unwrap();
+    settle(&w).await;
+    let opens = async |copy: &Replica| {
+        let thread = call(copy, "get_thread", json!({ "threadId": 3 })).await;
+        thread.unwrap()["messages"][0]["opens"].clone()
+    };
+    assert_eq!(
+        opens(&w.copies[0]).await,
+        json!({ "first": null, "last": null, "count": 0 })
+    );
+    core.record_open("abcdefabcdefabcdefabcdefabcdefab", 5_000)
+        .await
+        .unwrap();
+    settle(&w).await;
+    for copy in &w.copies {
+        assert_eq!(
+            opens(copy).await,
+            json!({ "first": 5_000, "last": 5_000, "count": 1 })
+        );
+        // The image's name stays with the server.
+        assert_eq!(
+            count(copy.core(), "SELECT COUNT(*) FROM open_tokens").await,
+            0
+        );
+    }
+    assert_same(&w, "after an open").await;
+}

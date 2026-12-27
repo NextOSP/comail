@@ -78,6 +78,8 @@ pub const TABLES: &[Table] = &[
     table("message_labels", &["message_id", "label_id"], &[]),
     table("snoozes", &["thread_id"], &[]),
     table("follow_ups", &["message_id"], &[]),
+    table("message_opens", &["message_id"], &[]),
+    table("open_addresses", &["base"], &[]),
     table("reset_message_rows", &["message_id"], &[]),
     table("unverified_move_messages", &["message_id"], &[]),
     table("private_sent_snapshots", &["message_id"], &[]),

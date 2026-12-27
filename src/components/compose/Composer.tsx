@@ -41,7 +41,7 @@ import { queryClient } from "../../queries/client";
 import { useAccounts, useSenderAvatar, useSettings, useSnippets } from "../../queries/hooks";
 import { savedComposer, useUi, workspaceScreen, type ComposerState, type Undoable } from "../../stores/ui";
 import { sendLaterSide } from "../../lib/server";
-import { useServerStatus } from "../../queries/server";
+import { useOpenTracking, useServerStatus } from "../../queries/server";
 import { TimePopover } from "../common/TimePopover";
 import { AvailabilityPicker } from "../calendar/AvailabilityPicker";
 import { Button, IconButton } from "../ui/Button";
@@ -292,6 +292,36 @@ function FollowUpButton({
   );
 }
 
+/** Open tracking for this message; the lit eye shows that it is on. */
+function TrackOpensButton({
+  on,
+  disabled,
+  onToggle,
+  labelClassName,
+}: {
+  on: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+  labelClassName?: string;
+}) {
+  const { t } = useTranslation();
+  const label = t(on ? "server:opens.composeOn" : "server:opens.composeOff");
+  return (
+    <Button
+      variant="ghost"
+      icon="eye"
+      className={on ? "text-accent" : ""}
+      aria-pressed={on}
+      aria-label={t("server:opens.composeOff")}
+      disabled={disabled}
+      title={t(on ? "server:opens.composeOnTip" : "server:opens.composeOffTip")}
+      onClick={onToggle}
+    >
+      <span className={labelClassName}>{label}</span>
+    </Button>
+  );
+}
+
 /** One key per "Keep this draft?" button: each label's first letter when
  *  those are distinct Latin letters, else s / d / k. */
 export function confirmKeyLetters(labels: string[]): string[] {
@@ -508,6 +538,17 @@ function ComposerSession({ state, inline }: ComposerProps) {
   const [planned, setPlanned] = useState(state.plannedSend ?? null);
   const plannedRef = useRef(planned);
   plannedRef.current = planned;
+  // Open tracking: this message's own choice; null or undefined follows the setting.
+  const canTrack = useOpenTracking().data?.available === true;
+  const [trackOpens, setTrackOpens] = useState(state.trackOpens);
+  const trackRef = useRef(trackOpens);
+  trackRef.current = trackOpens;
+  const tracked = trackOpens ?? aiSettings?.openTracking ?? false;
+  const toggleTracking = () => {
+    trackRef.current = !tracked;
+    setTrackOpens(!tracked);
+    markDirty();
+  };
   const followUpRef = useRef<number | null>(null);
   followUpRef.current = followUpAt;
   const [snippetOpen, setSnippetOpen] = useState(false);
@@ -781,6 +822,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
           attachments: files,
           plannedSendAt: plannedRef.current?.at ?? null,
           plannedDone: plannedRef.current?.done ?? false,
+          trackOpens: trackRef.current,
         },
       });
       return result.draftId;
@@ -1960,13 +2002,23 @@ function ComposerSession({ state, inline }: ComposerProps) {
               onClear={() => setFollowUpAt(null)}
               labelClassName={c.footLabel}
             />
+            {canTrack && (
+              <TrackOpensButton
+                on={tracked}
+                disabled={busy}
+                onToggle={toggleTracking}
+                labelClassName={c.footLabel}
+              />
+            )}
             <Button
               variant="ghost"
               icon="paperclip"
               onClick={() => void attachFiles()}
+              aria-label={t("compose:attach")}
               title={withShortcut(t("compose:attach"), hint("attach-files"))}
             >
-              {t("compose:attach")}
+              {/* Makes room for the eye, so Discard stays on this line. */}
+              <span className={canTrack ? c.footLabel : undefined}>{t("compose:attach")}</span>
             </Button>
             <Button
               variant="ghost"
@@ -1993,9 +2045,10 @@ function ComposerSession({ state, inline }: ComposerProps) {
                 variant="ghost"
                 icon="video"
                 onClick={() => setMeetingOpen(true)}
+                aria-label={meetingLabel}
                 title={t("compose:meeting.tip")}
               >
-                {meetingLabel}
+                <span className={canTrack ? c.footLabel : undefined}>{meetingLabel}</span>
               </Button>
             )}
             {sendHints && (
@@ -2539,6 +2592,9 @@ function ComposerSession({ state, inline }: ComposerProps) {
             onOpen={() => setFollowUpOpen(true)}
             onClear={() => setFollowUpAt(null)}
           />
+          {canTrack && (
+            <TrackOpensButton on={tracked} disabled={busy} onToggle={toggleTracking} labelClassName="sr-only" />
+          )}
           <Button
             variant="ghost"
             icon="paperclip"
@@ -2562,9 +2618,11 @@ function ComposerSession({ state, inline }: ComposerProps) {
               variant="ghost"
               icon="video"
               onClick={() => setMeetingOpen(true)}
+              aria-label={meetingLabel}
               title={t("compose:meeting.tip")}
             >
-              {meetingLabel}
+              {/* Makes room for the eye, so Discard stays on this line. */}
+              <span className={canTrack ? "sr-only" : undefined}>{meetingLabel}</span>
             </Button>
           )}
           {sendHints && (

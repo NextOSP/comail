@@ -17,6 +17,7 @@ import type {
   ServerMovePreview,
   ServerMoveProgress,
   ServerMoveSend,
+  OpenTrackingStatus,
   ServerPairingCode,
   ServerStatus,
 } from "./types";
@@ -159,6 +160,13 @@ export const forgetMockSend = (draftId: number) => {
 
 export const mockLeft = (draftId: number) => left.get(draftId) ?? null;
 
+const OPENS_URL = "https://open.example.org";
+
+export const mockOpenTracking = (): OpenTrackingStatus =>
+  status.state === "off" || !status.moved
+    ? { available: false, address: null, reason: "no_server" }
+    : { available: true, address: OPENS_URL, reason: null };
+
 export const setMockScheduleExample = (make: (subject: string) => number) => { scheduleExample = make; };
 
 const wait = <T>(value: T, ms = 60) => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
@@ -277,7 +285,7 @@ function runMove(scheduled: ServerMoveSend[]) {
 type ServerCommand =
   | "server_status" | "server_check" | "server_connect" | "server_connect_link" | "server_set_up"
   | "server_recovery_key" | "server_recovery_key_save" | "server_recovery_key_confirm"
-  | "server_pairing_code" | "server_devices" | "server_revoke_device"
+  | "server_opens_check" | "server_pairing_code" | "server_devices" | "server_revoke_device"
   | "server_move_preview" | "server_move_start" | "server_move_progress" | "server_move_cancel" | "server_move_give_up"
   | "server_disconnect" | "server_host_status" | "server_host_start" | "server_host_stop";
 
@@ -312,11 +320,14 @@ export async function mockServer(cmd: ServerCommand, a: Record<string, unknown>,
       return wait(undefined, 200);
     case "server_recovery_key_confirm":
       return wait(setStatus({ recoveryKeyPending: false }));
+    case "server_opens_check":
+      if (status.state !== "online") fail("unreachable");
+      return wait({ address: OPENS_URL, result: "works" }, 900);
     case "server_pairing_code": {
       if (status.state !== "online") fail("unreachable");
       const server = encodeURIComponent(status.hostedHere ? HOME_URL : status.url!);
       return wait<ServerPairingCode>({
-        link: `slimmail://pair?server=${server}&code=${"demo".repeat(10)}&fp=${status.fingerprint ?? FINGERPRINT}`,
+        link: `slimemail://pair?server=${server}&code=${"demo".repeat(10)}&fp=${status.fingerprint ?? FINGERPRINT}`,
         expiresAt: Date.now() + 2 * MINUTE,
       }, 300);
     }

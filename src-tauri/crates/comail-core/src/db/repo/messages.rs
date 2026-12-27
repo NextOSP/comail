@@ -1,6 +1,7 @@
 use crate::error::{CoreError, Result};
 use crate::mime::{MimePlan, PlannedAttachment};
 use crate::models::*;
+use crate::open_tracking;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::parse_addrs;
@@ -392,6 +393,10 @@ pub fn store_body(
     has_attachments: bool,
     snippet: Option<&str>,
 ) -> Result<()> {
+    let html_body = match html_body {
+        Some(html) => Some(open_tracking::OwnImages::load(conn)?.removed(html.to_owned())),
+        None => None,
+    };
     conn.execute(
         "INSERT INTO message_bodies (message_id, text_body, html_body) VALUES (?1,?2,?3)
          ON CONFLICT(message_id) DO UPDATE SET text_body = excluded.text_body, html_body = excluded.html_body",
@@ -1023,7 +1028,22 @@ fn detail_from_row(row: &rusqlite::Row) -> rusqlite::Result<MessageDetail> {
         send_at: row.get("send_at")?,
         send_from: row.get("send_from")?,
         verification_code,
+        opens: None,
     })
+}
+
+/// What a row alone can't say about a message, and its text without images
+/// that would count the owner's own look at it.
+fn finish_detail(
+    conn: &Connection,
+    own: &open_tracking::OwnImages,
+    detail: &mut MessageDetail,
+) -> Result<()> {
+    detail.html_body = detail.html_body.take().map(|html| own.removed(html));
+    if detail.is_outgoing {
+        detail.opens = open_tracking::opens(conn, detail.id)?;
+    }
+    Ok(())
 }
 
 /// Correlated-subquery columns that annotate a draft with the state of its
@@ -1079,6 +1099,7 @@ pub fn detail(conn: &Connection, id: i64) -> Result<MessageDetail> {
         .query_row(params![id], detail_from_row)
         .optional()?
         .ok_or_else(|| CoreError::NotFound(format!("message {id}")))?;
+    finish_detail(conn, &open_tracking::OwnImages::load(conn)?, &mut detail)?;
 
     let mut astmt = conn.prepare(
         "SELECT id, filename, mime_type, size, is_inline FROM attachments WHERE message_id = ?1",
@@ -1111,6 +1132,10 @@ pub(crate) fn list_for_thread_scoped(
         .collect::<rusqlite::Result<Vec<_>>>()?;
     if out.is_empty() {
         return Ok(out);
+    }
+    let own = open_tracking::OwnImages::load(conn)?;
+    for detail in &mut out {
+        finish_detail(conn, &own, detail)?;
     }
 
     let mut astmt = conn.prepare(
