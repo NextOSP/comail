@@ -84,9 +84,7 @@ the open email side by side. Switch any time in **Settings > Appearance**.
 Slim Email for iPhone and Android has the new look, rebuilt for touch. It isn't
 in the stores yet, but you can try the
 [Android beta](https://github.com/DeanOpen/slim-email-mobile/releases): download
-the `.apk` (Android 8 or newer). Version 0.0.3 shows sample mail only; the next
-one connects to your real mailbox. The source is in
-[slim-email-mobile](https://github.com/DeanOpen/slim-email-mobile).
+the `.apk` (Android 8 or newer). iPhone comes later.
 
 - **Made for one hand.** Tabs and New email sit at the bottom, where your thumb
   is. Swipe a row to archive or snooze it.
@@ -129,7 +127,7 @@ Grab the installer for your platform from the
 | **macOS** | `.dmg` (universal, Apple Silicon and Intel) |
 | **Windows** | NSIS setup `.exe` |
 | **Linux** | `.deb` or `.AppImage` |
-| **Android** (beta) | [`.apk`](https://github.com/DeanOpen/slim-email-mobile/releases), sample mail only for now |
+| **Android** (beta) | [`.apk`](https://github.com/DeanOpen/slim-email-mobile/releases) |
 | **iPhone** | [In the works](#coming-to-your-phone) |
 
 On macOS you can also install it with [Homebrew](https://brew.sh):
