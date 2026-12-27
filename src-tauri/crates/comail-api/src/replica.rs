@@ -106,6 +106,8 @@ pub trait Transport: Send + Sync {
 pub struct Refused {
     pub op: Op,
     pub code: String,
+    /// The text went into a new draft.
+    pub kept: bool,
 }
 
 #[derive(Debug, Default)]
@@ -477,11 +479,62 @@ impl Replica {
     /// Hand over what waits, then take in what is new.
     pub async fn sync(&self) -> std::result::Result<Outcome, SyncError> {
         let _turn = self.syncing.lock().await;
-        let result = self.exchange().await;
-        if result.is_err() {
+        let mut result = self.exchange().await;
+        let Ok(outcome) = &mut result else {
             self.checked.store(false, Ordering::Relaxed);
+            return result;
+        };
+        for refused in &mut outcome.refused {
+            match self.keep_text(&refused.op).await {
+                Ok(kept) => refused.kept = kept,
+                Err(e) => tracing::error!("keeping a refused draft failed: {e}"),
+            }
+        }
+        // Drafts stay usable offline, and after leaving the server. A file that
+        // doesn't come now is asked for next time.
+        for file in self.core.missing_draft_files().await? {
+            if let Err(e) = self.fetch_draft_files(&[file]).await {
+                tracing::warn!("a draft's file isn't here yet: {}", e.to_ipc_json());
+            }
         }
         result
+    }
+
+    /// The draft an edit was for is gone at the server, sent or deleted by
+    /// another device. What was written goes on in a new one.
+    async fn keep_text(&self, op: &Op) -> Result<bool> {
+        let mut args = op.args.clone();
+        self.current_ids(&mut args).await?;
+        let Some(fields) = args.get_mut("args").and_then(Value::as_object_mut) else {
+            return Ok(false);
+        };
+        let gone = fields.get("draftId").and_then(Value::as_i64);
+        let Some(gone) = gone.filter(|_| op.command == "save_draft") else {
+            return Ok(false);
+        };
+        let files: Vec<BlobFile> = fields
+            .get("attachments")
+            .map(|files| serde_json::from_value(files.clone()))
+            .transpose()?
+            .unwrap_or_default();
+        let files: Vec<Value> = files
+            .iter()
+            .map(|f| json!({ "filePath": self.core.blob_path(&f.blob), "filename": f.filename }))
+            .collect();
+        let moved = self.open.lock().unwrap().moved.get(&gone).copied();
+        // A later edit of the same draft belongs with the first.
+        fields.insert("draftId".into(), json!(moved));
+        fields.insert("attachments".into(), files.into());
+        let saved = self
+            .change("save_draft", args, Box::new(|_| {}))
+            .await
+            .map_err(CoreError::Other)?;
+        if let Ok(new) = serde_json::from_str::<i64>(&saved) {
+            let mut open = self.open.lock().unwrap();
+            open.base.remove(&gone);
+            open.moved.insert(gone, new);
+        }
+        Ok(true)
     }
 
     /// Stop at a server this copy doesn't belong to: its numbers and ids mean
@@ -549,6 +602,7 @@ impl Replica {
                     outcome.refused.push(Refused {
                         op: op.clone(),
                         code: result.error.as_ref().map_or("other", |e| &e.code).into(),
+                        kept: false,
                     });
                 }
             }

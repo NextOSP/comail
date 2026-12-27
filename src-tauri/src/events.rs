@@ -3,10 +3,11 @@
 
 use comail_core::events::CoreEvent;
 use serde_json::json;
+use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::broadcast;
 
-pub fn spawn_forwarder(app: AppHandle, mut rx: broadcast::Receiver<CoreEvent>) {
+pub fn spawn_forwarder(app: AppHandle, mut rx: broadcast::Receiver<CoreEvent>) -> JoinHandle<()> {
     tauri::async_runtime::spawn(async move {
         let mut pending_updated: Vec<i64> = Vec::new();
         // Tracked separately from the id list: a MailUpdated with no thread ids
@@ -51,7 +52,7 @@ pub fn spawn_forwarder(app: AppHandle, mut rx: broadcast::Receiver<CoreEvent>) {
                 let _ = app.emit("mail:updated", json!({ "threadIds": ids }));
             }
         }
-    });
+    })
 }
 
 fn emit(app: &AppHandle, ev: CoreEvent) {

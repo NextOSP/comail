@@ -664,6 +664,26 @@ pub fn swap(data_dir: &Path, staging: &Path, backup: &Path) -> Result<()> {
     finish_swap(data_dir)
 }
 
+/// Delete the data in a folder, the database first: what a crash leaves behind
+/// belongs to no database. Downloaded models, logs and backups stay. The
+/// database must be closed.
+pub fn erase(data_dir: &Path) -> Result<()> {
+    let first = [DB_FILE, DB_SHM];
+    for name in first.into_iter().chain(swapped()) {
+        let path = data_dir.join(name);
+        let gone = match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_dir() => fs::remove_dir_all(&path),
+            Ok(_) => fs::remove_file(&path),
+            Err(e) => Err(e),
+        };
+        match gone {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn write_swap(data_dir: &Path, swap: &Swap) -> Result<()> {
     let temp = data_dir.join(format!("{SWAP_FILE}.tmp"));
     let mut file = fs::File::create(&temp)?;
@@ -802,6 +822,12 @@ fn resolve_locked(default_dir: &Path) -> LocationReport {
         if let Err(error) = write_pointer(default_dir, &pointer) {
             tracing::warn!(%error, "could not clear the pending data move");
         }
+        return report;
+    }
+    // Its folders are named by their full paths, so it can't wait until after.
+    if let Err(error) = finish_swap(&report.data_dir) {
+        tracing::error!(%error, "changing over to a server is unfinished; moving the data later");
+        report.pending_move = Some(pending);
         return report;
     }
     let (data_dir, notice) = run_move(default_dir, &report.data_dir, &pending, &mut pointer);

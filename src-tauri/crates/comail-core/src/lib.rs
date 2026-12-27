@@ -2140,6 +2140,28 @@ impl Core {
         self.db.files().is_here(self.blob_path(id)).await
     }
 
+    /// Files of drafts that this copy doesn't have yet.
+    pub async fn missing_draft_files(&self) -> Result<Vec<BlobId>> {
+        let paths: Vec<String> = self
+            .db
+            .read(|c| {
+                let mut stmt = c.prepare("SELECT DISTINCT file_path FROM draft_attachments")?;
+                let rows = stmt.query_map([], |r| r.get::<_, Option<String>>(0))?;
+                Ok(rows.flatten().flatten().collect())
+            })
+            .await?;
+        let mut missing = Vec::new();
+        for path in paths {
+            let path = std::path::PathBuf::from(path);
+            if tokio::fs::try_exists(&path).await.unwrap_or(false) {
+                continue;
+            }
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            missing.extend(self.db.files().blob_named(&name));
+        }
+        Ok(missing)
+    }
+
     pub async fn blob_bytes(&self, id: &BlobId) -> Result<Vec<u8>> {
         Ok(self.db.files().read(self.blob_path(id)).await?)
     }

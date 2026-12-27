@@ -35,6 +35,8 @@ pub enum Slot {
     WebhookToken(String),
     /// Refresh token of the connected Zoom account (account id 0).
     ZoomRefreshToken,
+    /// This device's login at the person's own server (account id 0).
+    ServerToken,
 }
 
 impl Slot {
@@ -51,6 +53,7 @@ impl Slot {
             Slot::DecisionOpenAiKey => "decision_api_key_openai",
             Slot::DecisionCustomKey => "decision_api_key_custom",
             Slot::ZoomRefreshToken => "zoom_refresh_token",
+            Slot::ServerToken => "server_token",
             Slot::WebhookToken(rule_id) => return format!("webhook_token:{rule_id}").into(),
         };
         fixed.into()

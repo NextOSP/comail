@@ -24,11 +24,16 @@ pub async fn open_attachment(
     state: State<'_, AppState>,
     attachment_id: i64,
 ) -> CmdResult<()> {
+    // Through the session: the file may still be on the person's server.
     let path = state
-        .core
-        .get_attachment(attachment_id)
-        .await
-        .map_err(err)?;
+        .session
+        .dispatch(
+            "get_attachment",
+            &serde_json::json!({ "attachmentId": attachment_id }),
+            Box::new(|_| {}),
+        )
+        .await?;
+    let path: String = serde_json::from_str(&path).map_err(|e| err(e.into()))?;
     // One click on a mail attachment must never run a program or follow a
     // link file; the user can save it and open it deliberately.
     if comail_core::quarantine::runs_code(std::path::Path::new(&path)) {
@@ -274,7 +279,12 @@ pub async fn mcp_install_client(
     state: State<'_, AppState>,
     id: String,
 ) -> CmdResult<comail_core::mcp::clients::InstallResult> {
-    let result = state.core.mcp_install_client(id).await.map_err(err)?;
+    let result = state
+        .session
+        .core()
+        .mcp_install_client(id)
+        .await
+        .map_err(err)?;
     if let Some(url) = &result.open_url {
         app.opener()
             .open_url(url, None::<String>)

@@ -8,8 +8,10 @@ mod main_window;
 mod notifications;
 mod tray_badge;
 
+use comail_api::session::{Host, Session};
 use comail_core::config::Paths;
-use comail_core::Core;
+use comail_core::{Core, CoreOptions};
+use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager};
@@ -100,7 +102,7 @@ fn shared_or(
                 let _ = opener.opener().open_url(url, None::<String>);
             });
             let command = message.command();
-            let reply = comail_api::dispatch(&state.core, command, args, open_url).await;
+            let reply = state.session.dispatch(command, args, open_url).await;
             // Signing in happens in the browser, which steals the foreground.
             // Whatever the outcome, come back in front so the user isn't left
             // there wondering where the app went.
@@ -139,7 +141,62 @@ fn tray_labels(lang: &str) -> (String, String) {
 }
 
 pub struct AppState {
-    pub core: Core,
+    pub session: Arc<Session>,
+}
+
+/// Follows a mail engine until another one takes its place.
+struct Attached([tauri::async_runtime::JoinHandle<()>; 2]);
+
+impl Drop for Attached {
+    fn drop(&mut self) {
+        for task in &self.0 {
+            task.abort();
+        }
+    }
+}
+
+/// What the desktop app gives the engine and its connection to a server.
+fn host(app: &tauri::AppHandle) -> Host {
+    let (events, attach) = (app.clone(), app.clone());
+    Host {
+        start: Box::new(|paths, role| {
+            let options = CoreOptions {
+                role,
+                ..Default::default()
+            };
+            Box::pin(Core::start_with(paths, options))
+        }),
+        db: Default::default(),
+        credentials: Default::default(),
+        redirects: Arc::new(comail_core::oauth::loopback::Loopback),
+        device_name: device_name(),
+        attach: Box::new(move |core| {
+            Box::new(Attached([
+                events::spawn_forwarder(attach.clone(), core.bus.subscribe()),
+                notifications::spawn_dispatcher(attach.clone(), core.clone()),
+            ]))
+        }),
+        emit: Box::new(move |name, payload| {
+            let _ = events.emit(name, payload);
+        }),
+    }
+}
+
+/// The name the person gave this computer, for the server's list of devices.
+fn device_name() -> String {
+    #[cfg(target_os = "macos")]
+    let name = std::process::Command::new("/usr/sbin/scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        .ok()
+        .and_then(|out| String::from_utf8(out.stdout).ok());
+    #[cfg(target_os = "windows")]
+    let name = std::env::var("COMPUTERNAME").ok();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let name = std::fs::read_to_string("/etc/hostname").ok();
+    name.map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "Computer".into())
 }
 
 /// Detect the GPU/session and choose a WebKitGTK renderer that actually works,
@@ -400,15 +457,13 @@ pub fn run() {
                 std::env::set_var("COMAIL_RESOURCE_DIR", res);
             }
             let (lang, start_minimized) = tauri::async_runtime::block_on(async move {
-                let core = Core::start(data_paths)
+                let session = Session::start(data_paths.data_dir, host(&handle))
                     .await
                     .expect("failed to start comail core");
-                events::spawn_forwarder(handle.clone(), core.bus.subscribe());
-                let settings = core.get_settings().await.unwrap_or_default();
+                let settings = session.core().get_settings().await.unwrap_or_default();
                 let lang = resolve_lang(&settings.language);
-                handle.manage(AppState { core: core.clone() });
+                handle.manage(AppState { session });
                 apple_intents::install(&handle);
-                notifications::spawn_dispatcher(handle.clone(), core);
                 (lang, settings.start_minimized)
             });
 

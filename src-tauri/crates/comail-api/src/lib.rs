@@ -11,6 +11,8 @@ pub mod inputs;
 pub mod moving;
 pub mod replica;
 pub mod server;
+#[cfg(feature = "client")]
+pub mod session;
 
 pub use commands::{COMMANDS, dispatch};
 
@@ -31,8 +33,37 @@ pub enum Policy {
     DeviceOnly,
 }
 
-/// The policy of a command, or `None` when it isn't one of [`COMMANDS`].
+/// The commands an app's [`session`] answers: about its own connection to a
+/// server.
+pub const SERVER_COMMANDS: &[&str] = &[
+    "server_check",
+    "server_connect",
+    "server_connect_link",
+    "server_devices",
+    "server_disconnect",
+    "server_host_start",
+    "server_host_status",
+    "server_host_stop",
+    "server_move_cancel",
+    "server_move_give_up",
+    "server_move_preview",
+    "server_move_progress",
+    "server_move_start",
+    "server_pairing_code",
+    "server_recovery_key",
+    "server_recovery_key_confirm",
+    "server_recovery_key_save",
+    "server_revoke_device",
+    "server_set_up",
+    "server_status",
+];
+
+/// The policy of a command, or `None` when it is neither one of [`COMMANDS`]
+/// nor of [`SERVER_COMMANDS`].
 pub fn policy(command: &str) -> Option<Policy> {
+    if SERVER_COMMANDS.contains(&command) {
+        return Some(Policy::DeviceOnly);
+    }
     COMMANDS
         .iter()
         .find(|(name, _)| *name == command)

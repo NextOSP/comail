@@ -21,6 +21,8 @@ ring = "0.17"
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
+chrono.workspace = true
+tracing.workspace = true
 futures-util = { version = "0.3", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json", "stream"], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
@@ -30,6 +32,7 @@ webpki-roots = { version = "0.26", optional = true }
 tokio.workspace = true
 
 [dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json"] }
 rcgen = "0.14"
 tokio-rustls = "0.26"
 tempfile = "3"

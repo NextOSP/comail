@@ -224,6 +224,40 @@ impl Db {
         })
     }
 
+    /// Whose mailbox the database at `path` holds. `None`: this device's own, or
+    /// there is no database yet. Nothing is changed or upgraded.
+    pub fn role(
+        path: &Path,
+        options: DbOptions,
+    ) -> Result<Option<crate::replication::schema::Role>> {
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let conn = open_connection(path, options)?;
+        let known: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'sync_state')",
+            [],
+            |r| r.get(0),
+        )?;
+        match known {
+            true => crate::replication::schema::role(&conn),
+            false => Ok(None),
+        }
+    }
+
+    /// Close the files, whoever still holds this. Every later call fails.
+    pub async fn close(&self) -> Result<()> {
+        // The writer last: it then clears the write-ahead log.
+        for tx in [&self.read_tx, &self.write_tx] {
+            self.call(tx, |conn| {
+                *conn = Connection::open_in_memory()?;
+                Ok(())
+            })
+            .await?;
+        }
+        Ok(())
+    }
+
     async fn call<T, F>(&self, tx: &mpsc::Sender<Job>, f: F) -> Result<T>
     where
         T: Send + 'static,

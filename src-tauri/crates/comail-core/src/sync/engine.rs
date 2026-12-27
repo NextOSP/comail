@@ -3256,7 +3256,7 @@ mod uid_range_tests {
 /// A message older than this never triggers the new-mail chime/notification,
 /// even if it lands unread - catches UIDVALIDITY resets and server-side moves
 /// replaying old mail as new-to-the-folder UIDs.
-const CHIME_RECENT_MS: i64 = 24 * 60 * 60 * 1000;
+pub(crate) const CHIME_RECENT_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// Base candidacy for surfacing a freshly arrived message: unread, incoming,
 /// newer than the notify watermark, and genuinely recent (so replayed old UIDs

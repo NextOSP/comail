@@ -94,8 +94,8 @@ async fn delivery_decision(
     }
 }
 
-/// Start the single notification dispatcher for this app process.
-pub fn spawn_dispatcher(app: AppHandle, core: Core) {
+/// Start the single notification dispatcher of a mail engine.
+pub fn spawn_dispatcher(app: AppHandle, core: Core) -> tauri::async_runtime::JoinHandle<()> {
     tauri::async_runtime::spawn(async move {
         if let Err(error) = core.recover_notification_deliveries().await {
             tracing::warn!(%error, "notification outbox recovery failed");
@@ -114,7 +114,7 @@ pub fn spawn_dispatcher(app: AppHandle, core: Core) {
             )
             .await;
         }
-    });
+    })
 }
 
 async fn dispatch_due(

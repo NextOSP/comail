@@ -304,6 +304,8 @@ pub fn apply(conn: &mut Connection, page: &SyncPage) -> Result<Vec<i64>> {
             return Ok(Vec::new());
         }
         let mut touched = Touched::default();
+        // By conversation, so that several messages make one notification.
+        let mut arrived = std::collections::BTreeMap::new();
         for change in &page.changes {
             if change.table != SETTINGS && find(&change.table).is_none() {
                 continue;
@@ -316,6 +318,9 @@ pub fn apply(conn: &mut Connection, page: &SyncPage) -> Result<Vec<i64>> {
                 )?;
             }
             store_digest(tx, change)?;
+            if !full && change.table == "messages" {
+                arrived.extend(arrival(tx, change)?);
+            }
             if !update_shadow(tx, change, &k)? {
                 put(tx, &change.table, &k, change.row.as_ref(), &mut touched)?;
             }
@@ -331,8 +336,33 @@ pub fn apply(conn: &mut Connection, page: &SyncPage) -> Result<Vec<i64>> {
         }
         touched.finish(tx)?;
         release_reached(tx)?;
+        for message in arrived.into_values() {
+            crate::db::repo::notifications::enqueue(tx, message)?;
+        }
         Ok(touched.threads.into_iter().collect())
     })
+}
+
+/// `(conversation, message)` when a change brings mail that this device should
+/// announce, by the rules a computer without a server uses.
+fn arrival(tx: &Transaction<'_>, change: &Change) -> Result<Option<(i64, i64)>> {
+    let Some((row, id)) = change.row.as_ref().zip(change.key[0].as_i64()) else {
+        return Ok(None);
+    };
+    let number = |name: &str| row.get(name).and_then(Value::as_i64);
+    let when = number("internal_date").or(number("date")).unwrap_or(0);
+    let candidate = ["is_read", "is_outgoing", "is_draft"]
+        .iter()
+        .all(|flag| number(flag) == Some(0))
+        && crate::models::now_ms() - when < crate::sync::engine::CHIME_RECENT_MS;
+    let known: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM messages WHERE id = ?1)",
+        [id],
+        |r| r.get(0),
+    )?;
+    Ok(number("thread_id")
+        .filter(|_| candidate && !known)
+        .map(|thread| (thread, id)))
 }
 
 fn store_digest(tx: &Transaction<'_>, change: &Change) -> Result<()> {

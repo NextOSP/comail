@@ -1,4 +1,4 @@
-use comail_api::{COMMANDS, Policy, dispatch, policy};
+use comail_api::{COMMANDS, Policy, SERVER_COMMANDS, dispatch, policy};
 use comail_core::accounts::credentials::{CredentialStore, Credentials};
 use comail_core::config::Paths;
 use comail_core::error::Result;
@@ -49,9 +49,14 @@ fn every_interface_command_has_one_home() {
                     .all(|c| c.is_ascii_lowercase() || "_0123456789".contains(c))
         })
         .collect();
-    let shared: BTreeSet<&str> = COMMANDS.iter().map(|(name, _)| *name).collect();
+    let mut shared: BTreeSet<&str> = COMMANDS.iter().map(|(name, _)| *name).collect();
     let desktop: BTreeSet<&str> = DESKTOP.iter().copied().collect();
     assert_eq!(shared.len(), COMMANDS.len(), "a command is declared twice");
+    for name in SERVER_COMMANDS {
+        assert!(called.contains(name), "nothing calls {name}");
+        assert!(shared.insert(name), "{name} is declared twice");
+        assert_eq!(policy(name), Some(Policy::DeviceOnly));
+    }
     assert!(shared.is_disjoint(&desktop));
     let missing: Vec<_> = called
         .iter()

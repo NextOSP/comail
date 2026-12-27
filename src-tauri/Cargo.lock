@@ -1062,6 +1062,8 @@ name = "comail-api"
 version = "0.2.71"
 dependencies = [
  "async-trait",
+ "axum",
+ "chrono",
  "comail-core",
  "comail-protocol",
  "futures-util",
@@ -1078,6 +1080,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
+ "tracing",
  "url",
  "webpki-roots 0.26.11",
 ]

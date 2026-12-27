@@ -150,6 +150,15 @@ impl Connection {
             })
             .await
     }
+
+    pub async fn forget(core: &Core) -> Result<()> {
+        core.db
+            .write(|c| {
+                c.execute("DELETE FROM app_settings WHERE key = ?1", [KEY])?;
+                Ok(())
+            })
+            .await
+    }
 }
 
 fn unhex(text: &str) -> Option<Vec<u8>> {

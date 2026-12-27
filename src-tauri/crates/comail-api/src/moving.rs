@@ -16,6 +16,7 @@ use comail_protocol::moving::{
     MoveBegin, MoveBundle, MoveCommit, MoveSecrets, MoveState, MoveStatus, MovedDraft,
 };
 use comail_protocol::secret::Secret;
+use rusqlite::OptionalExtension;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -460,16 +461,47 @@ pub async fn discard_given_up(core: &Core, server: &dyn MoveTransport) -> Result
     Ok(())
 }
 
+/// Setting: the folder with the data from before the move.
+pub const BACKUP: &str = "server_backup";
+
+pub async fn remembered(core: &Core, key: &'static str) -> Result<Option<String>, CoreError> {
+    core.db
+        .read(move |c| {
+            Ok(c.query_row(
+                "SELECT value FROM app_settings WHERE key = ?1",
+                [key],
+                |r| r.get(0),
+            )
+            .optional()?)
+        })
+        .await
+}
+
+pub async fn remember(core: &Core, key: &'static str, value: String) -> Result<(), CoreError> {
+    core.db
+        .write(move |c| {
+            c.execute(
+                "INSERT INTO app_settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT DO UPDATE SET value = excluded.value",
+                [key, &value],
+            )?;
+            Ok(())
+        })
+        .await
+}
+
 /// Starts the engine of a copy in a folder.
 pub type StartCopy<'a> = &'a (dyn Fn(Paths) -> Starting + Send + Sync);
 pub type Starting =
     std::pin::Pin<Box<dyn Future<Output = comail_core::error::Result<Core>> + Send>>;
 
 /// Build the copy beside the old data, with everything pulled once and what
-/// was written here since the move. Nothing in the old data changes.
+/// was written here since the move. Nothing in the old data changes. `backup`
+/// is where that will go.
 pub async fn build_copy(
     old: &Core,
     data_dir: &Path,
+    backup: &Path,
     connection: &Connection,
     transport: Arc<dyn Transport>,
     start: StartCopy<'_>,
@@ -484,8 +516,12 @@ pub async fn build_copy(
         _ => {}
     }
     let core = start(Paths::at(staging)).await?;
-    let result = fill_copy(old, &core, connection, transport).await;
+    let result = match remember(&core, BACKUP, backup.to_string_lossy().into_owned()).await {
+        Ok(()) => fill_copy(old, &core, connection, transport).await,
+        Err(e) => Err(e.into()),
+    };
     let stopped = core.shutdown(Duration::from_secs(20)).await;
+    core.db.close().await?;
     result?;
     match stopped {
         true => Ok(()),
