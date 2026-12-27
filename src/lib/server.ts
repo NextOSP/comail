@@ -2,7 +2,7 @@
 // person typed, and turning the engine's status into what to show.
 
 import { parseError } from "../ipc/errors";
-import type { SendFrom, ServerConnectionState, ServerDevice, ServerMovePhase, ServerMoveProgress, ServerStatus } from "../ipc/types";
+import type { MessageDetail, SendFrom, ServerConnectionState, ServerDevice, ServerMovePhase, ServerMoveProgress, ServerStatus } from "../ipc/types";
 
 export type AddressProblem = "empty" | "bad_address" | "insecure_address" | "protocol_unsupported";
 
@@ -152,6 +152,16 @@ export function scheduledBadge(
   if (sendFrom === "waiting") return sendAt <= now ? "waitingLate" : "waiting";
   if (sendAt <= now + 60_000) return null;
   return sendFrom === "server" ? "scheduledServer" : "scheduled";
+}
+
+/** A draft the server accepted before this computer disconnected. It still goes
+ *  out from there, so here it can't be edited or cancelled, only copied. */
+export function leftAtServer(
+  message: Pick<MessageDetail, "isDraft" | "sendFrom" | "sendState">,
+  server: ServerConnectionState | undefined,
+): boolean {
+  return message.isDraft && message.sendFrom === "server" &&
+    (message.sendState === "unconfirmed" || server === "off");
 }
 
 /** Whole seconds a one-time code still works, never negative. */

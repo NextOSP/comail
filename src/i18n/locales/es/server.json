@@ -211,18 +211,18 @@
     "keepHint": "Este ordenador vuelve a recibir y enviar correo por sí mismo. Algunas cuentas pueden pedirte que inicies sesión.",
     "remove": "Eliminar la copia de aquí",
     "removeHint": "El correo y los ajustes se eliminan solo de este ordenador.",
-    "scheduled": "El servidor sigue enviando el correo que programaste.",
+    "scheduled": "Tu servidor sigue enviando los mensajes programados que ya aceptó.",
     "notMoved": "Aún no se ha trasladado nada, así que tu correo se queda en este ordenador tal como está.",
-    "waiting_one": "{{count}} cambio no ha llegado al servidor y se perderá allí.",
-    "waiting_many": "{{count}} cambios no han llegado al servidor y se perderán allí.",
-    "waiting_other": "{{count}} cambios no han llegado al servidor y se perderán allí.",
+    "waiting_one": "{{count}} cambio no ha llegado al servidor y se perderá.",
+    "waiting_many": "{{count}} cambios no han llegado al servidor y se perderán.",
+    "waiting_other": "{{count}} cambios no han llegado al servidor y se perderán.",
     "hosted": "El servidor de este ordenador sigue funcionando hasta que lo detengas.",
     "confirm": "Desconectar",
     "confirmRemove": "Desconectar y eliminar",
     "done": "Desconectado de tu servidor.",
-    "waitingKept_one": "{{count}} cambio no ha llegado al servidor. Se queda aquí, marcado como no enviado.",
-    "waitingKept_many": "{{count}} cambios no han llegado al servidor. Se quedan aquí, marcados como no enviados.",
-    "waitingKept_other": "{{count}} cambios no han llegado al servidor. Se quedan aquí, marcados como no enviados."
+    "waitingKept_one": "{{count}} cambio no ha llegado al servidor. Se queda aquí. Si es un mensaje, se marca como no enviado.",
+    "waitingKept_many": "{{count}} cambios no han llegado al servidor. Se quedan aquí. Los mensajes que haya entre ellos se marcan como no enviados.",
+    "waitingKept_other": "{{count}} cambios no han llegado al servidor. Se quedan aquí. Los mensajes que haya entre ellos se marcan como no enviados."
   },
   "protect": {
     "title": "Cómo se protege tu correo",
@@ -294,7 +294,7 @@
   },
   "otherServer": {
     "title": "Otro servidor responde en esta dirección",
-    "body": "El servidor en {{url}} no es al que estaba conectado este ordenador. La sincronización se ha detenido y no se le envió nada. Los cambios sin enviar se conservan en este ordenador.",
+    "body": "El servidor en {{url}} no es al que estaba conectado este ordenador. La sincronización se ha detenido y no se le envió nada. Los cambios que no han llegado a tu servidor se conservan en este ordenador.",
     "todo": "Si tu servidor se movió o tiene otra dirección, pega un enlace nuevo de él. Si ya no usas ese servidor, desconéctate."
   },
   "unproven": {
@@ -304,8 +304,17 @@
     "restore": "En el equipo del servidor, restaura la copia en una carpeta de datos vacía con tu clave de recuperación. Así podrá identificarse y un enlace nuevo suyo funcionará.",
     "restoreUnfinished": "Un servidor restaurado todavía no puede abrir su buzón. Esa parte no está terminada.",
     "newTitle": "Usarlo como servidor nuevo",
-    "new": "Desconéctate primero y luego conéctate a él. Este ordenador conserva su copia, y los cambios que no llegaron a tu servidor siguen visibles como no enviados.",
+    "new": "Desconéctate primero y luego conéctate a él. Este ordenador conserva su copia y los cambios que no llegaron a tu servidor. Los mensajes que haya entre ellos se marcan como no enviados.",
     "otherLink": "Pegar otro enlace",
     "details": "Mostrar los certificados"
+  },
+  "atServer": {
+    "title": "Tu servidor envía este mensaje",
+    "body": "Lo aceptó antes de que este ordenador se desconectara, así que aquí no se puede cambiar ni cancelar. Eliminarlo aquí tampoco lo detiene. Usa un dispositivo que siga conectado.",
+    "action": "Enviar desde aquí…",
+    "confirmTitle": "¿Enviarlo también desde aquí?",
+    "twice": "Tu servidor ya tiene este mensaje y lo envía. Si también lo envías desde aquí, los destinatarios lo recibirán dos veces.",
+    "onlyIf": "Continúa solo si lo cancelaste en otro dispositivo o sabes que el servidor ya no funciona. Se abre una copia para que la revises y todavía no se envía nada.",
+    "confirm": "Abrir una copia"
   }
 }

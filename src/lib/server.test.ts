@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ServerMoveProgress, ServerStatus } from "../ipc/types";
 import {
   clockText, formatFingerprint, moveOnHold, moveRunning, moveStepState, nextStep, readServerTarget,
-  needsNewLink, oldCopies, scheduledBadge, secondsLeft, sendLaterSide, serverErrorKey,
+  leftAtServer, needsNewLink, oldCopies, scheduledBadge, secondsLeft, sendLaterSide, serverErrorKey,
 } from "./server";
 
 const FP = "ab".repeat(32);
@@ -88,6 +88,18 @@ describe("what to show", () => {
     expect(scheduledBadge("waiting", now - 5_000, now)).toBe("waitingLate");
     expect(scheduledBadge("device", now + 5_000, now)).toBeNull();
     expect(scheduledBadge("waiting", null, now)).toBeNull();
+  });
+
+  it("knows a message that the server still sends after disconnecting", () => {
+    const draft = { isDraft: true, sendFrom: "server", sendState: "unconfirmed" } as const;
+    expect(leftAtServer(draft, "off")).toBe(true);
+    // Also once this computer uses another server.
+    expect(leftAtServer(draft, "online")).toBe(true);
+    // Scheduled on the connected server: that can still be cancelled.
+    expect(leftAtServer({ ...draft, sendState: "queued" }, "online")).toBe(false);
+    expect(leftAtServer({ ...draft, sendState: "queued" }, "off")).toBe(true);
+    expect(leftAtServer({ ...draft, sendFrom: null }, "off")).toBe(false);
+    expect(leftAtServer({ ...draft, isDraft: false }, "off")).toBe(false);
   });
 
   it("guesses earlier installs of this computer only when their time and name fit", () => {

@@ -140,7 +140,10 @@ export interface MessageDetail {
   sendError?: string | null;
   /** When a queued draft is due to go out (ms epoch); scheduled sends show it. */
   sendAt?: number | null;
-  /** Which side will send a queued draft; null or absent when nothing is queued. */
+  /** Which side will send a queued draft; null or absent when nothing is queued.
+   *  Stays "server" on a draft the server had accepted before this computer
+   *  disconnected (`sendState` is then "unconfirmed"): the server still sends
+   *  it, so sending it from here too would deliver it twice. */
   sendFrom?: SendFrom | null;
   /** One-time verification code found in received mail, if any. */
   verificationCode?: string | null;
@@ -2157,8 +2160,10 @@ export interface Commands {
    * again. With `keepCopy` the mail stays readable here and this computer
    * talks to the mail providers itself again (accounts may need a sign-in);
    * without it the local copy is deleted. Changes in `waitingChanges` never
-   * reach the server either way; with `keepCopy` they stay visible here as not
-   * sent.
+   * reach the server either way. With `keepCopy` they stay here: this computer
+   * carries out waiting stars, archives and labels itself, and messages among
+   * them are marked as not sent. A scheduled message the server has accepted
+   * stays visible with `sendFrom: "server"`.
    */
   server_disconnect(args: { keepCopy: boolean }): Promise<void>;
   server_host_status(args: Record<string, never>): Promise<ServerHostStatus>;

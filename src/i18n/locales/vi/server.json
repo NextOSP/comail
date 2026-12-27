@@ -203,14 +203,14 @@
     "keepHint": "Máy tính này tự nhận và gửi thư trở lại. Một số tài khoản có thể yêu cầu đăng nhập.",
     "remove": "Xóa bản sao ở đây",
     "removeHint": "Thư và cài đặt chỉ bị xóa khỏi máy tính này.",
-    "scheduled": "Máy chủ vẫn gửi những thư bạn đã hẹn giờ.",
+    "scheduled": "Máy chủ vẫn gửi những thư hẹn giờ mà nó đã nhận.",
     "notMoved": "Chưa có gì được chuyển, nên thư của bạn vẫn ở nguyên trên máy tính này.",
-    "waiting_other": "{{count}} thay đổi chưa lên đến máy chủ và sẽ không có trên đó.",
+    "waiting_other": "{{count}} thay đổi chưa lên đến máy chủ và sẽ bị mất.",
     "hosted": "Máy chủ trên máy tính này vẫn chạy cho đến khi bạn dừng nó.",
     "confirm": "Ngắt kết nối",
     "confirmRemove": "Ngắt kết nối và xóa",
     "done": "Đã ngắt kết nối với máy chủ.",
-    "waitingKept_other": "{{count}} thay đổi chưa lên đến máy chủ. Chúng vẫn ở đây và được đánh dấu là chưa gửi."
+    "waitingKept_other": "{{count}} thay đổi chưa lên đến máy chủ. Chúng vẫn ở đây. Các thư trong số đó được đánh dấu là chưa gửi."
   },
   "protect": {
     "title": "Thư của bạn được bảo vệ thế nào",
@@ -282,7 +282,7 @@
   },
   "otherServer": {
     "title": "Một máy chủ khác đang trả lời ở địa chỉ này",
-    "body": "Máy chủ tại {{url}} không phải máy chủ mà máy tính này đã kết nối. Đồng bộ đã dừng và chưa có gì được gửi đến đó. Các thay đổi chưa gửi vẫn được giữ trên máy tính này.",
+    "body": "Máy chủ tại {{url}} không phải máy chủ mà máy tính này đã kết nối. Đồng bộ đã dừng và chưa có gì được gửi đến đó. Các thay đổi chưa lên đến máy chủ của bạn vẫn được giữ trên máy tính này.",
     "todo": "Nếu máy chủ của bạn đã chuyển chỗ hoặc đổi địa chỉ, hãy dán liên kết mới từ máy chủ đó. Nếu không còn dùng máy chủ đó nữa, hãy ngắt kết nối."
   },
   "unproven": {
@@ -292,8 +292,17 @@
     "restore": "Trên máy chạy máy chủ, khôi phục bản sao lưu vào một thư mục dữ liệu trống bằng khóa khôi phục của bạn. Khi đó máy chủ chứng minh được danh tính và liên kết mới từ nó sẽ dùng được.",
     "restoreUnfinished": "Máy chủ đã khôi phục hiện chưa mở được hộp thư. Phần này chưa hoàn thiện.",
     "newTitle": "Dùng như một máy chủ mới",
-    "new": "Ngắt kết nối trước, rồi kết nối với nó. Máy tính này giữ lại bản sao, và các thay đổi chưa lên đến máy chủ vẫn hiển thị là chưa gửi.",
+    "new": "Ngắt kết nối trước, rồi kết nối với nó. Máy tính này giữ lại bản sao và các thay đổi chưa lên đến máy chủ. Các thư trong số đó được đánh dấu là chưa gửi.",
     "otherLink": "Dán liên kết khác",
     "details": "Hiện các chứng chỉ"
+  },
+  "atServer": {
+    "title": "Máy chủ của bạn sẽ gửi thư này",
+    "body": "Máy chủ đã nhận thư trước khi máy tính này ngắt kết nối, nên không thể sửa hay hủy ở đây. Xóa ở đây cũng không ngăn được việc gửi. Hãy dùng một thiết bị vẫn còn kết nối.",
+    "action": "Gửi từ đây…",
+    "confirmTitle": "Gửi cả từ đây nữa?",
+    "twice": "Máy chủ của bạn đã có thư này và sẽ gửi. Nếu bạn cũng gửi từ đây, người nhận sẽ nhận hai lần.",
+    "onlyIf": "Chỉ tiếp tục nếu bạn đã hủy thư trên thiết bị khác, hoặc biết chắc máy chủ không còn chạy. Một bản sao sẽ mở ra để bạn kiểm tra và chưa có gì được gửi.",
+    "confirm": "Mở bản sao"
   }
 }

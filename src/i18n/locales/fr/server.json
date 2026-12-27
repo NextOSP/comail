@@ -211,18 +211,18 @@
     "keepHint": "Cet ordinateur relève et envoie de nouveau les e-mails lui-même. Certains comptes peuvent demander une connexion.",
     "remove": "Supprimer la copie ici",
     "removeHint": "Les e-mails et les paramètres sont supprimés de cet ordinateur seulement.",
-    "scheduled": "Le serveur envoie toujours les e-mails que vous avez programmés.",
+    "scheduled": "Votre serveur envoie toujours les messages programmés qu'il a acceptés.",
     "notMoved": "Rien n'a encore été transféré ; vos e-mails restent tels quels sur cet ordinateur.",
-    "waiting_one": "{{count}} modification n'a pas atteint le serveur et y sera perdue.",
-    "waiting_many": "{{count}} modifications n'ont pas atteint le serveur et y seront perdues.",
-    "waiting_other": "{{count}} modifications n'ont pas atteint le serveur et y seront perdues.",
+    "waiting_one": "{{count}} modification n'a pas atteint le serveur et sera perdue.",
+    "waiting_many": "{{count}} modifications n'ont pas atteint le serveur et seront perdues.",
+    "waiting_other": "{{count}} modifications n'ont pas atteint le serveur et seront perdues.",
     "hosted": "Le serveur de cet ordinateur continue de tourner jusqu'à ce que vous l'arrêtiez.",
     "confirm": "Déconnecter",
     "confirmRemove": "Déconnecter et supprimer",
     "done": "Déconnecté de votre serveur.",
-    "waitingKept_one": "{{count}} modification n'a pas atteint le serveur. Elle reste ici, marquée comme non envoyée.",
-    "waitingKept_many": "{{count}} modifications n'ont pas atteint le serveur. Elles restent ici, marquées comme non envoyées.",
-    "waitingKept_other": "{{count}} modifications n'ont pas atteint le serveur. Elles restent ici, marquées comme non envoyées."
+    "waitingKept_one": "{{count}} modification n'a pas atteint le serveur. Elle reste ici. S'il s'agit d'un message, il est marqué comme non envoyé.",
+    "waitingKept_many": "{{count}} modifications n'ont pas atteint le serveur. Elles restent ici. Les messages qui en font partie sont marqués comme non envoyés.",
+    "waitingKept_other": "{{count}} modifications n'ont pas atteint le serveur. Elles restent ici. Les messages qui en font partie sont marqués comme non envoyés."
   },
   "protect": {
     "title": "Comment vos e-mails sont protégés",
@@ -294,7 +294,7 @@
   },
   "otherServer": {
     "title": "Un autre serveur répond à cette adresse",
-    "body": "Le serveur à {{url}} n'est pas celui auquel cet ordinateur était connecté. La synchronisation est arrêtée et rien ne lui a été envoyé. Les modifications non envoyées sont conservées sur cet ordinateur.",
+    "body": "Le serveur à {{url}} n'est pas celui auquel cet ordinateur était connecté. La synchronisation est arrêtée et rien ne lui a été envoyé. Les modifications qui n'ont pas atteint votre serveur sont conservées sur cet ordinateur.",
     "todo": "Si votre serveur a été déplacé ou a changé d'adresse, collez un nouveau lien de ce serveur. Si vous ne l'utilisez plus, déconnectez-vous."
   },
   "unproven": {
@@ -304,8 +304,17 @@
     "restore": "Sur la machine du serveur, restaurez la sauvegarde dans un dossier de données vide avec votre clé de récupération. Il pourra alors prouver son identité, et un nouveau lien fonctionnera.",
     "restoreUnfinished": "Un serveur restauré ne peut pas encore ouvrir sa boîte aux lettres. Cette partie n'est pas terminée.",
     "newTitle": "L'utiliser comme nouveau serveur",
-    "new": "Déconnectez-vous d'abord, puis connectez-vous à lui. Cet ordinateur garde sa copie, et les modifications qui n'ont pas atteint votre serveur restent visibles comme non envoyées.",
+    "new": "Déconnectez-vous d'abord, puis connectez-vous à lui. Cet ordinateur garde sa copie et les modifications qui n'ont pas atteint votre serveur. Les messages qui en font partie sont marqués comme non envoyés.",
     "otherLink": "Coller un autre lien",
     "details": "Afficher les certificats"
+  },
+  "atServer": {
+    "title": "Votre serveur envoie ce message",
+    "body": "Il l'a accepté avant la déconnexion de cet ordinateur ; il ne peut donc être ni modifié ni annulé ici. Le supprimer ici ne l'arrête pas non plus. Utilisez un appareil encore connecté.",
+    "action": "Envoyer d'ici…",
+    "confirmTitle": "L'envoyer aussi d'ici ?",
+    "twice": "Votre serveur a déjà ce message et l'envoie. Si vous l'envoyez aussi d'ici, les destinataires le recevront deux fois.",
+    "onlyIf": "Ne continuez que si vous l'avez annulé sur un autre appareil ou si vous savez que le serveur ne fonctionne plus. Une copie s'ouvre pour vérification et rien n'est encore envoyé.",
+    "confirm": "Ouvrir une copie"
   }
 }

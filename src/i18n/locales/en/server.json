@@ -207,16 +207,16 @@
     "keepHint": "This computer checks and sends mail itself again. Some accounts may ask you to sign in.",
     "remove": "Delete the copy here",
     "removeHint": "Mail and settings are removed from this computer only.",
-    "scheduled": "Mail you scheduled is still sent by the server.",
+    "scheduled": "Your server still sends the scheduled messages it has accepted.",
     "notMoved": "Nothing was moved yet, so your mail stays on this computer as it is.",
-    "waiting_one": "{{count}} change hasn't reached the server and will be lost there.",
-    "waiting_other": "{{count}} changes haven't reached the server and will be lost there.",
+    "waiting_one": "{{count}} change hasn't reached the server and will be lost.",
+    "waiting_other": "{{count}} changes haven't reached the server and will be lost.",
     "hosted": "The server on this computer keeps running until you stop it.",
     "confirm": "Disconnect",
     "confirmRemove": "Disconnect and delete",
     "done": "Disconnected from your server.",
-    "waitingKept_one": "{{count}} change hasn't reached the server. It stays here, marked as not sent.",
-    "waitingKept_other": "{{count}} changes haven't reached the server. They stay here, marked as not sent."
+    "waitingKept_one": "{{count}} change hasn't reached the server. It stays here. If it is a message, it is marked as not sent.",
+    "waitingKept_other": "{{count}} changes haven't reached the server. They stay here. Messages among them are marked as not sent."
   },
   "protect": {
     "title": "How your mail is protected",
@@ -288,7 +288,7 @@
   },
   "otherServer": {
     "title": "A different server answers at this address",
-    "body": "The server at {{url}} isn't the one this computer was connected to. Syncing has stopped and nothing was sent to it. Unsent changes are kept on this computer.",
+    "body": "The server at {{url}} isn't the one this computer was connected to. Syncing has stopped and nothing was sent to it. Changes that haven't reached your server are kept on this computer.",
     "todo": "If your server moved or got a new address, paste a new link from it. If you don't use that server any more, disconnect."
   },
   "unproven": {
@@ -298,8 +298,17 @@
     "restore": "On the server's machine, restore the backup into an empty data folder with your recovery key. Then it can prove itself, and a new link from it works.",
     "restoreUnfinished": "A restored server can't open its mailbox yet. That part isn't finished.",
     "newTitle": "Use it as a new server",
-    "new": "Disconnect first, then connect to it. This computer keeps its copy, and changes that never reached your server stay visible as not sent.",
+    "new": "Disconnect first, then connect to it. This computer keeps its copy and the changes that never reached your server. Messages among them are marked as not sent.",
     "otherLink": "Paste another link",
     "details": "Show the certificates"
+  },
+  "atServer": {
+    "title": "Your server sends this message",
+    "body": "It accepted the message before this computer disconnected, so it can't be changed or cancelled here. Deleting it here doesn't stop it either. Use a device that is still connected.",
+    "action": "Send from here…",
+    "confirmTitle": "Send it from here too?",
+    "twice": "Your server already has this message and sends it. If you also send it from here, the recipients get it twice.",
+    "onlyIf": "Go on only if you cancelled it on another device, or know that the server no longer runs. A copy opens for you to check, and nothing is sent yet.",
+    "confirm": "Open a copy"
   }
 }

@@ -64,13 +64,17 @@ let emptyComputer = false;
 let moveTimer: ReturnType<typeof setTimeout> | undefined;
 /** Queued drafts the server hasn't confirmed, and those it has. */
 const sends = new Map<number, SendFrom>();
+/** What became of those when this computer disconnected. */
+const left = new Map<number, "server" | "notSent">();
+/** Makes a scheduled message; the mock mailbox provides it. */
+let scheduleExample: (() => number) | undefined;
 
 export type MockServerScenario =
   | "off" | "hostUnsupported" | "reinstalled" | "existingHere" | "hostFails" | "recovery" | "notMoved" | "moveFails" | "answerLost" | "online" | "hosted"
-  | "offline" | "signed_out" | "certificate_changed" | "other_server";
+  | "leftServer" | "offline" | "signed_out" | "certificate_changed" | "other_server";
 
 export const MOCK_SERVER_SCENARIOS: MockServerScenario[] = [
-  "off", "hostUnsupported", "reinstalled", "existingHere", "hostFails", "recovery", "notMoved", "moveFails", "answerLost", "online", "hosted", "offline", "signed_out", "certificate_changed", "other_server",
+  "off", "hostUnsupported", "reinstalled", "existingHere", "hostFails", "recovery", "notMoved", "moveFails", "answerLost", "online", "hosted", "leftServer", "offline", "signed_out", "certificate_changed", "other_server",
 ];
 
 function setStatus(patch: Partial<ServerStatus>): ServerStatus {
@@ -105,6 +109,7 @@ export function setMockServerScenario(scenario: MockServerScenario): void {
   const byScenario: Record<MockServerScenario, ServerStatus> = {
     off: OFF,
     hostUnsupported: OFF,
+    leftServer: OFF,
     reinstalled: OFF,
     existingHere: OFF,
     hostFails: OFF,
@@ -122,7 +127,15 @@ export function setMockServerScenario(scenario: MockServerScenario): void {
       lastSyncAt: Date.now() - 26 * MINUTE, waitingChanges: 1,
     },
   };
+  left.clear();
   setStatus(byScenario[scenario]);
+  if (scenario === "leftServer") {
+    const draftId = scheduleExample?.();
+    if (draftId != null) {
+      sends.set(draftId, "server");
+      left.set(draftId, "server");
+    }
+  }
 }
 
 export const mockComputerIsEmpty = () => emptyComputer;
@@ -136,7 +149,14 @@ export function mockSendFrom(draftId: number): SendFrom {
   return from;
 }
 
-export const forgetMockSend = (draftId: number) => { sends.delete(draftId); };
+export const forgetMockSend = (draftId: number) => {
+  sends.delete(draftId);
+  left.delete(draftId);
+};
+
+export const mockLeft = (draftId: number) => left.get(draftId) ?? null;
+
+export const setMockScheduleExample = (make: () => number) => { scheduleExample = make; };
 
 const wait = <T>(value: T, ms = 60) => new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
 
@@ -326,6 +346,12 @@ export async function mockServer(cmd: ServerCommand, a: Record<string, unknown>,
     case "server_disconnect":
       await wait(null, 500);
       move = NO_MOVE;
+      if (status.moved) {
+        for (const [id, from] of sends) {
+          if (from === "server") left.set(id, "server");
+          else if (from === "waiting") left.set(id, "notSent");
+        }
+      }
       setStatus(OFF);
       return undefined;
     case "server_host_status":

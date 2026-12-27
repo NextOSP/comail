@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { subscribeMockEvent } from "./mockEvents";
 import { oldCopies } from "../lib/server";
-import { forgetMockSend, mockComputerIsEmpty, mockSendFrom, mockServer, setMockServerScenario } from "./mockServer";
+import { forgetMockSend, mockComputerIsEmpty, mockLeft, mockSendFrom, mockServer, setMockServerScenario } from "./mockServer";
 import type { ServerDevice, ServerMovePhase, ServerMoveProgress, ServerStatus } from "./types";
 
 const data = { accounts: [], drafts: 2, scheduled: [{ draftId: 7, subject: "Plan", sendAt: Date.now() + 3_600_000 }], snoozed: 1 };
@@ -90,6 +90,17 @@ describe("mock server", () => {
     // With a valid proof the new certificate is simply the one to remember.
     await run("server_connect_link", { link: link("ok") });
     expect(await status()).toMatchObject({ state: "online", fingerprint: "ab".repeat(32), moved: true });
+  });
+
+  it("keeps apart what the server sends and what was never sent after disconnecting", async () => {
+    setMockServerScenario("online");
+    expect(mockSendFrom(901)).toBe("server");
+    setMockServerScenario("offline");
+    expect(mockSendFrom(902)).toBe("waiting");
+    await run("server_disconnect", { keepCopy: true });
+    expect([mockLeft(901), mockLeft(902), mockSendFrom(901)]).toEqual(["server", "notSent", "server"]);
+    forgetMockSend(901);
+    forgetMockSend(902);
   });
 
   it("changes nothing when the move fails or is cancelled", async () => {

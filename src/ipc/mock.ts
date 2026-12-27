@@ -9,7 +9,7 @@ import { isWebhookUrl, webhookOrigin } from "../lib/webhook";
 import { DEFAULT_ZOOM_PERCENT } from "../lib/zoom";
 import { exportMockSettings, importMockSettings, inspectMockSettings } from "./mockTransfer";
 import { emitMockEvent } from "./mockEvents";
-import { forgetMockSend, mockComputerIsEmpty, mockSendFrom, mockServer } from "./mockServer";
+import { forgetMockSend, mockComputerIsEmpty, mockLeft, mockSendFrom, mockServer, setMockScheduleExample } from "./mockServer";
 import { createMockAssistant } from "./mockAssistant";
 import { mockAvatar, mockBanner, mockDocHtml, mockImage, mockSheet, mockText } from "./mockMedia";
 import { seedCorpus } from "./mockCorpus";
@@ -2447,10 +2447,13 @@ function summarize(t: MockThread): ThreadSummary {
     snoozedUntil: t.snoozedUntil,
     followUpAt: t.followUpAt ?? null,
     followUpDue: followUpDue(t),
-    sendFrom: t.messages.filter((m) => m.isDraft && pendingSends.has(m.id)).map((m) => mockSendFrom(m.id))[0] ?? null,
+    sendFrom: t.messages.filter((m) => m.isDraft).map(sendFromOf).find((from) => from != null) ?? null,
     labels: [...t.labels],
   };
 }
+
+const sendFromOf = (m: MockMessage) =>
+  pendingSends.has(m.id) && mockLeft(m.id) !== "notSent" ? mockSendFrom(m.id) : null;
 
 /** A follow-up reminder came due with no reply since it was set. */
 function followUpDue(t: MockThread): boolean {
@@ -2473,9 +2476,11 @@ function toDetail(m: MockMessage): MessageDetail {
     isRead: m.isRead,
     isStarred: m.isStarred,
     isDraft: m.isDraft,
-    sendState: pendingSends.has(m.id) ? "queued" : null,
+    sendState: !pendingSends.has(m.id) ? null
+      : mockLeft(m.id) === "server" ? "unconfirmed"
+      : mockLeft(m.id) === "notSent" ? "failed" : "queued",
     sendAt: pendingSends.get(m.id)?.dispatchAt ?? null,
-    sendFrom: pendingSends.has(m.id) ? mockSendFrom(m.id) : null,
+    sendFrom: sendFromOf(m),
     isOutgoing: m.isOutgoing,
     snippet: snippetOf(m.textBody),
     bodyState: "cached",
@@ -2802,6 +2807,19 @@ interface PendingSend {
   timer: ReturnType<typeof setTimeout>;
 }
 const pendingSends = new Map<number, PendingSend>();
+
+setMockScheduleExample(() => {
+  const body = "Hi Ana,\n\nHere is the agenda for Thursday. Tell me if I missed anything.";
+  const { draftId } = saveDraft({
+    draftId: null, mode: "new", accountId: accounts[0].id,
+    to: [{ name: "Ana Moreau", email: "ana@example.org" }], cc: [], bcc: [],
+    subject: "Agenda for Thursday", bodyHtml: `<p>${body.replace(/\n\n/g, "</p><p>")}</p>`, bodyText: body,
+    inReplyToMessageId: null, attachments: [],
+  });
+  const dispatchAt = Date.now() + 26 * 3_600_000;
+  pendingSends.set(draftId, { actionId: id(), draftId, dispatchAt, timer: setTimeout(() => {}, 0) });
+  return draftId;
+});
 
 interface DraftLoc {
   threadId: number;
@@ -3875,6 +3893,9 @@ export async function mockInvoke(
       const draftId = a.draftId as number;
       const draft = getDraft(draftId);
       const pending = pendingSends.get(draftId);
+      if (mockLeft(draftId) === "server") {
+        throw new Error(JSON.stringify({ code: "draft_delivery_review", message: "The server sends this message" }));
+      }
       if (pending) {
         clearTimeout(pending.timer);
         pendingSends.delete(draftId);
@@ -3906,6 +3927,8 @@ export async function mockInvoke(
       const actionId = id();
       const timer = setTimeout(
         () => {
+          // After disconnecting, nothing goes out by itself from here.
+          if (mockLeft(q.draftId)) return;
           dispatchSend(q.draftId);
           pendingSends.delete(q.draftId);
         },
