@@ -20,6 +20,8 @@
   flex: 1;
   overflow-y: auto;
   padding: var(--space-6) var(--space-6) 96px;
+  /* The command bar floats over the bottom. */
+  scroll-padding-bottom: 96px;
 }
 /* Same card as the reader's messages: the shared --fx-card-* tokens from
    themes/beta.css. Never wider than the column it sits in. */
@@ -779,6 +781,7 @@ span.fromAvatar {
   flex-direction: column;
   overflow: hidden;
   padding: 0;
+  scroll-padding-bottom: 0;
 }
 :global([data-compose-window]) .sheet {
   min-height: 0;
