@@ -20,6 +20,10 @@ Installers for every release are on the
 
 - **Reply no longer does nothing.** Moving the mouse over another email while
   the one you were answering was still loading cancelled the reply silently.
+- **The list no longer runs away under the mouse.** Moving the mouse near the
+  bottom of the list selected one email after another and scrolled quickly.
+  Moving the mouse no longer selects: a click or the keyboard does. Clicking
+  or right-clicking a row at the bottom doesn't make the list jump either.
 - **Calendars you turned off stay hidden.** Their events no longer show on the
   grid or trigger reminders, and come back when you turn the calendar on.
   ([#251](https://github.com/NextOSP/comail/pull/251))

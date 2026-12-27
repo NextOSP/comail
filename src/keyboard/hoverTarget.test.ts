@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { queryClient } from "../queries/client";
 import { SPLIT_IMPORTANT, useUi } from "../stores/ui";
 import { advanceAfter, buildCommandContext } from "./context";
-import { cursorToPointer, setPointerForTest } from "./hoverTarget";
+import { installHoverTarget, wasPressed, setPointerForTest } from "./hoverTarget";
 
 // The row "under the mouse": a stand-in for document.elementFromPoint.
 let hovered: number | null = null;
@@ -91,22 +91,44 @@ describe("hover target (#143)", () => {
     expect(buildCommandContext().targets).toEqual([]);
   });
 
-  it("moves the cursor onto the row under the mouse (#239)", () => {
-    hovered = 3;
-    cursorToPointer();
-    expect(useUi.getState()).toMatchObject({ selectedThreadId: 3, selectedIndex: 2 });
-    // Not while an email is open or rows are checked, and not onto a bundle.
-    useUi.setState({ selectedThreadId: 1, selectedIndex: 0, openThreadId: 2 });
-    cursorToPointer();
-    expect(useUi.getState().selectedThreadId).toBe(1);
-    useUi.setState({ openThreadId: null, selection: [4] });
-    cursorToPointer();
-    expect(useUi.getState().selectedThreadId).toBe(1);
-    useUi.setState({ selection: [] });
-    hovered = null;
-    hoveredBundle = "7";
-    cursorToPointer();
-    expect(useUi.getState().selectedThreadId).toBe(1);
+  describe("with the mouse", () => {
+    let fire: (name: string, e: object) => void;
+    let uninstall: () => void;
+    class FakeRow {
+      closest() {
+        return { getAttribute: () => String(hovered) };
+      }
+    }
+    beforeEach(() => {
+      const listeners = new Map<string, (e: object) => void>();
+      const target = {
+        addEventListener: (name: string, fn: (e: object) => void) => void listeners.set(name, fn),
+        removeEventListener: () => {},
+      };
+      vi.stubGlobal("window", target);
+      vi.stubGlobal("document", { ...document, ...target });
+      vi.stubGlobal("Element", FakeRow);
+      vi.stubGlobal("requestAnimationFrame", (fn: () => void) => (fn(), 1));
+      fire = (name, e) => listeners.get(name)!(e);
+      uninstall = installHoverTarget();
+    });
+    afterEach(() => uninstall());
+
+    it("never selects by moving", () => {
+      hovered = 4;
+      for (let y = 500; y < 510; y++) fire("mousemove", { clientX: 10, clientY: y, screenX: 10, screenY: y });
+      expect(useUi.getState()).toMatchObject({ selectedThreadId: 1, selectedIndex: 0 });
+    });
+
+    it("remembers the pressed row, so the list doesn't scroll it, until the keyboard takes over", () => {
+      hovered = 4;
+      expect(wasPressed(4)).toBe(false);
+      fire("mousedown", { target: new FakeRow() });
+      expect(wasPressed(4)).toBe(true);
+      expect(wasPressed(3)).toBe(false);
+      buildCommandContext().moveCursor(1);
+      expect(wasPressed(4)).toBe(false);
+    });
   });
 
   it("keeps the cursor in place after acting on another row", () => {

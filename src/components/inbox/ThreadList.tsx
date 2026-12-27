@@ -16,6 +16,7 @@ import { overlayExit } from "../../lib/exitAnimation";
 import { buildListItems, bundledThreadIds, type Bundle, type ListItem, type SectionHeader } from "../../lib/listItems";
 import { useReadingPane } from "../../lib/layout";
 import { useRowSweep } from "../../lib/useRowSweep";
+import { wasPressed } from "../../keyboard/hoverTarget";
 import { prefetchThread } from "../../queries/hooks";
 import { activeMailView, useUi } from "../../stores/ui";
 import { Button } from "../ui/Button";
@@ -315,7 +316,7 @@ export function ThreadList({
   // Keep the keyboard cursor on screen. Only scrolls when the selected row is
   // actually out of view, so hovering a visible row never triggers a scroll.
   useEffect(() => {
-    if (selectedThreadId == null) return;
+    if (selectedThreadId == null || wasPressed(selectedThreadId)) return;
     const el = scrollRef.current;
     if (!el) return;
     const idx = itemsRef.current.findIndex(
