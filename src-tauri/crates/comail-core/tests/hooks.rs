@@ -6,7 +6,7 @@ use comail_core::error::{CoreError, Result};
 use comail_core::files::MissingFile;
 use comail_core::models::now_ms;
 use comail_core::replication::feed;
-use comail_core::{Core, CoreOptions, SendFence, SyncRole};
+use comail_core::{Announced, Announcement, Core, CoreOptions, SendFence, SyncRole};
 use comail_protocol::blob::BlobId;
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use std::path::{Path, PathBuf};
@@ -660,4 +660,123 @@ async fn an_address_without_https_is_refused() {
             .await
             .is_err()
     );
+}
+
+fn announcing(restored: bool) -> CoreOptions {
+    CoreOptions {
+        announce: true,
+        restored,
+        ..options(SyncRole::Server)
+    }
+}
+
+/// An unread message with its text, as sync leaves new mail.
+async fn mail_arrives(core: &Core, id: i64) {
+    core.db
+        .write(move |c| {
+            let tx = c.transaction()?;
+            tx.execute(
+                "INSERT INTO threads (id, account_id, routed_tab) VALUES (?1, 1, 'important')",
+                [id],
+            )?;
+            tx.execute(
+                "INSERT INTO messages (id, account_id, folder_id, thread_id, subject, from_addr, date, body_state)
+                 VALUES (?1, 1, 1, ?1, 'Subject ' || ?1, 'bob@test.dev', ?2, 'cached')",
+                [id, now_ms()],
+            )?;
+            tx.execute(
+                "INSERT INTO message_bodies (message_id, text_body) VALUES (?1, 'Hello')",
+                [id],
+            )?;
+            comail_core::db::repo::notifications::enqueue(&tx, id)?;
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    changed(core, id);
+}
+
+fn changed(core: &Core, id: i64) {
+    core.bus.emit(comail_core::events::CoreEvent::MailUpdated {
+        thread_ids: vec![id],
+    });
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_tells_its_host_which_mail_to_announce() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = start(dir.path(), announcing(false)).await;
+    // Port 1: nobody answers, so nothing else changes the mail.
+    add_account(&core, 1, String::new()).await;
+    let mut signal = core.announcement_signal();
+    let mut told = async || {
+        tokio::time::timeout(Duration::from_secs(10), signal.changed())
+            .await
+            .expect("no signal")
+            .unwrap();
+    };
+    let next = async |core: &Core| core.announcements(10).await.unwrap();
+
+    mail_arrives(&core, 1).await;
+    told().await;
+    let first = next(&core).await;
+    let [
+        Announcement {
+            seq,
+            what:
+                Announced::New {
+                    account: 1,
+                    thread: 1,
+                    message: 1,
+                    sender,
+                    subject,
+                    excerpt,
+                    ..
+                },
+        },
+    ] = &first[..]
+    else {
+        panic!("{first:?}")
+    };
+    assert_eq!(
+        (sender.as_str(), subject.as_str(), excerpt.as_str()),
+        ("bob@test.dev", "Subject 1", "Hello")
+    );
+    // The host stopped before it had stored it.
+    assert_eq!(next(&core).await, first);
+    core.announced(*seq).await.unwrap();
+    assert!(next(&core).await.is_empty());
+
+    core.db
+        .write(|c| Ok(c.execute("UPDATE messages SET is_read = 1", [])?))
+        .await
+        .unwrap();
+    changed(&core, 1);
+    told().await;
+    let gone = next(&core).await;
+    assert!(gone[0].seq > *seq);
+    assert_eq!(gone[0].what, Announced::Gone { messages: vec![1] });
+
+    mail_arrives(&core, 2).await;
+    told().await;
+    stop(core).await;
+    // It is all still there after a restart, and nothing comes twice.
+    let core = start(dir.path(), announcing(false)).await;
+    let waiting = next(&core).await;
+    assert_eq!(waiting.len(), 2);
+    assert!(matches!(waiting[1].what, Announced::New { message: 2, .. }));
+    stop(core).await;
+
+    // Nothing of it is news after a restore.
+    let core = start(dir.path(), announcing(true)).await;
+    assert!(next(&core).await.is_empty());
+    stop(core).await;
+
+    // A host that doesn't ask gets nothing, and nothing piles up for it.
+    let core = start(dir.path(), options(SyncRole::Server)).await;
+    mail_arrives(&core, 3).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(next(&core).await.is_empty());
+    stop(core).await;
 }

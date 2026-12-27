@@ -1,5 +1,5 @@
 use crate::error::{CoreError, Result};
-use crate::models::now_ms;
+use crate::models::{Settings, now_ms};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +124,73 @@ fn heuristic_bucket(conn: &Connection, thread_id: i64) -> Result<&'static str> {
         "other"
     } else {
         "important"
+    })
+}
+
+/// How long to hold a notification while its thread awaits AI routing before
+/// giving up and scoping against the thread's Important/Other fallback bucket
+/// (the tab the list shows it under meanwhile).
+const MAX_ROUTING_WAIT_MS: i64 = 30_000;
+/// How far out a still-routing notification is deferred between re-checks.
+pub const ROUTING_RECHECK_MS: i64 = 3_000;
+
+/// What to do with one due notification once the user's scope is applied.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decision {
+    Deliver,
+    /// Wait for the thread's tab to resolve; re-check at this epoch-ms.
+    Defer(i64),
+    Suppress(&'static str),
+}
+
+/// Whether a resolved route key passes the configured notification scope.
+/// `"all"` lets everything through; `"tabs"` matches the selected route keys;
+/// any other value (including the default `"important"`) keeps the historical
+/// Important-only behavior.
+fn scope_allows(scope: &str, tabs: &[String], routed_key: &str) -> bool {
+    match scope {
+        "all" => true,
+        "tabs" => tabs.iter().any(|t| t == routed_key),
+        _ => routed_key == "important",
+    }
+}
+
+/// Decide one item's fate without claiming it, so a wait-for-routing deferral
+/// never consumes a delivery attempt. Used for the desktop's banners and for
+/// what a server announces to phones.
+pub fn decide(
+    conn: &Connection,
+    item: &NotificationOutboxItem,
+    settings: &Settings,
+    now: i64,
+) -> Result<Decision> {
+    let allows = |key: &str| {
+        scope_allows(
+            &settings.notification_scope,
+            &settings.notification_tabs,
+            key,
+        )
+    };
+    let by_scope = |key: &str| match allows(key) {
+        true => Decision::Deliver,
+        false => Decision::Suppress("out of notification scope"),
+    };
+    // "all" needs no tab lookup at all.
+    if settings.notification_scope == "all" {
+        return Ok(Decision::Deliver);
+    }
+    let Some(thread_id) = item.thread_id else {
+        return Ok(Decision::Suppress(
+            "thread unavailable for notification scope",
+        ));
+    };
+    Ok(match resolve_tab(conn, thread_id)? {
+        Some(RoutedTab::Resolved(key)) => by_scope(&key),
+        Some(RoutedTab::Pending { .. }) if now - item.created_at < MAX_ROUTING_WAIT_MS => {
+            Decision::Defer(now + ROUTING_RECHECK_MS)
+        }
+        Some(RoutedTab::Pending { fallback }) => by_scope(&fallback),
+        None => Decision::Suppress("thread no longer present"),
     })
 }
 
@@ -447,6 +514,26 @@ mod tests {
         );
 
         assert_eq!(resolve_tab(&c, 9999).unwrap(), None);
+    }
+
+    #[test]
+    fn scope_gates_by_routed_tab() {
+        let tabs = vec!["important".to_owned(), "split:3".to_owned()];
+
+        // "all" ignores the tab entirely.
+        assert!(scope_allows("all", &[], "other"));
+        assert!(scope_allows("all", &[], "label:9"));
+
+        // "tabs" matches only the selected route keys.
+        assert!(scope_allows("tabs", &tabs, "important"));
+        assert!(scope_allows("tabs", &tabs, "split:3"));
+        assert!(!scope_allows("tabs", &tabs, "other"));
+        assert!(!scope_allows("tabs", &tabs, "split:4"));
+
+        // The default (and any unknown value) is Important-only.
+        assert!(scope_allows("important", &tabs, "important"));
+        assert!(!scope_allows("important", &tabs, "other"));
+        assert!(!scope_allows("", &tabs, "other"));
     }
 
     #[test]

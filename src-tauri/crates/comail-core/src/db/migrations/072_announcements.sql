@@ -1,0 +1,16 @@
+-- New mail a server tells its owner's phones about (see announce.rs). Not shared.
+-- What the host hasn't stored yet. AUTOINCREMENT: a number is never used again.
+CREATE TABLE announcements (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    -- The message that is new. NULL: messages that are gone.
+    message_id INTEGER,
+    what TEXT NOT NULL,
+    handed_out INTEGER NOT NULL DEFAULT 0,
+    added_at INTEGER NOT NULL
+);
+-- Announced and, as far as we know, still shown on the phones. No foreign key:
+-- a message that was deleted has to be noticed.
+CREATE TABLE announced_messages (
+    message_id INTEGER PRIMARY KEY,
+    announced_at INTEGER NOT NULL
+);

@@ -1128,3 +1128,50 @@ async fn gmail_sent_copy_binds_to_the_local_send_instead_of_duplicating_it() {
         .await
         .unwrap();
 }
+
+/// What a server announces to phones begins with these rows too.
+#[tokio::test]
+async fn only_mail_that_comes_while_connected_is_news() {
+    let (_dir, ctx, cfg, inbox) = fixture().await;
+    let mail = |uid: u32, from: &str, seen: bool, age_ms: i64| {
+        let mut header = header(uid, "News");
+        header.internal_date_ms = Some(now_ms() - age_ms);
+        header.flags.seen = seen;
+        header.header_bytes =
+            format!("From: {from}\r\nMessage-ID: <{uid}@test.dev>\r\nSubject: Mail {uid}\r\n\r\n")
+                .into_bytes();
+        header
+    };
+    let other = "bob@test.dev";
+    // The first sync, history and repairs have no point from which mail is new.
+    let first = vec![mail(3, other, false, 0)];
+    store_headers(&ctx, &cfg, &inbox, first, None)
+        .await
+        .unwrap();
+    let live = || {
+        vec![
+            mail(9, other, false, 0), // came while nobody was connected
+            mail(10, other, false, 0),
+            mail(11, "me@test.dev", false, 0),
+            mail(12, other, true, 0),
+            mail(13, other, false, CHIME_RECENT_MS),
+        ]
+    };
+    for _ in 0..2 {
+        store_headers(&ctx, &cfg, &inbox, live(), Some(10))
+            .await
+            .unwrap();
+    }
+    let subjects: Vec<String> = ctx
+        .db
+        .read(|conn| {
+            let mut stmt = conn.prepare("SELECT subject FROM notification_outbox")?;
+            let all = stmt
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(all)
+        })
+        .await
+        .unwrap();
+    assert_eq!(subjects, ["Mail 10"]);
+}

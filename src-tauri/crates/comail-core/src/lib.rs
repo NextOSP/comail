@@ -4,6 +4,7 @@
 pub mod accounts;
 pub mod addr;
 pub mod ai;
+pub mod announce;
 pub mod assistant;
 pub mod autolabel;
 pub mod avatars;
@@ -72,7 +73,10 @@ const CHECK_BODY_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
-pub use crate::db::repo::notifications::{BodyExcerpt, NotificationOutboxItem, RoutedTab};
+pub use crate::announce::{Announced, Announcement};
+pub use crate::db::repo::notifications::{
+    BodyExcerpt, Decision, NotificationOutboxItem, ROUTING_RECHECK_MS,
+};
 
 /// The AI that answers typed questions for one feature, best first. See
 /// [`Core::deciders`].
@@ -299,6 +303,9 @@ pub struct CoreOptions {
     /// [`open_tracking`], and tells [`Core::record_open`]. `None`: no message
     /// is tracked. Only a server's is used.
     pub opens_base: Option<url::Url>,
+    /// Decide which new mail to announce, for [`Core::announcements`]. Only a
+    /// server does.
+    pub announce: bool,
 }
 
 /// Whose mailbox a database holds.
@@ -328,6 +335,7 @@ impl Default for CoreOptions {
             send_fence: None,
             missing_file: None,
             opens_base: None,
+            announce: false,
         }
     }
 }
@@ -412,6 +420,8 @@ pub struct Core {
     assistant: Arc<assistant::AssistantState>,
     tasks: tasks::Tasks,
     zoom: zoom::Zoom,
+    /// Tells the host about new [`Core::announcements`].
+    announced: Arc<tokio::sync::watch::Sender<()>>,
 }
 
 impl Core {
@@ -438,6 +448,8 @@ impl Core {
             );
         }
         let (role, restored) = (options.role, options.restored || options.new_epoch);
+        let announce = options.announce && role == SyncRole::Server;
+        let from_backup = options.restored;
         let blobs = paths
             .draft_attachments_dir()
             .join("blobs")
@@ -456,6 +468,7 @@ impl Core {
                 (SyncRole::Server, _) => {
                     schema::install_server(&tx, restored)?;
                     open_tracking::set_address(&tx, opens_base.as_deref())?;
+                    announce::prepare(&tx, announce, from_backup)?;
                     if restored {
                         calendar::outside::doubt_all(&tx)?;
                     }
@@ -534,6 +547,7 @@ impl Core {
             mcp: Arc::new(mcp::McpManager::default()),
             assistant: Arc::new(assistant::AssistantState::default()),
             tasks: tasks::Tasks::default(),
+            announced: Arc::new(tokio::sync::watch::Sender::new(())),
         };
 
         // Make saved OAuth app registrations available before any actor
@@ -722,6 +736,10 @@ impl Core {
         if core.role != SyncRole::Replica {
             let c = core.clone();
             core.tasks.spawn(async move { c.zoom_change_loop().await });
+        }
+        if announce {
+            let c = core.clone();
+            core.tasks.spawn(async move { c.announce_loop().await });
         }
 
         // MCP server for AI clients, when the user turned it on.
@@ -7291,12 +7309,15 @@ impl Core {
             .await
     }
 
-    /// Resolve which inbox tab a thread lands in, for notification-scope
-    /// filtering. `RoutedTab::Pending` means AI classification is still in
-    /// flight and the host should wait before deciding.
-    pub async fn notification_thread_tab(&self, thread_id: i64) -> Result<Option<RoutedTab>> {
+    /// Whether the notification settings let one due notification through.
+    pub async fn notification_decision(
+        &self,
+        item: &NotificationOutboxItem,
+        settings: &Settings,
+    ) -> Result<Decision> {
+        let (item, settings, now) = (item.clone(), settings.clone(), now_ms());
         self.db
-            .read(move |conn| repo::notifications::resolve_tab(conn, thread_id))
+            .read(move |conn| repo::notifications::decide(conn, &item, &settings, now))
             .await
     }
 
