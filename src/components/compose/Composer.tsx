@@ -55,7 +55,6 @@ import { reportEventSync, useMeetingProviders } from "../../queries/meetings";
 import { MenuDivider, MenuItem, Popover } from "../ui/Menu";
 import { Spinner } from "../ui/Spinner";
 import { useBetaUi } from "../../lib/betaUi";
-import { keepCaretInView } from "../../lib/caretView";
 import { useShowShortcutHints } from "../../lib/shortcutHints";
 import { canPopOut, IS_COMPOSE_WINDOW, notifyMainWindow, openComposeWindow } from "../../lib/composeWindow";
 import { overlayExit } from "../../lib/exitAnimation";
@@ -813,8 +812,6 @@ function ComposerSession({ state, inline }: ComposerProps) {
     // new/forward: RecipientField autoFocus handles it
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => keepCaretInView(), []);
 
   const doSend = useCallback(
     async (opts: { sendAt?: number; markDone?: boolean; instant?: boolean } = {}) => {
@@ -2142,7 +2139,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
       className={
         inline
           ? "co-composer co-fade-in border border-hairline bg-bg1"
-          : "co-composer co-fade-in min-h-0 flex-1 scroll-pb-24 overflow-y-auto px-6 pt-6 pb-24"
+          : "co-composer co-fade-in min-h-0 flex-1 overflow-y-auto px-6 pt-6 pb-24"
       }
       style={inline ? { boxShadow: "var(--elev-card)" } : undefined}
     >
