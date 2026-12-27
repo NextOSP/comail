@@ -1469,6 +1469,9 @@ export interface Commands {
   test_connection(args: {
     args: AddPasswordAccountArgs;
   }): Promise<ConnectionTestResult>;
+  /** Store a new password for a password account, once the mail server accepts
+   *  it. Nothing else about the account changes. */
+  set_account_password(args: { accountId: number; password: string }): Promise<Account>;
   set_account_display_name(args: { accountId: number; name: string }): Promise<Account>;
   remove_account(args: { accountId: number }): Promise<void>;
   /** `signup` opens the provider's create-account page (Emayler only). */

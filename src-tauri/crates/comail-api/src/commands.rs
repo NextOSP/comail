@@ -62,6 +62,10 @@ commands! { |core, open_url|
         core.add_account_password(args).await?
     }
 
+    Online set_account_password(account_id: i64, password: String) => {
+        core.set_account_password(account_id, password).await?
+    }
+
     Online test_connection(args: AddPasswordAccountArgs) => {
         core.test_connection(&args).await
     }

@@ -17,13 +17,14 @@ use crate::sync::engine::{AccountHandle, SyncCmd};
 
 const TICK_SECS: u64 = 5;
 
-pub fn spawn(
+pub(crate) fn spawn(
+    tasks: &crate::tasks::Tasks,
     db: Db,
     bus: EventBus,
     handles: Arc<RwLock<HashMap<i64, AccountHandle>>>,
     cal_handles: Arc<RwLock<HashMap<i64, CalTaskHandle>>>,
 ) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
+    tasks.spawn(async move {
         let mut nudged_until: i64 = 0;
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(TICK_SECS)).await;

@@ -192,7 +192,11 @@ pub struct SyncCtx {
     pub tokens: TokenProvider,
 }
 
-pub fn spawn_account(ctx: SyncCtx, config: AccountConfig) -> AccountHandle {
+pub(crate) fn spawn_account(
+    tasks: &crate::tasks::Tasks,
+    ctx: SyncCtx,
+    config: AccountConfig,
+) -> AccountHandle {
     let (tx, rx) = mpsc::unbounded_channel();
     let (body_tx, body_rx) = mpsc::unbounded_channel();
     let (pool_tx, pool_rx) = mpsc::unbounded_channel();
@@ -200,7 +204,8 @@ pub fn spawn_account(ctx: SyncCtx, config: AccountConfig) -> AccountHandle {
     let (action_tx, action_rx) = mpsc::unbounded_channel();
     let (action_stop, action_stopped) = tokio::sync::watch::channel(false);
     let action_lease = mutation_lease(&ctx.paths, config.id, action_stop.clone());
-    tokio::spawn(run_mutation_worker(
+    // Sends mail, so it may finish what it is doing when the Core stops.
+    tasks.spawn_finishing(run_mutation_worker(
         ctx.clone(),
         config.clone(),
         action_rx,
@@ -214,16 +219,16 @@ pub fn spawn_account(ctx: SyncCtx, config: AccountConfig) -> AccountHandle {
         action_tx,
         action_stop,
     };
-    tokio::spawn(run_actor(
+    tasks.spawn(run_actor(
         ctx.clone(),
         config.clone(),
         rx,
         pool_tx.clone(),
         hist_tx,
     ));
-    tokio::spawn(run_body_fetcher(ctx.clone(), config.clone(), body_rx));
-    tokio::spawn(run_backfill_pool(ctx.clone(), config.clone(), pool_rx));
-    tokio::spawn(run_history_backfill(ctx, config, hist_rx, pool_tx));
+    tasks.spawn(run_body_fetcher(ctx.clone(), config.clone(), body_rx));
+    tasks.spawn(run_backfill_pool(ctx.clone(), config.clone(), pool_rx));
+    tasks.spawn(run_history_backfill(ctx, config, hist_rx, pool_tx));
     handle
 }
 
@@ -5090,19 +5095,20 @@ async fn drain_missing_bodies(ctx: &SyncCtx, config: &AccountConfig) -> Result<(
         let workers = cap.min(chunks.len());
         let queue = Arc::new(tokio::sync::Mutex::new(chunks));
         let persisted = Arc::new(AtomicU64::new(0));
-        let mut handles = Vec::with_capacity(workers);
+        // Dropped with this function, the set takes its workers along.
+        let mut handles = tokio::task::JoinSet::new();
         for _ in 0..workers {
-            handles.push(tokio::spawn(body_worker(
+            handles.spawn(body_worker(
                 ctx.clone(),
                 config.clone(),
                 queue.clone(),
                 skip.clone(),
                 persisted.clone(),
-            )));
+            ));
         }
         let mut worker_error = None;
-        for handle in handles {
-            match handle.await {
+        while let Some(result) = handles.join_next().await {
+            match result {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) => {
                     if worker_error.is_none() {

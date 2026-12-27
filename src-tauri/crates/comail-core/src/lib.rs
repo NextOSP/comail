@@ -36,6 +36,7 @@ pub mod search;
 pub mod settings_transfer;
 pub mod smtp;
 pub mod sync;
+mod tasks;
 pub mod trash;
 pub mod unsubscribe;
 pub mod webhook;
@@ -328,6 +329,7 @@ pub struct Core {
     mcp: Arc<mcp::McpManager>,
     /// The built-in assistant's running turns and pending approvals.
     assistant: Arc<assistant::AssistantState>,
+    tasks: tasks::Tasks,
 }
 
 impl Core {
@@ -378,6 +380,7 @@ impl Core {
             org_photo_blocked: Arc::new(std::sync::Mutex::new(HashMap::new())),
             mcp: Arc::new(mcp::McpManager::default()),
             assistant: Arc::new(assistant::AssistantState::default()),
+            tasks: tasks::Tasks::default(),
         };
 
         // Make saved OAuth app registrations available before any actor
@@ -446,8 +449,9 @@ impl Core {
         // fallback keeps sync alive if no frontend ever reports in (tray-only
         // or a hung webview).
         {
+            let tasks = core.tasks.clone();
             let core = core.clone();
-            tokio::spawn(async move {
+            tasks.spawn(async move {
                 tokio::select! {
                     _ = core.ui_ready.notified() => {}
                     _ = tokio::time::sleep(std::time::Duration::from_secs(60)) => {}
@@ -485,6 +489,7 @@ impl Core {
         }
 
         scheduler::spawn(
+            &core.tasks,
             core.db.clone(),
             core.bus.clone(),
             core.handles.clone(),
@@ -495,7 +500,12 @@ impl Core {
         // start the background embedding worker.
         if core.local_embeddings {
             core.provision_bundled_model().await;
-            embed::worker::spawn(core.db.clone(), core.embed.clone(), core.paths.clone());
+            embed::worker::spawn(
+                &core.tasks,
+                core.db.clone(),
+                core.embed.clone(),
+                core.paths.clone(),
+            );
         }
 
         // One-shot routing backfill: on a fresh 007 install or an upgrade to the
@@ -503,7 +513,7 @@ impl Core {
         // by a marker row so it never repeats (preserved across reroute_all).
         {
             let c = core.clone();
-            tokio::spawn(async move {
+            core.tasks.spawn(async move {
                 let (marker, threads, auto) =
                     c.db.read(|conn| {
                         let s = repo::settings::get(conn)?;
@@ -545,7 +555,7 @@ impl Core {
         // the sync loop.
         {
             let c = core.clone();
-            tokio::spawn(async move { c.ai_router_loop().await });
+            core.tasks.spawn(async move { c.ai_router_loop().await });
         }
 
         // MCP server for AI clients, when the user turned it on.
@@ -554,6 +564,26 @@ impl Core {
         }
 
         Ok(core)
+    }
+
+    /// Stop every background task: mail, calendar and contact sync, timers, the
+    /// MCP server. A message being handed to a mail server gets up to `grace`
+    /// to finish; if that runs out, it is held for review at the next start
+    /// like after a crash, not sent twice. Returns whether everything ended in
+    /// time.
+    ///
+    /// The Core can't be started again. Its database closes when the last
+    /// clone is dropped, and only then may another Core open the same folder.
+    pub async fn shutdown(&self, grace: std::time::Duration) -> bool {
+        self.oauth_cancel.notify_waiters();
+        for (_, handle) in self.handles.write().await.drain() {
+            handle.send(SyncCmd::Shutdown);
+        }
+        // These tasks end when their handle is gone.
+        self.cal_handles.write().await.clear();
+        self.contacts_handles.write().await.clear();
+        self.mcp.stop().await;
+        self.tasks.stop(grace).await
     }
 
     /// Long-lived loop: on every mail change, drain the AI routing queue in
@@ -641,7 +671,7 @@ impl Core {
     }
 
     async fn spawn_actor(&self, cfg: AccountConfig) {
-        let handle = spawn_account(self.sync_ctx(), cfg);
+        let handle = spawn_account(&self.tasks, self.sync_ctx(), cfg);
         self.handles.write().await.insert(handle.account_id, handle);
     }
 
@@ -652,6 +682,7 @@ impl Core {
             .entry(account_id)
             .or_insert_with(|| {
                 caldav::task::spawn(
+                    &self.tasks,
                     self.db.clone(),
                     self.bus.clone(),
                     self.tokens.clone(),
@@ -663,6 +694,7 @@ impl Core {
 
     async fn spawn_contacts_task(&self, account_id: i64) {
         let handle = carddav::task::spawn(
+            &self.tasks,
             self.db.clone(),
             self.bus.clone(),
             self.credentials().clone(),
@@ -955,6 +987,42 @@ impl Core {
                 .await?;
         }
 
+        self.resume_account(account_id).await
+    }
+
+    /// Change the password of a password account, for when it was changed at
+    /// the mail provider. The new one is tried first and only stored when the
+    /// server takes it. Mail, drafts and everything queued stay.
+    pub async fn set_account_password(&self, account_id: i64, password: String) -> Result<Account> {
+        let config = self
+            .db
+            .read(move |conn| repo::accounts::get_config(conn, account_id))
+            .await?
+            .ok_or_else(|| CoreError::NotFound("account".into()))?;
+        if config.auth_kind != AuthKind::Password {
+            return Err(CoreError::Auth("this account has no password".into()));
+        }
+        let session = imap::connect_with_security(
+            &config.imap_host,
+            config.imap_port,
+            imap::ImapCredentials::Password {
+                user: config.username.clone(),
+                password: password.clone(),
+            },
+            config.imap_security,
+            config.trusted_certificate.as_deref(),
+        )
+        .await?;
+        imap::logout(session).await;
+        self.credentials()
+            .store_async(account_id, Slot::Password, password)
+            .await?;
+        self.resume_account(account_id).await
+    }
+
+    /// After an account's credentials changed: clear needs_reauth and wake its
+    /// actor.
+    async fn resume_account(&self, account_id: i64) -> Result<Account> {
         // Clear needs_reauth and wake the actor. The reauth pause loop retries
         // its connect on the next SyncNow; if no actor is live (e.g. reauth
         // right after launch), spawn one so the fresh tokens take effect.
@@ -1585,7 +1653,7 @@ impl Core {
         }
         if !missing.is_empty() {
             let core = self.clone();
-            tokio::spawn(async move {
+            self.tasks.spawn(async move {
                 let mut any = false;
                 for id in missing {
                     any |= core.get_attachment(id).await.is_ok();
@@ -2020,7 +2088,7 @@ impl Core {
         let delay_ms = (dispatch_at - now_ms()).max(0);
         if delay_ms <= 15 * 60 * 1000 {
             let core = self.clone();
-            tokio::spawn(async move {
+            self.tasks.spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_millis(delay_ms as u64)).await;
                 core.nudge(Some(account_id), || SyncCmd::RunActions).await;
             });
@@ -5425,7 +5493,7 @@ impl Core {
     /// logged (rule id and status only) and dropped.
     fn send_webhooks(&self, hooks: Vec<PendingWebhook>) {
         let core = self.clone();
-        tokio::spawn(async move {
+        self.tasks.spawn(async move {
             let mut tokens: HashMap<String, Option<String>> = HashMap::new();
             for hook in hooks.into_iter().rev() {
                 let rule = hook.rule_id.clone();
@@ -5649,7 +5717,7 @@ impl Core {
     /// would stay unautomated until some unrelated mail change came along.
     fn run_automations_after(&self, wait: std::time::Duration) {
         let core = self.clone();
-        tokio::spawn(async move {
+        self.tasks.spawn(async move {
             tokio::time::sleep(wait).await;
             if let Err(e) = core.run_automations(50).await {
                 tracing::warn!("automations after the body wait: {e}");

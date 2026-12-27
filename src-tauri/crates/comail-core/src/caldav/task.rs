@@ -43,7 +43,8 @@ impl CalTaskHandle {
     }
 }
 
-pub fn spawn(
+pub(crate) fn spawn(
+    tasks: &crate::tasks::Tasks,
     db: Db,
     bus: EventBus,
     tokens: TokenProvider,
@@ -52,7 +53,7 @@ pub fn spawn(
 ) -> CalTaskHandle {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let handle = CalTaskHandle { account_id, tx };
-    tokio::spawn(async move {
+    tasks.spawn_finishing(async move {
         loop {
             let first = tokio::select! {
                 request = rx.recv() => match request {

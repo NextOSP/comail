@@ -576,7 +576,7 @@ impl Core {
 
         let core = self.clone();
         let task_live = live.clone();
-        let handle = tokio::spawn(async move {
+        let handle = self.tasks.spawn(async move {
             let outcome = core
                 .assistant_run(&task_live, &cfg, history, question, account_id)
                 .await;

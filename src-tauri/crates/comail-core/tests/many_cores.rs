@@ -124,3 +124,64 @@ async fn sign_in_uses_the_hosts_redirect_and_still_checks_state() {
     assert!(opened.contains("redirect_uri=https%3A%2F%2Fmail.example.com%2Foauth%2Fcallback"));
     assert!(result.err().unwrap().to_string().contains("state mismatch"));
 }
+
+/// A server closes one person's Core while the process goes on. Nothing of it
+/// may keep running or keep the database open.
+#[tokio::test]
+async fn a_stopped_core_lets_go_of_its_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Memory::default();
+    let a = core(dir.path(), &store, OAuthClient::default()).await;
+    // An account whose server can't be reached keeps its tasks retrying.
+    a.db.write(|conn| {
+        Ok(conn.execute_batch(
+            "INSERT INTO accounts (id, email, provider, auth_kind, username,
+             imap_host, imap_port, smtp_host, smtp_port, created_at)
+             VALUES (1,'me@test.dev','imap','password','me','127.0.0.1',1,'127.0.0.1',1,0)",
+        )?)
+    })
+    .await
+    .unwrap();
+    a.notify_ui_ready();
+    let wal = Paths::for_tests(dir.path())
+        .db_file()
+        .with_extension("db-wal");
+    assert!(wal.exists());
+
+    assert!(a.shutdown(std::time::Duration::from_secs(10)).await);
+    drop(a);
+    // SQLite removes the log when the last connection closes.
+    for _ in 0..200 {
+        if !wal.exists() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(!wal.exists(), "something still holds the database");
+    let again = core(dir.path(), &store, OAuthClient::default()).await;
+    assert_eq!(again.list_accounts().await.unwrap().len(), 1);
+}
+
+/// A refused password must not replace the stored one.
+#[tokio::test]
+async fn a_new_password_is_stored_only_when_it_works() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Memory::default();
+    let a = core(dir.path(), &store, OAuthClient::default()).await;
+    a.db.write(|conn| {
+        Ok(conn.execute_batch(
+            "INSERT INTO accounts (id, email, provider, auth_kind, username,
+             imap_host, imap_port, smtp_host, smtp_port, created_at)
+             VALUES (1,'me@test.dev','imap','password','me','127.0.0.1',1,'127.0.0.1',1,0),
+                    (2,'me@gmail.com','gmail','oauth2','me','127.0.0.1',1,'127.0.0.1',1,0)",
+        )?)
+    })
+    .await
+    .unwrap();
+    let secrets = Credentials::new(store);
+    secrets.store(1, Slot::Password, "old").unwrap();
+    assert!(a.set_account_password(1, "new".into()).await.is_err());
+    assert_eq!(secrets.load(1, Slot::Password).unwrap(), "old");
+    assert!(a.set_account_password(2, "new".into()).await.is_err());
+    assert!(secrets.load(2, Slot::Password).is_err());
+}

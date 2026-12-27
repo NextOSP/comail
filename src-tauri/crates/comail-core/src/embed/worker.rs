@@ -25,9 +25,14 @@ const IDLE: Duration = Duration::from_secs(3);
 /// Backoff after a load/inference error.
 const ERR_BACKOFF: Duration = Duration::from_secs(30);
 
-/// Spawn the worker. Returns immediately; the task runs for the process life.
-pub fn spawn(db: Db, state: Arc<EmbedState>, paths: Arc<Paths>) {
-    tokio::spawn(async move {
+/// Spawn the worker. Returns immediately; the task runs until the Core stops.
+pub(crate) fn spawn(
+    tasks: &crate::tasks::Tasks,
+    db: Db,
+    state: Arc<EmbedState>,
+    paths: Arc<Paths>,
+) {
+    tasks.spawn(async move {
         run(db, state, paths).await;
     });
 }

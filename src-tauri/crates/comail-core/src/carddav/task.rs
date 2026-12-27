@@ -30,7 +30,8 @@ impl ContactsTaskHandle {
     }
 }
 
-pub fn spawn(
+pub(crate) fn spawn(
+    tasks: &crate::tasks::Tasks,
     db: Db,
     bus: EventBus,
     credentials: Credentials,
@@ -38,7 +39,7 @@ pub fn spawn(
 ) -> ContactsTaskHandle {
     let (tx, mut rx) = mpsc::unbounded_channel::<()>();
     let handle = ContactsTaskHandle { account_id, tx };
-    tokio::spawn(async move {
+    tasks.spawn_finishing(async move {
         loop {
             let woke = tokio::select! {
                 m = rx.recv() => m.is_some(),

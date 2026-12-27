@@ -3631,6 +3631,13 @@ export async function mockInvoke(
       return delay({ ...acc });
     }
 
+    case "set_account_password": {
+      const acc = accounts.find((x) => x.id === a.accountId);
+      if (!acc) throw new Error("account not found");
+      acc.syncState = "idle";
+      return delay({ ...acc }, 400);
+    }
+
     case "set_account_display_name": {
       const acc = accounts.find((x) => x.id === a.accountId);
       if (!acc) throw new Error("account not found");

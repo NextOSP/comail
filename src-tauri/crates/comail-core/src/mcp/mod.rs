@@ -91,6 +91,16 @@ fn new_token() -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
+impl McpManager {
+    /// Stop listening, for good.
+    pub(crate) async fn stop(&self) {
+        if let Some(running) = self.running.lock().await.take() {
+            let _ = running.shutdown.send(());
+        }
+        self.sessions.lock().unwrap().clear();
+    }
+}
+
 impl Core {
     /// Start, stop or restart the server to match the saved settings. Called at
     /// startup and after every settings save; a no-op when nothing changed.
@@ -137,7 +147,7 @@ impl Core {
             .with_state(ctx);
         let (tx, rx) = oneshot::channel::<()>();
         let mcp = self.mcp.clone();
-        tokio::spawn(async move {
+        self.tasks.spawn(async move {
             let served = axum::serve(listener, app)
                 .with_graceful_shutdown(async {
                     let _ = rx.await;
