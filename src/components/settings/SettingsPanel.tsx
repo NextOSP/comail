@@ -796,7 +796,7 @@ export function SettingsPanel() {
     {
       tab: "ai",
       label: t("settings:section.ai"),
-      keywords: "ai provider model api key openai anthropic openrouter",
+      keywords: "ai provider model api key openai anthropic openrouter trustedrouter",
     },
     {
       tab: "ai",
@@ -2043,6 +2043,12 @@ const AI_PROVIDER_PRESETS: {
     id: "openrouter",
     label: "OpenRouter",
     baseUrl: "https://openrouter.ai/api/v1",
+    defaultModel: "openai/gpt-6-luna",
+  },
+  {
+    id: "trustedrouter",
+    label: "TrustedRouter",
+    baseUrl: "https://api.trustedrouter.com/v1",
     defaultModel: "openai/gpt-6-luna",
   },
   {

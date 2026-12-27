@@ -540,6 +540,16 @@ fn is_anthropic_host(host: &str) -> bool {
     h == "api.anthropic.com" || h.ends_with(".anthropic.com")
 }
 
+/// App name header for TrustedRouter, which reads it from `X-Title`. No other
+/// host gets it.
+fn app_header(host: &str) -> &'static str {
+    if host.eq_ignore_ascii_case("api.trustedrouter.com") {
+        "X-Title: Slim Email\r\n"
+    } else {
+        ""
+    }
+}
+
 /// Auth header lines for `host`; empty key sends none (local servers).
 fn auth_headers(host: &str, key: &str) -> String {
     if is_anthropic_host(host) {
@@ -558,7 +568,9 @@ fn auth_headers(host: &str, key: &str) -> String {
 
 fn format_request(method: &str, path: &str, host: &str, bearer: &str, payload: &str) -> String {
     // `host` may carry a port; match on the bare name.
-    let auth = auth_headers(host.split(':').next().unwrap_or(host), bearer);
+    let name = host.split(':').next().unwrap_or(host);
+    let auth = auth_headers(name, bearer);
+    let app = app_header(name);
     let content = if payload.is_empty() {
         String::new()
     } else {
@@ -568,7 +580,7 @@ fn format_request(method: &str, path: &str, host: &str, bearer: &str, payload: &
         )
     };
     format!(
-        "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{auth}{content}\
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{auth}{app}{content}\
          Accept: application/json\r\nConnection: close\r\n\r\n{payload}"
     )
 }
@@ -2230,6 +2242,7 @@ mod tests {
         );
         for other in [
             "https://api.openai.com/v1",
+            "https://api.trustedrouter.com/v1",
             "http://localhost:11434/v1",
             "https://openrouter.ai.evil.example/v1",
             "https://proxy.example/openrouter.ai/v1",
@@ -2809,6 +2822,23 @@ mod http_tests {
         assert!(other.contains("\r\nAuthorization: Bearer sk-1\r\n"));
         assert!(!other.contains("anthropic-version"));
         assert!(!is_anthropic_host("anthropic.com.evil.example"));
+    }
+
+    #[test]
+    fn only_trustedrouter_gets_the_app_name() {
+        let req = format_request("GET", "/v1/models", "api.trustedrouter.com", "sk-tr-1", "");
+        assert!(req.contains("\r\nAuthorization: Bearer sk-tr-1\r\n"));
+        assert!(req.contains("\r\nX-Title: Slim Email\r\n"));
+        for other in [
+            "openrouter.ai",
+            "api.openai.com",
+            "api.anthropic.com",
+            "localhost:11434",
+            "api.trustedrouter.com.evil.example",
+        ] {
+            let req = format_request("GET", "/v1/models", other, "sk-1", "");
+            assert!(!req.contains("X-Title"), "{other}");
+        }
     }
 
     #[test]
