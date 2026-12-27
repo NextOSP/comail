@@ -29,7 +29,7 @@ use comail_protocol::connect::{
 use comail_protocol::error::ErrorCode;
 use comail_protocol::opens::OpensCheck;
 use comail_protocol::secret::Secret;
-use comail_protocol::sync::{Event, SYNC_EVENT};
+use comail_protocol::sync::Event;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::any::Any;
@@ -48,6 +48,13 @@ const LOOK_AGAIN: Duration = Duration::from_secs(15);
 const FIRST_ROWS: Duration = Duration::from_secs(120);
 /// Scheduled messages due this soon are named before a move.
 const SOON_MS: i64 = 10 * 60 * 1000;
+
+/// Whether a server's event means there may be something to pull. Progress says
+/// nothing of the mail itself. Everything else does, and not every server sends
+/// a hint of its own (`sync`) with it.
+fn is_news(event: &str) -> bool {
+    !event.starts_with("ai:") && !event.starts_with("sync:")
+}
 
 /// Events of the server's engine the interface wants as they are. Everything
 /// about mail and calendars arrives through the copy instead.
@@ -586,9 +593,10 @@ impl Session {
         loop {
             let began = std::time::Instant::now();
             let hearing = link.client.listen(|Event { event, payload }| {
-                if event == SYNC_EVENT {
+                if is_news(&event) {
                     replica.wake();
-                } else if PASSED_ON.contains(&event.as_str()) {
+                }
+                if PASSED_ON.contains(&event.as_str()) {
                     (self.host.emit)(&event, payload);
                 }
             });
