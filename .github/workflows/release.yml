@@ -7,8 +7,35 @@ on:
   workflow_dispatch:
 
 jobs:
+  # Nothing is signed or published from a commit whose checks didn't pass.
+  check:
+    name: CI passed for this commit
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 1 180); do
+            state=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" \
+              --limit 1 --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"')
+            case "$state" in
+              "completed success") exit 0 ;;
+              completed*) echo "::error::CI: $state"; exit 1 ;;
+            esac
+            sleep 30
+          done
+          echo "::error::CI has no finished run for this commit. Push it to master first."
+          exit 1
+
   release:
     name: Build & release (${{ matrix.name }})
+    needs: check
+    # A manual run has no tag, so there is nothing to wait for.
+    if: always() && (needs.check.result == 'success' || needs.check.result == 'skipped')
     permissions:
       contents: write
     # Gate the updater SIGNING KEY behind a protected environment. Create an
