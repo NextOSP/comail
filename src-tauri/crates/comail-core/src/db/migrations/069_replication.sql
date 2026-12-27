@@ -1,0 +1,108 @@
+-- Bookkeeping for a mailbox that lives on a server, with copies on other
+-- devices (see replication/). All of it stays empty, and no trigger exists,
+-- until a host makes this database a server's or a copy.
+CREATE TABLE sync_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    role TEXT NOT NULL CHECK (role IN ('server', 'replica')),
+    -- Server: names the run of sequence numbers. Copy: the one it follows.
+    epoch TEXT,
+    -- Server: the last number given out. Copy: how far it has pulled.
+    seq INTEGER NOT NULL DEFAULT 0,
+    -- Server: deletions up to here were forgotten.
+    pruned INTEGER NOT NULL DEFAULT 0,
+    -- The op the current write belongs to.
+    op TEXT,
+    -- Copy: the last local id given out.
+    next_local INTEGER NOT NULL DEFAULT 0,
+    -- Copy: a complete pull is under way (see sync_seen).
+    full_pull INTEGER NOT NULL DEFAULT 1
+);
+-- Server: the latest number of every row.
+CREATE TABLE sync_changes (
+    tbl TEXT NOT NULL,
+    k TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    deleted INTEGER NOT NULL,
+    PRIMARY KEY (tbl, k)
+) WITHOUT ROWID;
+CREATE UNIQUE INDEX idx_sync_changes_seq ON sync_changes(seq);
+-- Server: ops received, with the first answer given.
+CREATE TABLE sync_ops (
+    id TEXT PRIMARY KEY,
+    device TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    received_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    touched INTEGER NOT NULL DEFAULT 0,
+    result TEXT
+) WITHOUT ROWID;
+-- Copy: ops to hand over, oldest first.
+CREATE TABLE sync_outbox (
+    n INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    command TEXT NOT NULL,
+    args TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    base TEXT,
+    creates TEXT NOT NULL DEFAULT '[]',
+    -- local: being applied here. queued: ready. sent: the server may have it.
+    -- answered: the server's rows are on their way. kept: done, but not backed up.
+    state TEXT NOT NULL DEFAULT 'local'
+        CHECK (state IN ('local', 'queued', 'sent', 'answered', 'kept')),
+    touched INTEGER NOT NULL DEFAULT 0,
+    seq INTEGER
+);
+-- The rows an op changed.
+CREATE TABLE sync_touched (
+    n INTEGER PRIMARY KEY,
+    op TEXT NOT NULL,
+    tbl TEXT NOT NULL,
+    k TEXT NOT NULL,
+    inserted INTEGER NOT NULL
+);
+CREATE INDEX idx_sync_touched_op ON sync_touched(op);
+CREATE INDEX idx_sync_touched_row ON sync_touched(tbl, k);
+-- Copy: the server's version of rows with unanswered ops. NULL: no such row.
+CREATE TABLE sync_shadow (
+    tbl TEXT NOT NULL,
+    k TEXT NOT NULL,
+    row TEXT,
+    PRIMARY KEY (tbl, k)
+) WITHOUT ROWID;
+-- What ids made on a device became. On a copy, device is ''.
+CREATE TABLE sync_ids (
+    device TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    local INTEGER NOT NULL,
+    id INTEGER NOT NULL,
+    PRIMARY KEY (device, kind, local)
+) WITHOUT ROWID;
+-- Server: the draft version a device last wrote. Copy (device ''): the
+-- server's version it has.
+CREATE TABLE sync_drafts (
+    device TEXT NOT NULL,
+    draft_id INTEGER NOT NULL,
+    digest TEXT NOT NULL,
+    PRIMARY KEY (device, draft_id)
+) WITHOUT ROWID;
+-- Server: when each setting was last changed.
+CREATE TABLE sync_setting_times (
+    name TEXT PRIMARY KEY,
+    at INTEGER NOT NULL
+) WITHOUT ROWID;
+-- Copy: rows seen in a complete pull; the others are gone.
+CREATE TABLE sync_seen (
+    tbl TEXT NOT NULL,
+    k TEXT NOT NULL,
+    PRIMARY KEY (tbl, k)
+) WITHOUT ROWID;
+-- Content names of staged files.
+CREATE TABLE sync_blobs (
+    path TEXT PRIMARY KEY,
+    blob TEXT NOT NULL
+) WITHOUT ROWID;
+-- Copy: triggers set aside because the server already ran them.
+CREATE TABLE sync_set_aside (
+    name TEXT PRIMARY KEY,
+    sql TEXT NOT NULL
+) WITHOUT ROWID;

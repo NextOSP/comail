@@ -10,10 +10,16 @@ default = ["local-embeddings"]
 local-embeddings = ["comail-core/local-embeddings"]
 
 [dependencies]
+async-trait = "0.1"
+rand = "0.9"
 comail-core = { path = "../comail-core", default-features = false }
+comail-protocol = { path = "../comail-protocol" }
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.10"
+tokio.workspace = true
 
 [dev-dependencies]
+rusqlite = "0.41"
 tempfile = "3"
 tokio.workspace = true

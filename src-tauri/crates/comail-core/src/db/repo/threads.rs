@@ -59,8 +59,13 @@ pub fn create(
     subject_norm: &str,
 ) -> Result<i64> {
     conn.execute(
-        "INSERT INTO threads (account_id, gm_thrid, subject_norm) VALUES (?1,?2,?3)",
-        params![account_id, gm_thrid, subject_norm],
+        "INSERT INTO threads (account_id, gm_thrid, subject_norm, id) VALUES (?1,?2,?3,?4)",
+        params![
+            account_id,
+            gm_thrid,
+            subject_norm,
+            crate::replication::schema::local_id(conn)?
+        ],
     )?;
     Ok(conn.last_insert_rowid())
 }

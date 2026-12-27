@@ -1056,9 +1056,14 @@ dependencies = [
 name = "comail-api"
 version = "0.2.70"
 dependencies = [
+ "async-trait",
  "comail-core",
+ "comail-protocol",
+ "rand 0.9.4",
+ "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
 ]
@@ -1079,6 +1084,7 @@ dependencies = [
  "candle-transformers",
  "chrono",
  "chrono-tz",
+ "comail-protocol",
  "csv",
  "deunicode",
  "dirs 6.0.0",

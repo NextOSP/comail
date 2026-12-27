@@ -31,6 +31,7 @@ pub mod preview;
 pub mod provider;
 pub mod quarantine;
 pub mod queue;
+pub mod replication;
 pub mod route;
 pub mod scheduler;
 pub mod search;
@@ -54,6 +55,7 @@ use crate::models::*;
 use crate::oauth::providers::OAuthClient;
 use crate::oauth::tokens::TokenProvider;
 use crate::sync::engine::{AccountHandle, SyncCmd, SyncCtx, spawn_account};
+use comail_protocol::blob::BlobId;
 use rusqlite::OptionalExtension;
 use std::collections::{HashMap, HashSet};
 
@@ -279,6 +281,20 @@ pub struct CoreOptions {
     /// gone out after the backup was made. Set it until a start succeeds;
     /// repeating it is harmless as long as nothing new was queued.
     pub restored: bool,
+    pub role: SyncRole,
+}
+
+/// Whose mailbox a database holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SyncRole {
+    /// This device's own; nothing is shared.
+    #[default]
+    Standalone,
+    /// A server's, copied by the person's devices.
+    Server,
+    /// A copy of a server's. The server does all mail, calendar and AI work, so
+    /// this Core connects to no one and never sends.
+    Replica,
 }
 
 impl Default for CoreOptions {
@@ -290,6 +306,7 @@ impl Default for CoreOptions {
             local_embeddings: cfg!(feature = "local-embeddings"),
             mcp_server: true,
             restored: false,
+            role: SyncRole::Standalone,
         }
     }
 }
@@ -303,6 +320,7 @@ pub struct Core {
     tokens: TokenProvider,
     local_embeddings: bool,
     mcp_server: bool,
+    role: SyncRole,
     handles: Arc<RwLock<HashMap<i64, AccountHandle>>>,
     cal_handles: Arc<RwLock<HashMap<i64, caldav::task::CalTaskHandle>>>,
     /// Read-only CardDAV contact sync tasks, one per connected account.
@@ -359,12 +377,49 @@ impl Core {
                 "pointed cached file paths at the moved data folder"
             );
         }
-        if options.restored {
+        let (role, restored) = (options.role, options.restored);
+        let blobs = paths
+            .draft_attachments_dir()
+            .join("blobs")
+            .to_string_lossy()
+            .into_owned();
+        db.write(move |conn| {
+            use replication::schema;
+            let found = schema::role(conn)?;
+            let tx = conn.transaction()?;
+            match (role, found) {
+                (SyncRole::Server, _) => schema::install_server(&tx, restored)?,
+                (SyncRole::Replica, _) => {
+                    schema::install_replica(&tx)?;
+                    tx.execute(
+                        "INSERT INTO app_settings (key, value) VALUES ('sync_blob_dir', ?1)
+                         ON CONFLICT DO UPDATE SET value = excluded.value",
+                        [&blobs],
+                    )?;
+                }
+                (SyncRole::Standalone, None) => {}
+                // Its mail would go out here and at the server.
+                (SyncRole::Standalone, Some(_)) => {
+                    return Err(CoreError::Other(
+                        "this database belongs to a server or is a copy of one".into(),
+                    )
+                    .localized("database_role"));
+                }
+            }
+            tx.commit()?;
+            Ok(())
+        })
+        .await?;
+        let replica = role == SyncRole::Replica;
+        if options.restored && !replica {
             let held = db.write(|conn| repo::actions::hold_unsent(conn)).await?;
             tracing::warn!(held, "restored from a backup: held its unsent messages");
         }
         // Consume migration/discovery repair evidence before actors can GC action history.
-        let repaired = db.write(trash::repair_legacy_trash_intent).await?;
+        let repaired = match replica {
+            true => 0,
+            false => db.write(trash::repair_legacy_trash_intent).await?,
+        };
         if repaired > 0 {
             tracing::info!(
                 messages = repaired,
@@ -377,8 +432,12 @@ impl Core {
             bus,
             paths: Arc::new(paths),
             tokens: TokenProvider::with(options.credentials, options.oauth),
-            local_embeddings: options.local_embeddings && cfg!(feature = "local-embeddings"),
-            mcp_server: options.mcp_server,
+            local_embeddings: options.local_embeddings
+                && !replica
+                && cfg!(feature = "local-embeddings"),
+            // Its tools change mail without going through the outbox.
+            mcp_server: options.mcp_server && !replica,
+            role,
             handles: Arc::new(RwLock::new(HashMap::new())),
             cal_handles: Arc::new(RwLock::new(HashMap::new())),
             contacts_handles: Arc::new(RwLock::new(HashMap::new())),
@@ -398,6 +457,12 @@ impl Core {
         // needs a token refresh.
         let settings = core.db.read(|conn| repo::settings::get(conn)).await?;
         core.apply_oauth_settings(&settings);
+
+        // Everything below repairs or moves mail, which is the server's work.
+        if replica {
+            core.db.write(replication::copy::recover).await?;
+            return Ok(core);
+        }
 
         // Recover any actions orphaned mid-flight by a previous crash/kill, so a
         // send that was executing when the app died retries instead of sticking
@@ -1811,12 +1876,35 @@ impl Core {
             .read(move |conn| repo::actions::last_undoable(conn, cutoff))
             .await?;
         let Some(last) = last else { return Ok(false) };
+        let ids = self
+            .db
+            .read(move |conn| repo::actions::gesture_ids(conn, &last))
+            .await?;
+        self.undo_actions(ids).await?;
+        Ok(true)
+    }
 
-        // Undo the whole gesture, newest action first.
+    /// What [`Core::undo_last`] would undo now, newest first.
+    pub async fn undoable(&self) -> Result<Vec<i64>> {
+        self.db
+            .read(
+                |conn| match repo::actions::last_undoable(conn, now_ms() - 30_000)? {
+                    Some(last) => repo::actions::gesture_ids(conn, &last),
+                    None => Ok(Vec::new()),
+                },
+            )
+            .await
+    }
+
+    /// Undo these actions in the order given, newest first. False: there was
+    /// nothing to undo.
+    pub async fn undo_actions(&self, ids: Vec<i64>) -> Result<bool> {
+        if ids.is_empty() {
+            return Ok(false);
+        }
         let undone_threads = self
             .db
             .write(move |conn| {
-                let ids = repo::actions::gesture_ids(conn, &last)?;
                 let mut threads = Vec::new();
                 for id in ids {
                     if let Some(action) = repo::actions::get(conn, id)?
@@ -1869,6 +1957,115 @@ impl Core {
             dir: self.paths.draft_attachments_dir(),
             files: self.db.files().clone(),
         }
+    }
+
+    pub fn role(&self) -> SyncRole {
+        self.role
+    }
+
+    /// Where an uploaded file is kept, under its content's name. Drafts refer
+    /// to it by this path.
+    pub fn blob_path(&self, id: &BlobId) -> std::path::PathBuf {
+        self.paths
+            .draft_attachments_dir()
+            .join("blobs")
+            .join(id.as_str())
+    }
+
+    pub async fn has_blob(&self, id: &BlobId) -> bool {
+        tokio::fs::try_exists(self.blob_path(id))
+            .await
+            .unwrap_or(false)
+    }
+
+    pub async fn blob_bytes(&self, id: &BlobId) -> Result<Vec<u8>> {
+        Ok(self.db.files().read(self.blob_path(id)).await?)
+    }
+
+    /// Keep a file picked for a draft by its content, and return its name. A
+    /// kept file, downloaded or not, is recognised by its path.
+    pub async fn keep_as_blob(&self, path: &str) -> Result<BlobId> {
+        use sha2::Digest;
+        if let Some(id) = blob_at(&self.paths.draft_attachments_dir(), path) {
+            return Ok(id);
+        }
+        let staged = stage_draft_attachment(&self.staging(), path, "attachment").await?;
+        let bytes = self.db.files().read(&staged).await?;
+        let id = BlobId::from_digest(&sha2::Sha256::digest(&bytes).into());
+        self.store_blob(&id, &bytes).await?;
+        Ok(id)
+    }
+
+    /// Whether an attachment can be opened without asking the server.
+    pub async fn attachment_is_here(&self, attachment_id: i64) -> Result<bool> {
+        let path: Option<String> = self
+            .db
+            .read(move |conn| {
+                Ok(conn
+                    .query_row(
+                        "SELECT file_path FROM attachments WHERE id = ?1",
+                        [attachment_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .flatten())
+            })
+            .await?;
+        Ok(match path {
+            Some(path) => tokio::fs::try_exists(path).await.unwrap_or(false),
+            None => false,
+        })
+    }
+
+    /// Keep an attachment downloaded from the server.
+    pub async fn store_attachment(&self, attachment_id: i64, bytes: &[u8]) -> Result<()> {
+        let (account_id, filename): (i64, Option<String>) = self
+            .db
+            .read(move |conn| {
+                Ok(conn.query_row(
+                    "SELECT m.account_id, a.filename FROM attachments a
+                     JOIN messages m ON m.id = a.message_id WHERE a.id = ?1",
+                    [attachment_id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?)
+            })
+            .await?;
+        let dir = self
+            .paths
+            .attachments_dir(account_id)
+            .join(attachment_id.to_string());
+        tokio::fs::create_dir_all(&dir).await?;
+        let path = dir.join(safe_filename(filename.as_deref().unwrap_or("attachment")));
+        self.db.files().write(&path, bytes).await?;
+        let path = path.to_string_lossy().into_owned();
+        self.db
+            .write(move |conn| {
+                conn.execute(
+                    "UPDATE attachments SET file_path = ?2 WHERE id = ?1",
+                    rusqlite::params![attachment_id, path],
+                )?;
+                Ok(())
+            })
+            .await
+    }
+
+    /// Keep an uploaded file. False: `bytes` are not what `id` names.
+    pub async fn store_blob(&self, id: &BlobId, bytes: &[u8]) -> Result<bool> {
+        use sha2::Digest;
+        if BlobId::from_digest(&sha2::Sha256::digest(bytes).into()) != *id {
+            return Ok(false);
+        }
+        let path = self.blob_path(id);
+        if self.has_blob(id).await {
+            return Ok(true);
+        }
+        let dir = self.paths.draft_attachments_dir().join("blobs");
+        tokio::fs::create_dir_all(&dir).await?;
+        // Whole or not at all: a half-written file would count as uploaded.
+        let part = dir.join(format!("{}.part", crate::mime::rand_token()));
+        self.db.files().write(&part, bytes).await?;
+        tokio::fs::rename(&part, &path).await?;
+        Ok(true)
     }
 
     /// Keep a file for a draft and return the entry [`Core::save_draft`]
@@ -2546,7 +2743,8 @@ impl Core {
         self.wake_calendar_change(account_id, notice).await;
         // An unconnected Outlook calendar has no remote identity recorded for
         // later changes. Posting an emailed guest meeting would invite everyone twice.
-        if account.provider == Provider::Microsoft
+        if self.role != SyncRole::Replica
+            && account.provider == Provider::Microsoft
             && !managed
             && args.attendees.is_empty()
             && let Err(e) = self.push_event_to_graph(account_id, &args).await
@@ -6989,8 +7187,14 @@ fn persist_draft(
     )?;
     for att in staged {
         tx.execute(
-            "INSERT INTO draft_attachments (draft_id, file_path, filename) VALUES (?1,?2,?3)",
-            rusqlite::params![draft_id, att.file_path, att.filename],
+            "INSERT INTO draft_attachments (draft_id, file_path, filename, id)
+             VALUES (?1,?2,?3,?4)",
+            rusqlite::params![
+                draft_id,
+                att.file_path,
+                att.filename,
+                replication::schema::local_id(tx)?
+            ],
         )?;
     }
     tx.execute(
@@ -7004,6 +7208,15 @@ fn persist_draft(
         thread_ids.push(old);
     }
     Ok((draft_id, thread_ids, moved_account))
+}
+
+/// Whether a draft can still be changed: it exists and isn't being sent.
+pub fn is_editable_draft(conn: &rusqlite::Connection, id: i64) -> Result<bool> {
+    match editable_draft(conn, id) {
+        Ok(_) => Ok(true),
+        Err(e) if matches!(e.code(), "db" | "io") => Err(e),
+        Err(_) => Ok(false),
+    }
 }
 
 fn editable_draft(conn: &rusqlite::Connection, id: i64) -> Result<repo::messages::MessageRow> {
@@ -7041,6 +7254,10 @@ async fn stage_draft_attachment(
     src: &str,
     filename: &str,
 ) -> Result<String> {
+    if blob_at(&staging.dir, src).is_some() {
+        // On a copy the file itself may still be at the server.
+        return Ok(src.to_owned());
+    }
     tokio::fs::create_dir_all(&staging.dir).await?;
     let root = tokio::fs::canonicalize(&staging.dir).await?;
     let canon_src = tokio::fs::canonicalize(src)
@@ -7053,6 +7270,14 @@ async fn stage_draft_attachment(
     let dst = new_staged_path(&root, filename).await?;
     staging.files.import(&canon_src, &dst).await?;
     Ok(dst.to_string_lossy().into_owned())
+}
+
+/// The blob a path names, if it is one of [`Core::blob_path`]'s.
+fn blob_at(staging: &std::path::Path, path: &str) -> Option<BlobId> {
+    let name = std::path::Path::new(path)
+        .strip_prefix(staging.join("blobs"))
+        .ok()?;
+    BlobId::parse(name.to_str()?)
 }
 
 /// A free place in the staging area, in a folder of its own so the file keeps

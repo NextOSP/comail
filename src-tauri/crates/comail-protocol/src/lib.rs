@@ -21,7 +21,7 @@
 //! | `DELETE /v1/devices/{id}` | | 204 |
 //! | `POST /v1/pairing` | | [`connect::PairingReply`] |
 //! | `POST /v1/pairing/claim` (no login) | [`connect::ClaimRequest`] | [`connect::DeviceLogin`] |
-//! | `GET /v1/sync?epoch=&cursor=&limit=` | | [`sync::SyncPage`] |
+//! | `GET /v1/sync?epoch=&cursor=&limit=&bodies=` | | [`sync::SyncPage`] |
 //! | `POST /v1/ops` | [`ops::OpsRequest`] | [`ops::OpsReply`] |
 //! | `PUT /v1/blobs/{id}` | the bytes | 204 |
 //! | `GET /v1/blobs/{id}` | | the bytes |

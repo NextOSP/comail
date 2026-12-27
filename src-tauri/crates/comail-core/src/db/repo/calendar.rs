@@ -480,8 +480,8 @@ pub fn insert_local(
         "INSERT INTO calendar_events
             (account_id, calendar_id, ical_uid, method, summary, location, organizer,
              description, attendees_json, join_url, is_local,
-             starts_at, ends_at, all_day, status)
-         VALUES (?1,?2,?3,'REQUEST',?4,?5,?6,?7,?8,?9,1,?10,?11,?12,'CONFIRMED')",
+             starts_at, ends_at, all_day, status, id)
+         VALUES (?1,?2,?3,'REQUEST',?4,?5,?6,?7,?8,?9,1,?10,?11,?12,'CONFIRMED',?13)",
         params![
             account_id,
             calendar_id,
@@ -495,6 +495,7 @@ pub fn insert_local(
             starts_at,
             ends_at,
             all_day as i64,
+            crate::replication::schema::local_id(conn)?,
         ],
     )?;
     Ok(conn.last_insert_rowid())

@@ -33,8 +33,8 @@ pub struct Op {
     /// - `save_draft` lists its `attachments` as [`crate::blob::BlobFile`];
     /// - `queue_send` always has `sendAt`, the moment the undo time ends or the
     ///   chosen time;
-    /// - `undo_last` has `actionIds`, the actions to undo, since "last" may be
-    ///   another device's by now.
+    /// - `undo_last` is an [`UndoArgs`], since "last" may be another device's by
+    ///   now.
     pub args: Value,
     /// When the person did it, by the device's clock (ms since 1970). The
     /// server treats a time in its future as now.
@@ -48,7 +48,9 @@ pub struct Op {
     /// `save_draft` and `queue_send` of an existing draft: the
     /// [`digest`](crate::sync::Change::digest) of the version the person
     /// started from. When the server's draft has changed since, and not by
-    /// this device, both versions are kept: see [`OpResult::conflict`].
+    /// this device, both versions are kept: see [`OpResult::conflict`]. A
+    /// `queue_send` never sends a version the person hasn't seen: it is
+    /// rejected with code [`DRAFT_CHANGED`], and the draft stays a draft.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
 }
@@ -66,11 +68,29 @@ pub struct LocalId {
 pub enum IdKind {
     /// A draft (a row of `messages`).
     Draft,
+    /// A conversation. A draft that starts one makes both.
+    Thread,
     /// A queued action: what `cancel_send`, `send_now` and `undo_last` name.
     Action,
     /// A calendar event.
     Event,
 }
+
+/// The arguments of `undo_last`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UndoArgs {
+    /// Ids of ops of this device: everything they queued is undone. One op can
+    /// queue a different number of actions on the server than on the device.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ops: Vec<String>,
+    /// Actions that came from the server.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub action_ids: Vec<i64>,
+}
+
+/// [`OpError::code`] of a `queue_send` whose draft was changed elsewhere.
+pub const DRAFT_CHANGED: &str = "draft_changed";
 
 /// The command that changes settings: `args` is a [`SettingsPatch`]. It takes
 /// the place of `set_settings`, which would overwrite what other devices

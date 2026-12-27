@@ -21,13 +21,18 @@ fn decay(now_ms: i64, at_ms: i64) -> f32 {
 /// later search can lift other mail from the same person.
 pub fn record(conn: &Connection, query: &str, thread_id: i64, now_ms: i64) -> Result<()> {
     conn.execute(
-        "INSERT INTO search_events (query, thread_id, sender, opened_at)
+        "INSERT INTO search_events (query, thread_id, sender, opened_at, id)
          VALUES (?1, ?2,
            COALESCE((SELECT LOWER(COALESCE(from_addr, '')) FROM messages
                      WHERE thread_id = ?2 AND is_outgoing = 0
                      ORDER BY date DESC LIMIT 1), ''),
-           ?3)",
-        params![query, thread_id, now_ms],
+           ?3, ?4)",
+        params![
+            query,
+            thread_id,
+            now_ms,
+            crate::replication::schema::local_id(conn)?
+        ],
     )?;
     conn.execute(
         "DELETE FROM search_events WHERE id NOT IN

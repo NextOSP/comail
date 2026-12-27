@@ -223,7 +223,16 @@ impl Db {
         T: Send + 'static,
         F: FnOnce(&mut Connection) -> Result<T> + Send + 'static,
     {
-        self.call(&self.write_tx, f).await
+        // Only a server and its copies run commands as ops.
+        match crate::replication::current_op() {
+            Some(op) => {
+                self.call(&self.write_tx, move |conn| {
+                    crate::replication::marked(conn, &op, f)
+                })
+                .await
+            }
+            None => self.call(&self.write_tx, f).await,
+        }
     }
 
     /// Run a read-only closure on the reader connection.

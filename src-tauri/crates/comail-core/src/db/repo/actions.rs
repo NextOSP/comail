@@ -42,8 +42,8 @@ pub fn enqueue(
     not_before: Option<i64>,
 ) -> Result<i64> {
     conn.execute(
-        "INSERT INTO pending_actions (account_id, kind, message_id, thread_id, payload, not_before, created_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7)",
+        "INSERT INTO pending_actions (account_id, kind, message_id, thread_id, payload, not_before, created_at, id)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
         params![
             account_id,
             kind,
@@ -51,7 +51,8 @@ pub fn enqueue(
             thread_id,
             serde_json::to_string(payload)?,
             not_before,
-            now_ms()
+            now_ms(),
+            crate::replication::schema::local_id(conn)?
         ],
     )?;
     Ok(conn.last_insert_rowid())

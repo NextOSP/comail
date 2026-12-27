@@ -5,6 +5,8 @@
 mod commands;
 pub mod events;
 pub mod inputs;
+pub mod replica;
+pub mod server;
 
 pub use commands::{COMMANDS, dispatch};
 

@@ -23,8 +23,10 @@ use serde_json::{Map, Value};
 /// Most rows a page may hold. Servers also cut a page at about 1 MiB.
 pub const MAX_PAGE: u32 = 1000;
 
-/// `GET /v1/sync?epoch=<epoch>&cursor=<cursor>&limit=<rows>`. A new replica
-/// leaves `epoch` and `cursor` out.
+/// `GET /v1/sync?epoch=<epoch>&cursor=<cursor>&limit=<rows>&bodies=<days>`. A
+/// new replica leaves `epoch` and `cursor` out. `bodies` limits the rows of
+/// `message_bodies` to messages that many days old or newer, plus all drafts;
+/// the client asks for older text when it is opened. Without it all are sent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncPage {
@@ -63,6 +65,9 @@ pub struct Change {
     /// Column values, or `None` when the row was deleted. File paths, secrets
     /// and server bookkeeping are left out. A client keeps its own value in
     /// columns that are missing here.
+    ///
+    /// Rows of `draft_attachments` have one more entry, `blob`: the file's
+    /// [`BlobId`](crate::blob::BlobId), or null when the server lost the file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub row: Option<Map<String, Value>>,
     /// Drafts only: names the draft's content. A client sends it back as
