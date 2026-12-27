@@ -22,7 +22,8 @@ pnpm dev              # front end only, in the browser with mock data
 
 The mock mode is worth knowing about: `pnpm dev` runs the real UI against
 in-memory fixture data, no account or backend required. The screenshots in the
-README were taken from it.
+README were taken from it, with `node scripts/readme-shots.mjs` (setup at the top of
+the file). Run it again when the look changes.
 
 ## Tests
 
