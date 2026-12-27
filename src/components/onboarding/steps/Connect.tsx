@@ -1,8 +1,15 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { call } from "../../../ipc/commands";
+import { queryClient } from "../../../queries/client";
 import { useAccounts } from "../../../queries/hooks";
+import { useServerHost, useServerStatus } from "../../../queries/server";
+import { afterConnecting, ServerDialogs, type OpenDialog } from "../../settings/server/ServerDialogs";
+import { useHostStart } from "../../settings/server/useHostStart";
 import { Icon } from "../../ui/Icon";
+import { Spinner } from "../../ui/Spinner";
 import { ImapForm, OAuthButtons, useOAuth } from "../connect";
 import { PrimaryCta, SPRING, Stagger, StepHeader } from "../flowParts";
 
@@ -29,6 +36,17 @@ export function ConnectStep({
   useEffect(() => () => onWaiting(false), [onWaiting]);
 
   const first = accounts?.[0];
+
+  // Coming back to a server brings the accounts along, so none is added first.
+  const { data: server } = useServerStatus();
+  const { data: host } = useServerHost();
+  const [dialog, setDialog] = useState<OpenDialog | null>(null);
+  const serverHere = server?.state === "off" && host?.supported === true && host.existing;
+  const settled = async () => {
+    const own = await queryClient.fetchQuery({ queryKey: ["accounts"], queryFn: () => call("list_accounts", {}) });
+    if (own.length > 0) advance();
+  };
+  const { starting, start } = useHostStart((next) => afterConnecting(next, setDialog, () => void settled()));
 
   return (
     <Stagger className="flex flex-col">
@@ -67,6 +85,9 @@ export function ConnectStep({
                 </div>
               </div>
             )}
+            {!first && server && server.state !== "off" && (
+              <p className="mb-2 text-sm text-ink-muted">{t("server:onboarding.empty")}</p>
+            )}
             {first ? (
               <>
                 <div>
@@ -77,9 +98,32 @@ export function ConnectStep({
                     {t("onboarding:flow.connect.addAnother")}
                   </button>
                 </div>
+                {server?.state === "off" && (
+                  <div>
+                    <button type="button" className="co-onb-link" onClick={() => setDialog("connect")}>
+                      {t("server:host.existing")}
+                    </button>
+                  </div>
+                )}
               </>
             ) : (
               <>
+                {serverHere && (
+                  <div className="mb-3">
+                    <button
+                      type="button"
+                      className="co-provider-btn"
+                      disabled={starting || oauth.busy != null}
+                      onClick={() => void start(true)}
+                    >
+                      {starting ? <Spinner /> : <Icon name="repeat" size={16} />}
+                      <span className="flex-1 text-left">
+                        {t(starting ? "server:host.reconnecting" : "server:host.reconnect")}
+                      </span>
+                    </button>
+                    <p className="mt-1.5 text-sm text-ink-faint">{t("server:host.reconnectHint")}</p>
+                  </div>
+                )}
                 <div className="flex flex-col gap-2.5">
                   <OAuthButtons oauth={oauth} />
                 </div>
@@ -95,6 +139,21 @@ export function ConnectStep({
                     <Icon name="chevronRight" size={14} />
                   </button>
                 </div>
+                {server?.state === "off" && (
+                  <div>
+                    <button
+                      type="button"
+                      className="co-provider-btn"
+                      disabled={starting || oauth.busy != null}
+                      onClick={() => setDialog("connect")}
+                    >
+                      <Icon name="home" size={16} />
+                      <span className="flex-1 text-left">{t("server:host.existing")}</span>
+                      <Icon name="chevronRight" size={14} />
+                    </button>
+                    <p className="mt-1.5 text-sm text-ink-faint">{t("server:onboarding.hint")}</p>
+                  </div>
+                )}
                 <AnimatePresence>
                   {oauth.busy && (
                     <motion.p
@@ -112,6 +171,11 @@ export function ConnectStep({
           </motion.div>
         )}
       </AnimatePresence>
+      {/* Outside the animated step: its transform would trap a fixed overlay. */}
+      {server && createPortal(
+        <ServerDialogs status={server} dialog={dialog} setDialog={setDialog} onSettled={() => void settled()} />,
+        document.body,
+      )}
     </Stagger>
   );
 }

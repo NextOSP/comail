@@ -19,8 +19,11 @@ import {
   trimTrailingEmptyHtml,
 } from "../../lib/quotes";
 import { emailFrameHeight, FRAME_MAX_PX, pinViewportUnits } from "../../lib/emailFrame";
+import { scheduledBadge, serverStillSends } from "../../lib/server";
+import { useServerStatus } from "../../queries/server";
 import { InviteCard } from "../calendar/InviteCard";
 import { MessageTranslate } from "./MessageTranslate";
+import { SendHereDialog } from "./SendHereDialog";
 import {
   dispatchKeyboardEvent,
   installFrameMouseNav,
@@ -73,19 +76,23 @@ export function MessageCard({
   expanded: boolean;
   focused: boolean;
   onToggle: () => void;
-  onEditDraft?: () => void;
+  /** `copy` leaves the draft as it is and edits a new one. */
+  onEditDraft?: (copy: boolean) => void;
   onDeleteDraft?: () => void;
 }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const lastUndo = useUi((s) => s.lastUndo);
-  const sendUnconfirmed = message.sendState === "unconfirmed";
+  const atServer = serverStillSends(message, useServerStatus().data?.state);
+  const [sendHere, setSendHere] = useState(false);
+  const sendUnconfirmed = !atServer && message.sendState === "unconfirmed";
+  const notSent = message.isDraft && message.sendState === "not_sent";
   const filing = message.sendState === "filing" ? t("thread:sentCopyPending") : null;
   const sendAccepted = message.sendState === "accepted";
   const showSendNotice =
-    message.isDraft && (message.sendState === "failed" || sendUnconfirmed || sendAccepted);
-  const sendError = sendUnconfirmed || sendAccepted ? undefined : message.sendError;
+    message.isDraft && !atServer && (message.sendState === "failed" || notSent || sendUnconfirmed || sendAccepted);
+  const sendError = notSent || sendUnconfirmed || sendAccepted ? undefined : message.sendError;
   const sendTitle = sendUnconfirmed
     ? t("thread:sendUnconfirmedTitle")
     : sendAccepted
@@ -95,33 +102,40 @@ export function MessageCard({
     ? t("thread:sendUnconfirmedHint")
     : sendAccepted
       ? t("thread:sendAcceptedHint")
+      : notSent
+        ? t("server:notSent.body")
       : t("thread:sendFailedHint");
   // Draft queued in the undo-send window reads "Sending…", not "Draft".
   const isSendPending =
     message.isDraft &&
     !showSendNotice &&
+    !atServer &&
     (message.sendState === "sending" ||
       (lastUndo?.type === "send" && lastUndo.reopen.draftId === message.id));
   // A send scheduled past the undo window shows when it goes out (#178).
-  const scheduledAt =
-    message.isDraft && message.sendState === "queued" && message.sendAt != null && message.sendAt > Date.now() + 60_000
-      ? message.sendAt
-      : null;
-  const draftBadge = sendUnconfirmed || sendAccepted
+  const scheduled = message.isDraft && message.sendState === "queued"
+    ? scheduledBadge(message.sendFrom, message.sendAt, Date.now())
+    : null;
+  const sendTime = message.sendAt == null ? null : new Date(message.sendAt).toLocaleString(dateLocale(), {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const draftBadge = atServer === "maybe"
+    ? t("server:maySend.badge")
+    : atServer
+    ? sendTime ? t("server:badge.scheduledServer", { when: sendTime }) : t("server:badge.rowServer")
+    : sendUnconfirmed || sendAccepted
     ? sendTitle
     : showSendNotice
-      ? t("thread:sendFailedBadge")
+      ? t(notSent ? "server:notSent.badge" : "thread:sendFailedBadge")
       : isSendPending
         ? t("thread:sendingBadge")
-        : scheduledAt != null
-          ? t("thread:scheduledBadge", {
-              when: new Date(scheduledAt).toLocaleString(dateLocale(), {
-                weekday: "short",
-                month: "short",
-                day: "numeric",
-                hour: "numeric",
-                minute: "2-digit",
-              }),
+        : scheduled != null
+          ? t(scheduled === "scheduled" ? "thread:scheduledBadge" : `server:badge.${scheduled}`, {
+              when: sendTime,
             })
           : t("thread:draftBadge");
 
@@ -144,11 +158,17 @@ export function MessageCard({
   const kit = useKitReader();
   const betaPhotos = useSettings().data?.showSenderPhotos ?? true;
   const draftTone: BadgeTone = showSendNotice ? "danger" : isSendPending ? "info" : "neutral";
-  const editLabel = sendUnconfirmed
+  const editLabel = atServer
+    ? "server:atServer.action"
+    : sendUnconfirmed
     ? "thread:copyDraft"
     : message.sendState === "queued" ? "thread:editQueuedDraft" : "thread:editDraft";
   const onCollapsedClick =
-    message.isDraft && !isSendPending && !message.sendState ? onEditDraft ?? onToggle : onToggle;
+    message.isDraft && !isSendPending && !message.sendState && onEditDraft ? () => onEditDraft(false) : onToggle;
+  const editDraft = () => (atServer ? setSendHere(true) : onEditDraft?.(false));
+  const sendHereDialog = sendHere && (
+    <SendHereDialog certain={atServer === "yes"} onClose={() => setSendHere(false)} onCopy={() => onEditDraft?.(true)} />
+  );
   if (!expanded && kit) {
     // BETA: the collapsed message is its own kit card (thread.module.css).
     return (
@@ -259,9 +279,10 @@ export function MessageCard({
                 <Badge
                   size="sm"
                   tone={draftTone}
-                  title={sendError ?? undefined}
+                  title={sendError ?? draftBadge}
+                  className="min-w-0 max-w-full"
                 >
-                  {draftBadge}
+                  <span className="truncate leading-normal">{draftBadge}</span>
                 </Badge>
               )}
             </div>
@@ -278,7 +299,7 @@ export function MessageCard({
                 icon="edit"
                 onClick={(event) => {
                   event.stopPropagation();
-                  onEditDraft();
+                  editDraft();
                 }}
               >
                 {t(editLabel)}
@@ -302,6 +323,13 @@ export function MessageCard({
         {detailsOpen && <MessageDetails message={message} viaDomain={viaDomain} />}
 
         <div className={s.body}>
+          {sendHereDialog}
+          {atServer && (
+            <aside className={s.notice}>
+              <div className={s.noticeTitle}>{t(`server:${atServer === "yes" ? "atServer" : "maySend"}.title`)}</div>
+              <div>{t(`server:${atServer === "yes" ? "atServer" : "maySend"}.body`)}</div>
+            </aside>
+          )}
           {showSendNotice && (
             <aside className={`${s.notice} ${s.noticeDanger}`}>
               <div className={s.noticeTitle}>{sendTitle}</div>
@@ -434,7 +462,7 @@ export function MessageCard({
                       ? "bg-bg2 text-accent"
                       : "bg-bg2 text-ink-faint"
                 }`}
-                title={sendError ?? undefined}
+                title={sendError ?? draftBadge}
               >
                 {draftBadge}
               </span>
@@ -452,7 +480,7 @@ export function MessageCard({
               className="rounded-control border border-hairline px-2 py-1 text-xs font-medium text-accent hover:border-accent/50 hover:bg-bg2"
               onClick={(event) => {
                 event.stopPropagation();
-                onEditDraft();
+                editDraft();
               }}
             >
               {t(editLabel)}
@@ -476,6 +504,13 @@ export function MessageCard({
       {detailsOpen && <MessageDetails message={message} viaDomain={viaDomain} />}
 
       <div className="px-5 pb-4 select-text">
+        {sendHereDialog}
+        {atServer && (
+          <aside className="mb-4 rounded-control border border-hairline bg-bg2 px-3.5 py-3 text-base leading-relaxed text-ink">
+            <div className="font-medium">{t(`server:${atServer === "yes" ? "atServer" : "maySend"}.title`)}</div>
+            <div className="text-ink-muted">{t(`server:${atServer === "yes" ? "atServer" : "maySend"}.body`)}</div>
+          </aside>
+        )}
         {showSendNotice && (
           <aside className="mb-4 rounded-control border border-danger/30 bg-danger/5 px-3.5 py-3 text-base leading-relaxed text-ink">
             <div className="mb-1 text-2xs font-semibold tracking-[0.1em] text-danger uppercase">
