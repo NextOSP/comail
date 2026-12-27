@@ -6,7 +6,8 @@ pub mod migrations;
 pub mod repo;
 
 use crate::error::{CoreError, Result};
-use rusqlite::Connection;
+use crate::files::Files;
+use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
 use std::sync::mpsc;
 use tokio::sync::oneshot;
@@ -17,13 +18,40 @@ type Job = Box<dyn FnOnce(&mut Connection) + Send + 'static>;
 pub struct Db {
     write_tx: mpsc::Sender<Job>,
     read_tx: mpsc::Sender<Job>,
+    files: Files,
 }
 
-/// Memory each of a database's two connections may use for reads.
+/// Encrypts a database and the files next to it. 32 random bytes; not a
+/// password, which would need stretching first.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct DbKey([u8; 32]);
+
+impl DbKey {
+    pub fn new(bytes: [u8; 32]) -> Self {
+        DbKey(bytes)
+    }
+
+    pub(crate) fn bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for DbKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DbKey(hidden)")
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct DbOptions {
+    /// Memory each of the database's two connections may use for reads.
     pub page_cache_kib: i64,
+    /// Address space each connection maps. No effect with a key.
     pub mmap_bytes: i64,
+    /// Encrypts everything on disk. It only works on a database created with
+    /// it, and needs the `encryption` feature; a build without it refuses to
+    /// start instead of storing mail in the clear.
+    pub key: Option<DbKey>,
 }
 
 impl Default for DbOptions {
@@ -32,6 +60,7 @@ impl Default for DbOptions {
         DbOptions {
             page_cache_kib: 65_536,
             mmap_bytes: 268_435_456,
+            key: None,
         }
     }
 }
@@ -70,7 +99,8 @@ fn run_job(conn: &mut Connection, job: Job) {
 }
 
 fn open_connection(path: &Path, options: DbOptions) -> Result<Connection> {
-    let conn = Connection::open(path)?;
+    // Before anything that writes, so a wrong key leaves the file as it is.
+    let conn = unlock(path, options.key)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
@@ -84,7 +114,66 @@ fn open_connection(path: &Path, options: DbOptions) -> Result<Connection> {
     Ok(conn)
 }
 
+/// Open a database and prove that it can be read. A missing database is
+/// created; one that is there never is, whatever is wrong with it.
+fn unlock(path: &Path, key: Option<DbKey>) -> Result<Connection> {
+    let mut flags = OpenFlags::default();
+    if path.exists() {
+        flags.remove(OpenFlags::SQLITE_OPEN_CREATE);
+    }
+    if key.is_some() && !cfg!(feature = "encryption") {
+        return Err(CoreError::Other(
+            "this build can't open encrypted databases".into(),
+        ));
+    }
+    let conn = Connection::open_with_flags(path, flags)?;
+    if let Some(key) = key {
+        let hex: String = key.0.iter().map(|b| format!("{b:02x}")).collect();
+        // Not `pragma_update`: an error there could quote the statement.
+        conn.execute_batch(&format!("PRAGMA key = \"x'{hex}'\";"))
+            .map_err(|_| CoreError::Other("the database key was refused".into()))?;
+        // Plain SQLite ignores the key without a word.
+        let version: Option<String> = conn
+            .query_row("PRAGMA cipher_version", [], |r| r.get(0))
+            .ok();
+        if version.is_none_or(|v| v.is_empty()) {
+            return Err(CoreError::Other(
+                "this build can't open encrypted databases".into(),
+            ));
+        }
+    }
+    match conn.query_row("SELECT COUNT(*) FROM sqlite_schema", [], |_| Ok(())) {
+        Ok(()) => Ok(conn),
+        Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::NotADatabase) => {
+            Err(CoreError::Other(
+                match (key.is_some(), is_plain(path)) {
+                    (true, true) => "this database is not encrypted, but a key was given",
+                    (true, false) => "the key does not open this database",
+                    (false, _) => "this database is encrypted or damaged",
+                }
+                .into(),
+            )
+            .localized("database_key"))
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn is_plain(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 16];
+    std::fs::File::open(path)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .is_ok()
+        && &head == b"SQLite format 3\0"
+}
+
 impl Db {
+    /// The files kept next to this database.
+    pub fn files(&self) -> &Files {
+        &self.files
+    }
+
     pub fn open(path: &Path) -> Result<Self> {
         Self::open_with(path, DbOptions::default())
     }
@@ -101,7 +190,15 @@ impl Db {
         }
         let write_tx = spawn_conn_thread(path.to_path_buf(), "writer", options)?;
         let read_tx = spawn_conn_thread(path.to_path_buf(), "reader", options)?;
-        Ok(Db { write_tx, read_tx })
+        Ok(Db {
+            write_tx,
+            read_tx,
+            files: options
+                .key
+                .as_ref()
+                .map(Files::encrypted)
+                .unwrap_or_default(),
+        })
     }
 
     async fn call<T, F>(&self, tx: &mpsc::Sender<Job>, f: F) -> Result<T>

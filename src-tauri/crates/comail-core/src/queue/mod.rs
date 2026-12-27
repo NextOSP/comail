@@ -1709,7 +1709,10 @@ async fn send_action(
                 "attachment {filename}: refusing to read file outside the staging area"
             )));
         }
-        let bytes = tokio::fs::read(&canon)
+        let bytes = ctx
+            .db
+            .files()
+            .read(&canon)
             .await
             .map_err(|e| CoreError::Other(format!("attachment {filename}: {e}")))?;
         let mime_type = mime_guess_from_name(&filename);

@@ -318,6 +318,26 @@ pub fn recover_inflight(conn: &Connection) -> Result<usize> {
     Ok(n)
 }
 
+/// After a backup was restored: hold every message it still lists as unsent,
+/// since it may have gone out after the backup was made. Held messages show up
+/// for review like an interrupted send and never go out by themselves.
+/// Invitations waiting for a calendar change are dropped for the same reason.
+/// Returns how many messages were held.
+pub fn hold_unsent(conn: &Connection) -> Result<usize> {
+    conn.execute(
+        "UPDATE pending_actions SET payload = json_remove(payload, '$.guestNotices')
+         WHERE kind = 'cal_put' AND state IN ('pending','inflight') AND json_valid(payload)",
+        [],
+    )?;
+    Ok(conn.execute(
+        "UPDATE pending_actions SET state = 'failed', finished_at = ?1,
+                send_phase = COALESCE(send_phase, 'dispatching'),
+                last_error = 'Delivery could not be confirmed.'
+         WHERE kind = 'send' AND state IN ('pending','inflight')",
+        params![now_ms()],
+    )?)
+}
+
 /// Recover this account's abandoned mail mutations after a completed slice or
 /// worker replacement. Caller must hold the exclusive mutation-worker lease
 /// and have no remote command running. Calendar work belongs to another actor.

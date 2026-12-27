@@ -15,6 +15,7 @@
 //! Google's logo. Misses are cached too, so a sender costs network at most
 //! once per [`CACHE_TTL`].
 
+use crate::files::Files;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
@@ -99,7 +100,7 @@ fn data_url(mime: &str, bytes: &[u8]) -> String {
 }
 
 /// Picture for `email` as a data URL, or None when no source has one.
-pub async fn resolve(data_dir: &Path, email: &str) -> Option<String> {
+pub async fn resolve(files: &Files, data_dir: &Path, email: &str) -> Option<String> {
     let email = email.trim().to_ascii_lowercase();
     // The sender picks this text, and it ends up in a URL and a cache path.
     let domain = dns_domain(email.rsplit_once('@')?.1)?;
@@ -114,11 +115,11 @@ pub async fn resolve(data_dir: &Path, email: &str) -> Option<String> {
     let use_logo = !WEBMAIL_DOMAINS.contains(&domain.as_str());
 
     // Fast path: everything needed is already cached.
-    match cached(&person_key) {
+    match cached(files, &person_key) {
         Some(Some(photo)) => return Some(photo),
         Some(None) if !use_logo => return None,
         Some(None) => {
-            if let Some(logo) = cached(&domain_key) {
+            if let Some(logo) = cached(files, &domain_key) {
                 return logo;
             }
         }
@@ -128,22 +129,22 @@ pub async fn resolve(data_dir: &Path, email: &str) -> Option<String> {
     let _permit = semaphore().acquire().await.ok()?;
 
     // Re-read after waiting: another lookup may have filled the cache.
-    let photo = match cached(&person_key) {
+    let photo = match cached(files, &person_key) {
         Some(hit) => hit,
         None => {
             let found = gravatar(&hash).await;
-            store(&person_key, found.as_deref());
+            store(files, &person_key, found.as_deref());
             found
         }
     };
     if photo.is_some() || !use_logo {
         return photo;
     }
-    match cached(&domain_key) {
+    match cached(files, &domain_key) {
         Some(hit) => hit,
         None => {
             let logo = domain_logo(&domain).await;
-            store(&domain_key, logo.as_deref());
+            store(files, &domain_key, logo.as_deref());
             logo
         }
     }
@@ -214,8 +215,8 @@ fn bimi_logo_url(record: &str) -> Option<String> {
 
 /// Cached directory photo for `email`: `Some(Some(url))` a photo,
 /// `Some(None)` the directory has none, `None` not looked up (or expired).
-pub fn cached_org_photo(data_dir: &Path, email: &str) -> Option<Option<String>> {
-    cached(&org_photo_key(data_dir, email))
+pub fn cached_org_photo(files: &Files, data_dir: &Path, email: &str) -> Option<Option<String>> {
+    cached(files, &org_photo_key(data_dir, email))
 }
 
 fn org_photo_key(data_dir: &Path, email: &str) -> PathBuf {
@@ -230,12 +231,12 @@ fn org_photo_key(data_dir: &Path, email: &str) -> PathBuf {
 /// that may read it (`User.ReadBasic.All`). A person without a photo, or not
 /// in the directory, is cached as a miss; a refused or failed request is not
 /// cached, so it is tried again once access works.
-pub async fn org_photo(data_dir: &Path, email: &str, token: &str) -> Option<String> {
+pub async fn org_photo(files: &Files, data_dir: &Path, email: &str, token: &str) -> Option<String> {
     let email = email.trim().to_ascii_lowercase();
     dns_domain(email.rsplit_once('@')?.1)?;
     let key = org_photo_key(data_dir, &email);
     let _permit = semaphore().acquire().await.ok()?;
-    if let Some(hit) = cached(&key) {
+    if let Some(hit) = cached(files, &key) {
         return hit;
     }
     // A small size first; photos uploaded smaller than it only have the
@@ -260,11 +261,11 @@ pub async fn org_photo(data_dir: &Path, email: &str, token: &str) -> Option<Stri
         }
         let photo = image_from(resp).await;
         if photo.is_some() {
-            store(&key, photo.as_deref());
+            store(files, &key, photo.as_deref());
         }
         return photo;
     }
-    store(&key, None);
+    store(files, &key, None);
     None
 }
 
@@ -351,7 +352,7 @@ fn org_domain(domain: &str) -> String {
 
 /// Cache file contents: `Some(Some(url))` hit, `Some(None)` cached miss,
 /// `None` absent or expired.
-fn cached(path: &PathBuf) -> Option<Option<String>> {
+fn cached(files: &Files, path: &PathBuf) -> Option<Option<String>> {
     let meta = std::fs::metadata(path).ok()?;
     let age = meta
         .modified()
@@ -360,17 +361,21 @@ fn cached(path: &PathBuf) -> Option<Option<String>> {
     if age > CACHE_TTL {
         return None;
     }
-    let body = std::fs::read_to_string(path).ok()?;
+    let body = String::from_utf8(files.open(std::fs::read(path).ok()?).ok()?).ok()?;
     Some((!body.is_empty()).then_some(body))
 }
 
-fn store(path: &Path, value: Option<&str>) {
+fn store(files: &Files, path: &Path, value: Option<&str>) {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
     // Write-then-rename so a concurrent reader never sees half a data URL.
     let tmp = path.with_extension("part");
-    if std::fs::write(&tmp, value.unwrap_or("")).is_ok() {
+    if files
+        .seal(value.unwrap_or("").as_bytes())
+        .and_then(|bytes| std::fs::write(&tmp, bytes))
+        .is_ok()
+    {
         let _ = std::fs::rename(&tmp, path);
     }
 }
@@ -469,7 +474,7 @@ mod tests {
             "notifications@github.com",
             "someone.random.xyz123@gmail.com",
         ] {
-            let got = resolve(&dir, email).await;
+            let got = resolve(&Files::default(), &dir, email).await;
             println!(
                 "{email:40} -> {}",
                 got.as_deref()
@@ -483,13 +488,17 @@ mod tests {
     #[test]
     fn cache_round_trip_hit_and_miss() {
         let dir = std::env::temp_dir().join(format!("comail-avatars-{}", std::process::id()));
+        let files = &Files::default();
         let hit = dir.join("p-hit");
         let miss = dir.join("p-miss");
-        store(&hit, Some("data:image/png;base64,AA"));
-        store(&miss, None);
-        assert_eq!(cached(&hit), Some(Some("data:image/png;base64,AA".into())));
-        assert_eq!(cached(&miss), Some(None));
-        assert_eq!(cached(&dir.join("absent")), None);
+        store(files, &hit, Some("data:image/png;base64,AA"));
+        store(files, &miss, None);
+        assert_eq!(
+            cached(files, &hit),
+            Some(Some("data:image/png;base64,AA".into()))
+        );
+        assert_eq!(cached(files, &miss), Some(None));
+        assert_eq!(cached(files, &dir.join("absent")), None);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -6,6 +6,9 @@ license = "AGPL-3.0-only"
 
 [features]
 default = ["local-embeddings"]
+# Lets a host encrypt everything on disk: `DbOptions::key`. SQLite is then
+# built as SQLCipher, for the whole program. The desktop app does without.
+encryption = ["rusqlite/bundled-sqlcipher-vendored-openssl"]
 # On-device semantic search. Phones and servers build without it: the model is
 # large, and candle does not compile for Android.
 local-embeddings = [

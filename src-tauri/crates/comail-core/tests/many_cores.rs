@@ -185,3 +185,71 @@ async fn a_new_password_is_stored_only_when_it_works() {
     assert!(a.set_account_password(2, "new".into()).await.is_err());
     assert!(secrets.load(2, Slot::Password).is_err());
 }
+
+/// A backup may list mail that was sent after it was made.
+#[tokio::test]
+async fn a_restored_backup_sends_nothing_by_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Memory::default();
+    let a = core(dir.path(), &store, OAuthClient::default()).await;
+    a.db.write(|conn| {
+        conn.execute_batch(
+            "INSERT INTO accounts (id, email, provider, auth_kind, username,
+             imap_host, imap_port, smtp_host, smtp_port, created_at)
+             VALUES (1,'me@test.dev','imap','password','me','h',993,'h',587,0);
+             INSERT INTO messages (id, account_id, date, is_draft) VALUES (1,1,0,1), (2,1,0,1);",
+        )?;
+        for draft in [1, 2] {
+            comail_core::db::repo::actions::queue_send(conn, draft, 1000)?;
+        }
+        Ok(conn.execute_batch(
+            "INSERT INTO pending_actions (account_id, kind, state, created_at)
+             VALUES (1,'archive','pending',0)",
+        )?)
+    })
+    .await
+    .unwrap();
+    assert!(a.shutdown(std::time::Duration::from_secs(10)).await);
+    drop(a);
+
+    // Starting twice with the mark, as after a crash in between, is fine.
+    for _ in 0..2 {
+        let restored = Core::start_with(
+            Paths::for_tests(dir.path()),
+            CoreOptions {
+                credentials: Credentials::new(store.clone()),
+                local_embeddings: false,
+                mcp_server: false,
+                restored: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let (due, states) = restored
+            .db
+            .read(|conn| {
+                let due = comail_core::db::repo::actions::due(conn, 1, i64::MAX, 10)?;
+                let mut stmt =
+                    conn.prepare("SELECT kind || ':' || state FROM pending_actions ORDER BY id")?;
+                let states = stmt
+                    .query_map([], |r| r.get::<_, String>(0))?
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                Ok((due, states))
+            })
+            .await
+            .unwrap();
+        assert_eq!(states, ["send:failed", "send:failed", "archive:pending"]);
+        assert!(due.iter().all(|action| action.kind != "send"));
+        // Queueing it again needs a decision by the person.
+        let again = restored
+            .queue_send(comail_core::models::QueueSendArgs {
+                draft_id: 1,
+                send_at: None,
+                follow_up_at: None,
+            })
+            .await;
+        assert!(again.is_err());
+        assert!(restored.shutdown(std::time::Duration::from_secs(10)).await);
+    }
+}

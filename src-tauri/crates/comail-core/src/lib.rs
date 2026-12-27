@@ -16,6 +16,7 @@ pub mod db;
 pub mod embed;
 pub mod error;
 pub mod events;
+pub mod files;
 pub mod graph;
 pub mod graphcal;
 pub mod imap;
@@ -273,6 +274,11 @@ pub struct CoreOptions {
     pub local_embeddings: bool,
     /// Let the settings turn on the MCP server, which listens on localhost.
     pub mcp_server: bool,
+    /// The database comes from a backup and starts for the first time since.
+    /// Every message it lists as unsent is held for review, because it may have
+    /// gone out after the backup was made. Set it until a start succeeds;
+    /// repeating it is harmless as long as nothing new was queued.
+    pub restored: bool,
 }
 
 impl Default for CoreOptions {
@@ -283,6 +289,7 @@ impl Default for CoreOptions {
             db: DbOptions::default(),
             local_embeddings: cfg!(feature = "local-embeddings"),
             mcp_server: true,
+            restored: false,
         }
     }
 }
@@ -351,6 +358,10 @@ impl Core {
                 rows = rebased,
                 "pointed cached file paths at the moved data folder"
             );
+        }
+        if options.restored {
+            let held = db.write(|conn| repo::actions::hold_unsent(conn)).await?;
+            tracing::warn!(held, "restored from a backup: held its unsent messages");
         }
         // Consume migration/discovery repair evidence before actors can GC action history.
         let repaired = db.write(trash::repair_legacy_trash_intent).await?;
@@ -687,7 +698,7 @@ impl Core {
                     self.bus.clone(),
                     self.tokens.clone(),
                     account_id,
-                    self.paths.draft_attachments_dir(),
+                    self.staging(),
                 )
             });
     }
@@ -1245,7 +1256,7 @@ impl Core {
                 .read(move |conn| repo::messages::get_row(conn, message_id))
                 .await?;
             if let Some(path) = row.and_then(|r| r.raw_path)
-                && let Ok(raw) = tokio::fs::read(&path).await
+                && let Ok(raw) = self.db.files().read(&path).await
                 && let Ok(headers) = crate::mime::parse_header_block(&raw)
             {
                 self.db
@@ -1339,7 +1350,7 @@ impl Core {
             .read(move |conn| repo::messages::thread_unsubscribe_candidates(conn, thread_id))
             .await?;
         for (id, raw_path) in candidates {
-            let Ok(raw) = tokio::fs::read(&raw_path).await else {
+            let Ok(raw) = self.db.files().read(&raw_path).await else {
                 continue;
             };
             let Ok(headers) = crate::mime::parse_header_block(&raw) else {
@@ -1542,7 +1553,7 @@ impl Core {
         let mut fetched = Vec::new();
         for (attachment_id, content_id, mime) in atts {
             if let Ok(path) = self.get_attachment(attachment_id).await
-                && let Ok(bytes) = tokio::fs::read(path).await
+                && let Ok(bytes) = self.db.files().read(path).await
             {
                 fetched.push((content_id, mime, bytes));
             }
@@ -1634,7 +1645,7 @@ impl Core {
         for (message_id, attachment_id, content_id, mime, file_path, section, plan) in atts {
             let bytes = match file_path {
                 Some(path) => {
-                    let bytes = tokio::fs::read(&path).await.ok();
+                    let bytes = self.db.files().read(&path).await.ok();
                     bytes.and_then(|bytes| {
                         let Some(part) =
                             legacy_attachment_plan(&path, section.as_deref(), plan.as_deref())
@@ -1853,18 +1864,38 @@ impl Core {
 
     // ---------- compose ----------
 
+    fn staging(&self) -> files::Staging {
+        files::Staging {
+            dir: self.paths.draft_attachments_dir(),
+            files: self.db.files().clone(),
+        }
+    }
+
+    /// Keep a file for a draft and return the entry [`Core::save_draft`]
+    /// takes. For hosts that receive files as bytes.
+    pub async fn stage_file(&self, filename: &str, bytes: &[u8]) -> Result<DraftAttachmentIn> {
+        let staging = self.staging();
+        tokio::fs::create_dir_all(&staging.dir).await?;
+        let root = tokio::fs::canonicalize(&staging.dir).await?;
+        let path = new_staged_path(&root, filename).await?;
+        staging.files.write(&path, bytes).await?;
+        Ok(DraftAttachmentIn {
+            file_path: path.to_string_lossy().into_owned(),
+            filename: filename.to_owned(),
+        })
+    }
+
     pub async fn save_draft(&self, args: SaveDraftArgs) -> Result<i64> {
         // Stage every attachment into an app-managed dir up front, so the paths
         // persisted to `draft_attachments` (and later read at dispatch) are
         // always files the app itself copied - never an arbitrary path handed
         // in by the frontend. Snapshotting here also fixes the sent bytes at
         // compose time rather than whatever the source file becomes later.
-        let staging_root = self.paths.draft_attachments_dir();
+        let staging = self.staging();
         let mut staged: Vec<crate::models::DraftAttachmentIn> =
             Vec::with_capacity(args.attachments.len());
         for att in &args.attachments {
-            let file_path =
-                stage_draft_attachment(&staging_root, &att.file_path, &att.filename).await?;
+            let file_path = stage_draft_attachment(&staging, &att.file_path, &att.filename).await?;
             staged.push(crate::models::DraftAttachmentIn {
                 file_path,
                 filename: att.filename.clone(),
@@ -2095,7 +2126,8 @@ impl Core {
         }
     }
 
-    /// Return a stable cached attachment path. Legacy messages extract from
+    /// Return a stable cached attachment path; what is there is encrypted when
+    /// the database is ([`Core::attachment_bytes`] reads it). Legacy messages extract from
     /// their raw MIME; selectively-cached messages download only the requested
     /// IMAP section through the priority reader.
     pub async fn get_attachment(&self, attachment_id: i64) -> Result<String> {
@@ -2149,9 +2181,9 @@ impl Core {
         {
             let old_part =
                 legacy_attachment_plan(&path, source.section.as_deref(), plan.as_deref())
-                    .filter(|part| part.may_have_wire_bytes(meta.len()));
+                    .filter(|part| part.may_have_wire_bytes(self.db.files().plain_len(meta.len())));
             let repaired = match old_part {
-                Some(part) => part.recover_cached_bytes(&tokio::fs::read(&path).await?),
+                Some(part) => part.recover_cached_bytes(&self.db.files().read(&path).await?),
                 None => Ok(None),
             };
             match repaired {
@@ -2191,13 +2223,13 @@ impl Core {
             )
             && path.starts_with(root)
         {
-            tokio::fs::read(path).await.ok()
+            self.db.files().read(path).await.ok()
         } else {
             None
         };
         let local = match (staged, row.raw_path.as_ref(), source.part.as_deref()) {
             (Some(bytes), _, _) => Some((bytes, None)),
-            (None, Some(raw_path), Some(part_id)) => match tokio::fs::read(raw_path).await {
+            (None, Some(raw_path), Some(part_id)) => match self.db.files().read(raw_path).await {
                 Ok(raw) => match crate::mime::extract_attachment(&raw, part_id) {
                     Ok(value) => Some(value),
                     Err(error) if source.section.is_none() => return Err(error),
@@ -2262,9 +2294,16 @@ impl Core {
     /// filename handling stay in one place.
     pub async fn save_attachment(&self, attachment_id: i64, dest: String) -> Result<()> {
         let src = self.get_attachment(attachment_id).await?;
-        tokio::fs::copy(&src, &dest).await?;
+        self.db.files().export(&src, &dest).await?;
         quarantine::mark(std::path::Path::new(&dest))?;
         Ok(())
+    }
+
+    /// An attachment's contents, for hosts whose stored files are encrypted or
+    /// out of the interface's reach.
+    pub async fn attachment_bytes(&self, attachment_id: i64) -> Result<Vec<u8>> {
+        let path = self.get_attachment(attachment_id).await?;
+        Ok(self.db.files().read(path).await?)
     }
 
     /// Extract an attachment in memory and convert it to a safe, inert
@@ -2295,8 +2334,7 @@ impl Core {
                 reason: "too_large".into(),
             });
         }
-        let path = self.get_attachment(attachment_id).await?;
-        let bytes = tokio::fs::read(path).await?;
+        let bytes = self.attachment_bytes(attachment_id).await?;
         // Parsing untrusted office/spreadsheet formats is CPU-bound; keep it
         // off the async runtime threads.
         let preview = tokio::task::spawn_blocking(move || {
@@ -2467,7 +2505,7 @@ impl Core {
             .await?
             .sends();
         let ev = args.clone();
-        let staging = self.paths.draft_attachments_dir();
+        let staging = self.staging();
         let organizer = account.email;
         let (saved, managed, notice) = self
             .db
@@ -2712,7 +2750,7 @@ impl Core {
         } else {
             ClientNotices::None
         };
-        let staging = self.paths.draft_attachments_dir();
+        let staging = self.staging();
         let (saved, notice) = self
             .db
             .write(move |conn| {
@@ -2786,7 +2824,7 @@ impl Core {
         } else {
             ClientNotices::None
         };
-        let staging = self.paths.draft_attachments_dir();
+        let staging = self.staging();
         // A create in the default calendar can already be on its way to the
         // provider before it has a remote ID. Keep its tombstone so the
         // acknowledgement can attach that ID for the follow-up deletion.
@@ -3500,11 +3538,7 @@ impl Core {
         body_text: String,
         ics: &str,
     ) -> Result<()> {
-        let tmp_dir = self.paths.data_dir.join("tmp");
-        tokio::fs::create_dir_all(&tmp_dir).await?;
-        let tmp_path = tmp_dir.join(format!("invite-{}.ics", crate::mime::rand_token()));
-        tokio::fs::write(&tmp_path, ics.as_bytes()).await?;
-
+        let ics = self.stage_file("invite.ics", ics.as_bytes()).await?;
         let draft_id = self
             .save_draft(SaveDraftArgs {
                 draft_id: None,
@@ -3517,16 +3551,11 @@ impl Core {
                 body_html: None,
                 mode: "new".into(),
                 in_reply_to_message_id: None,
-                attachments: vec![DraftAttachmentIn {
-                    file_path: tmp_path.to_string_lossy().into_owned(),
-                    filename: "invite.ics".into(),
-                }],
+                attachments: vec![ics],
                 planned_send_at: None,
                 planned_done: false,
             })
             .await?;
-        // The draft staged its own copy; the temp file can go.
-        let _ = tokio::fs::remove_file(&tmp_path).await;
         self.queue_send(QueueSendArgs {
             draft_id,
             send_at: None,
@@ -5997,7 +6026,7 @@ impl Core {
         if let Some(photo) = self.org_photo(email).await {
             return Some(photo);
         }
-        avatars::resolve(&self.paths.data_dir, email).await
+        avatars::resolve(self.db.files(), &self.paths.data_dir, email).await
     }
 
     /// The directory photo of someone at the same domain as one of the
@@ -6007,7 +6036,8 @@ impl Core {
     async fn org_photo(&self, email: &str) -> Option<String> {
         let email = email.trim().to_ascii_lowercase();
         let domain = email.rsplit_once('@')?.1.to_string();
-        if let Some(hit) = avatars::cached_org_photo(&self.paths.data_dir, &email) {
+        if let Some(hit) = avatars::cached_org_photo(self.db.files(), &self.paths.data_dir, &email)
+        {
             return hit;
         }
         let accounts = self.db.read(|conn| repo::accounts::list(conn)).await.ok()?;
@@ -6022,7 +6052,7 @@ impl Core {
                 Some(token) => token,
                 None => continue,
             };
-            return avatars::org_photo(&self.paths.data_dir, &email, &token).await;
+            return avatars::org_photo(self.db.files(), &self.paths.data_dir, &email, &token).await;
         }
         None
     }
@@ -6514,7 +6544,7 @@ impl AttachmentSource {
             .parent()
             .ok_or_else(|| CoreError::Other("invalid attachment path".into()))?;
         let partial = tempfile::NamedTempFile::new_in(parent)?.into_temp_path();
-        tokio::fs::write(&partial, bytes).await?;
+        db.files().write(&partial, bytes).await?;
         quarantine::mark(&partial)?;
         db.write(move |conn| {
             let tx = conn.transaction()?;
@@ -7007,12 +7037,12 @@ fn editable_draft(conn: &rusqlite::Connection, id: i64) -> Result<repo::messages
 /// wrote, closing an arbitrary local-file read/exfiltration path through the
 /// `save_draft` IPC command.
 async fn stage_draft_attachment(
-    root: &std::path::Path,
+    staging: &files::Staging,
     src: &str,
     filename: &str,
 ) -> Result<String> {
-    tokio::fs::create_dir_all(root).await?;
-    let root = tokio::fs::canonicalize(root).await?;
+    tokio::fs::create_dir_all(&staging.dir).await?;
+    let root = tokio::fs::canonicalize(&staging.dir).await?;
     let canon_src = tokio::fs::canonicalize(src)
         .await
         .map_err(|e| CoreError::Other(format!("attachment {filename}: {e}")))?;
@@ -7020,11 +7050,17 @@ async fn stage_draft_attachment(
         // Already staged (e.g. re-saving a draft reloaded from the DB).
         return Ok(canon_src.to_string_lossy().into_owned());
     }
+    let dst = new_staged_path(&root, filename).await?;
+    staging.files.import(&canon_src, &dst).await?;
+    Ok(dst.to_string_lossy().into_owned())
+}
+
+/// A free place in the staging area, in a folder of its own so the file keeps
+/// its name.
+async fn new_staged_path(root: &std::path::Path, filename: &str) -> Result<std::path::PathBuf> {
     let sub = root.join(crate::mime::rand_token());
     tokio::fs::create_dir_all(&sub).await?;
-    let dst = sub.join(safe_filename(filename));
-    tokio::fs::copy(&canon_src, &dst).await?;
-    Ok(dst.to_string_lossy().into_owned())
+    Ok(sub.join(safe_filename(filename)))
 }
 
 /// Plain-text body for an outgoing invite email (the ICS carries the real

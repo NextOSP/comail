@@ -3,8 +3,6 @@
 //! the server wins - its copy replaces the local row and the user's edit is
 //! preserved as a detached local-only duplicate (nobody is emailed).
 
-use std::path::Path;
-
 use crate::calendar::{escape, fmt_utc, fold, push_prop, scheduling};
 use crate::db::Db;
 use crate::db::repo;
@@ -22,7 +20,7 @@ pub async fn push_dirty(
     bus: &EventBus,
     t: &dyn Transport,
     account_id: i64,
-    staging: &Path,
+    staging: &crate::files::Staging,
 ) -> Result<bool> {
     let (rows, notice_events) = db
         .read(move |conn| {
@@ -68,7 +66,7 @@ async fn push_row(
     t: &dyn Transport,
     account_id: i64,
     row: &SyncRow,
-    staging: &Path,
+    staging: &crate::files::Staging,
 ) -> Result<()> {
     if row.deleted {
         return push_delete(db, bus, t, row).await;
@@ -162,11 +160,11 @@ async fn push_row(
 async fn release_guest_notices(
     db: &Db,
     bus: &EventBus,
-    staging: &Path,
+    staging: &crate::files::Staging,
     account_id: i64,
     event_id: i64,
 ) -> Result<bool> {
-    let staging = staging.to_path_buf();
+    let staging = staging.clone();
     let notices = db
         .write(move |conn| {
             let tx = conn.transaction()?;
@@ -690,9 +688,15 @@ mod tests {
                 server,
             ]);
             assert!(
-                push_dirty(&db, &EventBus::new(), &t, 1, _dir.path())
-                    .await
-                    .is_err()
+                push_dirty(
+                    &db,
+                    &EventBus::new(),
+                    &t,
+                    1,
+                    &crate::files::Staging::plain(_dir.path())
+                )
+                .await
+                .is_err()
             );
             let dirty = db.read(|c| repo::calendar::dirty_rows(c, 1)).await.unwrap();
             assert_eq!(dirty.len(), 1);
@@ -716,7 +720,11 @@ mod tests {
             body: String::new(),
         };
         let t = MockTransport::new(vec![ok]);
-        assert!(push_dirty(&db, &bus, &t, 1, _dir.path()).await.unwrap());
+        assert!(
+            push_dirty(&db, &bus, &t, 1, &crate::files::Staging::plain(_dir.path()))
+                .await
+                .unwrap()
+        );
 
         {
             let seen = t.seen.lock().unwrap();
@@ -788,7 +796,11 @@ mod tests {
             body: String::new(),
         };
         let t = MockTransport::new(vec![ok]);
-        assert!(push_dirty(&db, &bus, &t, 1, _dir.path()).await.unwrap());
+        assert!(
+            push_dirty(&db, &bus, &t, 1, &crate::files::Staging::plain(_dir.path()))
+                .await
+                .unwrap()
+        );
         {
             let headers = t.headers_seen.lock().unwrap();
             assert_eq!(
@@ -832,7 +844,9 @@ mod tests {
             body: "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:p1@server\r\nSUMMARY:Server truth\r\nDTSTART:20260801T090000Z\r\nDTEND:20260801T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR".into(),
         };
         let t = MockTransport::new(vec![precondition, server_copy]);
-        push_dirty(&db, &bus, &t, 1, _dir.path()).await.unwrap();
+        push_dirty(&db, &bus, &t, 1, &crate::files::Staging::plain(_dir.path()))
+            .await
+            .unwrap();
 
         let events = db
             .read(|c| repo::calendar::list_range(c, 0, i64::MAX / 2))
@@ -886,11 +900,17 @@ mod tests {
             },
         ]);
         assert!(
-            push_dirty(&db, &EventBus::new(), &t, 1, _dir.path())
-                .await
-                .unwrap_err()
-                .to_string()
-                .contains("was kept")
+            push_dirty(
+                &db,
+                &EventBus::new(),
+                &t,
+                1,
+                &crate::files::Staging::plain(_dir.path())
+            )
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("was kept")
         );
         let row = db
             .read(move |c| repo::calendar::sync_row_for(c, id))
@@ -918,7 +938,9 @@ mod tests {
             body: String::new(),
         };
         let t = MockTransport::new(vec![ok]);
-        push_dirty(&db, &bus, &t, 1, _dir.path()).await.unwrap();
+        push_dirty(&db, &bus, &t, 1, &crate::files::Staging::plain(_dir.path()))
+            .await
+            .unwrap();
         assert_eq!(t.seen.lock().unwrap()[0].0, "DELETE");
         assert!(
             db.read(move |c| repo::calendar::sync_row_for(c, id))
@@ -976,7 +998,9 @@ mod tests {
             body: String::new(),
         };
         let t = MockTransport::new(vec![ok]);
-        push_dirty(&db, &bus, &t, 1, _dir.path()).await.unwrap();
+        push_dirty(&db, &bus, &t, 1, &crate::files::Staging::plain(_dir.path()))
+            .await
+            .unwrap();
         let seen = t.seen.lock().unwrap();
         let body = seen[0].2.as_ref().unwrap();
         assert!(

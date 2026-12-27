@@ -2,10 +2,7 @@
 //! (a slow calendar server must never stall mail sync). Wakes every POLL_SECS
 //! or when nudged (local mutation queued, "sync now", scheduler due-check).
 
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::time::Duration;
 
 use rusqlite::OptionalExtension;
 
@@ -49,7 +46,7 @@ pub(crate) fn spawn(
     bus: EventBus,
     tokens: TokenProvider,
     account_id: i64,
-    staging: PathBuf,
+    staging: crate::files::Staging,
 ) -> CalTaskHandle {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let handle = CalTaskHandle { account_id, tx };
@@ -124,7 +121,7 @@ async fn run_cycle(
     bus: &EventBus,
     tokens: &TokenProvider,
     account_id: i64,
-    staging: &Path,
+    staging: &crate::files::Staging,
 ) -> Result<()> {
     let cfg = db
         .read(move |conn| repo::caldav::get_config(conn, account_id))
@@ -242,11 +239,12 @@ mod tests {
             .await
             .unwrap();
         let handle = spawn(
+            &crate::tasks::Tasks::default(),
             db.clone(),
             EventBus::new(),
             tokens,
             1,
-            dir.path().to_path_buf(),
+            crate::files::Staging::plain(dir.path()),
         );
         let outcome = handle.sync_now().await.unwrap().unwrap_err();
         assert!(outcome.contains("invalid DAV server URL"));

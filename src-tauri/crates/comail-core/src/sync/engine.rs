@@ -6328,7 +6328,7 @@ async fn persist_body(
         .into_parts();
     let mut file = tokio::fs::File::from_std(file);
     use tokio::io::AsyncWriteExt;
-    file.write_all(raw).await?;
+    file.write_all(&ctx.db.files().seal(raw)?).await?;
     file.flush().await?;
     drop(file);
     let path_str = staged.to_string_lossy().into_owned();

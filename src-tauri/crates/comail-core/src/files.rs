@@ -1,0 +1,160 @@
+//! The files the engine keeps next to its database: raw messages, downloaded
+//! attachments, files staged for sending, sender pictures. With a database key
+//! they are encrypted too; without one they are ordinary files, which other
+//! apps can open.
+
+use crate::db::DbKey;
+use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
+use ring::rand::{SecureRandom, SystemRandom};
+use std::io::{Error, ErrorKind, Result};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// Starts every encrypted file: format, then a nonce, the bytes and a tag.
+const MAGIC: &[u8; 5] = b"SLMF\x01";
+const TAG_LEN: usize = 16;
+
+/// Reads and writes those files. The default doesn't encrypt.
+#[derive(Clone, Default)]
+pub struct Files(Option<Arc<LessSafeKey>>);
+
+impl Files {
+    pub(crate) fn encrypted(key: &DbKey) -> Self {
+        // A key of its own, so the database's key never meets AES-GCM.
+        let salt = ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, b"slim-mail");
+        let secret = salt.extract(key.bytes());
+        let key: UnboundKey = secret
+            .expand(&[b"files v1"], &AES_256_GCM)
+            .expect("one key fits HKDF's output")
+            .into();
+        Files(Some(Arc::new(LessSafeKey::new(key))))
+    }
+
+    /// Whether paths can be handed to other apps.
+    pub fn are_plain(&self) -> bool {
+        self.0.is_none()
+    }
+
+    /// The bytes to store for `plain`.
+    pub fn seal(&self, plain: &[u8]) -> Result<Vec<u8>> {
+        let Some(key) = &self.0 else {
+            return Ok(plain.to_vec());
+        };
+        let mut nonce = [0u8; NONCE_LEN];
+        SystemRandom::new()
+            .fill(&mut nonce)
+            .map_err(|_| Error::other("no random numbers"))?;
+        let head = MAGIC.len() + NONCE_LEN;
+        let mut out = Vec::with_capacity(head + plain.len() + TAG_LEN);
+        out.extend_from_slice(MAGIC);
+        out.extend_from_slice(&nonce);
+        out.extend_from_slice(plain);
+        let tag = key
+            .seal_in_place_separate_tag(
+                Nonce::assume_unique_for_key(nonce),
+                Aad::from(MAGIC),
+                &mut out[head..],
+            )
+            .map_err(|_| Error::other("file too large to encrypt"))?;
+        out.extend_from_slice(tag.as_ref());
+        Ok(out)
+    }
+
+    /// The opposite of [`Files::seal`]. With a key, anything that wasn't
+    /// written with it is refused, plain files included.
+    pub fn open(&self, mut stored: Vec<u8>) -> Result<Vec<u8>> {
+        let Some(key) = &self.0 else {
+            return Ok(stored);
+        };
+        let refused = || Error::new(ErrorKind::InvalidData, "not a file encrypted with this key");
+        let head = MAGIC.len() + NONCE_LEN;
+        if stored.len() < head + TAG_LEN || !stored.starts_with(MAGIC) {
+            return Err(refused());
+        }
+        let nonce =
+            Nonce::try_assume_unique_for_key(&stored[MAGIC.len()..head]).map_err(|_| refused())?;
+        let len = key
+            .open_within(nonce, Aad::from(MAGIC), &mut stored, head..)
+            .map_err(|_| refused())?
+            .len();
+        stored.truncate(len);
+        Ok(stored)
+    }
+
+    pub async fn read(&self, path: impl AsRef<Path>) -> Result<Vec<u8>> {
+        self.open(tokio::fs::read(path).await?)
+    }
+
+    pub async fn write(&self, path: impl AsRef<Path>, plain: &[u8]) -> Result<()> {
+        if self.are_plain() {
+            return tokio::fs::write(path, plain).await;
+        }
+        tokio::fs::write(path, self.seal(plain)?).await
+    }
+
+    /// How many bytes a stored file of `stored` bytes holds.
+    pub fn plain_len(&self, stored: u64) -> u64 {
+        match self.0 {
+            None => stored,
+            Some(_) => stored.saturating_sub((MAGIC.len() + NONCE_LEN + TAG_LEN) as u64),
+        }
+    }
+
+    /// Take in a file from outside.
+    pub async fn import(&self, from: impl AsRef<Path>, to: impl AsRef<Path>) -> Result<()> {
+        if self.are_plain() {
+            return tokio::fs::copy(from, to).await.map(drop);
+        }
+        self.write(to, &tokio::fs::read(from).await?).await
+    }
+
+    /// Copy a stored file out, readable by anyone.
+    pub async fn export(&self, from: impl AsRef<Path>, to: impl AsRef<Path>) -> Result<()> {
+        if self.are_plain() {
+            return tokio::fs::copy(from, to).await.map(drop);
+        }
+        tokio::fs::write(to, self.read(from).await?).await
+    }
+}
+
+/// Where files wait to be sent.
+#[derive(Clone)]
+pub struct Staging {
+    pub(crate) dir: PathBuf,
+    pub(crate) files: Files,
+}
+
+#[cfg(test)]
+impl Staging {
+    pub(crate) fn plain(dir: &Path) -> Self {
+        Staging {
+            dir: dir.to_path_buf(),
+            files: Files::default(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encrypted_files_open_only_with_their_key() {
+        let files = Files::encrypted(&DbKey::new([1; 32]));
+        for plain in [&b""[..], b"mail", &[7; 100_000]] {
+            let stored = files.seal(plain).unwrap();
+            assert_ne!(stored, files.seal(plain).unwrap(), "a new nonce each time");
+            assert!(plain.is_empty() || !stored.windows(plain.len()).any(|w| w == plain));
+            assert_eq!(files.plain_len(stored.len() as u64), plain.len() as u64);
+            assert_eq!(files.open(stored.clone()).unwrap(), plain);
+
+            let other = Files::encrypted(&DbKey::new([2; 32]));
+            assert!(other.open(stored.clone()).is_err());
+            let mut changed = stored;
+            *changed.last_mut().unwrap() ^= 1;
+            assert!(files.open(changed).is_err());
+        }
+        assert!(files.open(b"a plain file from before".to_vec()).is_err());
+        assert_eq!(Files::default().seal(b"as is").unwrap(), b"as is");
+    }
+}

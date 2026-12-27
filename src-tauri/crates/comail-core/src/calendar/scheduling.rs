@@ -9,7 +9,6 @@ use crate::models::{CalendarEvent, SaveDraftArgs};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-use std::path::Path;
 
 fn in_provider(reason: &str) -> CoreError {
     CoreError::CalDav(format!(
@@ -490,7 +489,7 @@ struct PreparedNotice {
 /// that fails to stage or a queue failure rolls back all three.
 pub(crate) fn queue_notice(
     tx: &rusqlite::Transaction<'_>,
-    staging: &Path,
+    staging: &crate::files::Staging,
     row: &SyncRow,
     kind: NoticeKind,
 ) -> Result<QueuedNotice> {
@@ -604,18 +603,18 @@ fn prepare_notice(conn: &Connection, row: &SyncRow, kind: NoticeKind) -> Result<
 
 fn queue_prepared_notice(
     tx: &rusqlite::Transaction<'_>,
-    staging: &Path,
+    staging: &crate::files::Staging,
     notice: PreparedNotice,
 ) -> Result<QueuedNotice> {
     use crate::models::{DraftAttachmentIn, now_ms};
     use std::io::Write;
 
-    std::fs::create_dir_all(staging)?;
+    std::fs::create_dir_all(&staging.dir)?;
     let mut file = tempfile::Builder::new()
         .prefix("invite-")
         .suffix(".ics")
-        .tempfile_in(staging)?;
-    file.write_all(notice.ics.as_bytes())?;
+        .tempfile_in(&staging.dir)?;
+    file.write_all(&staging.files.seal(notice.ics.as_bytes())?)?;
     let file = file.into_temp_path();
     let attachment = DraftAttachmentIn {
         filename: "invite.ics".into(),
@@ -690,7 +689,7 @@ pub(crate) fn holds_guest_notices_for_put(
 
 pub(crate) fn delete_notices(
     tx: &rusqlite::Transaction<'_>,
-    staging: &Path,
+    staging: &crate::files::Staging,
     mut row: SyncRow,
     delivery: ClientNotices,
 ) -> Result<Vec<QueuedNotice>> {
@@ -715,7 +714,7 @@ pub(crate) fn delete_notices(
 /// saw. Retained/new guests receive the updated details and never that CANCEL.
 pub(crate) fn update_notices(
     tx: &rusqlite::Transaction<'_>,
-    staging: &Path,
+    staging: &crate::files::Staging,
     mut previous: SyncRow,
     saved: &SyncRow,
     delivery: ClientNotices,
@@ -884,7 +883,7 @@ pub(crate) fn accepted_guest_notice_events(conn: &Connection, account_id: i64) -
 
 pub(crate) fn release_accepted_guest_notices(
     tx: &rusqlite::Transaction<'_>,
-    staging: &Path,
+    staging: &crate::files::Staging,
     account_id: i64,
     event_id: i64,
 ) -> Result<Vec<QueuedNotice>> {
@@ -1026,7 +1025,7 @@ mod tests {
         remove_guest(&core, id).await;
         assert!(mail(&core).await.is_empty());
 
-        let staging = core.paths.draft_attachments_dir();
+        let staging = core.staging();
         let transport = MockTransport::new(vec![
             DavResponse {
                 status: 503,
@@ -1067,7 +1066,7 @@ mod tests {
 
     async fn push(core: &Core, responses: Vec<DavResponse>) -> Result<bool> {
         let transport = MockTransport::new(responses);
-        let staging = core.paths.draft_attachments_dir();
+        let staging = core.staging();
         let result = caldav::push::push_dirty(&core.db, &core.bus, &transport, 1, &staging).await;
         assert!(transport.responses.lock().unwrap().is_empty());
         result
@@ -1129,15 +1128,9 @@ mod tests {
             core.delete_event(id, true).await.unwrap();
             let transport = MockTransport::new(vec![saved()]);
             assert!(
-                caldav::push::push_dirty(
-                    &core.db,
-                    &core.bus,
-                    &transport,
-                    1,
-                    &core.paths.draft_attachments_dir(),
-                )
-                .await
-                .unwrap()
+                caldav::push::push_dirty(&core.db, &core.bus, &transport, 1, &core.staging(),)
+                    .await
+                    .unwrap()
             );
             assert_eq!(transport.seen.lock().unwrap()[0].0, "DELETE");
 
@@ -1359,7 +1352,7 @@ mod tests {
             core: &core,
             edit: std::sync::Mutex::new(Some(edit_args(revised, vec![restored], true))),
         };
-        let staging = core.paths.draft_attachments_dir();
+        let staging = core.staging();
         assert!(
             caldav::push::push_dirty(&core.db, &core.bus, &transport, 1, &staging)
                 .await
@@ -1461,15 +1454,9 @@ mod tests {
 
             let transport = MockTransport::new(vec![saved()]);
             assert!(
-                caldav::push::push_dirty(
-                    &core.db,
-                    &core.bus,
-                    &transport,
-                    1,
-                    &core.paths.draft_attachments_dir(),
-                )
-                .await
-                .is_err()
+                caldav::push::push_dirty(&core.db, &core.bus, &transport, 1, &core.staging(),)
+                    .await
+                    .is_err()
             );
             assert!(mail(&core).await.is_empty());
             let mut body = transport.seen.lock().unwrap()[0].2.clone().unwrap();
