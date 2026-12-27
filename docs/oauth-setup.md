@@ -183,39 +183,43 @@ mailbox's own credentials and your tenant's policies, not by this switch.
 
 ### Step 2 &middot; Add API permissions
 
-1. In the app: **API permissions** &rarr; **Add a permission** &rarr;
-   **Microsoft Graph**.
-2. You now get two big boxes: **Delegated permissions** and **Application
-   permissions**. Pick **Delegated**, because Slim Email accesses mail *as the
-   signed-in user*.
-3. Use the search field to find and tick each of these five:
+1. Open your app in Entra (**Entra ID** &rarr; **App registrations** &rarr;
+   **Slim Email**) and choose **API permissions** in its menu.
+2. Click **Add a permission** &rarr; **Microsoft Graph** &rarr; **Delegated
+   permissions**.
+3. In the search field, type each name below and tick it. Clear the field before
+   the next one; what you ticked stays ticked.
 
-   | Permission | Why |
-   | --- | --- |
-   | `IMAP.AccessAsUser.All` | Read and manage mail over IMAP |
-   | `SMTP.Send` | Send mail |
-   | `offline_access` | Refresh token, so you are not re-prompted to sign in |
-   | `openid` | Sign-in itself |
-   | `email` | Lets Slim Email read the account's address to label the account |
+   | Type this | What it is for | Needed? |
+   | --- | --- | --- |
+   | `IMAP.AccessAsUser.All` | Read and organize mail | Yes |
+   | `SMTP.Send` | Send mail | Yes |
+   | `offline_access` | Stay signed in | Yes |
+   | `openid` | Sign in | Yes |
+   | `email` | Know which address signed in | Yes |
+   | `profile` | Sign in | Yes |
+   | `Calendars.ReadWrite` | Outlook calendar **and Teams meetings** | For the calendar and Teams |
+   | `User.ReadBasic.All` | Photos of your colleagues | Only if you want them |
 
-4. For the Outlook calendar and Teams meetings, also add
-   `Calendars.ReadWrite`. Slim Email creates the event with its Teams meeting
-   in Outlook, so `OnlineMeetings.ReadWrite` is no longer needed.
-5. Click **Add permissions**. The default `User.Read` that Entra adds on
-   registration is harmless, so leave it.
+4. Click **Add permissions** at the bottom.
+5. Check that everything you ticked is now under **Configured permissions**.
+   `User.Read` is there from the start; leave it.
+
+> [!IMPORTANT]
+> **Don't search for "teams".** No permission with that name is needed. Outlook
+> creates the Teams meeting together with the event, so `Calendars.ReadWrite` is
+> enough. Take that one, not `Calendars.ReadWrite.Shared`.
 
 > [!TIP]
-> If you pick **Application** by mistake, the permission list looks completely
-> different: searching "email" turns up AccessReview, Agent\*, and other
-> unrelated Graph APIs, and none of the five above exist. That mismatch is the
-> tell that you are in the wrong box.
+> Can't find these names? You are probably in **Application permissions**. Go
+> back and choose **Delegated permissions**.
 
 ### Step 3 &middot; Admin consent: who needs it?
 
 | Account kind | Who needs to consent |
 | --- | --- |
 | **Personal Outlook.com** | Nobody. The user accepts the consent prompt at first sign-in. Ignore the "Grant admin consent" button and its warning banner. |
-| **Your own Microsoft 365 tenant** | None of the five permissions requires admin consent by default, but many tenants require admin approval for *any* new app. See the note below. |
+| **Your own Microsoft 365 tenant** | None of these permissions requires admin consent by default, but many tenants require admin approval for *any* new app. See the note below. |
 | **Other people's tenants** (distributing your build) | Their admins may need to do the same on their side; nothing you can pre-configure here. |
 
 > [!NOTE]
@@ -223,6 +227,12 @@ mailbox's own credentials and your tenant's policies, not by this switch.
 > click **Grant admin consent for &lt;tenant&gt;** on this app's API permissions
 > page, or approve it once through the consent request that Microsoft emails
 > them.
+
+> [!WARNING]
+> **Before you click Grant admin consent**, look at **Other permissions granted**
+> at the bottom of the page. Granting can take away permissions listed only
+> there. If one you need is among them, such as `Calendars.ReadWrite`, add it
+> under **Configured permissions** first (Step 2).
 
 ### Step 4 &middot; Enter the value in Slim Email
 
@@ -235,6 +245,23 @@ Settings (`Cmd/Ctrl` + `,`) &rarr; **OAuth apps** &rarr; paste the Application
 > sign-in succeeds but sync errors, the tenant admin needs to enable IMAP and
 > Authenticated SMTP for the mailbox (Microsoft 365 admin center &rarr; user
 > &rarr; Mail &rarr; Manage email apps).
+
+### Step 5 &middot; Connect the calendar (for Teams meetings)
+
+Signing in connects your mail. The calendar is a second, one-time step:
+
+- **On the computer:** Settings &rarr; **Calendar** &rarr; **Connect Microsoft
+  Calendar**.
+- **On the phone:** Settings &rarr; **Calendar** &rarr; **Microsoft Calendar**
+  &rarr; **Connect**. Or create an event, choose **Microsoft Teams**, and tap
+  **Connect Outlook and save** (version 0.0.13 or newer).
+
+Microsoft asks for your permission in the browser. After that, choose
+**Microsoft Teams** in an event and save: the meeting and its link are created in
+your Outlook calendar. Teams must be part of your Microsoft account.
+
+**With your own Slim Email server**, connect it once, on any device. The redirect
+address stays `http://localhost`; don't add the server's address in Entra.
 
 ---
 
@@ -328,6 +355,7 @@ host's start link, only the link guests join with.
 | **`AADSTS50011` redirect mismatch (Microsoft)** | The `http://localhost` redirect URI is missing, or was added under "Web" instead of "Mobile and desktop applications". |
 | **`AADSTS50194` "not configured as multi-tenant" (Microsoft)** | The app registration's account type is Single tenant. Slim Email signs in through the `/common` endpoint, which needs **multitenant + personal** (Part 2, Step 1). Fix under **Authentication** &rarr; **Supported account types**, or in the **Manifest** set `signInAudience` to `AzureADandPersonalMicrosoftAccount`. |
 | **`AADSTS9002331` (Microsoft, personal account)** | The registration excludes personal Microsoft accounts; same fix as above. |
+| **A Teams meeting can't be saved** | The Outlook calendar isn't connected (Part 2, Step 5), or `Calendars.ReadWrite` is missing (Part 2, Step 2). |
 | **"Need admin approval" (Microsoft work account)** | The tenant requires admin consent for new apps; see Part 2, Step 3. |
 | **Account works, then dies after ~7 days (Google)** | Consent screen still in Testing. Publish to Production (Part 1, Step 2 note). |
 | **Browser never opens** | The URL is also logged; check the terminal running `pnpm tauri dev` (look for the `accounts.google.com` / `login.microsoftonline.com` URL and open it by hand). |

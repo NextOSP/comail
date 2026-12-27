@@ -369,7 +369,7 @@
       "m1": "在 entra.microsoft.com（或 portal.azure.com）前往应用注册，新注册。命名为 Slim Email：用户会在授权页面上看到这个名称。",
       "m2": "支持的账户类型：选择同时包含个人 Microsoft 账户的多租户选项（任意组织目录 + 个人）。这是必需的：Slim Email 通过共享的 /common 端点登录，单租户应用会报错 AADSTS50194。之后可在“身份验证”中修改。",
       "m3": "重定向 URI：平台选择移动和桌面应用程序（不是 Web），值为 http://localhost。Web 变体需要密钥并会报重定向不匹配；随后环回端口会被自动接受。",
-      "m4": "API 权限：添加权限，Microsoft Graph，然后选择委托的权限（不是应用程序权限；如果搜索 email 出现无关的 API，说明你在应用程序框里）。勾选 IMAP.AccessAsUser.All、SMTP.Send、offline_access、openid 和 email，然后点击“添加权限”。",
+      "m4": "API 权限：添加权限，Microsoft Graph，然后选择委托的权限（不是应用程序权限；如果搜索 email 出现无关的 API，说明你在应用程序框里）。勾选 IMAP.AccessAsUser.All、SMTP.Send、Calendars.ReadWrite、offline_access、openid 和 email，然后点击“添加权限”。",
       "m5": "无需创建任何密钥或机密：跳过“证书和密码”（Slim Email 是公共客户端）。把概述页面上的应用程序（客户端）ID 复制到下方字段，并将 Microsoft 客户端密钥留空。",
       "m6": "仅限工作或学校邮箱：如果登录时提示“需要管理员批准”，租户管理员需在 API 权限页面点击“授予管理员同意”一次。个人 Outlook.com 账户永远不需要。",
       "msNote": "个人 Outlook.com / Hotmail / Live 账户？仍然在这里注册应用。用你的个人账户登录门户（免费，无需 Azure 订阅），并在第 2 步选择多租户 + 个人选项。用于注册的账户和你连接的邮箱可以不同。",
