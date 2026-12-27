@@ -74,7 +74,7 @@ const KNOWN_ERRORS = new Set([
   "insecure_address", "bad_address", "unreachable", "untrusted_certificate", "certificate_changed",
   "wrong_login", "bad_login", "bad_password", "too_many_attempts", "wrong_code", "already_set_up",
   "device_limit", "storage_full", "protocol_unsupported", "busy", "internal", "signed_out", "host_failed",
-  "other_server", "server_unproven",
+  "other_server", "server_unproven", "server_too_old",
 ]);
 
 /** Catalog key for an error, or null to show the engine's own message. */

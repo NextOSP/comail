@@ -9,7 +9,7 @@ import { isWebhookUrl, webhookOrigin } from "../lib/webhook";
 import { DEFAULT_ZOOM_PERCENT } from "../lib/zoom";
 import { exportMockSettings, importMockSettings, inspectMockSettings } from "./mockTransfer";
 import { emitMockEvent } from "./mockEvents";
-import { forgetMockSend, mockComputerIsEmpty, mockLeft, mockSendFrom, mockServer, setMockScheduleExample } from "./mockServer";
+import { forgetMockSend, mockComputerIsEmpty, mockLeft, mockOpenTracking, mockSendFrom, mockServer, setMockScheduleExample } from "./mockServer";
 import { createMockAssistant } from "./mockAssistant";
 import { mockAvatar, mockBanner, mockDocHtml, mockImage, mockSheet, mockText } from "./mockMedia";
 import { seedCorpus } from "./mockCorpus";
@@ -1997,6 +1997,7 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   hideTabsWithBundles: false,
   hideEmptyTabs: [],
   undoSendSeconds: 10,
+  openTracking: false,
   loadRemoteImages: false,
   aiBaseUrl: "https://openrouter.ai/api/v1",
   aiZeroRetention: true,
@@ -2948,6 +2949,7 @@ function saveDraft(args: SaveDraftArgs): { draftId: number } {
   }));
   draftArgsById.set(msg.id, {
     ...args,
+    trackOpens: args.trackOpens === undefined ? saved?.trackOpens : args.trackOpens,
     draftId: msg.id,
     mode: saved?.mode ?? args.mode,
     inReplyToMessageId: parentId,
@@ -2997,6 +2999,8 @@ function dispatchSend(draftId: number) {
   const t = threads.find((x) => x.id === loc.threadId);
   const m = t?.messages.find((x) => x.id === loc.messageId);
   if (!t || !m) return;
+  const tracked = draftArgsById.get(draftId)?.trackOpens ?? settings.openTracking;
+  if (tracked && m.htmlBody && mockOpenTracking().available) m.opens = { first: null, last: null, count: 0 };
   m.isDraft = false;
   m.date = Date.now();
   if (t.folder === "drafts") t.folder = "sent";
@@ -4632,6 +4636,9 @@ export async function mockInvoke(
 
     case "list_stuck_changes":
       return delay([], 20);
+    case "open_tracking_status":
+      return delay(mockOpenTracking());
+
     case "zoom_status":
       return delay(mockZoomStatus(), 40);
     case "connect_zoom":
@@ -5436,6 +5443,7 @@ export async function mockInvoke(
     case "server_recovery_key":
     case "server_recovery_key_save":
     case "server_recovery_key_confirm":
+    case "server_opens_check":
     case "server_pairing_code":
     case "server_devices":
     case "server_revoke_device":

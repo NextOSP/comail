@@ -261,7 +261,8 @@
     "busy": "Máy chủ đang bận. Hãy thử lại sau giây lát.",
     "internal": "Máy chủ gặp sự cố. Hãy thử lại.",
     "other_server": "Đây không phải máy chủ mà máy tính này đang kết nối. Hãy dùng liên kết từ đúng máy chủ, hoặc ngắt kết nối trước.",
-    "server_unproven": "Máy chủ này không chứng minh được đó là máy chủ bạn đã dùng trước đây. Chưa có gì được gửi đến đó."
+    "server_unproven": "Máy chủ này không chứng minh được đó là máy chủ bạn đã dùng trước đây. Chưa có gì được gửi đến đó.",
+    "server_too_old": "Máy chủ của bạn quá cũ cho việc này. Hãy cập nhật rồi thử lại."
   },
   "method": {
     "compose": "Docker Compose",
@@ -315,5 +316,39 @@
     "body": "Kết nối kết thúc trước khi máy chủ xác nhận đã nhận thư này. Hãy kiểm tra trên một thiết bị vẫn còn kết nối, hoặc hỏi người nhận. Xóa ở đây không ngăn được việc gửi.",
     "twice": "Máy chủ của bạn có thể vẫn gửi thư này, hoặc đã gửi rồi. Nếu bạn cũng gửi từ đây, người nhận có thể nhận hai lần.",
     "onlyIf": "Trước tiên hãy kiểm tra trên một thiết bị vẫn còn kết nối, hoặc hỏi người nhận. Một bản sao sẽ mở ra để bạn kiểm tra và chưa có gì được gửi."
+  },
+  "opens": {
+    "title": "Theo dõi mở thư",
+    "label": "Cho biết khi thư tôi gửi có lẽ đã được mở",
+    "hint": "Thêm một ảnh rất nhỏ, không nhìn thấy, vào mỗi thư bạn gửi. Khi ứng dụng thư tải ảnh đó, máy chủ của bạn ghi lại thời điểm. Bạn có thể bật tắt cho từng thư khi soạn.",
+    "reason": {
+      "no_server": "Chưa dùng được: máy chủ riêng của bạn phải là nơi gửi thư và cung cấp ảnh. Trước tiên hãy kết nối một máy chủ và chuyển thư của máy tính này sang đó.",
+      "no_address": "Chưa dùng được: máy chủ của bạn chưa có địa chỉ công khai cho ảnh. Hướng dẫn theo dõi mở thư của máy chủ chỉ cách đặt địa chỉ."
+    },
+    "limits": {
+      "ahead": "Apple Mail và một số ứng dụng khác tải ảnh trước, nên “Có lẽ đã mở” không chứng minh rằng có người đã đọc thư.",
+      "blocked": "Người chặn ảnh sẽ không bao giờ hiện là đã mở.",
+      "who": "Khi có nhiều người nhận, không thể biết ai trong số họ đã mở.",
+      "own": "Mở thư đã gửi của chính bạn trong ứng dụng thư khác cũng có thể bị tính.",
+      "consent": "Ở một số nơi, bạn cần được người nhận đồng ý trước.",
+      "stored": "Chỉ lưu lần đầu, lần cuối và số lần. Không bao giờ lưu ai, ở đâu hay bằng thiết bị nào."
+    },
+    "address": "Địa chỉ của ảnh",
+    "test": "Kiểm tra địa chỉ",
+    "result": {
+      "works": "Hoạt động tốt. Máy chủ của bạn đã tải được ảnh qua địa chỉ này.",
+      "no_address": "Máy chủ của bạn được khởi động mà không có địa chỉ cho ảnh.",
+      "not_reachable": "Máy chủ của bạn không nhận được trả lời từ địa chỉ này. Nếu máy chủ đứng sau bộ định tuyến tại nhà, địa chỉ vẫn có thể hoạt động từ bên ngoài: hãy mở nó trên điện thoại đã tắt Wi-Fi. Có trả lời, kể cả “không tìm thấy”, là dấu hiệu tốt.",
+      "wrong_certificate": "Chứng chỉ tại địa chỉ này không hợp lệ, nên ứng dụng thư sẽ không tải ảnh. Chứng chỉ phải do một tổ chức công khai cấp.",
+      "other_answer": "Có thứ khác đang trả lời tại địa chỉ này. Hãy kiểm tra xem địa chỉ dẫn đến đâu.",
+      "unknown": "Câu trả lời của máy chủ mới hơn phiên bản Slim Email này. Hãy cập nhật Slim Email."
+    },
+    "composeOff": "Theo dõi mở",
+    "composeOn": "Đang theo dõi mở",
+    "composeOffTip": "Thêm một ảnh không nhìn thấy để biết khi thư này có lẽ đã được mở",
+    "composeOnTip": "Thư này sẽ kèm một ảnh không nhìn thấy. Bấm để gửi mà không có ảnh.",
+    "probably": "Có lẽ đã mở, {{when}}",
+    "notYet": "Chưa mở",
+    "last": "Lần cuối: {{when}} · {{times}} lần"
   }
 }

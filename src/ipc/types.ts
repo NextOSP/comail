@@ -157,7 +157,29 @@ export interface MessageDetail {
   sendFrom?: SendFrom | null;
   /** One-time verification code found in received mail, if any. */
   verificationCode?: string | null;
+  /** Null or absent: the message wasn't tracked. */
+  opens?: Opens | null;
 }
+
+/** How often a sent message's image was loaded. It says neither who opened the
+ *  message nor that anyone read it. */
+export interface Opens {
+  /** ms epoch; both null while nothing was loaded */
+  first: number | null;
+  last: number | null;
+  count: number;
+}
+
+export interface OpenTrackingStatus {
+  available: boolean;
+  /** Where the images are served from. */
+  address: string | null;
+  /** Why not: this computer sends its own mail, or its server has no public
+   *  address for the images. */
+  reason: "no_server" | "no_address" | null;
+}
+
+export type OpensResult = "works" | "no_address" | "not_reachable" | "wrong_certificate" | "other_answer" | "unknown";
 
 /** Newest one-time code from recently received mail. */
 export interface VerificationCode {
@@ -285,6 +307,9 @@ export interface SaveDraftArgs {
   plannedSendAt?: number | null;
   /** Send + done at that time: the conversation is archived too. */
   plannedDone?: boolean;
+  /** Notice when this message is opened; null follows the setting, and left
+   *  out the draft keeps what it had. */
+  trackOpens?: boolean | null;
 }
 
 export interface QueueSendArgs {
@@ -619,6 +644,8 @@ export interface Settings {
    *  ("s3" for a split, "l7" for a label tab, "other"). */
   hideEmptyTabs: string[];
   undoSendSeconds: number;
+  /** Sent messages carry an image that tells when they are opened. */
+  openTracking: boolean;
   loadRemoteImages: boolean;
   aiBaseUrl: string;
   /** OpenRouter only: route chat and decision requests to zero-data-retention
@@ -1982,6 +2009,7 @@ export interface Commands {
   }): Promise<Calendar[]>;
   disconnect_calendar(args: { accountId: number }): Promise<void>;
   list_stuck_changes(args: Record<string, never>): Promise<StuckChange[]>;
+  open_tracking_status(args: Record<string, never>): Promise<OpenTrackingStatus>;
   zoom_status(args: Record<string, never>): Promise<ZoomStatus>;
   /** Sign in to Zoom in the browser; cancel_oauth stops waiting. */
   connect_zoom(args: Record<string, never>): Promise<ZoomStatus>;
@@ -2182,6 +2210,8 @@ export interface Commands {
   server_recovery_key_save(args: { path: string }): Promise<void>;
   /** The person kept the key: forget it here. It can't be shown again. */
   server_recovery_key_confirm(args: Record<string, never>): Promise<ServerStatus>;
+  /** The server asks its own public address for an image. */
+  server_opens_check(args: Record<string, never>): Promise<{ address: string | null; result: OpensResult }>;
   /** A new one-time code; an earlier unused one stops working. */
   server_pairing_code(args: Record<string, never>): Promise<ServerPairingCode>;
   server_devices(args: Record<string, never>): Promise<ServerDevice[]>;

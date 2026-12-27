@@ -267,7 +267,8 @@
     "busy": "The server is busy. Try again in a moment.",
     "internal": "The server had a problem. Try again.",
     "other_server": "This isn't the server this computer is connected to. Use a link from the right one, or disconnect first.",
-    "server_unproven": "This server can't prove it is the one you used before. Nothing was sent to it."
+    "server_unproven": "This server can't prove it is the one you used before. Nothing was sent to it.",
+    "server_too_old": "Your server is too old for this. Update it and try again."
   },
   "method": {
     "compose": "Docker Compose",
@@ -321,5 +322,39 @@
     "body": "The connection ended before your server confirmed that it has this message. Check on a device that is still connected, or ask the recipients. Deleting it here doesn't stop it.",
     "twice": "Your server may still send this message, or may have sent it already. If you also send it from here, the recipients could get it twice.",
     "onlyIf": "Check on a device that is still connected, or ask the recipients first. A copy opens for you to check, and nothing is sent yet."
+  },
+  "opens": {
+    "title": "Open tracking",
+    "label": "Show when emails I send are probably opened",
+    "hint": "Adds a tiny invisible image to each email you send. When a mail app loads it, your server notes the time. You can switch this for each email while writing.",
+    "reason": {
+      "no_server": "Not available: your own server has to send the mail and serve the image. Connect one and move this computer's mail to it first.",
+      "no_address": "Not available: your server has no public address for the images. Its open tracking guide shows how to set one."
+    },
+    "limits": {
+      "ahead": "Apple Mail and some other apps load images in advance, so “Probably opened” doesn't prove that anyone read the email.",
+      "blocked": "People who block images never show as opened.",
+      "who": "With several recipients, there is no way to tell which of them opened it.",
+      "own": "Opening your own sent email in another mail app can count too.",
+      "consent": "In some places you need the recipients' consent first.",
+      "stored": "Only the first time, the last time and a count are kept. Never who, where or on what device."
+    },
+    "address": "Address of the images",
+    "test": "Test my address",
+    "result": {
+      "works": "It works. Your server reached its images at this address.",
+      "no_address": "Your server was started without an address for the images.",
+      "not_reachable": "Your server got no answer at this address. If it stands behind a home router, the address may still work from outside: open it on a phone with Wi-Fi off. Any answer, even “not found”, is a good sign.",
+      "wrong_certificate": "The certificate at this address isn't valid, so mail apps won't load the images. It has to come from a public authority.",
+      "other_answer": "Something else answers at this address. Check where it leads.",
+      "unknown": "Your server's answer is newer than this version of Slim Email. Update Slim Email."
+    },
+    "composeOff": "Track opens",
+    "composeOn": "Tracking opens",
+    "composeOffTip": "Add an invisible image that tells you when this email is probably opened",
+    "composeOnTip": "This email will carry an invisible image. Click to send it without.",
+    "probably": "Probably opened, {{when}}",
+    "notYet": "Not opened yet",
+    "last": "Last: {{when}} · {{times}} times"
   }
 }

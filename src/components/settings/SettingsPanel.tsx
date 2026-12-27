@@ -56,6 +56,7 @@ import { ThemeColorEditor } from "./ThemeColorEditor";
 import { ThemeModePicker, ZoomSteps } from "./ThemeControls";
 import { TransferSettings } from "./TransferSettings";
 import { CLIENT_LOGOS } from "./mcpLogos";
+import { OpenTracking } from "./server/OpenTracking";
 import { ServerSettings } from "./server/ServerSettings";
 import { DataLocationSettings } from "./DataLocationSettings";
 import {
@@ -147,6 +148,7 @@ const DEFAULT_SETTINGS: Settings = {
   hideTabsWithBundles: false,
   hideEmptyTabs: [],
   undoSendSeconds: 10,
+  openTracking: false,
   loadRemoteImages: false,
   aiBaseUrl: "",
   aiZeroRetention: true,
@@ -862,6 +864,11 @@ export function SettingsPanel() {
       label: t("settings:sync.background"),
       keywords:
         "background cache caching history headers content indexing failed retry",
+    },
+    {
+      tab: "sync",
+      label: t("server:opens.title"),
+      keywords: "open tracking opened read receipt pixel image seen track",
     },
     {
       tab: "sync",
@@ -1662,6 +1669,7 @@ export function SettingsPanel() {
         {tab === "sync" && (
           <>
             <ServerSettings />
+            <OpenTracking />
             <SyncSection />
           </>
         )}

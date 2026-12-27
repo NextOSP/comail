@@ -708,3 +708,27 @@ async fn settings_are_not_imported_into_a_copy() {
     );
     app.session.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_choice_to_track_moves_along_and_an_old_server_is_named() {
+    let w = world().await;
+    let app = App::start(&w.data(), &w.keychain).await;
+    let status = app.call("open_tracking_status", json!({})).await.unwrap();
+    assert_eq!(status["reason"], "no_server");
+    let mut args = draft("tracked", json!([]));
+    args["args"]["trackOpens"] = json!(true);
+    app.call("save_draft", args).await.unwrap();
+    app.sign_in(&w.web).await.unwrap();
+    app.move_there().await;
+    let chosen = "SELECT COUNT(*) FROM drafts_meta d JOIN messages m ON m.id = d.message_id
+                  WHERE d.track_opens = 1 AND m.subject = 'tracked'";
+    assert_eq!(number(w.web.near.core(), chosen).await, 1);
+    // This one was started without an address and doesn't answer the check.
+    let status = app.call("open_tracking_status", json!({})).await.unwrap();
+    assert_eq!(status["reason"], "no_address");
+    assert_eq!(
+        app.call("server_opens_check", json!({})).await.unwrap_err(),
+        "server_too_old"
+    );
+    app.session.stop().await;
+}

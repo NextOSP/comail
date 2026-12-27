@@ -164,6 +164,27 @@ mod tests {
     use super::*;
     use rusqlite::params;
 
+    #[test]
+    fn migration_071_makes_only_a_copy_pull_everything_again() {
+        for (role, pulls) in [("replica", true), ("server", false)] {
+            let mut conn = Connection::open_in_memory().unwrap();
+            run_through(&mut conn, 70);
+            conn.execute(
+                "INSERT INTO sync_state (id, role, epoch, seq) VALUES (1, ?1, 'e', 7)",
+                [role],
+            )
+            .unwrap();
+            run(&mut conn).unwrap();
+            let state: (Option<String>, i64, bool) = conn
+                .query_row("SELECT epoch, seq, full_pull FROM sync_state", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })
+                .unwrap();
+            let kept = (Some("e".to_owned()), 7, false);
+            assert_eq!(state, if pulls { (None, 0, true) } else { kept });
+        }
+    }
+
     /// The last released version's database, with mail in it.
     #[test]
     fn migration_070_changes_nothing_for_a_computer_without_a_server() {

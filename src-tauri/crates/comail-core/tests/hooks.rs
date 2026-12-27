@@ -196,6 +196,26 @@ impl SendFence for Fence {
     }
 }
 
+async fn add_account(core: &Core, port: u16, ca: String) {
+    core.db
+        .write(move |c| {
+            c.execute(
+                "INSERT INTO accounts (id, email, provider, auth_kind, username, imap_host, imap_port,
+                                       smtp_host, smtp_port, created_at, trusted_certificate)
+                 VALUES (1, 'me@test.dev', 'imap', 'password', 'me', '127.0.0.1', 1,
+                         'localhost', ?1, 0, ?2)",
+                rusqlite::params![port, ca],
+            )?;
+            c.execute_batch(
+                "INSERT INTO folders (id, account_id, imap_name, role) VALUES
+                     (1, 1, 'INBOX', 'inbox'), (2, 1, 'Drafts', 'drafts'), (3, 1, 'Sent', 'sent');",
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
 async fn wait(what: &str, mut done: impl AsyncFnMut() -> bool) {
     for _ in 0..300 {
         if done().await {
@@ -225,23 +245,7 @@ async fn a_message_leaves_only_after_the_host_has_saved_that_it_does() {
     )
     .await;
     assert!(fence.core.set(core.clone()).is_ok());
-    core.db
-        .write(move |c| {
-            c.execute(
-                "INSERT INTO accounts (id, email, provider, auth_kind, username, imap_host, imap_port,
-                                       smtp_host, smtp_port, created_at, trusted_certificate)
-                 VALUES (1, 'me@test.dev', 'imap', 'password', 'me', '127.0.0.1', 1,
-                         'localhost', ?1, 0, ?2)",
-                rusqlite::params![port, ca],
-            )?;
-            c.execute_batch(
-                "INSERT INTO folders (id, account_id, imap_name, role) VALUES
-                     (1, 1, 'INBOX', 'inbox'), (2, 1, 'Drafts', 'drafts'), (3, 1, 'Sent', 'sent');",
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
+    add_account(&core, port, ca).await;
     stop(core).await;
     // Started again so that the account has its task.
     let fence = Arc::new(Fence {
@@ -424,4 +428,236 @@ async fn the_next_moment_with_work_is_known() {
         .unwrap();
     assert_eq!(core.next_due().await.unwrap(), Some(send));
     core.shutdown(Duration::from_secs(5)).await;
+}
+
+fn with_opens(fence: Option<Arc<dyn SendFence>>) -> CoreOptions {
+    CoreOptions {
+        send_fence: fence,
+        opens_base: Some("https://open.test/".parse().unwrap()),
+        ..options(SyncRole::Server)
+    }
+}
+
+/// Send a message and wait until its row is a sent one.
+async fn send_mail(core: &Core, subject: &str, html: Option<&str>, track: Option<bool>) -> i64 {
+    let args = serde_json::json!({
+        "draftId": null, "accountId": 1, "to": [{ "email": "to@test.dev" }], "cc": [],
+        "bcc": [{ "email": "hidden@test.dev" }], "subject": subject, "bodyText": "text",
+        "bodyHtml": html, "mode": "new", "attachments": [], "trackOpens": track,
+    });
+    let id = core
+        .save_draft(serde_json::from_value(args).unwrap())
+        .await
+        .unwrap();
+    let send = serde_json::json!({ "draftId": id, "sendAt": now_ms() });
+    core.queue_send(serde_json::from_value(send).unwrap())
+        .await
+        .unwrap();
+    wait("the message to be sent", async || {
+        core.db
+            .write(|c| {
+                // Skip the pause before another try.
+                Ok(c.execute(
+                    "UPDATE pending_actions SET not_before = NULL
+                     WHERE kind = 'send' AND state = 'pending'",
+                    [],
+                )?)
+            })
+            .await
+            .unwrap();
+        core.check_now(Duration::from_secs(15)).await.unwrap();
+        !core.get_body(id).await.unwrap().is_draft
+    })
+    .await;
+    id
+}
+
+/// The HTML a recipient gets.
+fn delivered(sink: &Sink, n: usize) -> String {
+    let raw = sink.messages.lock().unwrap()[n].clone();
+    let mail = comail_core::mime::parse_message(raw.as_bytes()).unwrap();
+    mail.html_body.unwrap_or_default()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tracked_message_carries_one_image_and_only_its_opens_count() {
+    let dir = tempfile::tempdir().unwrap();
+    let sink = Sink::default();
+    let (port, ca) = sink.start().await;
+    let core = start(dir.path(), with_opens(None)).await;
+    add_account(&core, port, ca).await;
+    stop(core).await;
+    let fence = Arc::new(FirstFails::default());
+    let core = start(dir.path(), with_opens(Some(fence.clone()))).await;
+    assert!(fence.core.set(core.clone()).is_ok());
+    core.notify_ui_ready();
+
+    let quote = "<br><br><div>Ann wrote:</div><blockquote>old\
+                 <img src=\"https://open.test/o/ffffffffffffffffffffffffffffffff.gif\"></blockquote>";
+    let id = send_mail(
+        &core,
+        "tracked",
+        Some(&format!("<p>new</p>{quote}")),
+        Some(true),
+    )
+    .await;
+    let html = delivered(&sink, 0);
+    assert_eq!(html.matches("open.test").count(), 1, "{html}");
+    let (_, rest) = html
+        .split_once("<p>new</p><img src=\"https://open.test/o/")
+        .unwrap();
+    let (token, rest) = rest.split_once(".gif\"").unwrap();
+    assert!(rest.contains("Ann wrote:"), "after the quote: {html}");
+    // The try that failed had the same image.
+    assert_eq!(*fence.tokens.lock().unwrap(), [token, token]);
+
+    // Neither what is shown nor the copy for the Sent folder has it.
+    let shown = core.get_body(id).await.unwrap();
+    assert!(!shown.html_body.unwrap().contains("open.test"));
+    let copy: Vec<u8> = core
+        .db
+        .read(|c| Ok(c.query_row("SELECT mime FROM pending_sent_copies", [], |r| r.get(0))?))
+        .await
+        .unwrap();
+    let copy = comail_core::mime::parse_message(&copy).unwrap();
+    let sent = sink.messages.lock().unwrap()[0].clone();
+    let sent = comail_core::mime::parse_message(sent.as_bytes()).unwrap();
+    assert_eq!(copy.headers.message_id, sent.headers.message_id);
+    assert_eq!(copy.headers.bcc[0].email, "hidden@test.dev");
+    let copy = copy.html_body.unwrap();
+    assert!(
+        copy.contains("<p>new</p>") && !copy.contains("open.test"),
+        "{copy}"
+    );
+
+    let opens = async || core.get_body(id).await.unwrap().opens.unwrap();
+    assert_eq!((opens().await.first, opens().await.count), (None, 0));
+    let at = now_ms() - 3_600_000;
+    core.record_open(token, at).await.unwrap();
+    // Within the same minute, and unknown or malformed ones.
+    core.record_open(token, at + 59_999).await.unwrap();
+    core.record_open(&"0".repeat(32), at).await.unwrap();
+    core.record_open("' OR 1 --", at).await.unwrap();
+    assert_eq!((opens().await.first, opens().await.count), (Some(at), 1));
+    // Later, from the future, and one that was handed over late.
+    core.record_open(token, at + 60_000).await.unwrap();
+    core.record_open(token, i64::MAX).await.unwrap();
+    core.record_open(token, at - 60_000).await.unwrap();
+    core.record_open(token, at).await.unwrap();
+    let now = opens().await;
+    assert_eq!((now.first, now.count), (Some(at - 60_000), 4));
+    assert!(now.last.unwrap() <= now_ms());
+
+    core.db
+        .write(|c| Ok(c.execute("UPDATE message_opens SET count = 1000, last_at = 0", [])?))
+        .await
+        .unwrap();
+    core.record_open(token, now_ms()).await.unwrap();
+    assert_eq!((opens().await.last, opens().await.count), (Some(0), 1000));
+
+    core.db
+        .write(move |c| comail_core::db::repo::messages::delete(c, id))
+        .await
+        .unwrap();
+    for sql in [
+        "SELECT COUNT(*) FROM open_tokens",
+        "SELECT COUNT(*) FROM message_opens",
+    ] {
+        assert_eq!(number(&core, sql).await, 0, "{sql}");
+    }
+    core.record_open(token, now_ms()).await.unwrap();
+    core.shutdown(Duration::from_secs(5)).await;
+}
+
+/// The host's first answer is no; it notes the image each try would send.
+#[derive(Default)]
+struct FirstFails {
+    core: OnceLock<Core>,
+    tokens: Mutex<Vec<String>>,
+}
+
+#[async_trait::async_trait]
+impl SendFence for FirstFails {
+    async fn before_send(&self, _: i64) -> Result<()> {
+        let db = &self.core.get().unwrap().db;
+        let token = db
+            .read(|c| Ok(c.query_row("SELECT token FROM open_tokens", [], |r| r.get(0))?))
+            .await?;
+        let mut tokens = self.tokens.lock().unwrap();
+        tokens.push(token);
+        match tokens.len() {
+            1 => Err(CoreError::Offline),
+            _ => Ok(()),
+        }
+    }
+
+    async fn before_outside_change(&self) -> Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn untracked_messages_leave_as_they_always_did() {
+    let dir = tempfile::tempdir().unwrap();
+    let sink = Sink::default();
+    let (port, ca) = sink.start().await;
+    let core = start(dir.path(), with_opens(None)).await;
+    add_account(&core, port, ca).await;
+    stop(core).await;
+    let core = start(dir.path(), with_opens(None)).await;
+    core.notify_ui_ready();
+
+    // The setting is off.
+    let id = send_mail(&core, "default", Some("<p>a</p>"), None).await;
+    assert_eq!(delivered(&sink, 0).trim(), "<p>a</p>");
+    assert_eq!(core.get_body(id).await.unwrap().opens, None);
+
+    let mut settings = core.get_settings().await.unwrap();
+    settings.open_tracking = true;
+    core.set_settings(settings).await.unwrap();
+    send_mail(&core, "not this one", Some("<p>b</p>"), Some(false)).await;
+    assert_eq!(delivered(&sink, 1).trim(), "<p>b</p>");
+    // Plain text stays plain text.
+    let id = send_mail(&core, "plain", None, Some(true)).await;
+    let raw = sink.messages.lock().unwrap()[2].clone();
+    assert!(
+        !raw.contains("text/html") && !raw.contains("open.test"),
+        "{raw}"
+    );
+    assert_eq!(core.get_body(id).await.unwrap().opens, None);
+    send_mail(&core, "by the setting", Some("<p>c</p>"), None).await;
+    assert!(delivered(&sink, 3).contains("https://open.test/o/"));
+    core.shutdown(Duration::from_secs(5)).await;
+
+    // The address is gone, and what quotes it stays clean.
+    core.db.close().await.unwrap();
+    let core = start(dir.path(), options(SyncRole::Server)).await;
+    assert_eq!(
+        core.open_tracking_status().await.unwrap().reason,
+        Some("no_address")
+    );
+    core.db
+        .write(|c| {
+            let html = "x<img src='https://open.test/o/00.gif'>y";
+            comail_core::db::repo::messages::store_body(c, 1, None, Some(html), None, false, None)
+        })
+        .await
+        .unwrap();
+    let html = "SELECT COUNT(*) FROM message_bodies WHERE message_id = 1 AND html_body = 'xy'";
+    assert_eq!(number(&core, html).await, 1);
+    stop(core).await;
+}
+
+#[tokio::test]
+async fn an_address_without_https_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let wrong = CoreOptions {
+        opens_base: Some("http://open.test".parse().unwrap()),
+        ..options(SyncRole::Server)
+    };
+    assert!(
+        Core::start_with(Paths::for_tests(dir.path()), wrong)
+            .await
+            .is_err()
+    );
 }

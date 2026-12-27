@@ -10,6 +10,7 @@ import { MOCK_MODE } from "../../ipc/mock";
 import { useSettings } from "../../queries/hooks";
 import { useUi } from "../../stores/ui";
 import type { Address, AttachmentMeta, MessageDetail } from "../../ipc/types";
+import { opensLine } from "../../lib/opens";
 import { addressName, formatSize, longTime, relativeTime } from "../../lib/format";
 import { adaptDocumentForDarkMode, fixInvisibleText, fixUnreadableOnDark, prefersLightPage } from "../../lib/emailDark";
 import {
@@ -149,6 +150,7 @@ export function MessageCard({
 
   const files = message.attachments.filter((a) => !a.isInline);
   const hasFile = files.length > 0;
+  const opens = message.isDraft ? null : opensLine(message.opens);
   const recipients = message.to.map(addressName).join(", ") || "-";
   // The backend sets `via` only when the transmitting party (Sender:,
   // Return-Path or DKIM d=) does NOT align with the From: domain - mailing
@@ -290,6 +292,7 @@ export function MessageCard({
               {message.from.email}
               {viaDomain && <> · {t("thread:details.via")} {viaDomain}</>}
             </div>
+            {opens && <div className={s.address} title={opens.title}>{opens.text}</div>}
           </div>
           <div className={s.headSide}>
             {message.isDraft && !isSendPending && onEditDraft && (
@@ -472,6 +475,7 @@ export function MessageCard({
             {message.from.email}
             {viaDomain && <> · {t("thread:details.via")} {viaDomain}</>}
           </div>
+          {opens && <div className="mt-0.5 truncate text-xs text-ink-faint" title={opens.title}>{opens.text}</div>}
         </div>
         <div className="flex shrink-0 items-center gap-2 pt-0.5">
           {message.isDraft && !isSendPending && onEditDraft && (

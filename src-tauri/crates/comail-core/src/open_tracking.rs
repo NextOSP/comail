@@ -378,3 +378,153 @@ fn tag_end(html: &str, at: usize) -> usize {
     }
     html.len()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::testutil;
+
+    const IMG: &str = r#"<img src="https://o.test/o/t.gif" width="1" height="1" alt="">"#;
+
+    #[test]
+    fn the_image_goes_after_the_new_text_and_before_the_quoted_mail() {
+        let put = |html: &str| with_image(html, "https://o.test/o/t.gif");
+        assert_eq!(put("<p>Hi</p>"), format!("<p>Hi</p>{IMG}"));
+        assert_eq!(
+            put("<html><body>Hi</BODY></html>"),
+            format!("<html><body>Hi{IMG}</BODY></html>")
+        );
+        let quote = "<br><br><div>On Monday, Ann wrote:</div><blockquote>a \
+                     <blockquote>older blockquote</blockquote> b</blockquote>";
+        assert_eq!(put(&format!("Hi{quote}")), format!("Hi{IMG}{quote}"));
+        // A passage quoted by the writer is part of the new text.
+        let passage = "<blockquote>you asked</blockquote><div>Yes</div>";
+        assert_eq!(
+            put(&format!("{passage}{quote}")),
+            format!("{passage}{IMG}{quote}")
+        );
+        assert_eq!(put(passage), format!("{passage}{IMG}"));
+        // Letters whose lower case has another length.
+        assert_eq!(put("İ<p>Ạ</p>"), format!("İ<p>Ạ</p>{IMG}"));
+    }
+
+    fn own(bases: &[&str]) -> OwnImages {
+        let conn = testutil::conn();
+        for base in bases {
+            let base = checked(&Url::parse(base).unwrap()).unwrap();
+            set_address(&conn, Some(&base)).unwrap();
+        }
+        OwnImages::load(&conn).unwrap()
+    }
+
+    #[test]
+    fn our_images_are_taken_out_however_they_are_written() {
+        let own = own(&["https://old.test", "https://O.test:443/mail/"]);
+        for image in [
+            r#"<img src="https://o.test/mail/o/abc.gif" width="1">"#,
+            r#"<IMG alt='a > b' SRC='HTTPS://O.TEST/mail/o/abc.gif'/>"#,
+            "<img\nsrc=https://o.test/mail/o/abc.gif>",
+            r#"<img src="//o.test/mail/o/abc.gif">"#,
+            r#"<img src="http://o.test:443/mail/o/abc.gif">"#,
+            r#"<img src="https:&#x2F;&#47;o.test/mail/o/abc.gif">"#,
+            r#"<img src="https://old.test/o/abc.gif">"#,
+            r#"<img src="https://proxy.test/x=s0-d-e1-ft#https://o.test/mail/o/abc.gif">"#,
+            r#"<img src="https://proxy.test/?url=https%3A%2F%2Fo.test%2Fmail%2Fo%2Fabc.gif">"#,
+            r#"<img src="https://proxy.test/?u=https%253A%252F%252Fo.test%252Fmail%252Fo%252Fa">"#,
+            r#"<img src="https://o.test/mail/o/unfinished"#,
+        ] {
+            assert_eq!(
+                own.removed(format!("<p>a</p>{image}")),
+                "<p>a</p>",
+                "{image}"
+            );
+        }
+        let two = r#"a<img src="//o.test/mail/o/1.gif">b<img src="x.png">c<img src="//old.test/o/2.gif">d"#;
+        assert_eq!(own.removed(two.into()), r#"ab<img src="x.png">cd"#);
+    }
+
+    #[test]
+    fn everything_else_stays_as_it_is() {
+        let own = own(&["https://o.test"]);
+        for html in [
+            "",
+            "no tags, 1 < 2",
+            r#"<img src="https://o.test.evil.test/o/abc.gif">"#,
+            r#"<img src="https://o.test/logo.png">"#,
+            r#"<a href="https://o.test/o/abc.gif">the image</a>"#,
+            r#"<imgx src="https://o.test/o/abc.gif">"#,
+            "https://o.test/o/abc.gif <b>é</b>",
+            "<img",
+        ] {
+            assert_eq!(own.removed(html.into()), html);
+        }
+    }
+
+    #[test]
+    fn the_address_is_plain_https() {
+        for wrong in [
+            "http://o.test",
+            "https://me:pw@o.test",
+            "https://o.test/?a=1",
+            "https://o.test/#a",
+        ] {
+            assert!(checked(&Url::parse(wrong).unwrap()).is_err(), "{wrong}");
+        }
+        let checked = |url: &str| checked(&Url::parse(url).unwrap()).unwrap();
+        assert_eq!(checked("https://O.test/"), "https://o.test");
+        assert_eq!(checked("https://o.test:8443/a/"), "https://o.test:8443/a");
+    }
+
+    #[test]
+    fn only_a_server_with_an_address_tracks_and_a_retry_has_the_same_image() {
+        let mut conn = testutil::conn();
+        testutil::seed_account(&conn);
+        let (_, draft) = testutil::seed_message(&conn, "me@test.dev", "Hi", false);
+        let choose = |conn: &Connection, own: Option<bool>| {
+            conn.execute(
+                "INSERT INTO drafts_meta (message_id, mode, track_opens) VALUES (?1, 'new', ?2)
+                 ON CONFLICT (message_id) DO UPDATE SET track_opens = excluded.track_opens",
+                params![draft, own],
+            )
+            .unwrap();
+        };
+        choose(&conn, Some(true));
+        assert_eq!(image_for(&mut conn, draft, true).unwrap(), None);
+        assert_eq!(status(&conn).unwrap().reason, Some("no_server"));
+
+        let tx = conn.transaction().unwrap();
+        schema::install_server(&tx, false).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(image_for(&mut conn, draft, true).unwrap(), None);
+        assert_eq!(status(&conn).unwrap().reason, Some("no_address"));
+
+        set_address(&conn, Some("https://o.test")).unwrap();
+        assert!(status(&conn).unwrap().available);
+        let first = image_for(&mut conn, draft, true).unwrap().unwrap();
+        let token = first
+            .strip_prefix("https://o.test/o/")
+            .and_then(|t| t.strip_suffix(".gif"))
+            .unwrap();
+        assert!(is_token(token));
+        assert_eq!(
+            image_for(&mut conn, draft, true).unwrap(),
+            Some(first.clone())
+        );
+
+        // Without the image, nothing may count for this message.
+        assert_eq!(image_for(&mut conn, draft, false).unwrap(), None);
+        assert_eq!(known_open(&conn, token, now_ms()).unwrap(), None);
+
+        // Off by default.
+        choose(&conn, None);
+        assert_eq!(image_for(&mut conn, draft, true).unwrap(), None);
+        let mut settings = repo::settings::get(&conn).unwrap();
+        assert!(!settings.open_tracking);
+        settings.open_tracking = true;
+        repo::settings::set(&conn, &settings).unwrap();
+        let second = image_for(&mut conn, draft, true).unwrap().unwrap();
+        assert_ne!(first, second);
+        choose(&conn, Some(false));
+        assert_eq!(image_for(&mut conn, draft, true).unwrap(), None);
+    }
+}

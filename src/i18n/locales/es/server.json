@@ -273,7 +273,8 @@
     "busy": "El servidor está ocupado. Inténtalo de nuevo en un momento.",
     "internal": "El servidor tuvo un problema. Inténtalo de nuevo.",
     "other_server": "Este no es el servidor al que está conectado este ordenador. Usa un enlace del correcto o desconéctate primero.",
-    "server_unproven": "Este servidor no puede demostrar que es el que usabas antes. No se le envió nada."
+    "server_unproven": "Este servidor no puede demostrar que es el que usabas antes. No se le envió nada.",
+    "server_too_old": "Tu servidor es demasiado antiguo para esto. Actualízalo e inténtalo de nuevo."
   },
   "method": {
     "compose": "Docker Compose",
@@ -327,5 +328,39 @@
     "body": "La conexión terminó antes de que tu servidor confirmara que tiene este mensaje. Compruébalo en un dispositivo que siga conectado o pregunta a los destinatarios. Eliminarlo aquí no lo detiene.",
     "twice": "Puede que tu servidor aún envíe este mensaje o que ya lo haya enviado. Si también lo envías desde aquí, los destinatarios podrían recibirlo dos veces.",
     "onlyIf": "Compruébalo antes en un dispositivo que siga conectado o pregunta a los destinatarios. Se abre una copia para que la revises y todavía no se envía nada."
+  },
+  "opens": {
+    "title": "Seguimiento de aperturas",
+    "label": "Mostrar cuándo es probable que se hayan abierto mis correos",
+    "hint": "Añade una imagen diminuta e invisible a cada correo que envías. Cuando una aplicación de correo la carga, tu servidor anota la hora. Puedes cambiarlo en cada correo mientras escribes.",
+    "reason": {
+      "no_server": "No disponible: tu propio servidor tiene que enviar el correo y servir la imagen. Conecta uno y traslada antes a él el correo de este ordenador.",
+      "no_address": "No disponible: tu servidor no tiene una dirección pública para las imágenes. Su guía de seguimiento de aperturas explica cómo configurarla."
+    },
+    "limits": {
+      "ahead": "Apple Mail y otras aplicaciones cargan las imágenes por adelantado, así que «Probablemente abierto» no demuestra que alguien haya leído el correo.",
+      "blocked": "Quienes bloquean las imágenes nunca aparecen como que lo han abierto.",
+      "who": "Con varios destinatarios, no hay forma de saber cuál lo abrió.",
+      "own": "Abrir tu propio correo enviado en otra aplicación también puede contar.",
+      "consent": "En algunos lugares necesitas antes el consentimiento de los destinatarios.",
+      "stored": "Solo se guardan la primera vez, la última y un recuento. Nunca quién, dónde ni con qué dispositivo."
+    },
+    "address": "Dirección de las imágenes",
+    "test": "Probar mi dirección",
+    "result": {
+      "works": "Funciona. Tu servidor ha accedido a sus imágenes en esta dirección.",
+      "no_address": "Tu servidor se inició sin una dirección para las imágenes.",
+      "not_reachable": "Tu servidor no obtuvo respuesta en esta dirección. Si está detrás de un router doméstico, puede que funcione desde fuera: ábrela en un teléfono con el wifi desactivado. Cualquier respuesta, incluso «no encontrado», es buena señal.",
+      "wrong_certificate": "El certificado de esta dirección no es válido, así que las aplicaciones de correo no cargarán las imágenes. Tiene que ser de una autoridad pública.",
+      "other_answer": "En esta dirección responde otra cosa. Comprueba a dónde lleva.",
+      "unknown": "La respuesta de tu servidor es más reciente que esta versión de Slim Email. Actualiza Slim Email."
+    },
+    "composeOff": "Seguir apertura",
+    "composeOn": "Siguiendo apertura",
+    "composeOffTip": "Añadir una imagen invisible que te indica cuándo es probable que se haya abierto este correo",
+    "composeOnTip": "Este correo llevará una imagen invisible. Haz clic para enviarlo sin ella.",
+    "probably": "Probablemente abierto, {{when}}",
+    "notYet": "Aún no abierto",
+    "last": "Última vez: {{when}} · {{times}} veces"
   }
 }
