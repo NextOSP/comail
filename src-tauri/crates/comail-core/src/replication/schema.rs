@@ -117,7 +117,7 @@ pub const DEVICE_SETTINGS: &[&str] = &[
 ];
 
 /// Secrets inside the settings. A copy may change them but never gets them.
-pub const SECRET_SETTINGS: &[&str] = &["googleClientSecret", "msClientSecret"];
+pub const SECRET_SETTINGS: &[&str] = &["googleClientSecret", "msClientSecret", "zoomClientSecret"];
 
 pub fn find(name: &str) -> Option<&'static Table> {
     TABLES.iter().find(|t| t.name == name)
@@ -516,6 +516,11 @@ pub(super) fn uninstall_replica(tx: &rusqlite::Transaction<'_>) -> Result<()> {
 /// The id for a row made on a copy: below 0, so it can't meet a server's.
 /// `None` on every other database, where SQLite picks the id.
 pub fn local_id(conn: &Connection) -> Result<Option<i64>> {
+    // Upgrades of old databases add events and threads before this table is
+    // there.
+    if !conn.table_exists(None, "sync_state")? {
+        return Ok(None);
+    }
     let mut stmt = conn.prepare_cached(
         "UPDATE sync_state SET next_local = next_local - 1 WHERE role = 'replica'
          RETURNING next_local",

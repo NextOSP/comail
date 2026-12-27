@@ -235,7 +235,7 @@ commands! { |core, open_url|
     }
 
     OfflineOp create_event(args: CreateEventArgs) => {
-        core.create_event(args).await?
+        core.create_event_with(args, Some(open_url)).await?
     }
 
     OfflineOp rsvp_event(args: RsvpEventArgs) => {
@@ -243,9 +243,10 @@ commands! { |core, open_url|
     }
 
     OfflineOp update_event(args: UpdateEventArgs) => {
-        core.update_event(args).await?
+        core.update_event_with(args, Some(open_url)).await?
     }
 
+    /// Returns why the event's Zoom meeting couldn't be deleted, if it couldn't.
     OfflineOp delete_event(event_id: i64, notify: Option<bool>) => {
         core.delete_event(event_id, notify.unwrap_or(true)).await?
     }
@@ -278,13 +279,17 @@ commands! { |core, open_url|
         core.allow_org_photos(account_id, open_url).await?
     }
 
-    Online create_teams_meeting(account_id: i64, subject: String, start_ms: i64, end_ms: i64) => {
-        let meeting = core
-            .create_teams_meeting(account_id, &subject, start_ms, end_ms, open_url)
-            .await?;
-        TeamsMeeting {
-            join_url: meeting.join_url,
+    Online zoom_status() => {
+        core.zoom_status().await?
     }
+
+    /// Sign in to Zoom in the browser.
+    Online connect_zoom() => {
+        core.connect_zoom(open_url).await?
+    }
+
+    Online disconnect_zoom() => {
+        core.disconnect_zoom().await?
     }
 
     Online disconnect_calendar(account_id: i64) => {

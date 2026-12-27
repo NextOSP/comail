@@ -13,8 +13,7 @@ pub mod server;
 
 pub use commands::{COMMANDS, dispatch};
 
-/// Opens a web page (a sign-in or consent screen) for the user.
-pub type OpenUrl = Box<dyn FnOnce(String) + Send>;
+pub use comail_core::OpenUrl;
 
 /// Where a command runs when the interface works from a local copy of a
 /// mailbox that a server owns.

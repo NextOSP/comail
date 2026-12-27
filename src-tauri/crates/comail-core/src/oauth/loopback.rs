@@ -26,6 +26,13 @@ pub struct AuthCode {
 pub trait RedirectListener: Send + Sync {
     /// Get ready for the redirect carrying `state`, before the browser opens.
     async fn listen(&self, state: &str) -> Result<Box<dyn PendingRedirect>>;
+
+    /// As [`Self::listen`], for a provider that knows only one address of this
+    /// computer: `http://127.0.0.1:{port}/`. A listener that isn't on this
+    /// computer has one address anyway.
+    async fn listen_on(&self, state: &str, _port: u16) -> Result<Box<dyn PendingRedirect>> {
+        self.listen(state).await
+    }
 }
 
 /// One sign-in waiting for its redirect. Dropping it gives up.
@@ -43,6 +50,23 @@ impl RedirectListener for Loopback {
     async fn listen(&self, _state: &str) -> Result<Box<dyn PendingRedirect>> {
         Ok(Box::new(LoopbackServer::bind().await?))
     }
+
+    async fn listen_on(&self, _state: &str, port: u16) -> Result<Box<dyn PendingRedirect>> {
+        Ok(Box::new(OnPort(LoopbackServer::bind_port(port).await?)))
+    }
+}
+
+/// Named by number: the provider compares the whole address.
+struct OnPort(LoopbackServer);
+
+#[async_trait::async_trait]
+impl PendingRedirect for OnPort {
+    fn redirect_uri(&self) -> String {
+        format!("http://127.0.0.1:{}/", self.0.port)
+    }
+    async fn wait_for_code(self: Box<Self>, timeout: std::time::Duration) -> Result<AuthCode> {
+        self.0.wait_for_code(timeout).await
+    }
 }
 
 #[async_trait::async_trait]
@@ -57,12 +81,18 @@ impl PendingRedirect for LoopbackServer {
 
 impl LoopbackServer {
     pub async fn bind() -> Result<Self> {
+        Self::bind_port(0).await
+    }
+
+    /// Like `bind` on one given port, for providers that compare the whole
+    /// redirect address.
+    pub async fn bind_port(port: u16) -> Result<Self> {
         // Bind IPv4 loopback on an ephemeral port first, then try to grab the
         // same port on IPv6 loopback. `localhost` may resolve to either 127.0.0.1
         // or ::1 depending on the OS/browser, so we must listen on both to
         // reliably catch the redirect. IPv6 is best-effort: if it (or the port)
         // is unavailable we fall back to IPv4-only.
-        let v4 = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+        let v4 = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
         let port = v4.local_addr()?.port();
         let v6 = TcpListener::bind((Ipv6Addr::LOCALHOST, port)).await.ok();
         tracing::debug!(

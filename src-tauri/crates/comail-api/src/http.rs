@@ -49,7 +49,7 @@ const MAY_SIGN_IN: &[&str] = &[
     "reauth_account",
     "connect_calendar",
     "allow_org_photos",
-    "create_teams_meeting",
+    "connect_zoom",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -589,7 +589,14 @@ impl Transport for Client {
         let mut catching = None;
         if MAY_SIGN_IN.contains(&command) {
             // The server names the sign-in; this only reserves the address.
-            let ready = match self.redirects.listen("").await {
+            let ready = match command {
+                "connect_zoom" => {
+                    let port = comail_core::zoom::REDIRECT_PORT;
+                    self.redirects.listen_on("", port).await
+                }
+                _ => self.redirects.listen("").await,
+            };
+            let ready = match ready {
                 Ok(ready) => ready,
                 Err(e) => return Ok(Err(e.to_ipc_json())),
             };

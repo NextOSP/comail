@@ -759,6 +759,7 @@ fn take_settings(
     let registration: Vec<(String, Value)> = [
         ("googleClientId", "googleClientSecret"),
         ("msClientId", "msClientSecret"),
+        ("zoomClientId", "zoomClientSecret"),
     ]
     .into_iter()
     .filter(|(id, _)| untouched(id))

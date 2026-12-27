@@ -58,10 +58,3 @@ pub struct LabelInput {
     pub color: String,
     pub position: i64,
 }
-
-/// Join URL of a freshly created Teams meeting, returned to the composer.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TeamsMeeting {
-    pub join_url: String,
-}

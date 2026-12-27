@@ -22,6 +22,8 @@ pub mod graphcal;
 pub mod imap;
 mod mail_tls;
 pub mod mcp;
+#[cfg(test)]
+mod meeting_tests;
 pub mod mime;
 pub mod models;
 pub mod moving;
@@ -44,6 +46,7 @@ mod tasks;
 pub mod trash;
 pub mod unsubscribe;
 pub mod webhook;
+pub mod zoom;
 
 use crate::accounts::credentials::{Credentials, Slot};
 use crate::calendar::scheduling::NoticeKind;
@@ -369,6 +372,7 @@ pub struct Core {
     /// The built-in assistant's running turns and pending approvals.
     assistant: Arc<assistant::AssistantState>,
     tasks: tasks::Tasks,
+    zoom: zoom::Zoom,
 }
 
 impl Core {
@@ -443,6 +447,11 @@ impl Core {
         }
         let bus = EventBus::new();
         let core = Core {
+            zoom: zoom::Zoom::new(
+                db.clone(),
+                options.credentials.clone(),
+                options.oauth.redirects.clone(),
+            ),
             db,
             bus,
             paths: Arc::new(paths),
@@ -979,16 +988,13 @@ impl Core {
         signup: bool,
         open_url: impl FnOnce(String) + Send,
     ) -> Result<Account> {
-        // Microsoft: fold the Teams (Graph) scope into the sign-in consent so
-        // no second browser prompt is needed the first time a user creates a
-        // meeting. The code is still redeemed for the mail resource only (see
+        // Microsoft: fold the calendar (Graph) scope into the sign-in consent
+        // so no second browser prompt is needed for the calendar and its Teams
+        // meetings. The code is still redeemed for the mail resource only (see
         // `flow::authorize_with`); the multi-resource refresh token covers
         // Graph, redeemed on demand by `access_token_for_scope`.
         let consent_extra: &[&str] = match provider {
-            Provider::Microsoft => &[
-                oauth::providers::MS_ONLINE_MEETINGS_SCOPE,
-                oauth::providers::MS_CALENDARS_SCOPE,
-            ],
+            Provider::Microsoft => &[oauth::providers::MS_CALENDARS_SCOPE],
             _ => &[],
         };
         let outcome = tokio::select! {
@@ -1043,6 +1049,9 @@ impl Core {
             .await?
             .ok_or_else(|| CoreError::NotFound("account".into()))?;
         self.spawn_actor(cfg).await;
+        if provider == Provider::Microsoft {
+            self.connect_microsoft_calendar_quietly(id);
+        }
 
         self.db
             .read(move |conn| repo::accounts::get(conn, id))
@@ -1067,7 +1076,7 @@ impl Core {
         // Only OAuth mailboxes reauth through the browser; password/IMAP
         // accounts recover by re-entering credentials in the account editor.
         let consent_extra: &[&str] = match account.provider {
-            Provider::Microsoft => &[oauth::providers::MS_ONLINE_MEETINGS_SCOPE],
+            Provider::Microsoft => &[oauth::providers::MS_CALENDARS_SCOPE],
             Provider::Gmail | Provider::Emayler => &[],
             Provider::Imap => return Err(CoreError::Auth("not an oauth provider".into())),
         };
@@ -2826,6 +2835,16 @@ impl Core {
     /// drafted and queued through the normal send pipeline (undo window,
     /// offline queueing, sent-folder append all apply).
     pub async fn create_event(&self, args: CreateEventArgs) -> Result<CalendarEvent> {
+        self.create_event_with(args, None).await
+    }
+
+    /// `create_event` for callers that can show a browser page: the first
+    /// Teams meeting may need the Outlook calendar connected.
+    pub async fn create_event_with(
+        &self,
+        mut args: CreateEventArgs,
+        open_url: Option<OpenUrl>,
+    ) -> Result<CalendarEvent> {
         if args.summary.trim().is_empty() {
             return Err(CoreError::Other("event needs a title".into()));
         }
@@ -2858,6 +2877,13 @@ impl Core {
             }
         }
 
+        let meeting = MeetingKind::parse(args.online_meeting.as_deref())?;
+        if meeting == Some(MeetingKind::Teams) {
+            args.join_url = None;
+            self.prepare_teams(&account, args.calendar_id, open_url)
+                .await?;
+        }
+
         let uid = format!("{}-{}@comail", now_ms(), crate::mime::rand_token());
         let attendees: Vec<EventAttendee> = args
             .attendees
@@ -2880,10 +2906,26 @@ impl Core {
             )
             .await?
             .sends();
+        // The invitation carries the link, so the Zoom meeting comes first.
+        let mut zoom_id = None;
+        if meeting == Some(MeetingKind::Zoom) {
+            let made = self
+                .zoom
+                .create_meeting(&zoom::MeetingDetails {
+                    topic: args.summary.trim(),
+                    agenda: args.description.as_deref(),
+                    start_ms: args.starts_at,
+                    end_ms: args.ends_at,
+                })
+                .await?;
+            args.join_url = Some(made.join_url);
+            zoom_id = Some(made.id);
+        }
         let ev = args.clone();
         let staging = self.staging();
         let organizer = account.email;
-        let (saved, managed, notice) = self
+        let meeting_ref = zoom_id.clone();
+        let written = self
             .db
             .write(move |conn| {
                 let tx = conn.transaction()?;
@@ -2902,6 +2944,15 @@ impl Core {
                     ev.ends_at,
                     ev.all_day,
                 )?;
+                if let Some(kind) = meeting {
+                    repo::calendar::set_meeting(
+                        &tx,
+                        id,
+                        Some(kind.name()),
+                        ev.join_url.as_deref(),
+                    )?;
+                    repo::calendar::set_meeting_ref(&tx, id, meeting_ref.as_deref())?;
+                }
                 let saved = repo::calendar::sync_row_for(&tx, id)?
                     .ok_or(CoreError::CalendarEventChanged)?;
                 let notice = if send_notice {
@@ -2918,7 +2969,19 @@ impl Core {
                 let notice = calendar::scheduling::commit(tx, notice)?;
                 Ok((saved.event, managed, notice))
             })
-            .await?;
+            .await;
+        let (mut saved, managed, notice) = match written {
+            Ok(done) => done,
+            Err(e) => {
+                if let Some(id) = &zoom_id {
+                    self.discard_zoom_meeting(id).await;
+                }
+                return Err(e);
+            }
+        };
+        if meeting == Some(MeetingKind::Teams) {
+            return self.await_teams_link(account_id, saved.id).await;
+        }
         self.wake_calendar_change(account_id, notice).await;
         // An unconnected Outlook calendar has no remote identity recorded for
         // later changes. Posting an emailed guest meeting would invite everyone twice.
@@ -2926,11 +2989,149 @@ impl Core {
             && account.provider == Provider::Microsoft
             && !managed
             && args.attendees.is_empty()
+            && !self
+                .db
+                .read(move |conn| repo::caldav::was_disconnected(conn, account_id))
+                .await?
             && let Err(e) = self.push_event_to_graph(account_id, &args).await
         {
             tracing::warn!(error = %e,"graph: could not sync event to Outlook calendar");
+            saved.sync_error = Some(match e {
+                CoreError::NeedsReauth => {
+                    "Connect the Outlook calendar in Settings to add events there.".into()
+                }
+                e => e.to_string(),
+            });
         }
         Ok(saved)
+    }
+
+    /// Make sure a Teams meeting can be created before anything is saved:
+    /// a Microsoft account, a connected Outlook calendar, and a calendar that
+    /// offers Teams. Offline this can't be asked, so the push asks later.
+    async fn prepare_teams(
+        &self,
+        account: &Account,
+        calendar_id: Option<i64>,
+        open_url: Option<OpenUrl>,
+    ) -> Result<()> {
+        if account.provider != Provider::Microsoft {
+            return Err(CoreError::Other(
+                "Teams meetings need a Microsoft account.".into(),
+            ));
+        }
+        let account_id = account.id;
+        let cfg = self
+            .db
+            .read(move |conn| repo::caldav::get_config(conn, account_id))
+            .await?;
+        if cfg.as_ref().is_some_and(|c| c.kind != "microsoft") {
+            return Err(CoreError::Other(
+                "Teams meetings need this account's Outlook calendar. Connect it in Settings."
+                    .into(),
+            ));
+        }
+        let scope = oauth::providers::MS_CALENDARS_SCOPE;
+        let token = match open_url {
+            Some(open) => self.graph_token_with_consent(account_id, scope, open).await,
+            None => {
+                self.tokens
+                    .access_token_for_scope(account_id, Provider::Microsoft, scope)
+                    .await
+            }
+        };
+        let token = match token {
+            Ok(token) => token,
+            Err(e) if cfg.is_some() && is_offline(&e) => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        if cfg.is_none() {
+            self.adopt_microsoft_calendars(account_id, &token).await?;
+        }
+        let calendar = self
+            .db
+            .read(move |conn| match calendar_id {
+                Some(id) => repo::caldav::get_calendar(conn, id),
+                None => repo::caldav::default_calendar(conn, account_id),
+            })
+            .await?;
+        match graph::allows_teams(&token, calendar.as_ref().map(|c| c.url.as_str())).await {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(CoreError::Other(graphcal::NO_TEAMS.into())),
+            Err(e) if is_offline(&e) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Push the event now and return it with its Teams link. Offline or slow,
+    /// it comes back with the link still pending and stays queued.
+    async fn await_teams_link(&self, account_id: i64, event_id: i64) -> Result<CalendarEvent> {
+        let mut pass = self
+            .cal_handles
+            .read()
+            .await
+            .get(&account_id)
+            .map(caldav::task::CalTaskHandle::sync_now);
+        let deadline = tokio::time::Instant::now() + TEAMS_LINK_TIMEOUT;
+        loop {
+            let finished = match &mut pass {
+                None => Some(Ok(())),
+                Some(rx) => tokio::select! {
+                    done = rx => Some(done.unwrap_or(Ok(()))),
+                    _ = tokio::time::sleep(std::time::Duration::from_millis(250)) => None,
+                },
+            };
+            let mut event = self
+                .db
+                .read(move |conn| repo::calendar::get(conn, event_id))
+                .await?
+                .ok_or_else(|| CoreError::NotFound("event".into()))?;
+            if event.meeting_provider.is_none() {
+                event.sync_error = Some("Outlook saved the event without a Teams meeting.".into());
+                return Ok(event);
+            }
+            if !event.meeting_pending {
+                return Ok(event);
+            }
+            match finished {
+                Some(outcome) => {
+                    event.sync_error = outcome.err().filter(|e| {
+                        !["network error", "io error", "tls error", "offline"]
+                            .iter()
+                            .any(|kind| e.starts_with(kind))
+                    });
+                    return Ok(event);
+                }
+                None if tokio::time::Instant::now() >= deadline => return Ok(event),
+                None => {}
+            }
+        }
+    }
+
+    /// Undo a Zoom meeting whose event couldn't be saved.
+    async fn discard_zoom_meeting(&self, id: &str) {
+        if let Err(e) = self.zoom.delete_meeting(id).await {
+            tracing::warn!("zoom: meeting without an event was left behind: {e}");
+        }
+    }
+
+    pub async fn zoom_status(&self) -> Result<ZoomStatus> {
+        self.zoom.status().await
+    }
+
+    pub async fn connect_zoom(&self, open_url: impl FnOnce(String) + Send) -> Result<ZoomStatus> {
+        tokio::select! {
+            r = self.zoom.connect(open_url) => r?,
+            _ = self.oauth_cancel.notified() => {
+                return Err(CoreError::Auth("sign-in cancelled".into()));
+            }
+        }
+        self.zoom.status().await
+    }
+
+    pub async fn disconnect_zoom(&self) -> Result<ZoomStatus> {
+        self.zoom.disconnect().await?;
+        self.zoom.status().await
     }
 
     /// Write a just-created event into the Microsoft 365 calendar via Graph.
@@ -2965,6 +3166,7 @@ impl Core {
                 end_ms: args.ends_at,
                 all_day: args.all_day,
                 attendees,
+                teams: false,
             },
             None,
         )
@@ -3057,7 +3259,17 @@ impl Core {
     /// Edit an event we organize. The change is applied locally at once,
     /// attendees get an updated REQUEST ICS (bumped SEQUENCE) when `notify`,
     /// and CalDAV-backed events are flagged for the next push.
-    pub async fn update_event(&self, mut args: UpdateEventArgs) -> Result<CalendarEvent> {
+    pub async fn update_event(&self, args: UpdateEventArgs) -> Result<CalendarEvent> {
+        self.update_event_with(args, None).await
+    }
+
+    /// `update_event` for callers that can show a browser page (see
+    /// `create_event_with`).
+    pub async fn update_event_with(
+        &self,
+        mut args: UpdateEventArgs,
+        open_url: Option<OpenUrl>,
+    ) -> Result<CalendarEvent> {
         use calendar::scheduling::ClientNotices;
 
         if args.summary.trim().is_empty() {
@@ -3127,8 +3339,68 @@ impl Core {
         } else {
             ClientNotices::None
         };
+        let had = MeetingKind::parse(existing.meeting_provider.as_deref())?;
+        let removing = args.online_meeting.as_deref() == Some("none") && had.is_some();
+        let wanted = MeetingKind::parse(args.online_meeting.as_deref())?;
+        let adding_meeting = wanted.filter(|_| had.is_none());
+        if had == Some(MeetingKind::Teams) && (removing || wanted == Some(MeetingKind::Zoom)) {
+            return Err(CoreError::Other(
+                "Outlook can't take a Teams meeting off an event. Delete the event instead.".into(),
+            ));
+        }
+        if had == Some(MeetingKind::Zoom) && wanted == Some(MeetingKind::Teams) {
+            return Err(CoreError::Other(
+                "Remove the Zoom meeting before adding a Teams meeting.".into(),
+            ));
+        }
+        if adding_meeting == Some(MeetingKind::Teams) {
+            // Outlook would invite guests again to an event it doesn't have.
+            if has_guests && stored.caldav_href.is_none() && !stored.dirty {
+                return Err(CoreError::Other(
+                    "This event isn't in Outlook. Create a new event for a Teams meeting.".into(),
+                ));
+            }
+            let account = self
+                .db
+                .read(move |conn| repo::accounts::get(conn, account_id))
+                .await?
+                .ok_or_else(|| CoreError::NotFound("account".into()))?;
+            self.prepare_teams(&account, existing.calendar_id, open_url)
+                .await?;
+        }
+        // The link of a hosted meeting belongs to its service, not the form.
+        if removing || adding_meeting == Some(MeetingKind::Teams) {
+            args.join_url = None;
+        } else if had.is_some() {
+            args.join_url = existing.join_url.clone();
+        }
+        let topic = args.summary.trim().to_owned();
+        let agenda = args.description.clone();
+        let zoom_details = zoom::MeetingDetails {
+            topic: &topic,
+            agenda: agenda.as_deref(),
+            start_ms: args.starts_at,
+            end_ms: args.ends_at,
+        };
+        let mut new_zoom = None;
+        if adding_meeting == Some(MeetingKind::Zoom) {
+            let made = self.zoom.create_meeting(&zoom_details).await?;
+            args.join_url = Some(made.join_url);
+            new_zoom = Some(made.id);
+        }
+        let zoom_changed = had == Some(MeetingKind::Zoom)
+            && !removing
+            && (existing.summary.as_deref() != Some(args.summary.as_str())
+                || existing.description != args.description
+                || existing.starts_at != args.starts_at
+                || existing.ends_at != Some(args.ends_at));
+        let old_ref = self
+            .db
+            .read(move |conn| repo::calendar::meeting_ref(conn, event_id))
+            .await?;
+        let new_ref = new_zoom.clone();
         let staging = self.staging();
-        let (saved, notice) = self
+        let written = self
             .db
             .write(move |conn| {
                 let tx = conn.transaction()?;
@@ -3152,6 +3424,15 @@ impl Core {
                     .collect();
 
                 repo::calendar::update_local_fields_in(&tx, &args, &attendees)?;
+                if removing || adding_meeting.is_some() {
+                    repo::calendar::set_meeting(
+                        &tx,
+                        event_id,
+                        adding_meeting.map(MeetingKind::name),
+                        args.join_url.as_deref(),
+                    )?;
+                    repo::calendar::set_meeting_ref(&tx, event_id, new_ref.as_deref())?;
+                }
                 let saved = repo::calendar::sync_row_for(&tx, event_id)?
                     .ok_or(CoreError::CalendarEventChanged)?;
                 let notices =
@@ -3159,15 +3440,38 @@ impl Core {
                 let notice = calendar::scheduling::commit(tx, notices)?;
                 Ok((saved.event, notice))
             })
-            .await?;
+            .await;
+        let (mut saved, notice) = match written {
+            Ok(done) => done,
+            Err(e) => {
+                if let Some(id) = &new_zoom {
+                    self.discard_zoom_meeting(id).await;
+                }
+                return Err(e);
+            }
+        };
         self.wake_calendar_change(account_id, notice).await;
+        if adding_meeting == Some(MeetingKind::Teams) {
+            return self.await_teams_link(account_id, event_id).await;
+        }
+        if let Some(id) = old_ref {
+            let outcome = if removing {
+                self.zoom.delete_meeting(&id).await
+            } else if zoom_changed {
+                self.zoom.update_meeting(&id, &zoom_details).await
+            } else {
+                Ok(())
+            };
+            saved.sync_error = outcome.err().map(|e| e.to_string());
+        }
         Ok(saved)
     }
 
     /// Delete an event. Organized events with attendees email a METHOD:CANCEL
     /// when `notify`; CalDAV-backed rows become tombstones deleted at the next
-    /// push, purely local rows disappear immediately.
-    pub async fn delete_event(&self, event_id: i64, notify: bool) -> Result<()> {
+    /// push, purely local rows disappear immediately. Its Zoom meeting goes
+    /// too; the returned text says why when that didn't work.
+    pub async fn delete_event(&self, event_id: i64, notify: bool) -> Result<Option<String>> {
         use calendar::scheduling::ClientNotices;
 
         let (stored, has_held_notices) = self
@@ -3200,6 +3504,13 @@ impl Core {
             .await?
         } else {
             ClientNotices::None
+        };
+        let zoom_id = if ev.is_local {
+            self.db
+                .read(move |conn| repo::calendar::meeting_ref(conn, event_id))
+                .await?
+        } else {
+            None
         };
         let staging = self.staging();
         // A create in the default calendar can already be on its way to the
@@ -3242,7 +3553,15 @@ impl Core {
             })
             .await?;
         self.wake_calendar_change(account_id, notice).await;
-        Ok(())
+        Ok(match zoom_id {
+            Some(id) => self
+                .zoom
+                .delete_meeting(&id)
+                .await
+                .err()
+                .map(|e| e.to_string()),
+            None => None,
+        })
     }
 
     async fn wake_calendar_change(&self, account_id: i64, notice: Option<(Vec<i64>, i64)>) {
@@ -3478,29 +3797,6 @@ impl Core {
         }
     }
 
-    /// Create a Microsoft Teams online meeting for a Microsoft account and
-    /// return its join URL (for insertion into a compose draft).
-    ///
-    /// Needs a Graph-scoped token; the first attempt may trigger an
-    /// incremental re-consent in the browser.
-    pub async fn create_teams_meeting(
-        &self,
-        account_id: i64,
-        subject: &str,
-        start_ms: i64,
-        end_ms: i64,
-        open_url: impl FnOnce(String) + Send,
-    ) -> Result<graph::OnlineMeeting> {
-        let token = self
-            .graph_token_with_consent(
-                account_id,
-                oauth::providers::MS_ONLINE_MEETINGS_SCOPE,
-                open_url,
-            )
-            .await?;
-        graph::create_online_meeting(&token, subject, start_ms, end_ms).await
-    }
-
     /// Microsoft calendar connection: Outlook / Microsoft 365 has no CalDAV
     /// endpoint, so the calendar syncs via Graph. Widens consent to
     /// `Calendars.ReadWrite` when needed, lists the account's calendars and
@@ -3514,7 +3810,50 @@ impl Core {
         let token = self
             .graph_token_with_consent(account_id, oauth::providers::MS_CALENDARS_SCOPE, open_url)
             .await?;
-        let discovered = graph::list_calendars(&token).await?;
+        self.adopt_microsoft_calendars(account_id, &token).await
+    }
+
+    /// Connect the calendar right after a Microsoft sign-in, whose consent
+    /// already covers it. Never asks anything: an organisation may have turned
+    /// the permission down, and then the calendar stays unconnected.
+    fn connect_microsoft_calendar_quietly(&self, account_id: i64) {
+        let core = self.clone();
+        self.tasks.spawn(async move {
+            let connected = async {
+                let skip = core
+                    .db
+                    .read(move |conn| {
+                        Ok(repo::caldav::get_config(conn, account_id)?.is_some()
+                            || repo::caldav::was_disconnected(conn, account_id)?)
+                    })
+                    .await?;
+                if skip {
+                    return Ok(());
+                }
+                let token = core
+                    .tokens
+                    .access_token_for_scope(
+                        account_id,
+                        Provider::Microsoft,
+                        oauth::providers::MS_CALENDARS_SCOPE,
+                    )
+                    .await?;
+                core.adopt_microsoft_calendars(account_id, &token).await?;
+                core.bus.emit(CoreEvent::CalendarUpdated { account_id });
+                Ok::<_, CoreError>(())
+            };
+            if let Err(e) = connected.await {
+                tracing::info!("outlook calendar not connected at sign-in: {e}");
+            }
+        });
+    }
+
+    async fn adopt_microsoft_calendars(
+        &self,
+        account_id: i64,
+        token: &str,
+    ) -> Result<Vec<Calendar>> {
+        let discovered = graph::list_calendars(token).await?;
         if discovered.is_empty() {
             return Err(CoreError::CalDav("no calendars found".into()));
         }
@@ -3581,6 +3920,7 @@ impl Core {
             .write(move |conn| {
                 let tx = conn.transaction()?;
                 repo::caldav::delete_config(&tx, account_id)?;
+                repo::caldav::set_disconnected(&tx, account_id, true)?;
                 tx.commit()?;
                 Ok(())
             })
@@ -7507,6 +7847,43 @@ fn invite_body_text(args: &CreateEventArgs) -> String {
         out.push_str(&format!("\n{desc}\n"));
     }
     out
+}
+
+/// Opens a sign-in or consent page in the browser.
+pub type OpenUrl = Box<dyn FnOnce(String) + Send>;
+
+/// How long creating a Teams meeting waits for Outlook's link.
+const TEAMS_LINK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MeetingKind {
+    Teams,
+    Zoom,
+}
+
+impl MeetingKind {
+    fn parse(name: Option<&str>) -> Result<Option<Self>> {
+        match name {
+            None | Some("none") => Ok(None),
+            Some("teams") => Ok(Some(Self::Teams)),
+            Some("zoom") => Ok(Some(Self::Zoom)),
+            Some(_) => Err(CoreError::Other("unknown meeting service".into())),
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Teams => "teams",
+            Self::Zoom => "zoom",
+        }
+    }
+}
+
+fn is_offline(e: &CoreError) -> bool {
+    matches!(
+        e,
+        CoreError::Network(_) | CoreError::Io(_) | CoreError::Tls(_) | CoreError::Offline
+    )
 }
 
 /// Which mail an automation pass looks at.

@@ -15,8 +15,8 @@ export interface CalendarAttendee {
 }
 
 export interface CalendarConference {
-  provider: "meet" | "zoom" | "phone";
-  /** The link or number people join with. */
+  provider: "meet" | "zoom" | "teams" | "phone";
+  /** The link or number people join with. Empty while the service still has to send it. */
   url: string;
 }
 

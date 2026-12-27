@@ -104,7 +104,7 @@ fn shared_or(
             // Signing in happens in the browser, which steals the foreground.
             // Whatever the outcome, come back in front so the user isn't left
             // there wondering where the app went.
-            if matches!(command, "start_oauth" | "reauth_account") {
+            if matches!(command, "start_oauth" | "reauth_account" | "connect_zoom") {
                 show_main(&app);
             }
             reply.map(tauri::ipc::Response::new).map_err(Into::into)

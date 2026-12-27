@@ -172,6 +172,18 @@ impl TokenProvider {
         Ok(tok.access_token)
     }
 
+    /// Pretend the scope was granted, so tests never reach the keyring.
+    #[cfg(test)]
+    pub(crate) async fn grant_scope_for_tests(&self, account_id: i64, scope: &str) {
+        self.scoped.lock().await.insert(
+            (account_id, scope.to_owned()),
+            CachedToken {
+                access_token: "fixture".into(),
+                expires_at_ms: i64::MAX,
+            },
+        );
+    }
+
     async fn refresh(&self, account_id: i64, provider: Provider) -> Result<CachedToken> {
         let cfg =
             for_provider(provider).ok_or_else(|| CoreError::Auth("not an oauth account".into()))?;
