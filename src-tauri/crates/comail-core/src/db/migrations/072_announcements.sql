@@ -12,6 +12,8 @@ CREATE TABLE announcements (
 -- a message that was deleted has to be noticed.
 CREATE TABLE announced_messages (
     message_id INTEGER PRIMARY KEY,
+    -- The inbox tab it was announced in.
+    tab TEXT NOT NULL,
     announced_at INTEGER NOT NULL
 );
 -- When all mail of an account's inbox had last been seen. What comes after it

@@ -2,9 +2,13 @@
 //!
 //! Sync puts new mail into the notification outbox, as on the desktop: once per
 //! message, and never what a first sync finds, what was read already or what the
-//! owner wrote. In place of the desktop's banner, [`pass`] decides by the same
-//! rules and writes an [`Announcement`] in the same transaction, so a message is
-//! announced once wherever the process stops. The host takes it from there.
+//! owner wrote. In place of the desktop's banner, [`pass`] writes an
+//! [`Announcement`] in the same transaction, so a message is announced once
+//! wherever the process stops. The host takes it from there.
+//!
+//! Each phone chooses for itself what it shows. So every new message is
+//! announced, with its inbox tab and whether the settings all devices share
+//! would let it through; the host asks each phone's choice.
 //!
 //! Unlike the desktop, a server also announces what came while it was stopped or
 //! had no connection: unread mail that sync hadn't seen yet, from after the last
@@ -12,7 +16,7 @@
 
 use crate::db::repo::{
     self,
-    notifications::{BodyExcerpt, Decision},
+    notifications::{BodyExcerpt, Decision, RoutedTab, SettledTab},
 };
 use crate::error::Result;
 use crate::models::{Settings, now_ms};
@@ -30,10 +34,8 @@ const DAY_MS: i64 = 24 * HOUR_MS;
 const STALE_MS: i64 = 12 * HOUR_MS;
 /// The clocks of the mail provider and this computer may differ.
 const CLOCKS_MS: i64 = 5 * 60 * 1000;
-/// More missed messages than this become one number.
-const MOST_MISSED: usize = 10;
 /// Missed mail comes in pages and from several accounts. Wait until no more
-/// comes before counting it.
+/// comes, so that the host can count it.
 const MISSED_SETTLE_MS: i64 = 10_000;
 /// How often the time of a look at an inbox is written at most.
 const CHECK_APART_MS: i64 = 60_000;
@@ -74,27 +76,47 @@ pub struct Announcement {
     pub what: Announced,
 }
 
+/// A new message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mail {
+    pub account: i64,
+    pub thread: i64,
+    pub message: i64,
+    /// The name, or the address without one.
+    pub sender: String,
+    /// Empty when it has a verification code that must not be shown.
+    pub subject: String,
+    /// The first words. Empty when the text isn't here yet.
+    pub excerpt: String,
+    /// When it arrived, in ms since 1970.
+    pub at: i64,
+    /// The one inbox tab it is in: "important", "other", "split:<id>" or
+    /// "label:<id>", as in `Settings::notification_tabs`.
+    pub tab: String,
+    /// The settings all devices share would announce it.
+    pub shared: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Announced {
-    New {
-        account: i64,
-        thread: i64,
-        message: i64,
-        /// The name, or the address without one.
-        sender: String,
-        /// Empty when it has a verification code that must not be shown.
-        subject: String,
-        /// The first words. Empty when the text isn't here yet.
-        excerpt: String,
-        /// When it arrived, in ms since 1970.
-        at: i64,
+    New(Mail),
+    /// All that came while the server was stopped or offline, oldest first.
+    /// There may be many.
+    Missed {
+        mails: Vec<Mail>,
+    },
+    /// These are in another inbox tab now.
+    Moved {
+        tab: String,
+        shared: bool,
+        messages: Vec<i64>,
     },
     /// These were read, archived, deleted or snoozed.
-    Gone { messages: Vec<i64> },
-    /// So many came to this account while the server was stopped or offline,
-    /// too many to announce each.
-    More { account: i64, count: u32 },
+    Gone {
+        messages: Vec<i64>,
+    },
 }
 
 /// When each account's inbox was last looked at before this start. Without an
@@ -150,7 +172,9 @@ pub(crate) fn prepare(
 
 /// Whether a pass would have anything to do. Spares most writes.
 fn has_work(conn: &Connection, now: i64) -> Result<bool> {
-    Ok(!repo::notifications::list_due(conn, now, 1)?.is_empty() || !gone(conn, 1)?.is_empty())
+    Ok(!repo::notifications::list_due(conn, now, 1)?.is_empty()
+        || !gone(conn, 1)?.is_empty()
+        || !moved(conn)?.is_empty())
 }
 
 fn waits(conn: &Connection) -> Result<bool> {
@@ -174,6 +198,36 @@ fn gone(conn: &Connection, limit: i64) -> Result<Vec<i64>> {
     Ok(ids)
 }
 
+/// Announced messages that are in another tab now, by that tab. One whose tab
+/// is being chosen stays where it was.
+fn moved(conn: &Connection) -> Result<BTreeMap<String, Vec<i64>>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT a.message_id, a.tab, t.id FROM announced_messages a
+         JOIN messages m ON m.id = a.message_id JOIN threads t ON t.id = m.thread_id
+         WHERE t.routed_tab IS NOT a.tab AND t.routed_tab IS NOT 'pending'
+         ORDER BY a.message_id",
+    )?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((r.get(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut by_tab = BTreeMap::<String, Vec<i64>>::new();
+    for (message, before, thread) in rows {
+        // A thread without a tab of its own is in Important or Other.
+        if let Some(RoutedTab::Resolved(tab)) = repo::notifications::resolve_tab(conn, thread)?
+            && tab != before
+        {
+            by_tab.entry(tab).or_default().push(message);
+        }
+    }
+    Ok(by_tab)
+}
+
+fn shared(settings: &Settings, tab: &str) -> bool {
+    settings.notifications_enabled && repo::notifications::shared_scope_allows(settings, tab)
+}
+
 /// Decide about everything that is due. Returns whether there is something new
 /// for the host.
 pub(crate) fn pass(conn: &mut Connection, now: i64) -> Result<bool> {
@@ -184,8 +238,9 @@ pub(crate) fn pass(conn: &mut Connection, now: i64) -> Result<bool> {
         let due = repo::notifications::list_due(&tx, now, AT_ONCE)?;
         for item in &due {
             match decide(&tx, item, &settings, now)? {
-                Ok(new) => {
-                    announce(&tx, item, &new, now)?;
+                Ok(mail) => {
+                    done(&tx, item, &mail, now)?;
+                    add(&tx, Some(item.message_id), &Announced::New(mail), now)?;
                     added = true;
                 }
                 Err(Decision::Defer(until)) => {
@@ -224,25 +279,40 @@ pub(crate) fn pass(conn: &mut Connection, now: i64) -> Result<bool> {
             added = true;
         }
     }
+    for (tab, messages) in moved(&tx)? {
+        for message in &messages {
+            tx.execute(
+                "UPDATE announced_messages SET tab = ?2 WHERE message_id = ?1",
+                params![message, tab],
+            )?;
+        }
+        let what = Announced::Moved {
+            shared: shared(&settings, &tab),
+            tab,
+            messages,
+        };
+        add(&tx, None, &what, now)?;
+        added = true;
+    }
     trim(&tx, now)?;
     tx.commit()?;
     Ok(added)
 }
 
-/// Decide about everything that came while nobody was looking, together: many
-/// messages at once become one number for each account.
+/// Announce everything that came while nobody was looking in one piece, so that
+/// the host can tell a few messages from many.
 fn pass_missed(conn: &Connection, settings: &Settings, now: i64) -> Result<bool> {
     let missed = repo::notifications::list_missed(conn)?;
     let Some(newest) = missed.iter().map(|item| item.created_at).max() else {
         return Ok(false);
     };
     let mut wait = Some(newest + MISSED_SETTLE_MS).filter(|until| now < *until);
-    let mut news = Vec::new();
+    let mut mails = Vec::new();
     let mut others = Vec::new();
     if wait.is_none() {
         for item in &missed {
             match decide(conn, item, settings, now)? {
-                Ok(new) => news.push((item, new)),
+                Ok(mail) => mails.push((item, mail)),
                 Err(Decision::Suppress(reason)) => others.push((item, reason)),
                 Err(Decision::Defer(until)) => wait = wait.max(Some(until)),
                 Err(Decision::Deliver) => unreachable!("it comes with its text"),
@@ -259,33 +329,23 @@ fn pass_missed(conn: &Connection, settings: &Settings, now: i64) -> Result<bool>
     for (item, reason) in others {
         repo::notifications::mark_suppressed(conn, item.id, now, reason)?;
     }
-    if news.len() <= MOST_MISSED {
-        for (item, new) in &news {
-            announce(conn, item, new, now)?;
-        }
-    } else {
-        let mut counts = BTreeMap::<i64, u32>::new();
-        for (item, _) in &news {
-            *counts.entry(item.account_id).or_default() += 1;
-            repo::notifications::mark_delivered(conn, item.id, now)?;
-        }
-        for (account, count) in counts {
-            add(conn, None, &Announced::More { account, count }, now)?;
-        }
+    if mails.is_empty() {
+        return Ok(false);
     }
-    Ok(!news.is_empty())
+    for (item, mail) in &mails {
+        done(conn, item, mail, now)?;
+    }
+    let mails = mails.into_iter().map(|(_, mail)| mail).collect();
+    add(conn, None, &Announced::Missed { mails }, now)?;
+    Ok(true)
 }
 
-fn announce(
-    conn: &Connection,
-    item: &NotificationOutboxItem,
-    new: &Announced,
-    now: i64,
-) -> Result<()> {
-    add(conn, Some(item.message_id), new, now)?;
+/// This message is announced now, and watched from here on.
+fn done(conn: &Connection, item: &NotificationOutboxItem, mail: &Mail, now: i64) -> Result<()> {
     conn.execute(
-        "INSERT OR REPLACE INTO announced_messages (message_id, announced_at) VALUES (?1, ?2)",
-        params![item.message_id, now],
+        "INSERT OR REPLACE INTO announced_messages (message_id, tab, announced_at)
+         VALUES (?1, ?2, ?3)",
+        params![mail.message, mail.tab, now],
     )?;
     repo::notifications::mark_delivered(conn, item.id, now)?;
     Ok(())
@@ -297,11 +357,8 @@ fn decide(
     item: &NotificationOutboxItem,
     settings: &Settings,
     now: i64,
-) -> Result<std::result::Result<Announced, Decision>> {
+) -> Result<std::result::Result<Mail, Decision>> {
     let no = |reason| Ok(Err(Decision::Suppress(reason)));
-    if !settings.notifications_enabled {
-        return no("notifications disabled");
-    }
     if now - item.created_at > STALE_MS {
         return no("too old");
     }
@@ -316,10 +373,11 @@ fn decide(
     let Some((Some(thread), at)) = place else {
         return no("dealt with before it was announced");
     };
-    match repo::notifications::decide(conn, item, settings, now)? {
-        Decision::Deliver => {}
-        other => return Ok(Err(other)),
-    }
+    let tab = match repo::notifications::settled_tab(conn, thread, item.created_at, now)? {
+        SettledTab::In(tab) => tab,
+        SettledTab::Wait(until) => return Ok(Err(Decision::Defer(until))),
+        SettledTab::NoThread => return no("thread no longer present"),
+    };
     let excerpt = match repo::notifications::body_excerpt(conn, item.message_id)? {
         BodyExcerpt::Text(text) => text,
         BodyExcerpt::Pending if now - item.created_at < BODY_WAIT_MS => {
@@ -344,7 +402,7 @@ fn decide(
         .filter_map(|text| text.as_deref().map(str::trim))
         .find(|text| !text.is_empty())
         .unwrap_or_default();
-    Ok(Ok(Announced::New {
+    Ok(Ok(Mail {
         account: item.account_id,
         thread,
         message: item.message_id,
@@ -352,6 +410,8 @@ fn decide(
         subject,
         excerpt,
         at,
+        shared: shared(settings, &tab),
+        tab,
     }))
 }
 
@@ -408,6 +468,14 @@ impl Core {
     pub async fn announcements(&self, limit: i64) -> Result<Vec<Announcement>> {
         let limit = limit.clamp(1, MOST_WAITING);
         self.db.write(move |conn| hand_out(conn, limit)).await
+    }
+
+    /// The keys of all inbox tabs there are now, as in [`Mail::tab`]. A phone's
+    /// choice may name some that were deleted since.
+    pub async fn inbox_tabs(&self) -> Result<Vec<String>> {
+        self.db
+            .read(|conn| repo::notifications::inbox_tabs(conn))
+            .await
     }
 
     /// The host has everything up to `up_to` on its disk.
@@ -509,20 +577,32 @@ mod tests {
         all.into_iter().map(|a| a.what).collect()
     }
 
-    /// `(message, subject, excerpt)` of what is new.
-    fn news(conn: &mut Connection) -> Vec<(i64, String, String)> {
+    /// What came one by one.
+    fn new_mail(conn: &mut Connection) -> Vec<Mail> {
         all(conn)
             .into_iter()
             .filter_map(|what| match what {
-                Announced::New {
-                    message,
-                    subject,
-                    excerpt,
-                    ..
-                } => Some((message, subject, excerpt)),
-                Announced::Gone { .. } | Announced::More { .. } => None,
+                Announced::New(mail) => Some(mail),
+                _ => None,
             })
             .collect()
+    }
+
+    /// `(message, subject, excerpt)` of it.
+    fn news(conn: &mut Connection) -> Vec<(i64, String, String)> {
+        new_mail(conn)
+            .into_iter()
+            .map(|mail| (mail.message, mail.subject, mail.excerpt))
+            .collect()
+    }
+
+    fn moves_to(conn: &Connection, message: i64, tab: &str) {
+        conn.execute(
+            "UPDATE threads SET routed_tab = ?2
+             WHERE id = (SELECT thread_id FROM messages WHERE id = ?1)",
+            params![message, tab],
+        )
+        .unwrap();
     }
 
     fn outcome(conn: &Connection, message: i64) -> Option<String> {
@@ -546,14 +626,18 @@ mod tests {
         .unwrap();
         assert!(has_work(&conn, NOW).unwrap());
         assert!(pass(&mut conn, NOW).unwrap());
-        let new = |message, sender: &str, subject: &str, excerpt: &str| Announced::New {
-            account: 1,
-            thread: message,
-            message,
-            sender: sender.into(),
-            subject: subject.into(),
-            excerpt: excerpt.into(),
-            at: 1000,
+        let new = |message, sender: &str, subject: &str, excerpt: &str| {
+            Announced::New(Mail {
+                account: 1,
+                thread: message,
+                message,
+                sender: sender.into(),
+                subject: subject.into(),
+                excerpt: excerpt.into(),
+                at: 1000,
+                tab: "important".into(),
+                shared: true,
+            })
         };
         let expected = [
             new(first, "Bob", "Lunch?", "Shall we meet at noon"),
@@ -569,11 +653,14 @@ mod tests {
     }
 
     #[test]
-    fn the_shared_settings_decide() {
+    fn all_mail_comes_with_its_tab_and_what_the_shared_settings_say() {
         type Change = fn(&mut Settings);
-        let cases: [(Change, &[&str]); 4] = [
+        let cases: [(Change, &[&str]); 5] = [
             (|_| {}, &["person"]),
-            (|s| s.notification_scope = "all".into(), &["person", "list"]),
+            (
+                |s| s.notification_scope = "all".into(),
+                &["person", "list", "rule"],
+            ),
             (
                 |s| {
                     s.notification_scope = "tabs".into();
@@ -581,7 +668,20 @@ mod tests {
                 },
                 &["list"],
             ),
-            (|s| s.notifications_enabled = false, &[]),
+            (
+                |s| {
+                    s.notification_scope = "tabs".into();
+                    s.notification_tabs = vec!["split:7".into()];
+                },
+                &["rule"],
+            ),
+            (
+                |s| {
+                    s.notification_scope = "all".into();
+                    s.notifications_enabled = false;
+                },
+                &[],
+            ),
         ];
         for (change, expected) in cases {
             let mut conn = mailbox(change);
@@ -589,9 +689,18 @@ mod tests {
             let list = arrives(&conn, "list", Some("x"));
             conn.execute("UPDATE messages SET is_automated = 1 WHERE id = ?1", [list])
                 .unwrap();
+            let rule = arrives(&conn, "rule", Some("x"));
+            moves_to(&conn, rule, "split:7");
             pass(&mut conn, NOW).unwrap();
-            let subjects: Vec<_> = news(&mut conn).into_iter().map(|n| n.1).collect();
-            assert_eq!(subjects, expected);
+            let mails = new_mail(&mut conn);
+            let tabs: Vec<_> = mails.iter().map(|m| m.tab.as_str()).collect();
+            assert_eq!(tabs, ["important", "other", "split:7"]);
+            let shared: Vec<_> = mails
+                .iter()
+                .filter(|m| m.shared)
+                .map(|m| m.subject.as_str())
+                .collect();
+            assert_eq!(shared, expected);
             assert!(!waits(&conn).unwrap());
         }
     }
@@ -624,6 +733,57 @@ mod tests {
         assert!(!pass(&mut conn, NOW + 29_999).unwrap());
         assert!(pass(&mut conn, NOW + 60_000).unwrap());
         assert_eq!(news(&mut conn)[2].0, stuck);
+    }
+
+    #[test]
+    fn mail_that_changes_its_tab_is_reported_once() {
+        let mut conn = mailbox(|_| {});
+        let ids = [
+            arrives(&conn, "One", Some("x")),
+            arrives(&conn, "Two", Some("x")),
+            arrives(&conn, "Three", Some("x")),
+        ];
+        pass(&mut conn, NOW).unwrap();
+        let moved = |tab: &str, shared, messages: &[i64]| Announced::Moved {
+            tab: tab.into(),
+            shared,
+            messages: messages.to_vec(),
+        };
+        // While the AI thinks again nothing is known yet.
+        moves_to(&conn, ids[0], "pending");
+        assert!(!has_work(&conn, NOW).unwrap());
+        // Important without a tab of its own is the same tab.
+        moves_to(&conn, ids[1], "important");
+        assert!(!has_work(&conn, NOW).unwrap());
+
+        moves_to(&conn, ids[0], "label:9");
+        moves_to(&conn, ids[1], "split:7");
+        moves_to(&conn, ids[2], "label:9");
+        assert!(has_work(&conn, NOW).unwrap());
+        assert!(pass(&mut conn, NOW).unwrap());
+        assert_eq!(
+            all(&mut conn)[3..],
+            [
+                moved("label:9", false, &[ids[0], ids[2]]),
+                moved("split:7", false, &[ids[1]])
+            ]
+        );
+        assert!(!has_work(&conn, NOW).unwrap());
+
+        // Back, and one that was read has nowhere to go.
+        moves_to(&conn, ids[0], "important");
+        moves_to(&conn, ids[2], "important");
+        conn.execute("UPDATE messages SET is_read = 1 WHERE id = ?1", [ids[2]])
+            .unwrap();
+        assert!(pass(&mut conn, NOW).unwrap());
+        let messages = vec![ids[2]];
+        assert_eq!(
+            all(&mut conn)[5..],
+            [
+                Announced::Gone { messages },
+                moved("important", true, &[ids[0]])
+            ]
+        );
     }
 
     #[test]
@@ -678,7 +838,7 @@ mod tests {
             assert!(pass(&mut conn, NOW).unwrap(), "{sql}");
             let left = all(&mut conn);
             assert!(
-                matches!(&left[0], Announced::New { message, .. } if *message == seen),
+                matches!(&left[0], Announced::New(mail) if mail.message == seen),
                 "{sql}"
             );
             assert_eq!(
@@ -740,57 +900,47 @@ mod tests {
     }
 
     #[test]
-    fn a_few_missed_messages_are_announced_and_many_are_counted() {
-        for (count, single) in [(MOST_MISSED, true), (MOST_MISSED + 1, false)] {
-            let mut conn = mailbox(|_| {});
-            conn.execute_batch(
-                "INSERT INTO accounts (id, email, provider, auth_kind, username,
-                     imap_host, imap_port, smtp_host, smtp_port, created_at)
-                 VALUES (2, 'two@test.dev', 'imap', 'password', 'me', 'h', 993, 'h', 587, 0);",
-            )
+    fn missed_mail_comes_in_one_piece() {
+        let mut conn = mailbox(|_| {});
+        let ids: Vec<i64> = (0..12)
+            .map(|n| missed(&conn, &format!("Mail {n}")))
+            .collect();
+        moves_to(&conn, ids[0], "split:7");
+        let read = missed(&conn, "Read");
+        conn.execute("UPDATE messages SET is_read = 1 WHERE id = ?1", [read])
             .unwrap();
-            let ids: Vec<i64> = (0..count)
-                .map(|n| missed(&conn, &format!("Mail {n}")))
-                .collect();
-            conn.execute(
-                "UPDATE notification_outbox SET account_id = 2 WHERE message_id = ?1",
-                [ids[0]],
-            )
-            .unwrap();
-            // Not counted: read meanwhile, and not in a tab that notifies.
-            let read = missed(&conn, "Read");
-            conn.execute("UPDATE messages SET is_read = 1 WHERE id = ?1", [read])
-                .unwrap();
-            let list = missed(&conn, "List");
-            conn.execute("UPDATE messages SET is_automated = 1 WHERE id = ?1", [list])
-                .unwrap();
-            // Live mail doesn't wait for them.
-            let live = arrives(&conn, "Live", Some("x"));
-            assert!(pass(&mut conn, NOW).unwrap());
-            assert_eq!(news(&mut conn)[0].0, live);
-            assert_eq!(all(&mut conn).len(), 1);
-            assert!(waits(&conn).unwrap() && !has_work(&conn, NOW).unwrap());
+        // Live mail doesn't wait for them.
+        let live = arrives(&conn, "Live", Some("x"));
+        assert!(pass(&mut conn, NOW).unwrap());
+        assert_eq!(news(&mut conn)[0].0, live);
+        assert_eq!(all(&mut conn).len(), 1);
+        assert!(waits(&conn).unwrap() && !has_work(&conn, NOW).unwrap());
 
-            assert!(pass(&mut conn, NOW + MISSED_SETTLE_MS).unwrap());
-            let mut told = all(&mut conn);
-            told.remove(0);
-            if single {
-                let told: Vec<i64> = news(&mut conn)[1..].iter().map(|n| n.0).collect();
-                assert_eq!(told, ids);
-            } else {
-                let counts = [(1, count as u32 - 1), (2, 1)];
-                assert_eq!(
-                    told,
-                    counts.map(|(account, count)| Announced::More { account, count })
-                );
-            }
-            assert!(!waits(&conn).unwrap());
-            assert!(!pass(&mut conn, NOW + 2 * MISSED_SETTLE_MS).unwrap());
-        }
+        assert!(pass(&mut conn, NOW + MISSED_SETTLE_MS).unwrap());
+        let told = all(&mut conn);
+        let [_, Announced::Missed { mails }] = &told[..] else {
+            panic!("{told:?}")
+        };
+        let found: Vec<i64> = mails.iter().map(|mail| mail.message).collect();
+        assert_eq!(found, ids);
+        assert_eq!((mails[0].tab.as_str(), mails[0].shared), ("split:7", false));
+        assert_eq!(
+            (mails[1].tab.as_str(), mails[1].shared),
+            ("important", true)
+        );
+        assert!(!waits(&conn).unwrap());
+        assert!(!pass(&mut conn, NOW + 2 * MISSED_SETTLE_MS).unwrap());
+
+        // They can be taken back like any other.
+        conn.execute("UPDATE messages SET is_read = 1 WHERE id = ?1", [ids[5]])
+            .unwrap();
+        assert!(pass(&mut conn, NOW + 2 * MISSED_SETTLE_MS).unwrap());
+        let messages = vec![ids[5]];
+        assert_eq!(all(&mut conn).pop(), Some(Announced::Gone { messages }));
     }
 
     #[test]
-    fn missed_mail_is_counted_only_when_all_of_it_is_decided() {
+    fn missed_mail_comes_only_when_all_of_it_is_decided() {
         let mut conn = mailbox(|_| {});
         let first = missed(&conn, "First");
         conn.execute("UPDATE threads SET routed_tab = 'pending'", [])
@@ -808,7 +958,11 @@ mod tests {
         conn.execute("UPDATE threads SET routed_tab = 'important'", [])
             .unwrap();
         assert!(pass(&mut conn, NOW + 25_000).unwrap());
-        let told: Vec<i64> = news(&mut conn).iter().map(|n| n.0).collect();
+        let told = all(&mut conn);
+        let [Announced::Missed { mails }] = &told[..] else {
+            panic!("{told:?}")
+        };
+        let told: Vec<i64> = mails.iter().map(|mail| mail.message).collect();
         assert_eq!(told, [first, second]);
     }
 

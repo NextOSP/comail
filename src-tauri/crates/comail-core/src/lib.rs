@@ -73,7 +73,7 @@ const CHECK_BODY_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
-pub use crate::announce::{Announced, Announcement};
+pub use crate::announce::{Announced, Announcement, Mail};
 pub use crate::db::repo::notifications::{
     BodyExcerpt, Decision, NotificationOutboxItem, ROUTING_RECHECK_MS,
 };
@@ -303,8 +303,8 @@ pub struct CoreOptions {
     /// [`open_tracking`], and tells [`Core::record_open`]. `None`: no message
     /// is tracked. Only a server's is used.
     pub opens_base: Option<url::Url>,
-    /// Decide which new mail to announce, for [`Core::announcements`]. Only a
-    /// server does.
+    /// Announce new mail to the host, see [`Core::announcements`]. Only a server
+    /// does.
     pub announce: bool,
 }
 

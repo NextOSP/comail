@@ -724,25 +724,22 @@ async fn a_server_tells_its_host_which_mail_to_announce() {
     let [
         Announcement {
             seq,
-            what:
-                Announced::New {
-                    account: 1,
-                    thread: 1,
-                    message: 1,
-                    sender,
-                    subject,
-                    excerpt,
-                    ..
-                },
+            what: Announced::New(mail),
         },
     ] = &first[..]
     else {
         panic!("{first:?}")
     };
+    assert_eq!((mail.account, mail.thread, mail.message), (1, 1, 1));
     assert_eq!(
-        (sender.as_str(), subject.as_str(), excerpt.as_str()),
+        (
+            mail.sender.as_str(),
+            mail.subject.as_str(),
+            mail.excerpt.as_str()
+        ),
         ("bob@test.dev", "Subject 1", "Hello")
     );
+    assert_eq!((mail.tab.as_str(), mail.shared), ("important", true));
     // The host stopped before it had stored it.
     assert_eq!(next(&core).await, first);
     core.announced(*seq).await.unwrap();
@@ -765,7 +762,7 @@ async fn a_server_tells_its_host_which_mail_to_announce() {
     let core = start(dir.path(), announcing(false)).await;
     let waiting = next(&core).await;
     assert_eq!(waiting.len(), 2);
-    assert!(matches!(waiting[1].what, Announced::New { message: 2, .. }));
+    assert!(matches!(&waiting[1].what, Announced::New(mail) if mail.message == 2));
     stop(core).await;
 
     // Nothing of it is news after a restore.

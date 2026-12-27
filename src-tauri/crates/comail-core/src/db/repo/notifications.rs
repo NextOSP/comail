@@ -155,26 +155,50 @@ fn scope_allows(scope: &str, tabs: &[String], routed_key: &str) -> bool {
     }
 }
 
-/// Decide one item's fate without claiming it, so a wait-for-routing deferral
-/// never consumes a delivery attempt. Used for the desktop's banners and for
-/// what a server announces to phones.
+/// Whether the notification scope everyone shares lets mail in this tab through.
+pub fn shared_scope_allows(settings: &Settings, routed_key: &str) -> bool {
+    scope_allows(
+        &settings.notification_scope,
+        &settings.notification_tabs,
+        routed_key,
+    )
+}
+
+/// The tab a notification goes by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SettledTab {
+    In(String),
+    /// Still being chosen; look again at this epoch-ms.
+    Wait(i64),
+    NoThread,
+}
+
+/// The tab of mail that was enqueued at `created_at`. Waits only so long for
+/// the AI, then takes the tab the list shows the thread under meanwhile.
+pub fn settled_tab(
+    conn: &Connection,
+    thread_id: i64,
+    created_at: i64,
+    now: i64,
+) -> Result<SettledTab> {
+    Ok(match resolve_tab(conn, thread_id)? {
+        Some(RoutedTab::Resolved(key)) => SettledTab::In(key),
+        Some(RoutedTab::Pending { .. }) if now - created_at < MAX_ROUTING_WAIT_MS => {
+            SettledTab::Wait(now + ROUTING_RECHECK_MS)
+        }
+        Some(RoutedTab::Pending { fallback }) => SettledTab::In(fallback),
+        None => SettledTab::NoThread,
+    })
+}
+
+/// Decide the fate of one of the desktop's banners without claiming it, so a
+/// wait-for-routing deferral never consumes a delivery attempt.
 pub fn decide(
     conn: &Connection,
     item: &NotificationOutboxItem,
     settings: &Settings,
     now: i64,
 ) -> Result<Decision> {
-    let allows = |key: &str| {
-        scope_allows(
-            &settings.notification_scope,
-            &settings.notification_tabs,
-            key,
-        )
-    };
-    let by_scope = |key: &str| match allows(key) {
-        true => Decision::Deliver,
-        false => Decision::Suppress("out of notification scope"),
-    };
     // "all" needs no tab lookup at all.
     if settings.notification_scope == "all" {
         return Ok(Decision::Deliver);
@@ -184,14 +208,27 @@ pub fn decide(
             "thread unavailable for notification scope",
         ));
     };
-    Ok(match resolve_tab(conn, thread_id)? {
-        Some(RoutedTab::Resolved(key)) => by_scope(&key),
-        Some(RoutedTab::Pending { .. }) if now - item.created_at < MAX_ROUTING_WAIT_MS => {
-            Decision::Defer(now + ROUTING_RECHECK_MS)
-        }
-        Some(RoutedTab::Pending { fallback }) => by_scope(&fallback),
-        None => Decision::Suppress("thread no longer present"),
+    Ok(match settled_tab(conn, thread_id, item.created_at, now)? {
+        SettledTab::In(key) if shared_scope_allows(settings, &key) => Decision::Deliver,
+        SettledTab::In(_) => Decision::Suppress("out of notification scope"),
+        SettledTab::Wait(until) => Decision::Defer(until),
+        SettledTab::NoThread => Decision::Suppress("thread no longer present"),
     })
+}
+
+/// Every inbox tab there is, by its route key. The AI's categories are tabs
+/// only while they are on.
+pub fn inbox_tabs(conn: &Connection) -> Result<Vec<String>> {
+    let categories = crate::db::repo::settings::get(conn)?.auto_labels_enabled;
+    let mut stmt = conn.prepare(
+        "SELECT 'important' UNION ALL SELECT 'other'
+         UNION ALL SELECT 'split:' || id FROM split_rules WHERE target IS NULL
+         UNION ALL SELECT 'label:' || id FROM labels WHERE is_auto = 1 AND ?1",
+    )?;
+    let keys = stmt
+        .query_map([categories], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(keys)
 }
 
 /// Longest body excerpt a notification shows, in characters (before the "…").
@@ -556,6 +593,28 @@ mod tests {
         assert!(scope_allows("important", &tabs, "important"));
         assert!(!scope_allows("important", &tabs, "other"));
         assert!(!scope_allows("", &tabs, "other"));
+    }
+
+    #[test]
+    fn inbox_tabs_are_the_ones_the_app_shows() {
+        let c = testutil::conn();
+        c.execute_batch(
+            "DELETE FROM labels; DELETE FROM split_rules;
+             INSERT INTO labels (id, name, color, keyword, position, is_auto) VALUES
+                 (3, 'News', '#fff', 'news', 0, 1), (4, 'Mine', '#fff', 'mine', 1, 0);
+             INSERT INTO split_rules (id, name, target) VALUES
+                 (7, 'Team', NULL), (8, 'Into news', 'label:3');",
+        )
+        .unwrap();
+        let mut settings = crate::db::repo::settings::get(&c).unwrap();
+        for (categories, expected) in [
+            (true, &["important", "other", "split:7", "label:3"][..]),
+            (false, &["important", "other", "split:7"][..]),
+        ] {
+            settings.auto_labels_enabled = categories;
+            crate::db::repo::settings::set(&c, &settings).unwrap();
+            assert_eq!(inbox_tabs(&c).unwrap(), expected);
+        }
     }
 
     #[test]
