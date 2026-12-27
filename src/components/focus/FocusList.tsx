@@ -34,7 +34,7 @@ import { SPLIT_IMPORTANT, SPLIT_OTHER, useUi } from "../../stores/ui";
 import { Avatar } from "../kit/avatar/avatar";
 import { Skeleton } from "../kit/skeleton/skeleton";
 import { bundleSenders } from "../inbox/BundleRow";
-import { bundleRowTargets } from "../../keyboard/hoverTarget";
+import { bundleRowTargets, wasPressed } from "../../keyboard/hoverTarget";
 import { AsideTray } from "../common/AsideTray";
 import { ReauthBanner } from "../common/ReauthBanner";
 import { IconButton } from "../ui/Button";
@@ -291,7 +291,7 @@ export function FocusList({ hidden }: { hidden: boolean }) {
   // Keep the keyboard cursor on screen (also when it moved while reading, so
   // closing the reader lands back on the right row).
   useEffect(() => {
-    if (selectedThreadId == null) return;
+    if (selectedThreadId == null || wasPressed(selectedThreadId)) return;
     const list = itemsRef.current;
     const idx = list.findIndex((it) => it.kind === "thread" && it.thread.id === selectedThreadId);
     if (idx < 0) return;

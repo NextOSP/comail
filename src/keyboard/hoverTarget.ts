@@ -5,20 +5,18 @@
 // pointer position, so it follows rows that the reader scrolls under a still
 // mouse, and it costs nothing while the mouse moves.
 //
-// What is highlighted is what a key acts on (#239):
-// - Moving the mouse onto a row moves the keyboard cursor there, so the row
-//   under the mouse and the cursor are the same row, and the top email that
-//   was selected at launch can't be archived from far away.
-// - A bundle row (another tab collapsed into Important) is a target too: its
-//   emails, when the bundle holds them all. A bundle with more than it shows
-//   is no target, and neither falls back to the cursor: a key over a bundle
-//   never acts on a different email.
+// The mouse never selects by moving: the keyboard cursor stays where a click
+// or a key put it. (It used to follow the mouse, and near the bottom of the
+// list each move then scrolled the next row under the mouse.)
+//
+// A bundle row (another tab collapsed into Important) is a target too (#239):
+// its emails, when the bundle holds them all. A bundle with more than it shows
+// is no target, and neither falls back to the cursor: a key over a bundle
+// never acts on a different email.
 // Rows that shift because mail left the list, or the list coming back after an
 // open email, don't count: the row that lands under a still mouse isn't one the
 // reader pointed at, and the cursor is what they see highlighted.
 
-import { queryClient } from "../queries/client";
-import type { Settings } from "../ipc/types";
 import { useUi } from "../stores/ui";
 
 /** Mail rows carry `data-thread-row={threadId}` (classic and Focus lists). */
@@ -36,25 +34,20 @@ let pointer: { x: number; y: number; sx: number; sy: number } | null = null;
 /** Set when the keyboard moves the cursor: until the mouse really moves
  *  again, a row that merely sits under the idle pointer is not a target. */
 let stale = false;
-let follow = 0;
-
-function hoverActionsOn(): boolean {
-  return queryClient.getQueryData<Settings>(["settings"])?.hoverActions !== false;
-}
+/** The email whose row the mouse last pressed, until the keyboard moves on. */
+let pressed: number | null = null;
 
 function onMove(e: MouseEvent) {
   // Engines replay a mousemove at the same screen point after scrolling;
   // only a real move brings the pointer back into play.
   const moved = pointer == null || pointer.sx !== e.screenX || pointer.sy !== e.screenY;
   pointer = { x: e.clientX, y: e.clientY, sx: e.screenX, sy: e.screenY };
-  if (!moved) return;
-  stale = false;
-  if (!follow && typeof requestAnimationFrame === "function") {
-    follow = requestAnimationFrame(() => {
-      follow = 0;
-      cursorToPointer();
-    });
-  }
+  if (moved) stale = false;
+}
+
+function onPress(e: MouseEvent) {
+  const row = e.target instanceof Element ? e.target.closest(`[${THREAD_ROW_ATTR}]`) : null;
+  pressed = row ? Number(row.getAttribute(THREAD_ROW_ATTR)) : null;
 }
 
 /** The reader scrolled the list: the row they bring under the mouse is one
@@ -68,20 +61,6 @@ function onOut(e: MouseEvent) {
   if (e.relatedTarget == null) pointer = null;
 }
 
-/** Hover moves the keyboard cursor onto the row under the mouse, while the
- *  list is what the reader is working in: no email open, nothing checked. */
-export function cursorToPointer() {
-  if (!hoverActionsOn()) return;
-  const target = hoverTarget();
-  if (target == null || target.bundle) return;
-  const ui = useUi.getState();
-  if (ui.openThreadId != null || ui.selection.length > 0) return;
-  const [id] = target.ids;
-  const index = ui.visibleThreadIds.indexOf(id);
-  if (index < 0 || ui.selectedThreadId === id) return;
-  ui.selectThread(index, id);
-}
-
 let installed = false;
 
 /** Track the pointer for hover targets (idempotent). */
@@ -89,6 +68,7 @@ export function installHoverTarget() {
   if (installed || typeof window === "undefined") return () => {};
   installed = true;
   window.addEventListener("mousemove", onMove, { passive: true });
+  window.addEventListener("mousedown", onPress, { capture: true, passive: true });
   window.addEventListener("wheel", onWheel, { passive: true });
   document.addEventListener("mouseout", onOut);
   // Back from an open email: the pointer was on the email, not on a row.
@@ -99,9 +79,8 @@ export function installHoverTarget() {
     installed = false;
     pointer = null;
     unsubscribe();
-    if (follow && typeof cancelAnimationFrame === "function") cancelAnimationFrame(follow);
-    follow = 0;
     window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mousedown", onPress, { capture: true });
     window.removeEventListener("wheel", onWheel);
     document.removeEventListener("mouseout", onOut);
   };
@@ -111,6 +90,7 @@ export function installHoverTarget() {
  *  is the target until the mouse moves. */
 export function markPointerStale() {
   stale = true;
+  pressed = null;
 }
 
 /** What is under the mouse: one mail row, or a bundle row and its emails
@@ -135,6 +115,12 @@ export function hoverTarget(): { ids: number[]; bundle: boolean } | null {
     return { ids, bundle: true };
   }
   return null;
+}
+
+/** Whether this email became the cursor through a click or right-click on its
+ *  row: it's in sight already, so the list must not scroll it elsewhere. */
+export function wasPressed(threadId: number): boolean {
+  return pressed === threadId;
 }
 
 /** Test seam: pretend the pointer rests at a point. */

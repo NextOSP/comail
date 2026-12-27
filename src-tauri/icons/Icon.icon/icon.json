@@ -1,14 +1,31 @@
 {
   "fill": {
-    "solid": "srgb:0.46667,0.27843,1.00000,1.00000"
+    "solid": "srgb:0.02745,0.02353,0.04314,1.00000"
   },
   "groups": [
     {
       "layers": [
         {
           "glass": false,
-          "image-name": "envelope.png",
-          "name": "envelope"
+          "image-name": "orb.png",
+          "name": "orb"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "backdrop.png",
+          "name": "backdrop"
         }
       ],
       "shadow": {
