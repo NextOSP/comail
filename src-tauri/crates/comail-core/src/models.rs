@@ -151,6 +151,8 @@ pub struct ThreadSummary {
     pub follow_up_at: Option<i64>,
     /// That reminder came due with no reply: the thread is back in the inbox.
     pub follow_up_due: bool,
+    /// Which side sends the message queued in this thread.
+    pub send_from: Option<SendFrom>,
     /// Ids of labels present on any message in the thread.
     pub labels: Vec<i64>,
 }
@@ -214,14 +216,19 @@ pub struct MessageDetail {
     /// Email address or bare domain; the UI shows it as "via <domain>".
     pub via: Option<String>,
     /// A queued draft's delivery state, or "filing" while an accepted message
-    /// awaits its private Sent copy on the server.
+    /// awaits its private Sent copy on the server. "not_sent": it waited for a
+    /// server this computer has left, which never got it; nothing sends it.
     pub send_state: Option<String>,
-    /// The last delivery error when `send_state` is `"failed"`.
+    /// The last delivery error when `send_state` is `"failed"` or
+    /// `"not_sent"`.
     pub send_error: Option<String>,
     /// When a queued draft is due to go out (ms epoch), so a scheduled send
     /// can show its time. `None` for anything not waiting to send.
     #[serde(default)]
     pub send_at: Option<i64>,
+    /// Which side sends a queued draft.
+    #[serde(default)]
+    pub send_from: Option<SendFrom>,
     /// One-time verification code found in received mail (see [`crate::otp`]).
     pub verification_code: Option<String>,
 }
@@ -415,6 +422,30 @@ pub struct QueueSendArgs {
 pub struct QueueSendResult {
     pub action_id: i64,
     pub dispatch_at: i64,
+    pub send_from: SendFrom,
+}
+
+/// Which side sends a queued message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SendFrom {
+    /// This engine.
+    Device,
+    /// The server, once it hears of it. Until then nobody does.
+    Waiting,
+    /// The server.
+    Server,
+}
+
+impl rusqlite::types::FromSql for SendFrom {
+    fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
+        match value.as_str()? {
+            "device" => Ok(SendFrom::Device),
+            "waiting" => Ok(SendFrom::Waiting),
+            "server" => Ok(SendFrom::Server),
+            _ => Err(rusqlite::types::FromSqlError::InvalidType),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -4,6 +4,7 @@
 //! apps can open.
 
 use crate::db::DbKey;
+use comail_protocol::blob::BlobId;
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use ring::rand::{SecureRandom, SystemRandom};
 use std::io::{Error, ErrorKind, Result};
@@ -32,7 +33,23 @@ pub trait MissingFile: Send + Sync {
 #[derive(Clone, Default)]
 pub struct Files {
     key: Option<Arc<LessSafeKey>>,
+    names: Option<Arc<NameKeys>>,
     missing: Option<Arc<dyn MissingFile>>,
+}
+
+/// For [`Files::blob_name`].
+struct NameKeys {
+    seal: LessSafeKey,
+    nonce: ring::hmac::Key,
+}
+
+impl NameKeys {
+    fn nonce(&self, id: &BlobId) -> [u8; NONCE_LEN] {
+        let tag = ring::hmac::sign(&self.nonce, id.as_str().as_bytes());
+        let mut nonce = [0u8; NONCE_LEN];
+        nonce.copy_from_slice(&tag.as_ref()[..NONCE_LEN]);
+        nonce
+    }
 }
 
 impl Files {
@@ -44,8 +61,21 @@ impl Files {
             .expand(&[b"files v1"], &AES_256_GCM)
             .expect("one key fits HKDF's output")
             .into();
+        let names = NameKeys {
+            seal: LessSafeKey::new(
+                secret
+                    .expand(&[b"file names v1"], &AES_256_GCM)
+                    .expect("one key fits HKDF's output")
+                    .into(),
+            ),
+            nonce: secret
+                .expand(&[b"file name nonces v1"], ring::hmac::HMAC_SHA256)
+                .expect("one key fits HKDF's output")
+                .into(),
+        };
         Files {
             key: Some(Arc::new(LessSafeKey::new(key))),
+            names: Some(Arc::new(names)),
             missing: None,
         }
     }
@@ -90,6 +120,52 @@ impl Files {
     /// Whether paths can be handed to other apps.
     pub fn are_plain(&self) -> bool {
         self.key.is_none()
+    }
+
+    /// What a file kept by its content is called on disk. With a key the name
+    /// is encrypted, or someone with the disk could tell whether a file they
+    /// have is among these. The same id always gets the same name: the nonce is
+    /// made from the id.
+    pub fn blob_name(&self, id: &BlobId) -> String {
+        let Some(keys) = &self.names else {
+            return id.as_str().to_owned();
+        };
+        let nonce = keys.nonce(id);
+        let mut sealed = id.as_str().as_bytes().to_vec();
+        let tag = keys
+            .seal
+            .seal_in_place_separate_tag(
+                Nonce::assume_unique_for_key(nonce),
+                Aad::empty(),
+                &mut sealed,
+            )
+            .expect("a digest is short enough");
+        [&nonce[..], &sealed, tag.as_ref()]
+            .concat()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    /// The opposite of [`Files::blob_name`].
+    pub fn blob_named(&self, name: &str) -> Option<BlobId> {
+        let Some(keys) = &self.names else {
+            return BlobId::parse(name);
+        };
+        if !name.is_ascii() || name.len() % 2 != 0 || name.len() / 2 < NONCE_LEN + TAG_LEN {
+            return None;
+        }
+        let mut bytes = (0..name.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&name[i..i + 2], 16).ok())
+            .collect::<Option<Vec<u8>>>()?;
+        let mut sealed = bytes.split_off(NONCE_LEN);
+        let nonce = Nonce::try_assume_unique_for_key(&bytes).ok()?;
+        let id = keys
+            .seal
+            .open_in_place(nonce, Aad::empty(), &mut sealed)
+            .ok()?;
+        BlobId::parse(std::str::from_utf8(id).ok()?)
     }
 
     /// The bytes to store for `plain`.
@@ -226,5 +302,22 @@ mod tests {
         }
         assert!(files.open(b"a plain file from before".to_vec()).is_err());
         assert_eq!(Files::default().seal(b"as is").unwrap(), b"as is");
+    }
+
+    #[test]
+    fn stored_names_tell_nothing_without_the_key() {
+        let id = |b: &str| BlobId::parse(&b.repeat(64)).unwrap();
+        let files = Files::encrypted(&DbKey::new([1; 32]));
+        let name = files.blob_name(&id("a"));
+        assert_eq!(name, files.blob_name(&id("a")), "found again");
+        assert_ne!(name, files.blob_name(&id("b")));
+        assert!(!name.contains(id("a").as_str()));
+        assert_eq!(files.blob_named(&name), Some(id("a")));
+        assert_eq!(files.blob_named("photo.png"), None);
+        assert_eq!(files.blob_named(id("a").as_str()), None);
+        let other = Files::encrypted(&DbKey::new([2; 32]));
+        assert_ne!(name, other.blob_name(&id("a")));
+        assert_eq!(other.blob_named(&name), None);
+        assert_eq!(Files::default().blob_name(&id("a")), id("a").as_str());
     }
 }

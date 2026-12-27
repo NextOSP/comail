@@ -7,6 +7,7 @@ pub mod repo;
 
 use crate::error::{CoreError, Result};
 use crate::files::Files;
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
 use std::sync::mpsc;
@@ -98,6 +99,14 @@ fn run_job(conn: &mut Connection, job: Job) {
     }
 }
 
+fn files_for(options: &DbOptions) -> Files {
+    options
+        .key
+        .as_ref()
+        .map(Files::encrypted)
+        .unwrap_or_default()
+}
+
 fn open_connection(path: &Path, options: DbOptions) -> Result<Connection> {
     // Before anything that writes, so a wrong key leaves the file as it is.
     let conn = unlock(path, options.key)?;
@@ -111,6 +120,17 @@ fn open_connection(path: &Path, options: DbOptions) -> Result<Connection> {
     conn.pragma_update(None, "cache_size", -options.page_cache_kib)?;
     conn.pragma_update(None, "temp_store", "MEMORY")?;
     conn.busy_timeout(std::time::Duration::from_secs(10))?;
+    let files = files_for(&options);
+    conn.create_scalar_function(
+        "blob_name",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        move |args| {
+            let id: String = args.get(0)?;
+            Ok(comail_protocol::blob::BlobId::parse(&id)
+                .map_or_else(|| "missing".to_owned(), |id| files.blob_name(&id)))
+        },
+    )?;
     Ok(conn)
 }
 
@@ -200,11 +220,7 @@ impl Db {
         Ok(Db {
             write_tx,
             read_tx,
-            files: options
-                .key
-                .as_ref()
-                .map(Files::encrypted)
-                .unwrap_or_default(),
+            files: files_for(&options),
         })
     }
 

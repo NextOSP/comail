@@ -1034,6 +1034,35 @@ async fn another_server_at_the_address_gets_nothing() {
     assert_same(&w, "after the right server came back").await;
 }
 
+fn shown(subject: &str, state: &str, from: &str) -> (String, String, String) {
+    (subject.into(), state.into(), from.into())
+}
+
+/// The Outbox as the screen gets it: subject, state, and who sends it.
+async fn outbox(core: &Core) -> Vec<(String, String, String)> {
+    let list = json!({ "view": "outbox" });
+    let page = comail_api::dispatch(core, "list_threads", &list, Box::new(|_| {})).await;
+    let page: Value = serde_json::from_str(&page.unwrap()).unwrap();
+    let mut rows = Vec::new();
+    for thread in page["threads"].as_array().unwrap() {
+        let open = json!({ "threadId": thread["id"] });
+        let detail = comail_api::dispatch(core, "get_thread", &open, Box::new(|_| {})).await;
+        let detail: Value = serde_json::from_str(&detail.unwrap()).unwrap();
+        let message = &detail["messages"][0];
+        assert_eq!(message["sendFrom"], thread["sendFrom"]);
+        // A date to show for everything that is still to go out.
+        assert_eq!(message["sendAt"].is_i64(), message["sendFrom"].is_string());
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+        rows.push((
+            text(&message["subject"]),
+            text(&message["sendState"]),
+            text(&message["sendFrom"]),
+        ));
+    }
+    rows.sort();
+    rows
+}
+
 #[tokio::test]
 async fn leaving_the_server_keeps_everything_and_sends_nothing() {
     let w = world(130, 1).await;
@@ -1052,7 +1081,26 @@ async fn leaving_the_server_keeps_everything_and_sends_nothing() {
     call(a, "perform_action", star).await.unwrap();
     let before = subjects(a.core()).await;
 
+    assert_eq!(
+        outbox(a.core()).await,
+        [
+            shown("never left", "queued", "waiting"),
+            shown("perhaps", "queued", "waiting"),
+            shown("the server sends this", "queued", "server"),
+        ]
+    );
+
     let left = a.core().db.write(copy::detach).await.unwrap();
+    // What the person sees: nothing is missing, and only a message the server
+    // can't have is an ordinary failure, which offers to send it again.
+    assert_eq!(
+        outbox(a.core()).await,
+        [
+            shown("never left", "not_sent", ""),
+            shown("perhaps", "unconfirmed", ""),
+            shown("the server sends this", "unconfirmed", "server"),
+        ]
+    );
     assert_eq!(subjects(a.core()).await, before);
     assert_eq!(
         (left.not_sent.len(), left.unsure.len(), left.at_server.len()),
@@ -1076,7 +1124,7 @@ async fn leaving_the_server_keeps_everything_and_sends_nothing() {
     reasons.sort();
     let expected = [
         ("never left", "This message was not sent."),
-        ("perhaps", "Delivery could not be confirmed."),
+        ("perhaps", "Your server may still send this message."),
         (
             "the server sends this",
             "Your server has this message and sends it.",
@@ -1141,4 +1189,29 @@ async fn changes_are_kept_until_a_backup_has_them() {
     careful.set_backed_up(seq);
     a.sync().await.unwrap();
     assert_eq!(count(a.core(), KEPT).await, 0);
+}
+
+#[tokio::test]
+async fn uploaded_files_go_when_nothing_uses_them() {
+    let w = world(132, 0).await;
+    use sha2::Digest;
+    let server = &w.server;
+    let core = server.core();
+    let id = |bytes: &[u8]| BlobId::from_digest(&sha2::Sha256::digest(bytes).into());
+    let (used, unused) = (id(b"used"), id(b"unused"));
+    assert!(core.store_blob(&used, b"used").await.unwrap());
+    let upload = w._dir.path().join("upload");
+    std::fs::write(&upload, b"unused").unwrap();
+    assert!(!core.store_blob_file(&used, &upload).await.unwrap());
+    assert!(core.store_blob_file(&unused, &upload).await.unwrap());
+    assert_eq!(core.blob_size(&unused).await, Some(6));
+    let file = json!({ "filePath": core.blob_path(&used), "filename": "a.txt" });
+    let args = draft(None, "with a file", json!([file]));
+    comail_api::dispatch(core, "save_draft", &args, Box::new(|_| {}))
+        .await
+        .unwrap();
+    assert_eq!(server.prune_blobs(now_ms() - DAY).await.unwrap(), 0);
+    assert_eq!(server.prune_blobs(now_ms() + 1).await.unwrap(), 1);
+    assert_eq!(core.blob_size(&unused).await, None);
+    assert!(core.has_blob(&used).await);
 }

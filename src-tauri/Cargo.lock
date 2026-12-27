@@ -1059,7 +1059,7 @@ dependencies = [
 
 [[package]]
 name = "comail-api"
-version = "0.2.70"
+version = "0.2.71"
 dependencies = [
  "async-trait",
  "comail-core",
@@ -1144,7 +1144,7 @@ dependencies = [
 
 [[package]]
 name = "comail-protocol"
-version = "0.2.70"
+version = "0.2.71"
 dependencies = [
  "serde",
  "serde_json",

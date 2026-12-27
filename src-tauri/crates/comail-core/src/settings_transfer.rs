@@ -85,7 +85,7 @@ impl Kind {
 }
 
 /// Settings keys (camelCase, as serialized) that never leave this machine.
-const NEVER_EXPORT: &[&str] = &[
+pub(crate) const NEVER_EXPORT: &[&str] = &[
     "signatures",
     "signatureList",
     "signatureDefaults",
@@ -102,7 +102,7 @@ const RULES_KEY: &str = "aiAutomationRules";
 /// OAuth app credentials: exported only when the user includes secrets.
 const SECRET_SETTINGS: &[&str] = &["googleClientSecret", "msClientSecret"];
 
-fn in_ai_section(key: &str) -> bool {
+pub(crate) fn in_ai_section(key: &str) -> bool {
     key.starts_with("ai")
         || key.starts_with("decision")
         || key.starts_with("embedding")
@@ -304,12 +304,15 @@ fn set_or_clear(map: &mut HashMap<String, String>, key: &str, value: &Option<Str
 }
 
 /// What [`apply_extras`] changed.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ExtrasApplied {
     pub snippets: usize,
     pub labels: usize,
     pub splits: usize,
     pub accounts: usize,
+    /// The file's ids and the ids here.
+    pub label_map: HashMap<i64, i64>,
+    pub split_map: HashMap<i64, i64>,
 }
 
 impl ExtrasApplied {
@@ -635,6 +638,8 @@ pub fn apply_extras(
             applied.snippets += 1;
         }
     }
+    applied.label_map = label_map.unwrap_or_default();
+    applied.split_map = split_map.unwrap_or_default();
     Ok(applied)
 }
 

@@ -92,6 +92,14 @@ impl SyncServer {
         self.backed_up.fetch_max(seq, Ordering::Relaxed);
     }
 
+    /// Remove uploaded files that no draft has used since `before` (ms). See
+    /// [`Core::prune_blobs`]; this one also keeps out of the way of an op that
+    /// is being applied.
+    pub async fn prune_blobs(&self, before: i64) -> Result<usize> {
+        let _turn = self.turn.lock().await;
+        self.core.prune_blobs(before).await
+    }
+
     fn backed_up(&self) -> Option<i64> {
         Some(self.backed_up.load(Ordering::Relaxed)).filter(|seq| *seq >= 0)
     }

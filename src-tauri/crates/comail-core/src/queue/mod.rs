@@ -1636,6 +1636,21 @@ async fn send_action(
                     in_reply_to = Some(pmid);
                 }
             }
+            if in_reply_to.is_none() {
+                // Moved here from a computer, ahead of the message it answers.
+                let moved: Option<String> = conn
+                    .query_row(
+                        "SELECT reply_refs FROM drafts_meta WHERE message_id = ?1",
+                        [draft_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .flatten();
+                if let Some(moved) = moved {
+                    refs = serde_json::from_str(&moved)?;
+                    in_reply_to = refs.last().cloned();
+                }
+            }
             Ok((detail, (refs, in_reply_to)))
         })
         .await?;

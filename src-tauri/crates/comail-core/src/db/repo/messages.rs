@@ -1021,6 +1021,7 @@ fn detail_from_row(row: &rusqlite::Row) -> rusqlite::Result<MessageDetail> {
         send_state: row.get("send_state")?,
         send_error: row.get("send_error")?,
         send_at: row.get("send_at")?,
+        send_from: row.get("send_from")?,
         verification_code,
     })
 }
@@ -1035,6 +1036,7 @@ const SEND_STATE_COLS: &str = "
                  WHEN pa.state = 'inflight' AND pa.send_phase IS NOT NULL THEN 'sending'
                  WHEN pa.state = 'failed' AND pa.send_phase = 'dispatching' THEN 'unconfirmed'
                  WHEN pa.state = 'failed' AND pa.send_phase = 'accepted' THEN 'accepted'
+                 WHEN pa.state = 'failed' AND pa.left_as = 'not_sent' THEN 'not_sent'
                  WHEN pa.state = 'failed' OR pa.last_error IS NOT NULL
                  THEN 'failed' ELSE 'queued' END
      FROM pending_actions pa
@@ -1049,8 +1051,11 @@ const SEND_STATE_COLS: &str = "
      ORDER BY (pa.state IN ('pending', 'inflight') OR pa.send_phase IS NOT NULL) DESC, pa.id DESC LIMIT 1) AS send_error,
     (SELECT pa.not_before
      FROM pending_actions pa
-     WHERE pa.message_id = m.id AND m.is_draft = 1 AND pa.kind = 'send' AND pa.state = 'pending'
-     ORDER BY pa.id DESC LIMIT 1) AS send_at";
+     WHERE pa.message_id = m.id AND m.is_draft = 1 AND pa.kind = 'send'
+       AND (pa.state = 'pending' OR (pa.state = 'failed' AND pa.left_as = 'server'))
+     ORDER BY pa.id DESC LIMIT 1) AS send_at,
+    (SELECT pa.send_from FROM queued_sends pa WHERE pa.message_id = m.id AND m.is_draft = 1)
+      AS send_from";
 
 fn attachment_meta_from_row(
     row: &rusqlite::Row,

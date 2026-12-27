@@ -24,6 +24,7 @@ mod mail_tls;
 pub mod mcp;
 pub mod mime;
 pub mod models;
+pub mod moving;
 pub mod notice;
 pub mod oauth;
 pub mod otp;
@@ -349,6 +350,8 @@ pub struct Core {
     /// touching OAuth tokens, so the OS keyring prompt never lands on top of
     /// the intro. A timeout fallback keeps tray-only/headless syncing alive.
     ui_ready: Arc<tokio::sync::Notify>,
+    /// Held while uploaded files are added or cleared away.
+    blobs: Arc<tokio::sync::Mutex<()>>,
     /// Serializes AI routing passes so the background router and an inline
     /// re-sort never classify the same 'pending' threads twice.
     ai_router_lock: Arc<tokio::sync::Mutex<()>>,
@@ -458,6 +461,7 @@ impl Core {
             embed: Arc::new(embed::EmbedState::new()),
             oauth_cancel: Arc::new(tokio::sync::Notify::new()),
             ui_ready: Arc::new(tokio::sync::Notify::new()),
+            blobs: Arc::new(tokio::sync::Mutex::new(())),
             ai_router_lock: Arc::new(tokio::sync::Mutex::new(())),
             check_body_waits: Arc::new(std::sync::Mutex::new(HashMap::new())),
             org_photo_blocked: Arc::new(std::sync::Mutex::new(HashMap::new())),
@@ -476,6 +480,9 @@ impl Core {
             core.db.write(replication::copy::recover).await?;
             return Ok(core);
         }
+
+        // Before an account starts: its password may still have to be put in place.
+        core.finish_moves(false).await?;
 
         // Recover any actions orphaned mid-flight by a previous crash/kill, so a
         // send that was executing when the app died retries instead of sticking
@@ -763,6 +770,30 @@ impl Core {
     async fn spawn_actor(&self, cfg: AccountConfig) {
         let handle = spawn_account(&self.tasks, self.sync_ctx(), cfg);
         self.handles.write().await.insert(handle.account_id, handle);
+    }
+
+    /// Start the work of accounts that were added all at once.
+    pub(crate) async fn start_accounts(&self, ids: &[i64]) -> Result<()> {
+        let (configs, calendars, contacts) = self
+            .db
+            .read(|conn| {
+                Ok((
+                    repo::accounts::list_configs(conn)?,
+                    repo::caldav::all_configs(conn)?,
+                    repo::carddav::all_configs(conn)?,
+                ))
+            })
+            .await?;
+        for config in configs.into_iter().filter(|c| ids.contains(&c.id)) {
+            self.spawn_actor(config).await;
+        }
+        for config in calendars.iter().filter(|c| ids.contains(&c.account_id)) {
+            self.spawn_cal_task(config.account_id).await;
+        }
+        for config in contacts.iter().filter(|c| ids.contains(&c.account_id)) {
+            self.spawn_contacts_task(config.account_id).await;
+        }
+        Ok(())
     }
 
     async fn spawn_cal_task(&self, account_id: i64) {
@@ -2059,7 +2090,17 @@ impl Core {
         self.paths
             .draft_attachments_dir()
             .join("blobs")
-            .join(id.as_str())
+            .join(self.db.files().blob_name(id))
+    }
+
+    /// How many bytes a kept file has. `None`: it isn't here.
+    pub async fn blob_size(&self, id: &BlobId) -> Option<u64> {
+        let path = self.blob_path(id);
+        if !self.db.files().is_here(&path).await {
+            return None;
+        }
+        let stored = tokio::fs::metadata(&path).await.ok()?;
+        Some(self.db.files().plain_len(stored.len()))
     }
 
     pub async fn has_blob(&self, id: &BlobId) -> bool {
@@ -2074,7 +2115,7 @@ impl Core {
     /// kept file, downloaded or not, is recognised by its path.
     pub async fn keep_as_blob(&self, path: &str) -> Result<BlobId> {
         use sha2::Digest;
-        if let Some(id) = blob_at(&self.paths.draft_attachments_dir(), path) {
+        if let Some(id) = blob_at(&self.staging(), path) {
             return Ok(id);
         }
         let staged = stage_draft_attachment(&self.staging(), path, "attachment").await?;
@@ -2143,7 +2184,20 @@ impl Core {
         if BlobId::from_digest(&sha2::Sha256::digest(bytes).into()) != *id {
             return Ok(false);
         }
+        let _guard = self.blobs.lock().await;
         let path = self.blob_path(id);
+        // Noted before the file is written, so that none is ever forgotten.
+        let (key, name) = (path.to_string_lossy().into_owned(), id.clone());
+        self.db
+            .write(move |conn| {
+                conn.execute(
+                    "INSERT INTO sync_blobs (path, blob, kept_at) VALUES (?1, ?2, ?3)
+                     ON CONFLICT DO UPDATE SET kept_at = excluded.kept_at",
+                    params![key, name.as_str(), now_ms()],
+                )?;
+                Ok(())
+            })
+            .await?;
         if self.has_blob(id).await {
             return Ok(true);
         }
@@ -2154,6 +2208,37 @@ impl Core {
         self.db.files().write(&part, bytes).await?;
         tokio::fs::rename(&part, &path).await?;
         Ok(true)
+    }
+
+    /// [`Core::store_blob`] for a host that received the bytes into a file. The
+    /// caller removes that file.
+    pub async fn store_blob_file(&self, id: &BlobId, from: &std::path::Path) -> Result<bool> {
+        self.store_blob(id, &tokio::fs::read(from).await?).await
+    }
+
+    /// Remove uploaded files that no draft has used since `before` (ms). A
+    /// file may be uploaded a while before the change that uses it, so leave a
+    /// day or more. Returns how many.
+    pub async fn prune_blobs(&self, before: i64) -> Result<usize> {
+        let _guard = self.blobs.lock().await;
+        let unused: Vec<String> = self
+            .db
+            .write(move |conn| {
+                Ok(conn
+                    .prepare(
+                        "DELETE FROM sync_blobs WHERE kept_at < ?1
+                           AND NOT EXISTS (SELECT 1 FROM draft_attachments d
+                                           WHERE d.file_path = sync_blobs.path)
+                         RETURNING path",
+                    )?
+                    .query_map([before], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?)
+            })
+            .await?;
+        for path in &unused {
+            self.db.files().remove(path).await;
+        }
+        Ok(unused.len())
     }
 
     /// Keep a file for a draft and return the entry [`Core::save_draft`]
@@ -2391,6 +2476,10 @@ impl Core {
         Ok(QueueSendResult {
             action_id,
             dispatch_at,
+            send_from: match self.role {
+                SyncRole::Replica => SendFrom::Waiting,
+                _ => SendFrom::Device,
+            },
         })
     }
 
@@ -7344,7 +7433,7 @@ async fn stage_draft_attachment(
     src: &str,
     filename: &str,
 ) -> Result<String> {
-    if blob_at(&staging.dir, src).is_some() {
+    if blob_at(staging, src).is_some() {
         // On a copy the file itself may still be at the server.
         return Ok(src.to_owned());
     }
@@ -7366,11 +7455,11 @@ async fn stage_draft_attachment(
 }
 
 /// The blob a path names, if it is one of [`Core::blob_path`]'s.
-fn blob_at(staging: &std::path::Path, path: &str) -> Option<BlobId> {
+fn blob_at(staging: &files::Staging, path: &str) -> Option<BlobId> {
     let name = std::path::Path::new(path)
-        .strip_prefix(staging.join("blobs"))
+        .strip_prefix(staging.dir.join("blobs"))
         .ok()?;
-    BlobId::parse(name.to_str()?)
+    staging.files.blob_named(name.to_str()?)
 }
 
 /// A free place in the staging area, in a folder of its own so the file keeps

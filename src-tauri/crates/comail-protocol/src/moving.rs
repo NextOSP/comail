@@ -17,7 +17,9 @@
 //! 6. The computer switches to a new replica and keeps its old database.
 //!
 //! `cancel` ends an open move and is refused with `wrong_state` once the move
-//! is committed. `committed` and `cancelled` are final but for one case, below. If the reply
+//! is committed. Both can be repeated, and `cancel` works for an id the server
+//! never saw, whose `POST /v1/move` it then refuses. `committed` and
+//! `cancelled` are final but for one case, below. If the reply
 //! to `commit` is lost, the computer asks for the status before it does
 //! anything else. While it can't find out, it holds the messages that were
 //! part of the move, since the server may be sending them.
@@ -82,7 +84,7 @@ pub struct MoveReceipt {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bundle_digest: Option<String>,
     /// HMAC-SHA-256 (hex) of the secrets' canonical JSON (the `values` map),
-    /// keyed with [`MoveSecrets::nonce`].
+    /// keyed with the text of [`MoveSecrets::nonce`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secrets_proof: Option<String>,
     /// Blobs the bundle names that the server doesn't have. `commit` is
@@ -116,7 +118,7 @@ pub struct MoveBundle {
     /// By name, without device settings and secrets.
     #[serde(default)]
     pub settings: Map<String, Value>,
-    /// Rows of `snippets`, `labels` and `split_rules` with their columns.
+    /// Snippets, labels and inbox tabs as an exported settings file has them.
     #[serde(default)]
     pub snippets: Vec<Map<String, Value>>,
     #[serde(default)]
@@ -138,6 +140,10 @@ pub struct MovedAccount {
     pub email: String,
     /// The account's row, without `id` and `sync_state`.
     pub row: Map<String, Value>,
+    /// Its color, short name, theme and signatures, as an exported settings
+    /// file has them.
+    #[serde(default)]
+    pub prefs: Map<String, Value>,
     /// Rows of `caldav_config` and `carddav_config`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calendar: Option<Map<String, Value>>,
@@ -182,13 +188,21 @@ pub struct MovedDraft {
     /// `save_draft`'s arguments without `draftId`, `inReplyToMessageId` and
     /// `attachments`. `accountId` is a [`MovedAccount::id`].
     pub args: Map<String, Value>,
-    /// The Message-ID it answers.
+    /// Its own Message-ID, when the provider's Drafts folder has a copy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub in_reply_to: Option<String>,
+    pub message_id: Option<String>,
+    /// The Message-IDs of the conversation it answers, the answered message
+    /// last. The reply carries them even when the server doesn't have that
+    /// message yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<String>,
     #[serde(default)]
     pub attachments: Vec<BlobFile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scheduled: Option<Scheduled>,
+    /// It may have been sent already; the person decides.
+    #[serde(default)]
+    pub unconfirmed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

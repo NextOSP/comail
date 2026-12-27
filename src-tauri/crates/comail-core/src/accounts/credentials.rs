@@ -95,6 +95,19 @@ impl Credentials {
         self.0.delete(&slot_key(account_id, &slot))
     }
 
+    /// By full name, for secrets on their way between computers.
+    pub(crate) fn load_key(&self, key: &str) -> Result<Option<String>> {
+        self.0.load(key)
+    }
+
+    pub(crate) fn store_key(&self, key: &str, secret: &str) -> Result<()> {
+        self.0.store(key, secret)
+    }
+
+    pub(crate) fn delete_key(&self, key: &str) -> Result<()> {
+        self.0.delete(key)
+    }
+
     /// Forget everything stored for one account.
     pub fn delete_all(&self, account_id: i64) {
         for slot in [
@@ -226,7 +239,7 @@ fn update_file(path: &Path, edit: impl FnOnce(&mut HashMap<String, String>) -> b
     Ok(())
 }
 
-fn slot_key(account_id: i64, slot: &Slot) -> String {
+pub(crate) fn slot_key(account_id: i64, slot: &Slot) -> String {
     format!("{account_id}:{}", slot.name())
 }
 

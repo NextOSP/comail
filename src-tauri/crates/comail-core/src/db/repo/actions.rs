@@ -198,6 +198,11 @@ pub(crate) fn due_mail_actions(
            AND kind NOT LIKE 'cal!_%' ESCAPE '!'
            AND (NOT ?4 OR kind = 'send')
            AND NOT EXISTS (
+               SELECT 1 FROM app_settings p, json_each(p.value) j
+               WHERE p.key = 'sending_paused' AND pending_actions.kind = 'send'
+                 AND j.value IN ('all', pending_actions.message_id)
+           )
+           AND NOT EXISTS (
                SELECT 1 FROM pending_actions predecessor
                WHERE predecessor.account_id = pending_actions.account_id
                  AND predecessor.message_id = pending_actions.message_id
@@ -281,6 +286,9 @@ pub fn set_state(conn: &Connection, id: i64, state: &str, error: Option<&str>) -
     Ok(())
 }
 
+// `sending_paused` holds messages back while a server may be taking them over
+// (see `moving::local`). One the server may already have can't be cancelled.
+
 /// Atomically claim a pending action for execution. Returns false if it was
 /// cancelled (or otherwise transitioned) since being read - the executor must
 /// skip it in that case.
@@ -288,6 +296,11 @@ pub fn try_claim(conn: &Connection, id: i64) -> Result<bool> {
     let n = conn.execute(
         "UPDATE pending_actions SET state = 'inflight'
          WHERE id = ?1 AND state = 'pending'
+           AND NOT EXISTS (
+               SELECT 1 FROM app_settings p, json_each(p.value) j
+               WHERE p.key = 'sending_paused' AND pending_actions.kind = 'send'
+                 AND j.value IN ('all', pending_actions.message_id)
+           )
            AND NOT EXISTS (
                SELECT 1 FROM pending_actions predecessor
                WHERE predecessor.account_id = pending_actions.account_id
@@ -380,6 +393,10 @@ pub fn try_cancel(conn: &Connection, id: i64) -> Result<bool> {
     let n = conn.execute(
         "UPDATE pending_actions SET state = 'cancelled', finished_at = ?2
          WHERE id = ?1 AND kind != 'file_sent'
+           AND NOT EXISTS (
+               SELECT 1 FROM app_settings p, json_each(p.value) j
+               WHERE p.key = 'sending_paused' AND kind = 'send' AND j.value = message_id
+           )
            AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.movePhase') IS NULL ELSE 0 END
            AND (state = 'pending'
              OR (kind = 'send' AND state = 'inflight' AND send_phase IS NULL))",

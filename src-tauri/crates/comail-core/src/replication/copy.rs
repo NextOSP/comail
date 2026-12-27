@@ -591,6 +591,7 @@ fn partial_condition(sql: &str) -> Option<&str> {
 /// Where a draft's file is kept here, whether or not it was downloaded.
 fn blob_path(tx: &Transaction<'_>, row: &Map<String, Value>) -> Result<String> {
     let blob = row.get("blob").and_then(Value::as_str).unwrap_or("missing");
+    let name: String = tx.query_row("SELECT blob_name(?1)", [blob], |r| r.get(0))?;
     let dir: String = tx
         .query_row(
             "SELECT value FROM app_settings WHERE key = 'sync_blob_dir'",
@@ -600,7 +601,7 @@ fn blob_path(tx: &Transaction<'_>, row: &Map<String, Value>) -> Result<String> {
         .optional()?
         .unwrap_or_default();
     Ok(std::path::Path::new(&dir)
-        .join(blob)
+        .join(name)
         .to_string_lossy()
         .into_owned())
 }
@@ -902,13 +903,18 @@ pub fn detach(conn: &mut Connection) -> Result<Left> {
             )?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
+        let left_as = [Some("not_sent"), None, Some("server")];
         let mut found = Vec::new();
         for (action, draft, op) in sends {
             // A send phase keeps a message from being edited or sent again by
             // accident; one that never left needs no such care.
             let (list, phase, why) = match op.as_deref() {
                 Some("local" | "queued") => (0, None, "This message was not sent."),
-                Some("sent") => (1, Some("dispatching"), "Delivery could not be confirmed."),
+                Some("sent") => (
+                    1,
+                    Some("dispatching"),
+                    "Your server may still send this message.",
+                ),
                 _ => (
                     2,
                     Some("dispatching"),
@@ -917,8 +923,8 @@ pub fn detach(conn: &mut Connection) -> Result<Left> {
             };
             tx.execute(
                 "UPDATE pending_actions SET state = 'failed', finished_at = ?2, send_phase = ?3,
-                        last_error = ?4 WHERE id = ?1",
-                params![action, crate::models::now_ms(), phase, why],
+                        last_error = ?4, left_as = ?5 WHERE id = ?1",
+                params![action, crate::models::now_ms(), phase, why, left_as[list]],
             )?;
             found.push((list, draft));
         }

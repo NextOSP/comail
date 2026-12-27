@@ -102,10 +102,48 @@ CREATE TABLE sync_seen (
 -- Content names of staged files.
 CREATE TABLE sync_blobs (
     path TEXT PRIMARY KEY,
-    blob TEXT NOT NULL
+    blob TEXT NOT NULL,
+    -- When an uploaded one was last needed; see Core::prune_blobs.
+    kept_at INTEGER
 ) WITHOUT ROWID;
 -- Copy: triggers set aside because the server already ran them.
 CREATE TABLE sync_set_aside (
     name TEXT PRIMARY KEY,
     sql TEXT NOT NULL
 ) WITHOUT ROWID;
+-- What became of a message that waited when this copy left its server: the
+-- server had accepted it and sends it, or never heard of it.
+ALTER TABLE pending_actions ADD COLUMN left_as TEXT CHECK (left_as IN ('server', 'not_sent'));
+-- Messages that are to go out, and from where. A copy's own actions have ids
+-- below 0 until the server has them.
+CREATE VIEW queued_sends AS
+SELECT id, message_id,
+       CASE WHEN left_as = 'server' THEN 'server'
+            WHEN NOT EXISTS (SELECT 1 FROM sync_state WHERE role = 'replica') THEN 'device'
+            WHEN id < 0 THEN 'waiting'
+            ELSE 'server' END AS send_from
+FROM pending_actions
+WHERE kind = 'send' AND (state IN ('pending','inflight') OR send_phase IS NOT NULL)
+  AND (state <> 'failed' OR COALESCE(left_as, '') = 'server');
+-- Server: computers' data on its way here (see moving/). `secrets` names what
+-- still waits in the credential store.
+CREATE TABLE moves (
+    id TEXT PRIMARY KEY,
+    computer TEXT NOT NULL,
+    begun_at INTEGER NOT NULL,
+    state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'committed', 'cancelled')),
+    bundle TEXT,
+    secrets TEXT NOT NULL DEFAULT '[]',
+    made TEXT NOT NULL DEFAULT '{"accounts":[],"sends":{},"secrets":{}}'
+) WITHOUT ROWID;
+-- What to do with a message once it has arrived from the mail provider.
+CREATE TABLE moved_marks (
+    id INTEGER PRIMARY KEY,
+    move TEXT NOT NULL,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    message_id TEXT NOT NULL,
+    mark TEXT NOT NULL
+);
+CREATE INDEX idx_moved_marks ON moved_marks(account_id, message_id);
+-- Message-IDs (JSON) a moved reply answers, until the answered message is here.
+ALTER TABLE drafts_meta ADD COLUMN reply_refs TEXT;

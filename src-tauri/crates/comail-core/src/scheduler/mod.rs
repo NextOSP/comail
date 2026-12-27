@@ -51,6 +51,15 @@ pub(crate) async fn tick(
 ) {
     let now = now_ms();
 
+    // 0. What a computer's move left for messages that have arrived since.
+    if let Ok(thread_ids) = db
+        .write(move |conn| crate::moving::server::apply_marks(conn, now))
+        .await
+        && !thread_ids.is_empty()
+    {
+        bus.emit(CoreEvent::MailUpdated { thread_ids });
+    }
+
     // 1. Wake snoozed threads.
     let woken = db.read(move |conn| repo::snoozes::woken(conn, now)).await;
     if let Ok(woken) = woken {
