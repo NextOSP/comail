@@ -1,3 +1,4 @@
+import { UNDO_SECONDS } from "../../lib/undoSend";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -147,7 +148,7 @@ const DEFAULT_SETTINGS: Settings = {
   inlineBundles: false,
   hideTabsWithBundles: false,
   hideEmptyTabs: [],
-  undoSendSeconds: 10,
+  undoSendSeconds: 3,
   openTracking: false,
   loadRemoteImages: false,
   aiBaseUrl: "",
@@ -1514,7 +1515,7 @@ export function SettingsPanel() {
             >
               <Segmented
                 value={s.undoSendSeconds}
-                options={[5, 10, 20, 30].map((n) => ({
+                options={UNDO_SECONDS.map((n) => ({
                   value: n,
                   label: t("settings:undoSend.seconds", { n }),
                 }))}

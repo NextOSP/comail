@@ -1998,7 +1998,7 @@ const DEFAULT_MOCK_SETTINGS: Settings = {
   inlineBundles: false,
   hideTabsWithBundles: false,
   hideEmptyTabs: [],
-  undoSendSeconds: 10,
+  undoSendSeconds: 3,
   openTracking: false,
   loadRemoteImages: false,
   aiBaseUrl: "https://openrouter.ai/api/v1",

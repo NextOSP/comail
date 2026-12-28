@@ -9,11 +9,18 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.75] - 2026-12-28
+
 ### Fixed
 
 - **Proofread works on emails with pictures.** A logo in the signature was sent to
   the AI as text, which ended in "prompt is too long". Pictures now stay out of what
   the AI gets.
+
+### Changed
+
+- **Undo send can be 1, 2 or 3 seconds**, and starts at 3 instead of 10 for new
+  installs. What you use now stays; change it in Settings, under Compose.
 
 ## [0.2.74] - 2026-12-28
 

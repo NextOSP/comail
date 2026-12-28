@@ -1763,7 +1763,7 @@ impl Default for Settings {
             inline_bundles: false,
             hide_tabs_with_bundles: false,
             hide_empty_tabs: Vec::new(),
-            undo_send_seconds: 10,
+            undo_send_seconds: 3,
             open_tracking: false,
             load_remote_images: false,
             ai_base_url: default_ai_base_url(),

@@ -57,6 +57,7 @@ mod tests {
         assert!(!d.load_remote_images);
         assert!(d.notifications_enabled);
         assert!(d.auto_advance);
+        assert_eq!(d.undo_send_seconds, 3);
         assert!(d.auto_labels_enabled);
         assert!(!d.show_gmail_label_tabs);
         assert_eq!(d.calendar_week_start, "monday");
