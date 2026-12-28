@@ -114,6 +114,7 @@
   },
   "proofread": "Soát lỗi",
   "proofreadClean": "Ổn rồi - không có gì cần sửa.",
+  "proofreadLostPicture": "AI đã bỏ sót một hình ảnh nên email của bạn được giữ nguyên. Hãy thử lại.",
   "meeting": {
     "title": "Cuộc họp mới",
     "button": "Cuộc họp",

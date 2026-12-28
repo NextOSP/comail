@@ -114,6 +114,7 @@
   },
   "proofread": "校对",
   "proofreadClean": "看起来不错 - 无需修改。",
+  "proofreadLostPicture": "AI 漏掉了一张图片，因此您的邮件未作更改。请重试。",
   "meeting": {
     "title": "新建会议",
     "button": "会议",

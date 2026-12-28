@@ -116,6 +116,7 @@
   },
   "proofread": "Revisar",
   "proofreadClean": "Todo correcto: nada que corregir.",
+  "proofreadLostPicture": "La IA omitió una imagen, así que tu correo no se cambió. Inténtalo de nuevo.",
   "meeting": {
     "title": "Nueva reunión",
     "button": "Reunión",

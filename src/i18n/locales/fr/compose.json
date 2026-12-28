@@ -116,6 +116,7 @@
   },
   "proofread": "Corriger",
   "proofreadClean": "Tout est bon - rien à corriger.",
+  "proofreadLostPicture": "L’IA a omis une image, votre e-mail n’a donc pas été modifié. Réessayez.",
   "meeting": {
     "title": "Nouvelle réunion",
     "button": "Réunion",

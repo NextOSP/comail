@@ -115,6 +115,7 @@
   },
   "proofread": "Proofread",
   "proofreadClean": "Looks good - nothing to fix.",
+  "proofreadLostPicture": "The AI left out a picture, so your email wasn't changed. Try again.",
   "meeting": {
     "title": "New meeting",
     "button": "Meeting",

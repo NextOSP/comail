@@ -6,6 +6,7 @@ import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import i18n from "../../i18n";
 import { describeSendFailure } from "../../lib/sendError";
+import { proofread } from "../../lib/proofread";
 import { errorMessage } from "../../ipc/errors";
 import { call } from "../../ipc/commands";
 import { MOCK_MODE } from "../../ipc/mock";
@@ -1202,7 +1203,7 @@ function ComposerSession({ state, inline }: ComposerProps) {
     if (isHtmlEmpty(cur) || proofPending) return;
     setProofPending(true);
     try {
-      const fixed = (await call("ai_proofread", { body: cur })).trim();
+      const fixed = await proofread(cur);
       if (fixed && fixed !== cur) {
         setAiPrevBody((prev) => prev ?? cur);
         setAiLastRun(null);

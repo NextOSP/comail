@@ -9,6 +9,12 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+### Fixed
+
+- **Proofread works on emails with pictures.** A logo in the signature was sent to
+  the AI as text, which ended in "prompt is too long". Pictures now stay out of what
+  the AI gets.
+
 ## [0.2.74] - 2026-12-28
 
 Includes everything planned for 0.2.73, which wasn't released.
