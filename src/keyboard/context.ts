@@ -13,10 +13,12 @@ import type {
   MessageDetail,
   Settings,
   SplitRule,
+  TabTotals,
   View,
 } from "../ipc/types";
 import { prepareComposeSource } from "../lib/composeSource";
 import { gmailLabelFolders } from "../lib/gmailLabelTabs";
+import { visibleInboxTabs } from "../lib/hideEmptyTabs";
 import { activeInboxTabKey, inboxNavTab, inboxTabOrder } from "../lib/splitOrder";
 import {
   deleteThreadDrafts,
@@ -75,12 +77,12 @@ export interface CommandCtx {
   toggleStar: () => void;
   toggleRead: () => void;
   undo: () => void;
-  goto: (view: View) => void;
+  goto: (view: View, splitId?: number | null) => void;
   moveCursor: (delta: number) => void;
   openSelected: () => void;
   nextMessage: (delta: number) => void;
   cycleSplit: (delta: number) => void;
-  /** Jump straight to the inbox split tab at `index` (0 = Important, …). */
+  /** Jump straight to the visible inbox split tab at `index`. */
   gotoSplitTab: (index: number) => void;
   /** Open a composer. `prefillQuote` seeds a reply body with a leading
    *  blockquote (a passage selected from the thread). */
@@ -242,9 +244,8 @@ export async function undoLast() {
   });
 }
 
-/** Inbox tabs in the same arranged order used by the visible tab bar. Shared
- * by tab cycling, direct jumps, and the command palette. */
-export function inboxTabs() {
+/** All inbox destinations, including empty tabs that can still receive mail. */
+export function allInboxTabs() {
   const accountId = useUi.getState().accountFilter;
   const splits = queryClient.getQueryData<SplitRule[]>(["splits"]);
   const labels = queryClient.getQueryData<Label[]>(["labels"]);
@@ -259,6 +260,15 @@ export function inboxTabs() {
     important: i18n.t("inbox:split.important"),
     other: i18n.t("inbox:split.other"),
   }));
+}
+
+/** Match the tab bar's visibility and numbering for cycling and direct jumps. */
+export function inboxTabs() {
+  const { accountFilter, splitId, labelFilter, folderFilter } = useUi.getState();
+  const settings = queryClient.getQueryData<Settings>(["settings"]);
+  const totals = queryClient.getQueryData<TabTotals>(["unreadCounts", "tabTotals", accountFilter]);
+  const activeKey = activeInboxTabKey(splitId, labelFilter, folderFilter);
+  return visibleInboxTabs(allInboxTabs(), settings?.hideEmptyTabs ?? [], totals, activeKey);
 }
 
 /** The latest reply or forward asked for: a slower earlier one gives way. */
@@ -353,8 +363,8 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     );
   };
 
-  const goto = (view: View) => {
-    useUi.getState().setView(view);
+  const goto = (view: View, splitId?: number | null) => {
+    useUi.getState().setView(view, splitId);
   };
 
   const moveCursor = (delta: number) => {
@@ -420,6 +430,7 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     const state = useUi.getState();
     if (state.view !== "inbox") return;
     const tabs = inboxTabs();
+    if (tabs.length === 0) return;
     const active = activeInboxTabKey(state.splitId, state.labelFilter, state.folderFilter);
     const cur = tabs.findIndex((tab) => tab.key === active);
     // From the unsplit inbox, enter at the first tab or last tab.
@@ -559,7 +570,7 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     ) {
       const active = activeInboxTabKey(state.splitId, state.labelFilter, state.folderFilter);
       if (active != null && active !== "important") {
-        const home = inboxTabs().find((tab) => tab.splitId === SPLIT_IMPORTANT);
+        const home = allInboxTabs().find((tab) => tab.splitId === SPLIT_IMPORTANT);
         if (home) return state.selectInboxTab(home);
       }
     }

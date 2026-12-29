@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { queryClient } from "../queries/client";
 import { SPLIT_IMPORTANT, useUi } from "../stores/ui";
 import { ALL_COMMANDS } from "./commands";
-import { buildCommandContext } from "./context";
+import { buildCommandContext, inboxTabs } from "./context";
 import { runAvailableCommand } from "./registry";
 
 const preserved = {
@@ -127,10 +127,59 @@ describe("calendar to mail command navigation", () => {
     expectMailState();
     expect(useUi.getState()).toMatchObject({
       view,
-      splitId: view === "inbox" ? SPLIT_IMPORTANT : null,
+      splitId: null,
       labelFilter: null,
       searchQuery: "old query",
     });
+  });
+});
+
+describe("visible inbox tab navigation", () => {
+  beforeEach(() => {
+    useUi.setState({
+      calendarScreen: false, calendarDrawer: null, searchOpen: false, openThreadId: null,
+      view: "inbox", splitId: SPLIT_IMPORTANT, folderFilter: null, labelFilter: null,
+      selection: [], selectAnchorId: null,
+    });
+    queryClient.setQueryData(["splits"], [
+      { id: 21, name: "Travel", position: 0, query: {} },
+      { id: 22, name: "Reading", position: 1, query: {} },
+    ]);
+    queryClient.setQueryData(["settings"], { hideEmptyTabs: ["s21"] });
+    queryClient.setQueryData(["unreadCounts", "tabTotals", 7], {
+      inbox: 10, important: 5, other: 2, splits: { "21": 0, "22": 3 }, labels: {},
+    });
+  });
+
+  it("jumps to the numbered visible tab, not a hidden empty tab", async () => {
+    expect(inboxTabs().map((tab) => tab.key)).toEqual(["important", "s22", "other"]);
+    await runCommand("split-tab-2");
+    expect(useUi.getState().splitId).toBe(22);
+    await runCommand("split-tab-3");
+    expect(useUi.getState().splitId).toBe(-2);
+    const fourth = ALL_COMMANDS.find((command) => command.id === "split-tab-4")!;
+    expect(fourth.when?.(buildCommandContext())).toBe(false);
+  });
+
+  it("cycles through visible tabs but keeps an already-open empty tab visible", () => {
+    buildCommandContext().cycleSplit(1);
+    expect(useUi.getState().splitId).toBe(22);
+    useUi.getState().selectInboxTab({ splitId: 21 });
+    expect(inboxTabs().map((tab) => tab.key)).toEqual(["important", "s21", "s22", "other"]);
+    buildCommandContext().cycleSplit(1);
+    expect(useUi.getState().splitId).toBe(22);
+    expect(inboxTabs().map((tab) => tab.key)).toEqual(["important", "s22", "other"]);
+  });
+
+  it("keeps hidden tabs available as manual move destinations", () => {
+    useUi.setState({ selectedThreadId: 103, visibleThreadIds: [103] });
+    const travel = ALL_COMMANDS.find((command) => command.id === "move-to-tab-1")!;
+    expect(travel.when?.(buildCommandContext())).toBe(true);
+  });
+
+  it("keeps all tabs visible while totals for the active account are unavailable", () => {
+    useUi.setState({ accountFilter: 8 });
+    expect(inboxTabs().map((tab) => tab.key)).toEqual(["important", "s21", "s22", "other"]);
   });
 });
 
