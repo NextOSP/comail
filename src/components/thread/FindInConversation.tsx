@@ -153,11 +153,14 @@ export function FindInConversation({
   scrollerRef,
   onClose,
   focusSignal,
+  docked = false,
 }: {
   scrollerRef: RefObject<HTMLDivElement | null>;
   onClose: () => void;
   /** Changes each time ⌘F is pressed while the bar is open: refocus it. */
   focusSignal: number;
+  /** Three panes: keep the search bar in the reader, above its scroll area. */
+  docked?: boolean;
 }) {
   const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -252,7 +255,7 @@ export function FindInConversation({
           });
 
   return (
-    <div className={st.find} role="search" data-find-skip>
+    <div className={`${st.find}${docked ? ` ${st.findDocked}` : ""}`} role="search" data-find-skip>
       <input
         ref={inputRef}
         className={st.findInput}
