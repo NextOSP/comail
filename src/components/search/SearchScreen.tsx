@@ -150,6 +150,10 @@ export function SearchScreen() {
 
   const [input, setInput] = useState(storedQuery);
   const mode = useUi((s) => s.searchMode);
+  // In three panes an email can be open beside the results. The chat takes the
+  // whole width, so going to it puts that email away.
+  const setMode = (next: "search" | "ask") =>
+    set({ searchMode: next, ...(next === "ask" && { openThreadId: null, focusedMessageId: null }) });
   // Enter guard: false while typing, so Enter never opens an email until you
   // arrow into the list. Arrowing moves the shared cursor (highlight and
   // scrolling live in ThreadList, same as the inbox).
@@ -472,7 +476,7 @@ export function SearchScreen() {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
       e.preventDefault();
       e.stopPropagation();
-      set({ searchMode: mode === "search" ? "ask" : "search" });
+      setMode(mode === "search" ? "ask" : "search");
       return;
     }
     // Cmd/Ctrl+O: turn the plain-language text into a filter.
@@ -573,7 +577,7 @@ export function SearchScreen() {
   // Ask mode is the assistant chat; it brings its own composer and keeps the
   // text typed in the search field, so ⌘J carries it back and forth.
   const toggleMode = () => {
-    set({ searchMode: mode === "search" ? "ask" : "search" });
+    setMode(mode === "search" ? "ask" : "search");
     if (mode === "ask") requestAnimationFrame(focusInput);
   };
   const assistant = (
@@ -659,7 +663,7 @@ export function SearchScreen() {
                   { value: "ask", label: t("common:search.modeAsk"), icon: <AiSparkle size={12} className={css.modeAi} /> },
                 ]}
                 onValueChange={(m) => {
-                  set({ searchMode: m === "ask" ? "ask" : "search" });
+                  setMode(m === "ask" ? "ask" : "search");
                   focusInput();
                 }}
               />
@@ -979,7 +983,7 @@ export function SearchScreen() {
                   { value: "ask" as const, label: <AiBadge label={t("common:search.modeAsk")} className="text-sm" /> },
                 ]}
                 onChange={(m) => {
-                  set({ searchMode: m });
+                  setMode(m);
                   inputRef.current?.focus();
                 }}
               />

@@ -9,6 +9,17 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.77] - 2026-12-29
+
+Includes everything planned for 0.2.76, which wasn't released.
+
+### Fixed
+
+- **Ask AI has room again with three panes.** The chat was squeezed into the list
+  column and cut off; it now takes the whole width. Going back to search or the
+  inbox brings the three panes back
+  ([#258](https://github.com/DeanOpen/slim-email/issues/258)).
+
 ## [0.2.76] - 2026-12-29
 
 ### Fixed

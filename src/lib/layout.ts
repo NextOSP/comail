@@ -63,6 +63,13 @@ export function useReadingPane(): boolean {
   return on && !beta;
 }
 
+/** Three panes while the search screen is an Ask AI chat, which takes the width
+ *  of both the list and the email. */
+export function useAskingInPanes(): boolean {
+  const asking = useUi((s) => s.searchOpen && s.searchMode === "ask");
+  return useReadingPane() && asking;
+}
+
 export function useAppLayout(): AppLayout {
   const beta = useBetaUi();
   const reading = useReadingPane();
