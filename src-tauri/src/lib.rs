@@ -510,8 +510,8 @@ pub fn run() {
             app.state::<tray_badge::TrayBadge>()
                 .set_base(tray_icon.clone().to_owned());
             TrayIconBuilder::with_id(tray_badge::TRAY_ID)
-                .icon(tray_icon)
-                .icon_as_template(cfg!(target_os = "macos"))
+                // A template on macOS, the plain icon elsewhere.
+                .icon_templated(tray_icon)
                 .tooltip("Slim Email")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
