@@ -7491,7 +7491,7 @@ fn build_example_pair(
     }
     let incoming_text = match incoming {
         Some(m) => {
-            let body = m.text_body.clone().unwrap_or_else(|| m.snippet.clone());
+            let body = ai::message_text(m);
             format!("Subject: {}\nFrom: {}\n{}", m.subject, m.from.email, body)
         }
         None => format!("(Compose a new email. Subject: {})", sent.subject),

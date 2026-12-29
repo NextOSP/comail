@@ -9,6 +9,17 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.76] - 2026-12-29
+
+### Fixed
+
+- **AI reads the whole email when it only has an HTML version**, not just the
+  preview line. Summaries, quick replies, drafts and questions about your mail no
+  longer miss dates, amounts and what you were asked to do
+  ([#257](https://github.com/DeanOpen/slim-email/issues/257)).
+- **Text taken from HTML emails is cleaner** for AI features, AI clients (MCP) and
+  webhooks: € and accented letters come through, and table cells stay apart.
+
 ## [0.2.75] - 2026-12-28
 
 ### Fixed

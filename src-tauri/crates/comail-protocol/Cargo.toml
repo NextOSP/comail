@@ -1,6 +1,6 @@
 [package]
 name = "comail-protocol"
-version = "0.2.75"
+version = "0.2.76"
 edition = "2024"
 license = "AGPL-3.0-only"
 description = "What Slim Email's apps and server say to each other"

@@ -777,41 +777,44 @@ fn thread_json(t: &ThreadSummary) -> Value {
     })
 }
 
-/// Readable text for a message: the text part, else the HTML stripped.
-fn plain_body(m: &MessageDetail) -> String {
-    let raw = match (&m.text_body, &m.html_body) {
-        (Some(t), _) if !t.trim().is_empty() => t.clone(),
-        (_, Some(h)) => strip_html(h),
-        _ => m.snippet.clone(),
-    };
-    crate::ai::clean_untrusted(&raw)
-}
-
+/// Text of an HTML body: a line for each block, no markup, comments or styles.
 pub(crate) fn strip_html(html: &str) -> String {
     use once_cell::sync::Lazy;
-    static BLOCKS: Lazy<regex::Regex> = Lazy::new(|| {
-        regex::Regex::new(r"(?is)<(script|style|head)[^>]*>.*?</(script|style|head)>").unwrap()
+    use regex::Regex;
+    static HIDDEN: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(
+            r"(?is)<!--.*?-->|<script\b.*?</script\s*>|<style\b.*?</style\s*>|<head\b.*?</head\s*>",
+        )
+        .unwrap()
     });
-    static BREAKS: Lazy<regex::Regex> =
-        Lazy::new(|| regex::Regex::new(r"(?i)<(br|/p|/div|/tr|/li|/h[1-6])[^>]*>").unwrap());
-    static TAGS: Lazy<regex::Regex> = Lazy::new(|| regex::Regex::new(r"<[^>]+>").unwrap());
-    static BLANKS: Lazy<regex::Regex> = Lazy::new(|| regex::Regex::new(r"\n\s*\n\s*\n+").unwrap());
-    let s = BLOCKS.replace_all(html, "");
+    static BREAKS: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(r"(?i)<(br|/p|/div|/tr|/li|/h[1-6]|/header|/footer|/section|/article|/blockquote)\b[^>]*>").unwrap()
+    });
+    static CELLS: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)</t[dh]\s*>").unwrap());
+    static TAGS: Lazy<Regex> = Lazy::new(|| Regex::new(r"<[^>]+>").unwrap());
+    static ENTITIES: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"(?i)&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);").unwrap());
+    static BLANKS: Lazy<Regex> = Lazy::new(|| Regex::new(r"\n{3,}").unwrap());
+    let s = HIDDEN.replace_all(html, "");
     let s = BREAKS.replace_all(&s, "\n");
+    let s = CELLS.replace_all(&s, " ");
     let s = TAGS.replace_all(&s, "");
-    let s = s
-        .replace("&nbsp;", " ")
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'");
-    BLANKS.replace_all(s.trim(), "\n\n").into_owned()
+    let s = ENTITIES.replace_all(&s, |found: &regex::Captures| {
+        mail_parser::decoders::html::html_to_text(&found[0])
+    });
+    // Indentation in the source and the padding between cells say nothing.
+    let lines: Vec<String> = s
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect();
+    BLANKS
+        .replace_all(lines.join("\n").trim(), "\n\n")
+        .into_owned()
 }
 
 fn message_json(m: &MessageDetail) -> Value {
     let pending = m.body_state == "none" || m.body_state == "fetching";
-    let body = plain_body(m);
+    let body = crate::ai::message_text(m);
     let truncated = body.chars().count() > BODY_LIMIT;
     let body: String = body.chars().take(BODY_LIMIT).collect();
     json!({
@@ -877,7 +880,7 @@ pub(crate) fn reply_draft(
     } else {
         format!("Re: {}", original.subject)
     };
-    let quoted: String = plain_body(original)
+    let quoted: String = crate::ai::message_text(original)
         .chars()
         .take(BODY_LIMIT)
         .collect::<String>()
@@ -976,6 +979,24 @@ mod tests {
     fn strips_html() {
         let t = strip_html("<style>p{}</style><p>Hello&nbsp;<b>there</b></p><br>Bye &amp; out");
         assert_eq!(t, "Hello there\n\nBye & out");
+        // Letters and signs written as codes, once decoded and never twice.
+        assert_eq!(
+            strip_html("Citt&agrave; &#8364;40 &#x20AC;50 &amp;lt; &unknown;"),
+            "Città €40 €50 &lt; &unknown;"
+        );
+        // Table cells stay apart, and indentation is not text.
+        assert_eq!(
+            strip_html("<table>\n   <tr>\n  <td>Due</td><td>15 Jan</td>\n </tr></table>"),
+            "Due 15 Jan"
+        );
+        // A page header is not the document's head, and Outlook's notes are not text.
+        assert_eq!(
+            strip_html(
+                "<head><style>a{}</style><title>T</title></head><header>Hi</header><p>there</p>\
+                 <!--[if mso]><p>only Outlook</p><![endif]--><style>b{}</style><p>end</p>"
+            ),
+            "Hi\nthere\nend"
+        );
     }
 
     #[test]

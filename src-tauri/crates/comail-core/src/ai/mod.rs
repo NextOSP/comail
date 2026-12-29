@@ -1301,6 +1301,17 @@ pub fn readable_body(text: Option<&str>, html: Option<&str>) -> String {
     clean_untrusted(&raw)
 }
 
+/// What a message says, for a model: its readable body, or the snippet when
+/// there is no body to read yet.
+pub(crate) fn message_text(m: &crate::models::MessageDetail) -> String {
+    let body = readable_body(m.text_body.as_deref(), m.html_body.as_deref());
+    if body.trim().is_empty() {
+        clean_untrusted(&m.snippet)
+    } else {
+        body
+    }
+}
+
 /// Render a thread as plain text context for prompting.
 ///
 /// The model has to reconstruct the conversation from this, so it encodes the
@@ -1316,8 +1327,7 @@ pub fn thread_context(messages: &[crate::models::MessageDetail], budget_chars: u
     let total = msgs.len();
 
     let render = |(i, m): (usize, &&crate::models::MessageDetail)| -> String {
-        let body = m.text_body.as_deref().unwrap_or(m.snippet.as_str());
-        let body: String = clean_untrusted(body).chars().take(4000).collect();
+        let body: String = message_text(m).chars().take(4000).collect();
         let who = if m.is_outgoing { " (YOU)" } else { "" };
         format!(
             "--- Message {}/{} · From: {} <{}>{} · {}\n{}\n\n",
@@ -1390,8 +1400,7 @@ pub fn reply_target_line(
 /// 1-based number the model cites as `[index]`; callers keep it stable across an
 /// agentic session so citations always map to the same source.
 pub fn format_excerpt(index: usize, m: &crate::models::MessageDetail) -> String {
-    let body = m.text_body.as_deref().unwrap_or(m.snippet.as_str());
-    let body: String = clean_untrusted(body).chars().take(3000).collect();
+    let body: String = message_text(m).chars().take(3000).collect();
     format!(
         "[{}] Subject: {}\nFrom: {} <{}>  Date: {}\n{}\n\n",
         index,
@@ -1407,22 +1416,11 @@ pub fn format_excerpt(index: usize, m: &crate::models::MessageDetail) -> String 
 
 /// Render retrieved messages as numbered excerpts the model can cite by index.
 pub fn rag_context(messages: &[crate::models::MessageDetail], budget_chars: usize) -> String {
-    let mut out = String::new();
-    for (i, m) in messages.iter().enumerate() {
-        let body = m.text_body.as_deref().unwrap_or(m.snippet.as_str());
-        let body: String = clean_untrusted(body).chars().take(3000).collect();
-        out.push_str(&format!(
-            "[{}] Subject: {}\nFrom: {} <{}>  Date: {}\n{}\n\n",
-            i + 1,
-            m.subject,
-            m.from.name.as_deref().unwrap_or(""),
-            m.from.email,
-            chrono::DateTime::from_timestamp_millis(m.date)
-                .map(|d| d.format("%Y-%m-%d").to_string())
-                .unwrap_or_default(),
-            body
-        ));
-    }
+    let mut out: String = messages
+        .iter()
+        .enumerate()
+        .map(|(i, m)| format_excerpt(i + 1, m))
+        .collect();
     if out.chars().count() > budget_chars {
         out = out.chars().take(budget_chars).collect();
     }
@@ -2385,6 +2383,36 @@ mod tests {
         assert!(ex.starts_with("[3] Subject: S"));
         assert!(ex.contains("<alice@x.com>"));
         assert!(ex.contains("the body text"));
+    }
+
+    #[test]
+    fn prompts_read_html_only_messages_in_full() {
+        let mut m = msg(1, 1_000, "alice@x.com", false, false, "");
+        m.snippet = "Your invoice is ready".into();
+        m.html_body = Some(
+            "<p>Your invoice is ready</p><table><tr><td>Total</td><td>&euro;120</td></tr></table>\
+             <p>Pay before 15 January.</p>"
+                .into(),
+        );
+        // Without a text part, and with one that is only blank.
+        for text in [None, Some(" \r\n".to_string())] {
+            m.text_body = text;
+            let one = std::slice::from_ref(&m);
+            for prompt in [
+                thread_context(one, 10_000),
+                format_excerpt(1, &m),
+                rag_context(one, 10_000),
+            ] {
+                assert!(prompt.contains("Total €120"), "{prompt}");
+                assert!(prompt.contains("Pay before 15 January."), "{prompt}");
+            }
+        }
+        // Not downloaded yet, or nothing but a picture: the snippet is all there is.
+        for html in [None, Some("<img src=\"cid:a\">".to_string())] {
+            m.html_body = html;
+            let prompt = thread_context(std::slice::from_ref(&m), 10_000);
+            assert!(prompt.contains("Your invoice is ready"), "{prompt}");
+        }
     }
 
     #[test]
