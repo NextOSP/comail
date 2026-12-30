@@ -9,6 +9,16 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.78] - 2026-12-30
+
+### Fixed
+
+- **AI apps (MCP) work again on a computer that uses your own server.** Settings
+  said "Starting..." forever and apps couldn't connect. They connect to this
+  computer as before, with the same address and token: they read the mail here,
+  and what they change goes to your server like anything you do in Slim Email. The
+  server doesn't need an update for this.
+
 ## [0.2.77] - 2026-12-29
 
 Includes everything planned for 0.2.76, which wasn't released.

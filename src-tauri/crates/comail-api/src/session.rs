@@ -417,6 +417,9 @@ impl Session {
         });
         if let Some(replica) = &replica {
             replica.lend_files().await;
+            if let Err(e) = replica.lend_commands().await {
+                tracing::warn!("mcp: start failed: {e}");
+            }
         }
         Ok(Link {
             connection,

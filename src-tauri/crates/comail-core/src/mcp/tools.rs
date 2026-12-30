@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use crate::Core;
 use crate::db::repo;
+use crate::mcp::via::Via;
 use crate::models::{
     ActionKind, ActionParams, Address, MessageDetail, PerformActionArgs, QueueSendArgs,
     SaveDraftArgs, Settings, ThreadSummary, View,
@@ -409,7 +410,14 @@ pub(crate) fn check(caller: Caller, name: &str, args: &Value, settings: &Setting
     Ok(String::new())
 }
 
-pub(crate) async fn call_as(core: &Core, caller: Caller, name: &str, args: Value) -> ToolResult {
+pub(crate) async fn call_as(
+    core: &Core,
+    caller: Caller,
+    name: &str,
+    mut args: Value,
+) -> ToolResult {
+    let core = &Via(core);
+    core.current_ids(&mut args).await?;
     let settings = core.get_settings().await?;
     check(caller, name, &args, &settings)?;
     if let Some(result) = super::admin_tools::call(core, name, &args).await {
@@ -420,10 +428,10 @@ pub(crate) async fn call_as(core: &Core, caller: Caller, name: &str, args: Value
         "search_emails" => {
             let query = str_arg(&args, "query")?;
             let limit = args["limit"].as_i64().unwrap_or(20).clamp(1, 50);
-            let res = core
+            let threads = core
                 .search(query, opt_i64(&args, "account_id"), limit)
                 .await?;
-            json!({ "threads": res.threads.iter().map(thread_json).collect::<Vec<_>>() })
+            json!({ "threads": threads.iter().map(thread_json).collect::<Vec<_>>() })
         }
         "list_threads" => {
             let view: View = match args["view"].as_str() {
@@ -455,7 +463,7 @@ pub(crate) async fn call_as(core: &Core, caller: Caller, name: &str, args: Value
         }
         "get_thread" => {
             let thread_id = i64_arg(&args, "thread_id")?;
-            let (thread, messages) = core
+            let (thread, mut messages) = core
                 .db
                 .read(move |conn| {
                     let thread = repo::threads::get_summary(conn, thread_id)?.ok_or_else(|| {
@@ -464,10 +472,8 @@ pub(crate) async fn call_as(core: &Core, caller: Caller, name: &str, args: Value
                     Ok((thread, repo::messages::list_for_thread(conn, thread_id)?))
                 })
                 .await?;
-            for m in &messages {
-                if m.body_state == "none" || m.body_state == "fetching" {
-                    core.request_body(m.account_id, m.id).await;
-                }
+            for m in &mut messages {
+                core.complete(m).await;
             }
             json!({
                 "thread": thread_json(&thread),
@@ -476,13 +482,11 @@ pub(crate) async fn call_as(core: &Core, caller: Caller, name: &str, args: Value
         }
         "get_message" => {
             let id = i64_arg(&args, "message_id")?;
-            let m = core
+            let mut m = core
                 .db
                 .read(move |conn| repo::messages::detail(conn, id))
                 .await?;
-            if m.body_state == "none" || m.body_state == "fetching" {
-                core.request_body(m.account_id, m.id).await;
-            }
+            core.complete(&mut m).await;
             message_json(&m)
         }
         "list_labels" => json!(

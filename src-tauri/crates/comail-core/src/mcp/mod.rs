@@ -16,6 +16,7 @@ mod admin_tools;
 pub mod clients;
 mod guide;
 pub(crate) mod tools;
+pub mod via;
 
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
@@ -106,6 +107,10 @@ impl Core {
     /// startup and after every settings save; a no-op when nothing changed.
     pub async fn mcp_apply_settings(&self) -> Result<()> {
         if !self.mcp_server {
+            return Ok(());
+        }
+        // Until a copy can pass changes on, its tools would only change the copy.
+        if self.role == crate::SyncRole::Replica && self.commands.read().await.is_none() {
             return Ok(());
         }
         let settings = self.get_settings().await?;

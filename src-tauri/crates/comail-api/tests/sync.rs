@@ -104,6 +104,8 @@ struct LineState {
     old: Vec<OpsRequest>,
     /// Answer that nothing is backed up yet.
     keep_all: bool,
+    /// Run the commands only the server can. Otherwise they find no server.
+    answers: bool,
     server_id: String,
 }
 
@@ -233,11 +235,14 @@ impl Transport for Line {
 
     async fn rpc(
         &self,
-        _: &str,
-        _: &Value,
-        _: OpenUrl,
+        command: &str,
+        args: &Value,
+        open_url: OpenUrl,
     ) -> std::result::Result<std::result::Result<String, String>, TransportError> {
-        Err(TransportError::Unreachable)
+        if !self.state.lock().unwrap().answers {
+            return Err(TransportError::Unreachable);
+        }
+        Ok(comail_api::dispatch(self.server().core(), command, args, open_url).await)
     }
 }
 
@@ -267,6 +272,7 @@ async fn world(seed_value: u64, copies: usize) -> World {
                 lost: 0,
                 old: Vec::new(),
                 keep_all: false,
+                answers: false,
                 server_id: "home".into(),
             }),
         });
@@ -1028,6 +1034,7 @@ async fn fresh_copy(w: &World, name: &str) -> (Replica, Arc<Line>) {
             lost: 0,
             old: Vec::new(),
             keep_all: false,
+            answers: false,
             server_id: "home".into(),
         }),
     });
@@ -1285,6 +1292,7 @@ async fn changes_are_kept_until_a_backup_has_them() {
             lost: 0,
             old: Vec::new(),
             keep_all: false,
+            answers: false,
             server_id: "careful".into(),
         }),
     });
@@ -1429,4 +1437,132 @@ async fn the_choice_to_track_reaches_the_server_and_opens_reach_every_copy() {
         );
     }
     assert_same(&w, "after an open").await;
+}
+
+/// An AI app on a computer that uses a server: it reads the copy, and what it
+/// changes reaches the server like a change made in the interface.
+#[tokio::test]
+async fn ai_apps_change_the_server_through_the_copy() {
+    let mut world = world(77, 1).await;
+    let first = world.copies.remove(0);
+    first
+        .core()
+        .shutdown(std::time::Duration::from_secs(1))
+        .await;
+    drop(first);
+    let core = Core::start_with(
+        Paths::for_tests(&world._dir.path().join("copy 0")),
+        CoreOptions {
+            credentials: Credentials::new(NoSecrets),
+            local_embeddings: false,
+            role: SyncRole::Replica,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let line = world.lines[0].clone();
+    line.state.lock().unwrap().answers = true;
+    let copy = Arc::new(Replica::new(core.clone(), line.clone(), None));
+
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut settings = core.get_settings().await.unwrap();
+    settings.mcp_enabled = true;
+    settings.mcp_port = port;
+    settings.mcp_allow_drafts = true;
+    settings.mcp_allow_actions = true;
+    settings.mcp_allow_send = false;
+    settings.mcp_allow_settings = true;
+    core.set_settings(settings).await.unwrap();
+
+    // Until changes can be passed on nothing listens, and nothing is changed.
+    assert!(!core.mcp_status().await.unwrap().running);
+    let archive = json!({ "action": "archive", "thread_ids": [3] });
+    assert!(
+        core.mcp_tool("modify_threads", archive.clone())
+            .await
+            .is_err()
+    );
+    copy.lend_commands().await.unwrap();
+    let status = core.mcp_status().await.unwrap();
+    assert!(status.running, "{:?}", status.error);
+    std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+
+    let tool = async |name: &str, args: Value| -> Value {
+        serde_json::from_str(&core.mcp_tool(name, args).await.unwrap()).unwrap()
+    };
+    // A draft and an archived conversation wait here, and go to the server.
+    let new = json!({ "to": ["a@test.dev"], "subject": "By an AI app", "body": "Hello" });
+    let id = tool("create_draft", new).await["draft_id"]
+        .as_i64()
+        .unwrap();
+    assert!(id < 0, "made on the copy, not known to the server yet");
+    tool("modify_threads", archive).await;
+    copy.sync().await.unwrap();
+    let server = world.server.core();
+    assert!(subjects(server).await.contains(&"By an AI app".to_string()));
+    const ARCHIVED: &str = "SELECT COUNT(*) FROM messages WHERE thread_id = 3 AND folder_id = 2";
+    assert_eq!(count(server, ARCHIVED).await, 1);
+
+    // The app still has the id from before the server knew the draft.
+    tool(
+        "update_draft",
+        json!({ "draft_id": id, "subject": "Changed later" }),
+    )
+    .await;
+    copy.sync().await.unwrap();
+    assert!(
+        subjects(server)
+            .await
+            .contains(&"Changed later".to_string())
+    );
+
+    // What only the server can do happens there, and comes back.
+    let saved = tool("save_snippet", json!({ "name": "bye", "body": "Goodbye" })).await;
+    assert_eq!(saved["name"], "bye");
+    assert_eq!(
+        count(server, "SELECT COUNT(*) FROM snippets WHERE name = 'bye'").await,
+        1
+    );
+    let found = tool("search_emails", json!({ "query": "Topic 5" })).await;
+    assert_eq!(found["threads"][0]["thread_id"], 5);
+
+    // A body the copy doesn't have is asked for, and not marked as coming.
+    core.db
+        .write(|c| {
+            Ok(c.execute_batch(
+                "DELETE FROM message_bodies WHERE message_id = 6;
+                 UPDATE messages SET body_state = 'none' WHERE id = 6;",
+            )?)
+        })
+        .await
+        .unwrap();
+    let read = tool("get_thread", json!({ "thread_id": 6 })).await;
+    assert_eq!(read["messages"][0]["body"], "body 6");
+    assert_eq!(read["messages"][0]["body_pending"], false);
+
+    // The permissions are this computer's.
+    let refused = core.mcp_tool("send_draft", json!({ "draft_id": id })).await;
+    assert!(refused.is_err());
+
+    // Without a server, changes wait and the rest says why it can't be done.
+    {
+        let mut line = line.state.lock().unwrap();
+        line.answers = false;
+        line.lost = 100;
+    }
+    tool(
+        "modify_threads",
+        json!({ "action": "archive", "thread_ids": [4] }),
+    )
+    .await;
+    let failed = core
+        .mcp_tool("save_snippet", json!({ "name": "x", "body": "y" }))
+        .await;
+    assert!(!failed.unwrap_err().starts_with('{'));
+    core.shutdown(std::time::Duration::from_secs(1)).await;
 }

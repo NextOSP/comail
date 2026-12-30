@@ -14,12 +14,12 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::Core;
 use crate::models::{
     AiAutomationRule, CreateEventArgs, RsvpEventArgs, Settings, SplitRuleQuery, UpdateEventArgs,
 };
 
 use super::tools::{Group, ToolDef, ToolResult, i64_arg, opt_i64, parse_time, str_arg};
+use super::via::Via;
 
 /// Settings keys an MCP client may never read back (secrets, personal) or
 /// write (secrets, its own permissions, account-bound data).
@@ -342,7 +342,7 @@ fn opt_str(args: &Value, key: &str) -> Option<String> {
 }
 
 /// Handle one of this module's tools, or `None` when `name` isn't ours.
-pub(super) async fn call(core: &Core, name: &str, args: &Value) -> Option<ToolResult> {
+pub(super) async fn call(core: &Via<'_>, name: &str, args: &Value) -> Option<ToolResult> {
     let out: std::result::Result<Value, String> = match name {
         "get_settings" => async {
             let mut map = redacted(&core.get_settings().await?)?;

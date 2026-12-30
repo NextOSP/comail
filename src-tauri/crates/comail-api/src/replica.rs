@@ -194,6 +194,32 @@ impl Replica {
         self.core.set_remote_files(Arc::new(files)).await;
     }
 
+    /// Let AI apps on this computer change things the way the interface does.
+    pub async fn lend_commands(self: &Arc<Self>) -> Result<()> {
+        let replica = Arc::downgrade(self);
+        let run = move |command: &'static str,
+                        args: Value|
+              -> Pin<Box<dyn Future<Output = Result<Value>> + Send>> {
+            let replica = replica.clone();
+            Box::pin(async move {
+                let replica = replica
+                    .upgrade()
+                    .ok_or_else(|| CoreError::Network("the server isn't connected".into()))?;
+                match replica.dispatch(command, &args, Box::new(|_| {})).await {
+                    Ok(reply) => Ok(serde_json::from_str(&reply)?),
+                    // An AI app is told in words, not in the interface's codes.
+                    Err(e) => Err(CoreError::Other(
+                        serde_json::from_str::<Value>(&e)
+                            .ok()
+                            .and_then(|e| e["message"].as_str().map(str::to_owned))
+                            .unwrap_or(e),
+                    )),
+                }
+            })
+        };
+        self.core.lend_commands(Arc::new(run)).await
+    }
+
     pub fn core(&self) -> &Core {
         &self.core
     }

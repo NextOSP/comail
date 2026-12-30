@@ -398,6 +398,8 @@ pub struct Core {
         Arc<tokio::sync::Mutex<HashMap<i64, std::sync::Weak<tokio::sync::Mutex<()>>>>>,
     /// A copy has no mail connection of its own: its files come from here.
     remote_files: Arc<RwLock<Option<RemoteFiles>>>,
+    /// How the MCP tools of a copy make changes, see [`Core::lend_commands`].
+    commands: Arc<RwLock<Option<mcp::via::Commands>>>,
     embed: Arc<embed::EmbedState>,
     /// Fired by `cancel_oauth` to abort a pending browser sign-in (the
     /// loopback wait otherwise blocks the UI until its 5-minute timeout).
@@ -540,8 +542,7 @@ impl Core {
             local_embeddings: options.local_embeddings
                 && !replica
                 && cfg!(feature = "local-embeddings"),
-            // Its tools change mail without going through the outbox.
-            mcp_server: options.mcp_server && !replica,
+            mcp_server: options.mcp_server,
             role,
             send_fence: options.send_fence,
             handles: Arc::new(RwLock::new(HashMap::new())),
@@ -556,6 +557,7 @@ impl Core {
             check_body_waits: Arc::new(std::sync::Mutex::new(HashMap::new())),
             org_photo_blocked: Arc::new(std::sync::Mutex::new(HashMap::new())),
             remote_files: Default::default(),
+            commands: Default::default(),
             mcp: Arc::new(mcp::McpManager::default()),
             assistant: Arc::new(assistant::AssistantState::default()),
             tasks: tasks::Tasks::default(),

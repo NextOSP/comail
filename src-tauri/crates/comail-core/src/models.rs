@@ -357,7 +357,7 @@ impl ActionKind {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActionParams {
     pub wake_at: Option<i64>,
@@ -365,7 +365,7 @@ pub struct ActionParams {
     pub label_id: Option<i64>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PerformActionArgs {
     pub kind: ActionKind,
@@ -374,7 +374,7 @@ pub struct PerformActionArgs {
     pub params: Option<ActionParams>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActionResult {
     pub action_ids: Vec<i64>,
@@ -429,7 +429,7 @@ fn given<'de, D: serde::Deserializer<'de>>(
     Option::deserialize(from).map(Some)
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueueSendArgs {
     pub draft_id: i64,
@@ -439,7 +439,7 @@ pub struct QueueSendArgs {
     pub follow_up_at: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueueSendResult {
     pub action_id: i64,
@@ -2008,7 +2008,7 @@ pub struct EventAttendee {
     pub partstat: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateEventArgs {
     pub account_id: i64,
@@ -2048,7 +2048,7 @@ pub struct ZoomStatus {
     pub redirect_uri: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RsvpEventArgs {
     pub event_id: i64,
@@ -2057,7 +2057,7 @@ pub struct RsvpEventArgs {
 }
 
 /// The values the user saw when opening an editor or starting a drag.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CalendarEditSnapshot {
     pub summary: Option<String>,
@@ -2093,7 +2093,7 @@ impl From<&CalendarEvent> for CalendarEditSnapshot {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateEventArgs {
     pub event_id: i64,
