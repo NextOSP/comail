@@ -9,6 +9,16 @@ Installers for every release are on the
 
 ## [Unreleased]
 
+## [0.2.79] - 2026-12-30
+
+Includes everything planned for 0.2.78, which wasn't released.
+
+### Security
+
+- Linux: updated the libraries that talk to the desktop (D-Bus), where a harmful
+  message from another program could use up memory or stop the app (RUSTSEC-2026-0740
+  and RUSTSEC-2026-0741).
+
 ## [0.2.78] - 2026-12-30
 
 ### Fixed
