@@ -77,7 +77,7 @@ export interface CommandCtx {
   toggleStar: () => void;
   toggleRead: () => void;
   undo: () => void;
-  goto: (view: View, splitId?: number | null) => void;
+  goto: (view: View) => void;
   moveCursor: (delta: number) => void;
   openSelected: () => void;
   nextMessage: (delta: number) => void;
@@ -363,8 +363,8 @@ export function buildCommandContext(targetsOverride?: number[]): CommandCtx {
     );
   };
 
-  const goto = (view: View, splitId?: number | null) => {
-    useUi.getState().setView(view, splitId);
+  const goto = (view: View) => {
+    useUi.getState().setView(view);
   };
 
   const moveCursor = (delta: number) => {

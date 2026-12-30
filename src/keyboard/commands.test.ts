@@ -127,7 +127,7 @@ describe("calendar to mail command navigation", () => {
     expectMailState();
     expect(useUi.getState()).toMatchObject({
       view,
-      splitId: null,
+      splitId: view === "inbox" ? SPLIT_IMPORTANT : null,
       labelFilter: null,
       searchQuery: "old query",
     });
@@ -142,8 +142,8 @@ describe("visible inbox tab navigation", () => {
       selection: [], selectAnchorId: null,
     });
     queryClient.setQueryData(["splits"], [
-      { id: 21, name: "Travel", position: 0, query: {} },
-      { id: 22, name: "Reading", position: 1, query: {} },
+      { id: 21, name: "Empty split", position: 0, query: {} },
+      { id: 22, name: "Non-empty split", position: 1, query: {} },
     ]);
     queryClient.setQueryData(["settings"], { hideEmptyTabs: ["s21"] });
     queryClient.setQueryData(["unreadCounts", "tabTotals", 7], {
@@ -173,8 +173,8 @@ describe("visible inbox tab navigation", () => {
 
   it("keeps hidden tabs available as manual move destinations", () => {
     useUi.setState({ selectedThreadId: 103, visibleThreadIds: [103] });
-    const travel = ALL_COMMANDS.find((command) => command.id === "move-to-tab-1")!;
-    expect(travel.when?.(buildCommandContext())).toBe(true);
+    const hiddenDestination = ALL_COMMANDS.find((command) => command.id === "move-to-tab-1")!;
+    expect(hiddenDestination.when?.(buildCommandContext())).toBe(true);
   });
 
   it("keeps all tabs visible while totals for the active account are unavailable", () => {

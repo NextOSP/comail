@@ -854,7 +854,7 @@ export const ALL_COMMANDS: Command[] = [
     keys: ["g i"],
     section: "Go to",
     when: noOverlay,
-    run: (ctx) => ctx.goto("inbox", null),
+    run: (ctx) => ctx.goto("inbox"),
   },
   {
     id: "go-starred",
