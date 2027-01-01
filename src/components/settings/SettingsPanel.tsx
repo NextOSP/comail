@@ -797,7 +797,7 @@ export function SettingsPanel() {
     {
       tab: "ai",
       label: t("settings:section.ai"),
-      keywords: "ai provider model api key openai anthropic openrouter trustedrouter",
+      keywords: "ai provider model api key openai anthropic openrouter trustedrouter aiapi.network",
     },
     {
       tab: "ai",
@@ -2122,6 +2122,12 @@ const AI_PROVIDER_PRESETS: {
     label: "Groq",
     baseUrl: "https://api.groq.com/openai/v1",
     defaultModel: "openai/gpt-oss-120b",
+  },
+  {
+    id: "aiapi-network",
+    label: "AI API (aiapi.network)",
+    baseUrl: "https://api.aiapi.network/v1",
+    defaultModel: "glm-5.3-flash",
   },
 ];
 
