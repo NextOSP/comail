@@ -405,7 +405,7 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
   isExpandedRef.current = isExpanded;
 
   return (
-    <div className={`co-fade-in relative flex min-h-0 flex-1 overflow-hidden ${beta ? st.screen : "bg-bg1"}`}>
+    <div className={`co-fade-in relative flex min-h-0 min-w-0 flex-1 overflow-hidden ${panes ? "flex-col" : ""} ${beta ? st.screen : "bg-bg1"}`}>
       {/* Three panes keep the list in view beside the email: no way back
           needed (Esc still closes it). */}
       {!kit && !panes && (
@@ -419,7 +419,7 @@ export function ConversationScreen({ threadId }: { threadId: number }) {
         />
       )}
       {findSignal > 0 && (
-        <FindInConversation key={`find-${threadId}`} scrollerRef={scrollerRef} focusSignal={findSignal} onClose={() => setFindSignal(0)} />
+        <FindInConversation key={`find-${threadId}`} scrollerRef={scrollerRef} focusSignal={findSignal} onClose={() => setFindSignal(0)} docked={panes} />
       )}
       {/* Keyed by thread so switching conversations (auto-advance after
           archive/delete included) replaces the scroll container outright -

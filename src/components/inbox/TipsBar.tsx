@@ -90,11 +90,11 @@ export function TipsBar() {
   };
 
   return (
-    <div className="co-fade-in flex h-8 shrink-0 items-center justify-center gap-4 border-t border-hairline bg-bg1 px-4 text-sm text-ink-faint">
+    <div className="co-fade-in flex min-h-8 shrink-0 flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-hairline bg-bg1 px-4 py-1 text-sm text-ink-faint">
       {tips.map((tip) => (
-        <span key={tip.key} className="flex items-center gap-1.5">
-          <kbd className="co-kbd">{tip.shortcut}</kbd>
-          {t(`inbox:tips.${tip.key}`)}
+        <span key={tip.key} className="flex max-w-full items-center gap-1.5">
+          <kbd className="co-kbd shrink-0">{tip.shortcut}</kbd>
+          <span className="min-w-0 break-words">{t(`inbox:tips.${tip.key}`)}</span>
         </span>
       ))}
       <IconButton icon="close" size="xs" label={t("inbox:tips.dismiss")} className="ms-2" onClick={dismiss} />
