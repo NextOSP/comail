@@ -2241,6 +2241,7 @@ mod tests {
         for other in [
             "https://api.openai.com/v1",
             "https://api.trustedrouter.com/v1",
+            "https://api.aiapi.network/v1",
             "http://localhost:11434/v1",
             "https://openrouter.ai.evil.example/v1",
             "https://proxy.example/openrouter.ai/v1",
@@ -2862,6 +2863,7 @@ mod http_tests {
             "api.openai.com",
             "api.anthropic.com",
             "localhost:11434",
+            "api.aiapi.network",
             "api.trustedrouter.com.evil.example",
         ] {
             let req = format_request("GET", "/v1/models", other, "sk-1", "");
