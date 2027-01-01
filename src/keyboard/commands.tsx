@@ -26,7 +26,7 @@ import { queryClient } from "../queries/client";
 import { toggleMessageTranslation } from "../lib/translate";
 import { updateSettings } from "../queries/settings";
 import { activeMailView, useUi } from "../stores/ui";
-import { buildCommandContext, inboxTabs, mailboxAction, type CommandCtx } from "./context";
+import { allInboxTabs, buildCommandContext, inboxTabs, mailboxAction, type CommandCtx } from "./context";
 import type { Command } from "./registry";
 
 function changeZoom(step: -1 | 0 | 1) {
@@ -296,7 +296,7 @@ function splitTabCommand(n: number): Command {
 /** Inbox tabs a conversation can be moved into by hand, with their route keys
  *  (Gmail label folders are not routed tabs). */
 function movableTabs(): { key: string; name: string }[] {
-  return inboxTabs().flatMap((tab) => {
+  return allInboxTabs().flatMap((tab) => {
     if (tab.labelId != null) return [{ key: `label:${tab.labelId}`, name: tab.name }];
     if (tab.splitId === -1) return [{ key: "important", name: tab.name }];
     if (tab.splitId === -2) return [{ key: "other", name: tab.name }];
