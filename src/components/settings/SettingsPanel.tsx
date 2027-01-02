@@ -797,7 +797,7 @@ export function SettingsPanel() {
     {
       tab: "ai",
       label: t("settings:section.ai"),
-      keywords: "ai provider model api key openai anthropic openrouter trustedrouter",
+      keywords: "ai provider model api key openai anthropic openrouter trustedrouter martllm",
     },
     {
       tab: "ai",
@@ -2052,6 +2052,12 @@ const AI_PROVIDER_PRESETS: {
     label: "TrustedRouter",
     baseUrl: "https://api.trustedrouter.com/v1",
     defaultModel: "openai/gpt-6-luna",
+  },
+  {
+    id: "martllm",
+    label: "MartLLM",
+    baseUrl: "https://api.martllm.com/v1",
+    defaultModel: "google/gemini-3.5-flash",
   },
   {
     id: "anthropic",

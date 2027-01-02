@@ -1424,7 +1424,7 @@ export const ALL_COMMANDS: Command[] = [
   {
     id: "open-ai-settings",
     titleKey: "commands:title.openAiSettings",
-    aliases: ["ai settings", "api key", "model", "openrouter", "trustedrouter", "provider"],
+    aliases: ["ai settings", "api key", "model", "openrouter", "trustedrouter", "martllm", "provider"],
     keys: [],
     section: "Meta",
     when: (ctx) => !ctx.panelOpen,
