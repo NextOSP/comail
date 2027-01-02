@@ -540,10 +540,12 @@ fn is_anthropic_host(host: &str) -> bool {
     h == "api.anthropic.com" || h.ends_with(".anthropic.com")
 }
 
-/// App name header for TrustedRouter, which reads it from `X-Title`. No other
-/// host gets it.
+/// App name header for TrustedRouter and MartLLM, which read it from
+/// `X-Title`. No other host gets it.
 fn app_header(host: &str) -> &'static str {
-    if host.eq_ignore_ascii_case("api.trustedrouter.com") {
+    if host.eq_ignore_ascii_case("api.trustedrouter.com")
+        || host.eq_ignore_ascii_case("api.martllm.com")
+    {
         "X-Title: Slim Email\r\n"
     } else {
         ""
@@ -2241,6 +2243,7 @@ mod tests {
         for other in [
             "https://api.openai.com/v1",
             "https://api.trustedrouter.com/v1",
+            "https://api.martllm.com/v1",
             "http://localhost:11434/v1",
             "https://openrouter.ai.evil.example/v1",
             "https://proxy.example/openrouter.ai/v1",
@@ -2863,10 +2866,18 @@ mod http_tests {
             "api.anthropic.com",
             "localhost:11434",
             "api.trustedrouter.com.evil.example",
+            "api.martllm.com.evil.example",
         ] {
             let req = format_request("GET", "/v1/models", other, "sk-1", "");
             assert!(!req.contains("X-Title"), "{other}");
         }
+    }
+
+    #[test]
+    fn martllm_gets_the_app_name() {
+        let req = format_request("GET", "/v1/models", "api.martllm.com", "sk-m-1", "");
+        assert!(req.contains("\r\nAuthorization: Bearer sk-m-1\r\n"));
+        assert!(req.contains("\r\nX-Title: Slim Email\r\n"));
     }
 
     #[test]
